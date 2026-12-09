@@ -39,6 +39,27 @@ export class LabsService {
     return Promise.all(this.visible().map(async (l) => this.summary(l, await this.store.getProgress(uid, l.id))));
   }
 
+  /** Dữ liệu cho trang chủ sau đăng nhập: tiến độ tổng, tiến độ từng chương, bài nên làm tiếp. */
+  async home(uid: string) {
+    const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
+    const rows = await Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })));
+    const solved = rows.filter((r) => r.p.solvedAt).length;
+    const chapters = [...new Set(labs.map((l) => l.chapter))].map((c) => ({
+      chapter: c, total: rows.filter((r) => r.l.chapter === c).length,
+      solved: rows.filter((r) => r.l.chapter === c && r.p.solvedAt).length,
+    }));
+    // Ưu tiên bài đang làm dở gần nhất; không có thì bài chưa giải đầu tiên theo thứ tự chương.
+    const open = rows.filter((r) => !r.p.solvedAt);
+    const started = open.filter((r) => r.p.firstOpenAt).sort((a, b) => (b.p.lastActivityAt ?? 0) - (a.p.lastActivityAt ?? 0));
+    const pick = started[0] ?? open[0];
+    return {
+      stats: { solved, total: labs.length, activeMinutes: Math.floor(rows.reduce((n, r) => n + r.p.activeMinutes, 0)), wrongSubmits: rows.reduce((n, r) => n + r.p.wrongSubmits, 0) },
+      chapters,
+      next: pick ? { id: pick.l.id, title: pick.l.title, chapter: pick.l.chapter, tags: pick.l.mode === 'capstone' ? [] : pick.l.tags, inProgress: !!pick.p.firstOpenAt } : null,
+      allSolved: labs.length > 0 && solved === labs.length,
+    };
+  }
+
   async detail(uid: string, id: string) {
     const l = this.get(id);
     const p = await this.store.getProgress(uid, id);
@@ -51,6 +72,7 @@ export class LabsService {
     const l = this.get(id);
     if (l.class === 'B') throw new HttpError(501, 'lab Class B chưa được hỗ trợ', 'not_implemented');
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
+    await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
     const token = sign(labSecret(this.cfg.master, id), { uid, lab: id }, 120);
     return { url: `${this.cfg.labUrlTemplate.replace('{lab}', id)}/enter?token=${token}` };
   }
@@ -69,7 +91,10 @@ export class LabsService {
     const correct = safeEqual(value, flagFor(secret, uid));
     await this.store.addSubmission({ uid, labId: id, value, correct, ts: Date.now() });
     let p = touch(await this.store.getProgress(uid, id));
-    if (correct) p = { ...p, solvedAt: p.solvedAt ?? Date.now() };
+    if (correct) {
+      if (!p.solvedAt) await this.store.addEvent({ uid, type: 'solve', labId: id, ts: Date.now() });
+      p = { ...p, solvedAt: p.solvedAt ?? Date.now() };
+    }
     else {
       p = { ...p, wrongSubmits: p.wrongSubmits + 1 };
       // Flag của người khác: vào hàng chờ cho người đứng lớp, người nộp không thấy khác biệt, không tự phạt.

@@ -1,12 +1,16 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
-import { BRAND } from '../lib';
+import { BRAND, DESCRIPTION, TAGLINE } from '../lib';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: `${BRAND} — Thực hành bảo mật web có người đồng hành`,
-  description: 'Phòng lab bảo mật web tự host cho nhóm nhỏ: flag riêng mỗi người, thang gợi ý theo tiến độ, môi trường cô lập. Chỉ nhận lời mời.',
+  title: { default: `${BRAND}: ${TAGLINE}`, template: `%s · ${BRAND}` },
+  description: DESCRIPTION,
+  applicationName: BRAND,
+  openGraph: { title: `${BRAND}: ${TAGLINE}`, description: DESCRIPTION, siteName: BRAND, type: 'website', locale: 'vi_VN' },
+  robots: { index: false, follow: false },  // nền tảng chỉ nhận lời mời, không cần lên công cụ tìm kiếm
 };
+export const viewport: Viewport = { themeColor: '#0a0c10', colorScheme: 'dark' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

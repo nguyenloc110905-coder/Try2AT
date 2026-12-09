@@ -1,15 +1,21 @@
-import InviteForm from '../components/InviteForm';
+import Logo from '../components/Logo';
 import { BRAND, TAGLINE } from '../lib';
 
-const principles = [
-  { t: 'Flag riêng cho từng người', d: 'Mỗi người nhận một flag được suy ra từ danh tính của mình. Đưa nhau đáp án cuối không có tác dụng, và hệ thống không lưu flag ở bất kỳ đâu.' },
-  { t: 'Gợi ý theo tiến độ, không phải đáp án', d: 'Năm mức từ nguyên lý đến lời giải, mở theo điều kiện thật. Bế tắc vẫn có đường đi, nhưng không có đường tắt.' },
-  { t: 'Mỗi người một vùng dữ liệu riêng', d: 'Dữ liệu từng người học nằm trong tệp riêng. Bạn thoải mái phá hỏng, và làm lại từ đầu chỉ mất vài giây.' },
-  { t: 'Kiểm thử tự động cho mọi bài', d: 'Mỗi lab có hai bài kiểm chạy liên tục: bài còn giải được, và những đường tắt không bị mở. Bài hỏng tự ẩn.' },
+const loop = [
+  { v: 'Thử', t: 'Bạn được phép tấn công', d: 'Ứng dụng web thật, lỗ hổng được gài sẵn, môi trường cô lập. Cứ thử, cứ làm hỏng, làm lại từ đầu chỉ mất vài giây.' },
+  { v: 'Hiểu', t: 'Vì sao nó hỏng', d: 'Khai thác xong mới hiểu máy chủ đã tin điều gì không nên tin. Gợi ý mở dần theo tiến độ, không bao giờ là đáp án sẵn.' },
+  { v: 'Vá', t: 'Nghĩ như người phòng thủ', d: 'Mỗi bài kết thúc bằng cách sửa. Người tấn công giỏi nhất là người biết chính xác dòng code nào cần đổi.' },
+];
+
+const promises = [
+  { t: 'Flag riêng cho từng người', d: 'Flag được suy ra từ danh tính của bạn. Đưa nhau đáp án cuối không có tác dụng, và hệ thống không lưu flag ở bất kỳ đâu.' },
+  { t: 'Gợi ý theo tiến độ', d: 'Năm mức từ nguyên lý đến lời giải, mở theo điều kiện thật. Bế tắc vẫn có đường đi, nhưng không có đường tắt.' },
+  { t: 'Vùng dữ liệu của riêng bạn', d: 'Dữ liệu từng người học nằm trong tệp riêng. Không ai làm hỏng bài của bạn, và bạn cũng không đụng được vào bài của ai.' },
+  { t: 'Bài nào cũng được kiểm tự động', d: 'Mỗi lab có hai bài kiểm chạy liên tục: bài còn giải được, và những đường tắt không bị mở. Bài hỏng tự ẩn.' },
 ];
 
 const steps = [
-  { n: '01', t: 'Nhận lời mời', d: 'Nền tảng không mở đăng ký công khai. Người phụ trách lớp gửi mã mời cho bạn.' },
+  { n: '01', t: 'Nhận lời mời', d: 'Nền tảng không mở đăng ký công khai. Người phụ trách lớp gửi mã mời cho bạn, rồi bạn đăng nhập bằng Google hoặc Facebook.' },
   { n: '02', t: 'Mở một bài', d: 'Bạn vào một ứng dụng thương mại điện tử thật, có nhiều người dùng giả lập và có lỗ hổng được gài sẵn.' },
   { n: '03', t: 'Tìm, khai thác, nộp flag', d: 'Dùng trình duyệt và công cụ của bạn. Cần gợi ý thì mở theo thang. Cuối chương là một bài tổng hợp không có đề.' },
 ];
@@ -43,13 +49,13 @@ export default function Home() {
       <a href="#main" className="skip">Bỏ qua điều hướng</a>
       <header className="nav">
         <div className="wrap nav-in">
-          <a href="#" className="logo" aria-label={`${BRAND}, về đầu trang`}><span className="logo-mark" aria-hidden>▸</span>{BRAND}</a>
+          <Logo href="#" />
           <nav aria-label="Chính">
-            <a href="#cach-hoat-dong">Cách hoạt động</a>
+            <a href="#triet-ly">Triết lý</a>
             <a href="#goi-y">Gợi ý</a>
             <a href="#lo-trinh">Lộ trình</a>
             <a href="#an-toan">An toàn</a>
-            <a href="/login" className="btn btn-ghost">Vào học</a>
+            <a href="/login" className="btn btn-primary btn-sm">Đăng nhập</a>
           </nav>
         </div>
       </header>
@@ -59,10 +65,9 @@ export default function Home() {
           <div className="wrap hero-in">
             <div>
               <p className="eyebrow">Phòng lab bảo mật web · chỉ nhận lời mời</p>
-              <h1>{TAGLINE}.</h1>
-              <p className="lead">Thực hành trên ứng dụng web thật với lỗ hổng được gài sẵn. Mỗi người có dữ liệu và flag riêng, có gợi ý khi bế tắc, và có người đứng lớp biết bạn đang ở đâu.</p>
+              <h1>Thử tấn công.<br /><span className="grad">Hiểu để phòng&nbsp;thủ.</span></h1>
+              <p className="lead">{BRAND} là nơi bạn được phép phá một ứng dụng web có lỗ hổng thật. Mỗi người có dữ liệu và flag riêng, có gợi ý khi bế tắc, và có người đứng lớp biết bạn đang ở đâu.</p>
               <div className="cta">
-                <a href="#moi" className="btn btn-primary">Tôi có mã mời</a>
                 <a href="#lo-trinh" className="btn btn-ghost">Xem lộ trình</a>
               </div>
               <ul className="facts" aria-label="Thông tin nhanh">
@@ -83,23 +88,39 @@ Cookie: sess=eyJ0ZW5hbnQi…
   "customer": "`}<mark>{`Người khác`}</mark>{`",
   "note": "FLAG{••••••••••••••••••••}"
 }`}</code></pre>
-              <figcaption>Bạn là ai không quan trọng với máy chủ này. Hỏi vì sao?</figcaption>
+              <figcaption>Máy chủ không hỏi bạn là ai. Bạn sẽ hỏi: vì sao?</figcaption>
             </figure>
           </div>
         </section>
 
-        <section className="section" aria-labelledby="nguyen-tac">
+        <section id="triet-ly" className="section" aria-labelledby="tl">
           <div className="wrap">
-            <h2 id="nguyen-tac">Thiết kế để học được, không phải để chép được</h2>
+            <p className="eyebrow">Triết lý</p>
+            <h2 id="tl" className="statement">Lỗ hổng không học được bằng slide. Bạn chỉ hiểu nó khi tự tay khai thác, rồi tự tay vá.</h2>
+            <ol className="loop">
+              {loop.map((s, i) => (
+                <li key={s.v}>
+                  <span className="loop-n" aria-hidden>{i + 1}</span>
+                  <h3><span className="verb">{s.v}.</span> {s.t}</h3>
+                  <p>{s.d}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section className="section alt" aria-labelledby="cam-ket">
+          <div className="wrap">
+            <h2 id="cam-ket">Thiết kế để học được, không phải để chép được</h2>
             <div className="grid4">
-              {principles.map((p) => (
+              {promises.map((p) => (
                 <article key={p.t} className="card"><h3>{p.t}</h3><p>{p.d}</p></article>
               ))}
             </div>
           </div>
         </section>
 
-        <section id="cach-hoat-dong" className="section alt" aria-labelledby="cach">
+        <section id="cach-hoat-dong" className="section" aria-labelledby="cach">
           <div className="wrap">
             <h2 id="cach">Cách hoạt động</h2>
             <ol className="steps">
@@ -110,7 +131,7 @@ Cookie: sess=eyJ0ZW5hbnQi…
           </div>
         </section>
 
-        <section id="goi-y" className="section" aria-labelledby="gy">
+        <section id="goi-y" className="section alt" aria-labelledby="gy">
           <div className="wrap split">
             <div>
               <h2 id="gy">Bế tắc thì có thang, không có cửa sau</h2>
@@ -125,7 +146,7 @@ Cookie: sess=eyJ0ZW5hbnQi…
           </div>
         </section>
 
-        <section id="lo-trinh" className="section alt" aria-labelledby="lt">
+        <section id="lo-trinh" className="section" aria-labelledby="lt">
           <div className="wrap">
             <h2 id="lt">Lộ trình</h2>
             <p className="muted lead-sm">Chỉ chương 1 được cam kết nội dung. Các chương sau giữ làm hướng đi và sẽ viết lại sau khi dạy thử, vì độ khó chỉ biết được khi có người ngoài giải.</p>
@@ -153,7 +174,7 @@ Cookie: sess=eyJ0ZW5hbnQi…
           </div>
         </section>
 
-        <section id="an-toan" className="section" aria-labelledby="at">
+        <section id="an-toan" className="section alt" aria-labelledby="at">
           <div className="wrap split">
             <div>
               <h2 id="at">An toàn và đạo đức</h2>
@@ -167,20 +188,20 @@ Cookie: sess=eyJ0ZW5hbnQi…
             </ul>
           </div>
         </section>
-
-        <section id="moi" className="section cta-band" aria-labelledby="moi-h">
-          <div className="wrap narrow">
-            <h2 id="moi-h">Vào học bằng mã mời</h2>
-            <p className="muted">Chưa có mã? Liên hệ người phụ trách lớp của bạn. Nền tảng không mở đăng ký công khai.</p>
-            <InviteForm />
-          </div>
-        </section>
       </main>
 
       <footer className="foot">
         <div className="wrap foot-in">
-          <span>© 2026 {BRAND}</span>
-          <span>Học để phòng thủ. Chỉ thử trên hệ thống có phép.</span>
+          <div className="foot-brand">
+            <Logo size={24} />
+            <p>{TAGLINE}</p>
+          </div>
+          <nav aria-label="Chân trang" className="foot-nav">
+            <a href="#triet-ly">Triết lý</a>
+            <a href="#lo-trinh">Lộ trình</a>
+            <a href="#an-toan">An toàn</a>
+          </nav>
+          <p className="foot-note">© 2026 {BRAND}. Học để phòng thủ. Chỉ thử trên hệ thống có phép.</p>
         </div>
       </footer>
     </>

@@ -1,10 +1,22 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { type Authed, parse, wrap } from '../http.ts';
+import type { PortalStore } from '../../../core/store.ts';
 import type { LabsService } from '../labs-service.ts';
 
 const Submit = z.object({ flag: z.string().min(1).max(200) });
 const Note = z.object({ text: z.string().min(1).max(4000) });
+
+export function homeRoute(svc: LabsService, store: PortalStore, auth: any) {
+  const r = Router();
+  r.get('/', auth, wrap(async (req, res) => {
+    const u = (req as Authed).user;
+    const data = await svc.home(u.id);
+    // Người đứng lớp thấy thêm số mục đang chờ xem xét.
+    res.json({ user: u, ...data, pendingReviews: u.role === 'staff' ? (await store.listReviews()).length : null });
+  }));
+  return r;
+}
 
 export function labRoutes(svc: LabsService, auth: any) {
   const r = Router();

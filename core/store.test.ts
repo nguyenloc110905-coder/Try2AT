@@ -16,7 +16,8 @@ for (const [name, make] of impls) {
     it('user: ghi rồi đọc, không có thì null', async () => {
       assert.equal(await s.getUser(u('nobody')), null);
       await s.putUser({ id: u('a'), name: 'An', role: 'student' });
-      assert.deepEqual(await s.getUser(u('a')), { id: u('a'), name: 'An', role: 'student' });
+      const got = (await s.getUser(u('a')))!;
+      assert.equal(got.id, u('a')); assert.equal(got.name, 'An'); assert.equal(got.role, 'student'); assert.ok(got.createdAt! > 0, 'có createdAt');
       assert.ok((await s.listUsers()).some((x) => x.id === u('a')));
     });
 
@@ -39,6 +40,45 @@ for (const [name, make] of impls) {
       await s.addReview({ uid: u('a'), labId: 'lab', value: 'v2', ownerUid: u('b'), ts: t + 1 });
       const rows = (await s.listReviews()).filter((r) => r.uid === u('a'));
       assert.deepEqual(rows.map((r) => r.value), ['v2', 'v1']);
+    });
+
+    it('user: createdAt giữ nguyên, lastLoginAt cập nhật', async () => {
+      await s.putUser({ id: u('lg'), name: 'L', role: 'student', createdAt: 1000 });
+      await s.putUser({ id: u('lg'), name: 'L', role: 'student', lastLoginAt: 5000 });
+      const x = (await s.getUser(u('lg')))!;
+      assert.equal(x.createdAt, 1000); assert.equal(x.lastLoginAt, 5000);
+    });
+
+    it('log nộp flag: lọc theo người / bài, mới nhất trước', async () => {
+      const t = Date.now();
+      await s.addSubmission({ uid: u('s1'), labId: u('labA'), value: 'v1', correct: false, ts: t });
+      await s.addSubmission({ uid: u('s1'), labId: u('labB'), value: 'v2', correct: true, ts: t + 1 });
+      await s.addSubmission({ uid: u('s2'), labId: u('labA'), value: 'v3', correct: false, ts: t + 2 });
+      assert.deepEqual((await s.listSubmissions({ uid: u('s1') })).map((x) => x.value), ['v2', 'v1']);
+      assert.deepEqual((await s.listSubmissions({ labId: u('labA') })).map((x) => x.value), ['v3', 'v1']);
+      assert.deepEqual((await s.listSubmissions({ uid: u('s1'), labId: u('labA') })).map((x) => x.value), ['v1']);
+    });
+
+    it('nhật ký hoạt động: mới nhất trước, giới hạn số lượng', async () => {
+      const t = Date.now() + 10_000;
+      await s.addEvent({ uid: u('e'), type: 'login', provider: 'code', ts: t });
+      await s.addEvent({ uid: u('e'), type: 'launch', labId: 'x', ts: t + 1 });
+      const ev = (await s.listEvents(2));
+      assert.equal(ev.length, 2); assert.equal(ev[0].type, 'launch');
+    });
+
+    it('danh tính: gắn rồi đọc lại; chưa gắn thì null', async () => {
+      assert.equal(await s.getIdentity(u('g_none')), null);
+      await s.linkIdentity(u('g_1'), 'user1');
+      assert.equal(await s.getIdentity(u('g_1')), 'user1');
+    });
+
+    it('mã mời: một mã một danh tính, 10 danh tính tranh nhau song song chỉ một thắng', async () => {
+      const code = u('code');
+      const rs = await Promise.all(Array.from({ length: 10 }, (_, i) => s.claimInvite(code, `id${i}`)));
+      assert.equal(rs.filter(Boolean).length, 1);
+      const winner = rs.findIndex(Boolean);
+      assert.equal(await s.claimInvite(code, `id${winner}`), true, 'người thắng dùng lại vẫn được');
     });
 
     it('rateHit: nguyên tử, 25 lần song song với hạn mức 10 đúng 10 lần qua', async () => {

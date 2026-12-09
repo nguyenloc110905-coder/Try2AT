@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { adminApp } from './firebase.ts';
+import { C, type ActivityEvent } from './schema.ts';
 import { type Progress, emptyProgress } from './hints.ts';
 
-export interface User { id: string; name: string; role: 'student' | 'staff' }
+export interface User { id: string; name: string; role: 'student' | 'staff'; createdAt?: number; lastLoginAt?: number }
 export interface Submission { uid: string; labId: string; value: string; correct: boolean; ts: number }
 export interface Review { uid: string; labId: string; value: string; ownerUid: string; ts: number }
 
@@ -18,6 +20,15 @@ export interface PortalStore {
   listNotes(uid: string, labId: string): Promise<string[]>;
   addReview(r: Review): Promise<void>;
   listReviews(): Promise<Review[]>;
+  /** Log nộp flag, mới nhất trước. Lọc theo người và/hoặc bài. */
+  listSubmissions(f: { uid?: string; labId?: string; limit?: number }): Promise<Submission[]>;
+  addEvent(e: ActivityEvent): Promise<void>;
+  listEvents(limit?: number): Promise<ActivityEvent[]>;
+  /** Danh tính đăng nhập xã hội (key = provider_uid) -> userId. */
+  getIdentity(key: string): Promise<string | null>;
+  linkIdentity(key: string, userId: string): Promise<void>;
+  /** Một mã mời chỉ gắn với một danh tính. Trả true nếu chưa ai dùng hoặc chính danh tính này đã dùng. Nguyên tử. */
+  claimInvite(codeHash: string, identityKey: string): Promise<boolean>;
   /** Trả true nếu còn trong hạn mức. Phải nguyên tử. */
   rateHit(key: string, limit: number, windowMs: number): Promise<boolean>;
 }
@@ -26,13 +37,14 @@ interface Data {
   users: Record<string, User>; progress: Record<string, Progress>;
   submissions: Submission[]; notes: Record<string, string[]>; reviews: Review[];
   rate: Record<string, { start: number; n: number }>;
+  identities: Record<string, string>; claims: Record<string, string>; events: ActivityEvent[];
 }
 
 /** Dev/test: bộ nhớ, tuỳ chọn lưu JSON. Một process duy nhất nên không cần khoá. */
 export class MemoryStore implements PortalStore {
-  d: Data = { users: {}, progress: {}, submissions: [], notes: {}, reviews: [], rate: {} };
+  d: Data = { users: {}, progress: {}, submissions: [], notes: {}, reviews: [], rate: {}, identities: {}, claims: {}, events: [] };
   constructor(private file?: string) {
-    if (file && existsSync(file)) this.d = JSON.parse(readFileSync(file, 'utf8'));
+    if (file && existsSync(file)) this.d = { identities: {}, claims: {}, events: [], ...JSON.parse(readFileSync(file, 'utf8')) };
   }
   private save() {
     if (!this.file) return;
@@ -40,7 +52,7 @@ export class MemoryStore implements PortalStore {
     writeFileSync(this.file, JSON.stringify(this.d));
   }
   async getUser(id: string) { return this.d.users[id] ?? null; }
-  async putUser(u: User) { this.d.users[u.id] = u; this.save(); }
+  async putUser(u: User) { const o = this.d.users[u.id]; this.d.users[u.id] = { ...o, ...u, createdAt: o?.createdAt ?? u.createdAt ?? Date.now() }; this.save(); }
   async listUsers() { return Object.values(this.d.users); }
   async getProgress(u: string, l: string) { return this.d.progress[`${u}_${l}`] ?? emptyProgress(); }
   async putProgress(u: string, l: string, p: Progress) { this.d.progress[`${u}_${l}`] = p; this.save(); }
@@ -49,6 +61,18 @@ export class MemoryStore implements PortalStore {
   async listNotes(u: string, l: string) { return this.d.notes[`${u}_${l}`] ?? []; }
   async addReview(r: Review) { this.d.reviews.push(r); this.save(); }
   async listReviews() { return [...this.d.reviews].reverse(); }
+  async listSubmissions(f: { uid?: string; labId?: string; limit?: number }) {
+    return this.d.submissions.filter((x) => (!f.uid || x.uid === f.uid) && (!f.labId || x.labId === f.labId)).sort((a, b) => b.ts - a.ts).slice(0, f.limit ?? 100);
+  }
+  async addEvent(e: ActivityEvent) { this.d.events.push(e); this.save(); }
+  async listEvents(limit = 100) { return [...this.d.events].sort((a, b) => b.ts - a.ts).slice(0, limit); }
+  async getIdentity(k: string) { return this.d.identities[k] ?? null; }
+  async linkIdentity(k: string, u: string) { this.d.identities[k] = u; this.save(); }
+  async claimInvite(h: string, k: string) {
+    const cur = this.d.claims[h];
+    if (cur && cur !== k) return false;
+    this.d.claims[h] = k; this.save(); return true;
+  }
   async rateHit(key: string, limit: number, windowMs: number) {
     const now = Date.now();
     const r = this.d.rate[key];
@@ -63,37 +87,58 @@ export class MemoryStore implements PortalStore {
  * Không có collection flag. Security rules: deny all, client không nói chuyện trực tiếp.
  */
 export async function firestoreStore(): Promise<PortalStore> {
-  const modName = 'firebase-admin/app';
-  const { initializeApp, applicationDefault, getApps } = await import(modName);
+  const app = await adminApp();
   const { getFirestore } = await import('firebase-admin/firestore');
-  const { getApp } = await import('firebase-admin/app');
-  const emulator = !!process.env.FIRESTORE_EMULATOR_HOST;
-  const projectId = process.env.FIREBASE_PROJECT_ID ?? (emulator ? 'demo-try2at' : undefined);
-  if (!emulator && !projectId) throw new Error('STORE=firestore cần FIREBASE_PROJECT_ID (hoặc FIRESTORE_EMULATOR_HOST khi dev)');
-  if (!getApps().length)
-    initializeApp(emulator ? { projectId } : { projectId, credential: applicationDefault() });  // emulator: không cần credential
   // Tên database: mặc định "(default)"; console mới có thể tạo tên "default" (không ngoặc).
   const dbId = process.env.FIRESTORE_DATABASE_ID;
-  const db = dbId && dbId !== '(default)' ? getFirestore(getApp(), dbId) : getFirestore();
+  const db = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore();
   const pid = (u: string, l: string) => `${u}_${l}`;
   return {
-    async getUser(id) { const s = await db.doc(`users/${id}`).get(); return s.exists ? (s.data() as User) : null; },
-    async putUser(u) { await db.doc(`users/${u.id}`).set(u); },
-    async listUsers() { return (await db.collection('users').get()).docs.map((d: any) => d.data() as User); },
-    async getProgress(u, l) { const s = await db.doc(`progress/${pid(u, l)}`).get(); return s.exists ? (s.data() as Progress) : emptyProgress(); },
-    async putProgress(u, l, p) { await db.doc(`progress/${pid(u, l)}`).set(JSON.parse(JSON.stringify(p))); },
-    async addSubmission(s) { await db.collection('submissions').add(s); },
-    async addNote(u, l, t) { await db.collection(`progress/${pid(u, l)}/notes`).add({ text: t, ts: Date.now() }); },
-    async listNotes(u, l) { return (await db.collection(`progress/${pid(u, l)}/notes`).get()).docs.map((d: any) => d.data().text as string); },
-    async addReview(r) { await db.collection('reviewQueue').add(r); },
-    async listReviews() { return (await db.collection('reviewQueue').orderBy('ts', 'desc').limit(200).get()).docs.map((d: any) => d.data() as Review); },
+    async getUser(id) { const s = await db.doc(`${C.users}/${id}`).get(); return s.exists ? (s.data() as User) : null; },
+    async putUser(u) {
+      const ref = db.doc(`${C.users}/${u.id}`);
+      await db.runTransaction(async (tx: any) => {
+        const x = await tx.get(ref);
+        // createdAt chỉ đặt lần đầu; các lần sau giữ nguyên, merge để không mất trường khác.
+        tx.set(ref, JSON.parse(JSON.stringify({ ...u, createdAt: x.exists ? x.data().createdAt ?? u.createdAt : (u.createdAt ?? Date.now()) })), { merge: true });
+      });
+    },
+    async listUsers() { return (await db.collection(C.users).get()).docs.map((d: any) => d.data() as User); },
+    async getProgress(u, l) { const s = await db.doc(`${C.progress}/${pid(u, l)}`).get(); return s.exists ? (s.data() as Progress) : emptyProgress(); },
+    async putProgress(u, l, p) { await db.doc(`${C.progress}/${pid(u, l)}`).set(JSON.parse(JSON.stringify(p))); },
+    async addSubmission(s) { await db.collection(C.submissions).add(s); },
+    async addNote(u, l, t) { await db.collection(C.notes(pid(u, l))).add({ text: t, ts: Date.now() }); },
+    async listNotes(u, l) { return (await db.collection(C.notes(pid(u, l))).get()).docs.map((d: any) => d.data().text as string); },
+    async addReview(r) { await db.collection(C.reviewQueue).add(r); },
+    async getIdentity(k) { const x = await db.doc(`${C.identities}/${k}`).get(); return x.exists ? (x.data()!.userId as string) : null; },
+    async linkIdentity(k, u) { await db.doc(`${C.identities}/${k}`).set({ userId: u, ts: Date.now() }); },
+    async claimInvite(h, k) {
+      const ref = db.doc(`${C.inviteClaims}/${h}`);
+      return db.runTransaction(async (tx: any) => {
+        const x = await tx.get(ref);
+        if (x.exists && x.data().identity !== k) return false;
+        if (!x.exists) tx.set(ref, { identity: k, ts: Date.now() });
+        return true;
+      });
+    },
+    async listSubmissions(f) {
+      // Lọc một trường + sắp xếp trong bộ nhớ: tránh phải tạo composite index.
+      let q: any = db.collection(C.submissions);
+      if (f.uid) q = q.where('uid', '==', f.uid); else if (f.labId) q = q.where('labId', '==', f.labId);
+      else q = q.orderBy('ts', 'desc');
+      const rows = (await q.limit(500).get()).docs.map((d: any) => d.data() as Submission);
+      return rows.filter((x: Submission) => !f.labId || x.labId === f.labId).sort((a: Submission, b: Submission) => b.ts - a.ts).slice(0, f.limit ?? 100);
+    },
+    async addEvent(e) { await db.collection(C.events).add(JSON.parse(JSON.stringify(e))); },
+    async listEvents(limit = 100) { return (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map((d: any) => d.data() as ActivityEvent); },
+    async listReviews() { return (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map((d: any) => d.data() as Review); },
     async rateHit(key, limit, windowMs) {
-      const ref = db.doc(`rate/${key}`);
+      const ref = db.doc(`${C.rate}/${key}`);
       try { return await db.runTransaction(async (tx: any) => {
         const s = await tx.get(ref);
         const now = Date.now();
         const r = s.exists ? s.data() : null;
-        if (!r || now - r.start >= windowMs) { tx.set(ref, { start: now, n: 1 }); return true; }
+        if (!r || now - r.start >= windowMs) { tx.set(ref, { start: now, n: 1, expireAt: new Date(now + windowMs + 3600_000) }); return true; }
         if (r.n >= limit) return false;
         tx.update(ref, { n: r.n + 1 }); return true;
       }, { maxAttempts: 10 }); }

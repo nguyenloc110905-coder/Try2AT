@@ -16,6 +16,7 @@ npm install
 npm run setup            # tạo .env với MASTER_SECRET ngẫu nhiên + mã mời staff
 npm run verify           # intended + negative cho mọi lab
 npm test                 # test portal + PortalStore (bộ nhớ)
+npm run db -- init       # khởi tạo/kiểm tra Firestore (xem docs/DATA-MODEL.md)
 npm run test:firestore   # cùng bộ test trên Firestore emulator (cần: npm i -g firebase-tools, Java 21+)
 ```
 

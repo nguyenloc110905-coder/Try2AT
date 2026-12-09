@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { flagFor, labSecret } from '../../core/crypto.ts';
+import type { IdentityVerifier } from '../../core/identity.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { Client } from '../../cli/harness.ts';
 import { createApp } from './app.ts';
@@ -10,14 +11,22 @@ import { loadConfig } from './config.ts';
 const MASTER = 'test-master-secret-test-master-secret-00';
 const LAB = 'ch01-orders-idor';
 const env = { MASTER_SECRET: MASTER, ALLOW_UNVERIFIED: '1', HEALTH_FILE: '/nonexistent', LAB_URL_TEMPLATE: 'http://lab.test',
-  INVITES: 'a:u_a:An,b:u_b:Bình,t:u_t:Thầy:staff' } as NodeJS.ProcessEnv;
+  INVITES: 'a:u_a:An,b:u_b:Bình,t:u_t:Thầy:staff,c:u_c:Chi,d:u_d:Dũng', FIREBASE_PROJECT_ID: 'test' } as NodeJS.ProcessEnv;
 
+// Token giả: "<provider>|<uid>|<đệm cho đủ dài>"; thứ khác thì không xác minh được.
+const fakeVerifier: IdentityVerifier = {
+  async verify(t) {
+    const [provider, uid] = t.split('|');
+    return provider === 'google.com' || provider === 'facebook.com' ? { key: `${provider}_${uid}`, provider } : null;
+  },
+};
+const tok = (provider: string, uid: string) => `${provider}|${uid}|${'x'.repeat(20)}`;
 let srv: Server; let base: string; let store: MemoryStore;
 const login = async (code: string) => { const c = new Client(base); const r = await c.post('/api/login', { code }); assert.equal(r.status, 200); return c; };
 
 before(async () => {
   store = new MemoryStore();
-  srv = createApp(loadConfig(env), store).listen(0);
+  srv = createApp(loadConfig(env), store, fakeVerifier).listen(0);
   base = `http://127.0.0.1:${(srv.address() as any).port}`;
 });
 after(() => srv.close());
@@ -110,5 +119,119 @@ describe('chống dò mã mời', () => {
     let last = 0;
     for (let i = 0; i < 12; i++) last = (await new Client(base).post('/api/login', { code: 'x' + i })).status;
     assert.equal(last, 429);
+  });
+});
+
+describe('đăng nhập Google/Facebook', () => {
+  it('config báo social bật', async () => assert.deepEqual((await new Client(base).get('/api/auth/config')).json(), { social: true, codeLogin: true }));
+  it('chưa có mã mời thì 403 invite_required, chưa có phiên', async () => {
+    const c = new Client(base);
+    const r = await c.post('/api/auth/social', { idToken: tok('google.com', 'g1') });
+    assert.equal(r.status, 403); assert.equal(r.json().code, 'invite_required');
+    assert.equal((await c.get('/api/me')).status, 401);
+  });
+  it('mã mời sai thì 401', async () => {
+    const r = await new Client(base).post('/api/auth/social', { idToken: tok('google.com', 'g1'), code: 'sai' });
+    assert.equal(r.status, 401); assert.equal(r.json().code, 'invalid_invite');
+  });
+  it('token không xác minh được hoặc không phải Google/Facebook thì 401', async () => {
+    for (const t of [tok('password', 'p1'), tok('anonymous', 'a1'), 'rac-roi'.padEnd(30, 'x')])
+      assert.equal((await new Client(base).post('/api/auth/social', { idToken: t, code: 'c' })).status, 401);
+  });
+  it('lần đầu kèm mã: vào được; lần sau không cần mã', async () => {
+    const c = new Client(base);
+    const r = await c.post('/api/auth/social', { idToken: tok('google.com', 'g2'), code: 'c' });
+    assert.equal(r.status, 200); assert.equal(r.json().id, 'u_c');
+    assert.equal((await c.get('/api/me')).json().id, 'u_c');
+    const again = new Client(base);
+    assert.equal((await again.post('/api/auth/social', { idToken: tok('google.com', 'g2') })).json().id, 'u_c');
+  });
+  it('mã đã gắn với danh tính này thì dùng lại vẫn được; danh tính khác dùng mã đó thì 409', async () => {
+    assert.equal((await new Client(base).post('/api/auth/social', { idToken: tok('google.com', 'g2'), code: 'c' })).status, 200);
+    const r = await new Client(base).post('/api/auth/social', { idToken: tok('facebook.com', 'f9'), code: 'c' });
+    assert.equal(r.status, 409); assert.equal(r.json().code, 'invite_taken');
+  });
+  it('Facebook cũng được', async () => {
+    const r = await new Client(base).post('/api/auth/social', { idToken: tok('facebook.com', 'f1'), code: 'd' });
+    assert.equal(r.status, 200); assert.equal(r.json().id, 'u_d');
+  });
+  it('đăng nhập xã hội cũng chịu CSRF', async () => {
+    const r = await fetch(`${base}/api/auth/social`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: tok('google.com', 'g2') }) });
+    assert.equal(r.status, 403);
+  });
+  it('CODE_LOGIN=0 thì /login bằng mã bị khoá, social vẫn chạy', async () => {
+    const s2 = createApp(loadConfig({ ...env, CODE_LOGIN: '0' }), new MemoryStore(), fakeVerifier).listen(0);
+    const b2 = `http://127.0.0.1:${(s2.address() as any).port}`;
+    try {
+      const c = new Client(b2);
+      const r = await c.post('/api/login', { code: 'a' });
+      assert.equal(r.status, 403); assert.equal(r.json().code, 'code_login_disabled');
+      assert.equal((await c.post('/api/auth/social', { idToken: tok('google.com', 'z'), code: 'a' })).status, 200);
+    } finally { s2.close(); }
+  });
+  it('không có verifier thì social trả 404', async () => {
+    const s3 = createApp(loadConfig(env), new MemoryStore()).listen(0);
+    try {
+      const r = await new Client(`http://127.0.0.1:${(s3.address() as any).port}`).post('/api/auth/social', { idToken: tok('google.com', 'q'), code: 'a' });
+      assert.equal(r.status, 404);
+    } finally { s3.close(); }
+  });
+});
+
+describe('trang chủ (/api/home)', () => {
+  before(() => { store.d.rate = {}; });  // bài trước đã làm đầy hạn mức đăng nhập của IP này
+  it('cần đăng nhập', async () => assert.equal((await new Client(base).get('/api/home')).status, 401));
+  it('học viên mới: chưa giải gì, gợi ý bài đầu tiên, không thấy số hàng chờ', async () => {
+    const c = await login('d');
+    const h = (await c.get('/api/home')).json();
+    assert.equal(h.stats.solved, 0); assert.ok(h.stats.total >= 1);
+    assert.equal(h.next.id, LAB); assert.equal(h.next.inProgress, false);
+    assert.equal(h.pendingReviews, null); assert.equal(h.user.id, 'u_d');
+    assert.ok(h.chapters.length >= 1);
+  });
+  it('mở bài thì thành "đang làm"; giải xong thì allSolved', async () => {
+    const c = await login('c');
+    await c.post(`/api/labs/${LAB}/launch`, {});
+    assert.equal((await c.get('/api/home')).json().next.inProgress, true);
+    await c.post(`/api/labs/${LAB}/submit`, { flag: flagFor(labSecret(MASTER, LAB), 'u_c') });
+    const h = (await c.get('/api/home')).json();
+    assert.equal(h.next, null); assert.equal(h.allSolved, true); assert.equal(h.stats.solved, 1);
+  });
+  it('staff thấy số mục chờ xem xét', async () => {
+    const t = await login('t');
+    assert.equal(typeof (await t.get('/api/home')).json().pendingReviews, 'number');
+  });
+});
+
+describe('log và nhật ký cho staff', () => {
+  before(() => { store.d.rate = {}; });
+  it('chỉ staff xem được log nộp flag và nhật ký', async () => {
+    const a = await login('a');
+    for (const p of ['/api/staff/submissions', '/api/staff/events']) assert.equal((await a.get(p)).status, 403);
+  });
+  it('đăng nhập, mở lab, giải xong đều vào nhật ký; lastLoginAt được ghi', async () => {
+    const d = await login('d');
+    await d.post(`/api/labs/${LAB}/launch`, {});
+    await d.post(`/api/labs/${LAB}/submit`, { flag: flagFor(labSecret(MASTER, LAB), 'u_d') });
+    const t = await login('t');
+    const ev = (await t.get('/api/staff/events')).json();
+    const mine = ev.filter((e: any) => e.uid === 'u_d').map((e: any) => e.type);
+    for (const k of ['login', 'launch', 'solve']) assert.ok(mine.includes(k), `thiếu sự kiện ${k}`);
+    assert.equal(ev.find((e: any) => e.uid === 'u_d').user, 'Dũng');
+    assert.ok((await store.getUser('u_d'))!.lastLoginAt! > 0);
+    assert.ok((await store.getUser('u_d'))!.createdAt! > 0);
+  });
+  it('log nộp lọc theo người, có tên và giá trị', async () => {
+    const t = await login('t');
+    const rows = (await t.get('/api/staff/submissions?uid=u_d')).json();
+    assert.ok(rows.length >= 1); assert.ok(rows.every((r: any) => r.uid === 'u_d')); assert.equal(rows[0].user, 'Dũng');
+    assert.ok(rows[0].value.startsWith('FLAG{'));
+  });
+  it('giải lại lần nữa không tạo thêm sự kiện solve', async () => {
+    const d = await login('d');
+    await d.post(`/api/labs/${LAB}/submit`, { flag: flagFor(labSecret(MASTER, LAB), 'u_d') });
+    const t = await login('t');
+    const solves = (await t.get('/api/staff/events')).json().filter((e: any) => e.uid === 'u_d' && e.type === 'solve');
+    assert.equal(solves.length, 1);
   });
 });

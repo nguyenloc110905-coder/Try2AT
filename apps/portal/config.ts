@@ -3,7 +3,7 @@ export interface Invite { code: string; id: string; name: string; role: 'student
 export interface Config {
   master: string; port: number; labUrlTemplate: string; webOrigin: string;
   allowUnverified: boolean; secureCookies: boolean; trustProxy: boolean;
-  healthFile: string; invites: Map<string, Invite>;
+  healthFile: string; codeLogin: boolean; socialLogin: boolean; invites: Map<string, Invite>;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -25,5 +25,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secureCookies: env.NODE_ENV === 'production',
     trustProxy: env.TRUST_PROXY === '1',
     healthFile: env.HEALTH_FILE ?? 'data/health.json',
+    // Production nên đặt CODE_LOGIN=0 để chỉ cho vào bằng Google/Facebook (mã mời chỉ dùng để gắn danh tính lần đầu).
+    codeLogin: env.CODE_LOGIN !== '0',
+    socialLogin: env.SOCIAL_LOGIN !== '0' && !!(env.FIREBASE_PROJECT_ID || env.FIREBASE_AUTH_EMULATOR_HOST),
   };
 }
