@@ -1,0 +1,9 @@
+# Mỗi lab một origin: <lab>.lab.example.com. Cần wildcard DNS + DNS challenge cho wildcard TLS.
+portal.example.com {
+	reverse_proxy portal:3000
+}
+*.lab.example.com {
+	tls { dns <provider> {env.DNS_API_TOKEN} }
+	@shop host ch01-orders-idor.lab.example.com
+	reverse_proxy @shop lab-ch01-orders-idor:4100
+}

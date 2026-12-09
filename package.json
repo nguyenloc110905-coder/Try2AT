@@ -1,0 +1,41 @@
+{
+  "name": "websec-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx cli/dev.ts",
+    "portal": "tsx apps/portal/server.ts",
+    "lab": "tsx cli/lab.ts",
+    "verify": "tsx cli/lab.ts verify --all",
+    "e2e": "tsx cli/e2e-portal.ts",
+    "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
+    "web": "next dev apps/web -p 3001",
+    "web:build": "next build apps/web",
+    "setup": "tsx cli/setup.ts",
+    "emulator": "firebase emulators:start --only firestore --project demo-try2at",
+    "test:firestore": "firebase emulators:exec --only firestore --project demo-try2at \"tsx --test core/store.test.ts apps/portal/portal.test.ts\"",
+    "e2e:firestore": "firebase emulators:exec --only firestore --project demo-try2at \"STORE=firestore npm run -s e2e\""
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.5.0",
+    "express": "^4.21.0",
+    "next": "^15.5.29",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yaml": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "firebase-admin": "^13.0.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.14.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
