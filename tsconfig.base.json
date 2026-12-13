@@ -12,6 +12,9 @@
     "paths": {
       "@core/*": [
         "core/*"
+      ],
+      "@try2at/lab-contract": [
+        "packages/lab-contract/src/index.ts"
       ]
     },
     "types": [

@@ -5,6 +5,7 @@
     "apps/portal",
     "apps/lab-shop",
     "cli",
-    "labs"
+    "labs",
+    "packages"
   ]
 }

@@ -1,16 +1,11 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
+import type { LabSpec } from '@try2at/lab-contract';
 
-export interface LabSpec {
-  id: string; chapter: number; class: 'A' | 'B'; template: string; theme: string;
-  mode: 'guided' | 'capstone'; title: string; tags: string[];
-  seed: string; flag: 'hmac' | 'container-env'; hints: string;
-  verify: { intended: string; negative: string };
-  modules: string[];
-  brief?: string;
-  dir: string;
-}
+// Hợp đồng kiểu `lab.yaml` nằm ở @try2at/lab-contract; re-export để các nơi
+// đang import LabSpec từ core/spec vẫn chạy.
+export type { LabSpec } from '@try2at/lab-contract';
 
 export const LABS_DIR = resolve(process.env.LABS_DIR ?? join(import.meta.dirname, '..', 'labs'));
 
