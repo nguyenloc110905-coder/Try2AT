@@ -1,6 +1,7 @@
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseCookies } from '@try2at/shared';
 import { flagFor, sign, verify } from '../../core/crypto.ts';
 import { loadLab } from '../../core/spec.ts';
 import { Tenants, type SeedFn } from './tenant.ts';
@@ -20,7 +21,6 @@ app.disable('x-powered-by');
 app.use(express.json());
 
 type Sess = { tenant: string; actor?: number };
-const parseCookies = (h = '') => Object.fromEntries(h.split(';').map((c) => c.trim().split('=')).filter((p) => p[0]));
 const getSess = (req: express.Request) => verify<Sess>(SECRET, parseCookies(req.headers.cookie).sess);
 const setSess = (res: express.Response, s: Sess) =>
   res.setHeader('Set-Cookie', `sess=${sign(SECRET, s, 3600)}; HttpOnly; Path=/; SameSite=Lax`);
