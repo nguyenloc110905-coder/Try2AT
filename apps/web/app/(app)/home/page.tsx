@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
-import type { Home } from '../../../lib/types';
-import { useApi } from '../../../lib/use-api';
+import type { Home } from '@/lib/types';
+import { useApi } from '@/lib/use-api';
 
 function greeting() {
   const h = new Date().getHours();

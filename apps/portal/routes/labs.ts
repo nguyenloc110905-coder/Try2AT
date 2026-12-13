@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { type Authed, parse, wrap } from '../http.ts';
-import type { PortalStore } from '../../../core/store.ts';
+import type { PortalStore } from '@core/store.ts';
 import type { LabsService } from '../labs-service.ts';
 
 const Submit = z.object({ flag: z.string().min(1).max(200) });

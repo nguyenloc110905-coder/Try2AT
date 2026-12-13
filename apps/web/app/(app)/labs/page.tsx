@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
-import type { LabSummary } from '../../../lib/types';
-import { useApi } from '../../../lib/use-api';
+import type { LabSummary } from '@/lib/types';
+import { useApi } from '@/lib/use-api';
 
 export default function LabsPage() {
   const { data, error, loading, reload } = useApi<LabSummary[]>('/labs');
