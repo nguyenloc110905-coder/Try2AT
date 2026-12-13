@@ -1,6 +1,11 @@
 {
   "name": "websec-lab",
   "private": true,
+  "packageManager": "npm@10.9.3",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "type": "module",
   "scripts": {
     "dev": "tsx cli/dev.ts",
