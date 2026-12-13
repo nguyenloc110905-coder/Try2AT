@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "prepare": "git config core.hooksPath .githooks",
     "web": "next dev apps/web -p 3001",
     "web:build": "next build apps/web",
     "setup": "tsx cli/setup.ts",
