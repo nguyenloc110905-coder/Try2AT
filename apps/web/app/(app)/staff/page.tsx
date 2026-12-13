@@ -1,6 +1,6 @@
 'use client';
-import type { EventRow, Review, SubmissionRow } from '../../../lib/types';
-import { useApi } from '../../../lib/use-api';
+import type { EventRow, Review, SubmissionRow } from '@/lib/types';
+import { useApi } from '@/lib/use-api';
 
 const when = (ts: number) => new Date(ts).toLocaleString('vi-VN');
 const EVT: Record<EventRow['type'], string> = { login: 'Đăng nhập', launch: 'Mở lab', solve: 'Giải xong' };

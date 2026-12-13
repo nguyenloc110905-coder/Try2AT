@@ -2,10 +2,10 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import Markdown from '../../../../components/Markdown';
-import { ApiError, api } from '../../../../lib/api';
-import type { Hints, LabDetail } from '../../../../lib/types';
-import { useApi } from '../../../../lib/use-api';
+import Markdown from '@/components/Markdown';
+import { ApiError, api } from '@/lib/api';
+import type { Hints, LabDetail } from '@/lib/types';
+import { useApi } from '@/lib/use-api';
 
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
 

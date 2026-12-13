@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { PortalStore } from '../../../core/store.ts';
+import type { PortalStore } from '@core/store.ts';
 import { wrap } from '../http.ts';
 
 /** Hàng chờ xem xét: flag của người khác bị nộp lên. Chỉ để người đứng lớp đọc, không tự phạt ai. */

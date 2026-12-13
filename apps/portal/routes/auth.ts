@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { sign } from '../../../core/crypto.ts';
-import type { IdentityVerifier } from '../../../core/identity.ts';
-import type { PortalStore } from '../../../core/store.ts';
+import { sign } from '@core/crypto.ts';
+import type { IdentityVerifier } from '@core/identity.ts';
+import type { PortalStore } from '@core/store.ts';
 import type { Config } from '../config.ts';
 import { HttpError, SESSION_COOKIE, type Authed, parse, wrap } from '../http.ts';
 

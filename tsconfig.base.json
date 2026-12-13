@@ -8,6 +8,12 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "esModuleInterop": true,
+    "baseUrl": ".",
+    "paths": {
+      "@core/*": [
+        "core/*"
+      ]
+    },
     "types": [
       "node"
     ]
