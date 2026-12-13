@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError, type ZodTypeAny, type z } from 'zod';
+import { parseCookies } from '@try2at/shared';
 import { verify } from '../../core/crypto.ts';
 import type { User } from '../../core/store.ts';
 import type { Config } from './config.ts';
@@ -43,14 +44,11 @@ export function csrf(cfg: Config): RequestHandler {
   };
 }
 
-export const cookies = (h = ''): Record<string, string> =>
-  Object.fromEntries(h.split(';').map((c) => c.trim().split('=')).filter((p) => p[0]));
-
 export const SESSION_COOKIE = 'psess';
 
 export function requireAuth(cfg: Config, getUser: (id: string) => Promise<User | null>): RequestHandler {
   return wrap(async (req, _res, next) => {
-    const s = verify<{ uid: string }>(cfg.master, cookies(req.headers.cookie)[SESSION_COOKIE]);
+    const s = verify<{ uid: string }>(cfg.master, parseCookies(req.headers.cookie)[SESSION_COOKIE]);
     const u = s && (await getUser(s.uid));
     if (!u) throw new HttpError(401, 'chưa đăng nhập', 'unauthenticated');
     (req as Authed).user = u;
