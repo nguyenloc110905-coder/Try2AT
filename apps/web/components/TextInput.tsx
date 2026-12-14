@@ -1,4 +1,5 @@
 import type { InputHTMLAttributes } from 'react';
+import FieldBadge from './FieldBadge';
 
 export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
   id: string;
@@ -16,7 +17,7 @@ export default function TextInput({ id, label, hint, error, disabled, className 
   return (
     <div className={`field ${disabled ? 'is-disabled' : ''} ${className}`.trim()}>
       <label htmlFor={id} className="field-label">
-        {label}
+        {label} <FieldBadge required={rest.required} />
       </label>
       <input
         id={id}
