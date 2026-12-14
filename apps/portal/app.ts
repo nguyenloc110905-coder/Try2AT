@@ -2,7 +2,7 @@ import express from 'express';
 import type { IdentityVerifier } from '../../core/identity.ts';
 import type { PortalStore } from '../../core/store.ts';
 import type { Config } from './config.ts';
-import { csrf, errorHandler, notFound, requireAuth, requireStaff, securityHeaders } from './http.ts';
+import { type Authed, csrf, errorHandler, notFound, requireAuth, requireStaff, securityHeaders, wrap } from './http.ts';
 import { LabsService } from './labs-service.ts';
 import { authRoutes } from './routes/auth.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
@@ -20,6 +20,7 @@ export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVe
   const labs = new LabsService(store, cfg);
   app.get('/healthz', (_q, r) => void r.send('ok'));
   app.use('/api', authRoutes(cfg, store, auth, verifier));
+  app.get('/api/me/progress', auth, wrap(async (req, res) => res.json(await labs.myProgress((req as Authed).user.id))));
   app.use('/api/home', homeRoute(labs, store, auth));
   app.use('/api/labs', labRoutes(labs, auth));
   app.use('/api/staff', staffRoutes(store, auth, requireStaff));
