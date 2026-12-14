@@ -1,6 +1,9 @@
 import js from '@eslint/js';
-import tseslint from 'typescript-eslint';
+import nextPlugin from '@next/eslint-plugin-next';
 import eslintConfigPrettier from 'eslint-config-prettier';
+import reactPlugin from 'eslint-plugin-react';
+import reactHooksPlugin from 'eslint-plugin-react-hooks';
+import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
@@ -15,6 +18,26 @@ export default tseslint.config(
         process: 'readonly',
         console: 'readonly',
       },
+    },
+  },
+  {
+    files: ['apps/web/**/*.{ts,tsx,js,jsx,mjs}'],
+    plugins: {
+      react: reactPlugin,
+      'react-hooks': reactHooksPlugin,
+      '@next/next': nextPlugin,
+    },
+    settings: {
+      react: {
+        version: 'detect',
+      },
+    },
+    rules: {
+      ...nextPlugin.configs.recommended.rules,
+      'react/jsx-key': 'error',
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+      '@next/next/no-html-link-for-pages': 'off',
     },
   },
   {
