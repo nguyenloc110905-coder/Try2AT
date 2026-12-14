@@ -20,6 +20,9 @@ export interface LabVerify {
   negative: string;
 }
 
+/** Phiên bản định dạng `lab.yaml` hiện hành. */
+export const LAB_SPEC_VERSION = 1;
+
 /**
  * Hình dạng một lab sau khi nạp từ `lab.yaml`.
  *
@@ -27,6 +30,7 @@ export interface LabVerify {
  * (đường dẫn thư mục lab), không có trong file nguồn.
  */
 export interface LabSpec {
+  version: number;
   id: string;
   chapter: number;
   class: LabClass;

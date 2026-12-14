@@ -1,3 +1,4 @@
+version: 1
 id: ch01-orders-idor
 chapter: 1
 class: A                      # A = multi-tenant; B = container riêng
