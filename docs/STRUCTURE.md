@@ -104,6 +104,21 @@ Hạ tầng triển khai: `Caddyfile`, `Dockerfile`, `docker-compose.yml`.
 - `STRUCTURE.md` — tài liệu này
 - (các ADR/quyết định: `04-DECISIONS.md` khi REP-001 merge)
 
+## Cái gì KHÔNG để vào đâu
+
+- `core/`, `packages/` — **không** import `express`, `next`, `node:http` hay DOM;
+  không gắn với một app cụ thể. Logic web thuộc về `apps/`.
+- `packages/shared/` — **không** chứa thứ phụ thuộc runtime (fs, http, biến môi
+  trường của một app). Chỉ hàm/kiểu/hằng thuần.
+- `apps/web/` — **không** đặt logic nghiệp vụ hay secret ở client; gọi qua API
+  portal. Secret và truy cập dữ liệu nằm ở `apps/portal/` / `core/`.
+- `apps/portal/`, `apps/lab-shop/` — **không** nhúng dữ liệu/đáp án của lab;
+  nội dung lab thuộc `labs/`. lab-shop chỉ giữ `LAB_SECRET` của chính nó, không
+  giữ `MASTER_SECRET`.
+- `labs/` — **không** để code hạ tầng/chung; mỗi thư mục chỉ là một lab.
+- `cli/` — **không** để nghiệp vụ dùng lại (đưa vào `core/`); chỉ là lớp vỏ dòng lệnh.
+- Mọi nơi — **không** commit secret hay dữ liệu thật (dùng `.env`, xem `.env.example`).
+
 ## Nơi đặt code mới
 
 - **Logic nghiệp vụ không gắn web** → `core/` (hoặc `packages/` nếu nhiều app dùng chung).
