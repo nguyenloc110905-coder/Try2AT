@@ -1,4 +1,4 @@
-// npm run dev: chạy portal + web + lab cùng lúc, nạp .env. Ctrl-C tắt hết.
+// npm run dev: chạy portal + web + orchestrator + lab (+ emulator nếu bật) cùng lúc. Ctrl-C tắt hết.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { labSecret } from '../core/crypto.ts';
@@ -10,18 +10,26 @@ const env = { ...process.env, ALLOW_UNVERIFIED: process.env.ALLOW_UNVERIFIED ?? 
 const master = env.MASTER_SECRET;
 if (!master || master.length < 32) { console.error('MASTER_SECRET thiếu hoặc quá ngắn'); process.exit(1); }
 
+const binExt = process.platform === 'win32' ? '.cmd' : '';
+const orchPort = env.ORCHESTRATOR_PORT ?? '4010';
+const withEmulator = process.argv.includes('--emulator') || env.WITH_EMULATOR === '1' || env.STORE === 'firestore';
+
 const labs = listLabIds().map(loadLab).filter((l) => l.class === 'A');
-const kids = [
-  ['portal', 'tsx', ['apps/portal/server.ts'], env],
-  ['web   ', 'next', ['dev', 'apps/web', '-p', '3001'], env],
+const kids: Array<readonly [string, string, readonly string[], Record<string, string | undefined>]> = [
+  ['portal', `node_modules/.bin/tsx${binExt}`, ['apps/portal/server.ts'], env],
+  ['web   ', `node_modules/.bin/next${binExt}`, ['dev', 'apps/web', '-p', '3001'], env],
+  ['orch  ', `node_modules/.bin/tsx${binExt}`, ['apps/orchestrator/server.ts'], { ...env, ORCHESTRATOR_PORT: orchPort }],
   // Lab chỉ nhận labSecret của chính nó, không có MASTER_SECRET.
-  ...labs.slice(0, 1).map((l) => [`lab   `, 'tsx', ['apps/lab-shop/server.ts'], {
+  ...labs.slice(0, 1).map((l) => ['lab   ', `node_modules/.bin/tsx${binExt}`, ['apps/lab-shop/server.ts'], {
     PATH: env.PATH, LAB_ID: l.id, LAB_SECRET: labSecret(master, l.id), PORT: '4100', DATA_DIR: `data/lab-${l.id}`,
   }] as const),
-] as const;
+  ...(withEmulator
+    ? [['emul  ', `firebase${binExt}`, ['emulators:start', '--only', 'firestore,auth', '--project', env.FIREBASE_PROJECT_ID || 'demo-try2at'], env] as const]
+    : []),
+];
 
 const procs = kids.map(([name, bin, args, e]) => {
-  const c = spawn(`node_modules/.bin/${bin}`, [...args], { env: e as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+  const c = spawn(bin, args, { env: e as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'], shell: process.platform === 'win32' });
   const pipe = (s: NodeJS.ReadableStream) => s.on('data', (d) => String(d).split('\n').filter(Boolean).forEach((l) => console.log(`[${name}] ${l}`)));
   pipe(c.stdout!); pipe(c.stderr!);
   c.on('exit', (code) => { console.log(`[${name}] thoát (${code}), tắt tất cả`); stop(); });
@@ -32,7 +40,8 @@ process.on('SIGINT', stop); process.on('SIGTERM', stop);
 
 const codes = (env.INVITES ?? '').split(',').map((x) => x.trim().split(':')).filter((p) => p[0]);
 setTimeout(() => {
-  console.log('\n  Web:    http://localhost:3001');
-  console.log('  Store:  ' + (env.STORE ?? 'memory'));
-  console.log('  Mã mời: ' + codes.map(([c, , n, r]) => `${c} (${n ?? ''}${r === 'staff' ? ', staff' : ''})`).join(' | ') + '\n');
+  console.log('\n  Web:          http://localhost:3001');
+  console.log(`  Orchestrator: http://127.0.0.1:${orchPort}/healthz`);
+  console.log('  Store:        ' + (env.STORE ?? 'memory') + (withEmulator ? ' (emulator)' : ''));
+  console.log('  Mã mời:       ' + codes.map(([c, , n, r]) => `${c} (${n ?? ''}${r === 'staff' ? ', staff' : ''})`).join(' | ') + '\n');
 }, 6000);
