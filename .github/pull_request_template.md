@@ -4,6 +4,7 @@
 
 ## Tiêu chí nghiệm thu ("Xong khi")
 - [ ] Đạt đủ tiêu chí "Xong khi" trên card Jira
+- [ ] Tuân thủ [12 nguyên tắc bất biến](docs/INVARIANTS.md)
 - [ ] Không chứa secret, key hoặc dữ liệu thật
 
 ## Thay đổi chính
