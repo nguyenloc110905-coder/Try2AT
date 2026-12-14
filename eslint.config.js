@@ -38,6 +38,51 @@ export default tseslint.config(
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       '@next/next/no-html-link-for-pages': 'off',
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/core/**',
+                '**/apps/portal/**',
+                '**/apps/lab-shop/**',
+                '**/apps/orchestrator/**',
+                '**/cli/**',
+                '@core/*',
+              ],
+              message:
+                'Cấm import module chỉ-server (core/portal/lab-shop/orchestrator/cli) vào client apps/web (bảo vệ MASTER_SECRET và Admin SDK).',
+            },
+          ],
+          paths: [
+            {
+              name: 'firebase-admin',
+              message: 'Cấm import firebase-admin vào client apps/web.',
+            },
+            {
+              name: 'better-sqlite3',
+              message: 'Cấm import better-sqlite3 vào client apps/web.',
+            },
+            {
+              name: 'express',
+              message: 'Cấm import express vào client apps/web.',
+            },
+            {
+              name: 'node:crypto',
+              message: 'Cấm import module Node server-only vào client apps/web.',
+            },
+            {
+              name: 'node:fs',
+              message: 'Cấm import module Node server-only vào client apps/web.',
+            },
+            {
+              name: 'node:child_process',
+              message: 'Cấm import module Node server-only vào client apps/web.',
+            },
+          ],
+        },
+      ],
     },
   },
   {
