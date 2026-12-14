@@ -40,6 +40,18 @@ export class LabsService {
     return Promise.all(this.visible().map(async (l) => this.summary(l, await this.store.getProgress(uid, l.id))));
   }
 
+  /** Tiến độ chi tiết của chính người gọi cho mọi lab hiển thị. */
+  async myProgress(uid: string) {
+    const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
+    const items = await Promise.all(
+      labs.map(async (l) => {
+        const p = await this.store.getProgress(uid, l.id);
+        return { ...this.summary(l, p), activeMinutes: p.activeMinutes, wrongSubmits: p.wrongSubmits, solvedAt: p.solvedAt ?? null };
+      }),
+    );
+    return { uid, labs: items };
+  }
+
   /** Dữ liệu cho trang chủ sau đăng nhập: tiến độ tổng, tiến độ từng chương, bài nên làm tiếp. */
   async home(uid: string) {
     const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
