@@ -10,6 +10,28 @@ import { HttpError } from './http.ts';
 
 const LEVEL_TITLES = ['Nguyên lý', 'Vùng cần nhìn', 'Câu hỏi dẫn', 'Kỹ thuật và tài liệu', 'Lời giải'];
 
+/**
+ * Tính trạng thái khoá cho từng lab: lab ở chương sau bị khoá tới khi qua hết
+ * các capstone của chương trước. Chương không có capstone không chặn chương sau.
+ */
+export function computeLabLocks(
+  labs: ReadonlyArray<Pick<LabSpec, 'id' | 'chapter' | 'mode'>>,
+  solvedIds: ReadonlySet<string>,
+): Map<string, boolean> {
+  const chapters = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
+  const locks = new Map<string, boolean>();
+  let unlocked = true;
+  for (const ch of chapters) {
+    const inChapter = labs.filter((l) => l.chapter === ch);
+    for (const l of inChapter) locks.set(l.id, !unlocked);
+    const capstones = inChapter.filter((l) => l.mode === 'capstone');
+    if (capstones.length > 0) {
+      unlocked = unlocked && capstones.every((l) => solvedIds.has(l.id));
+    }
+  }
+  return locks;
+}
+
 export class LabsService {
   constructor(private store: PortalStore, private cfg: Config) {}
 
@@ -31,24 +53,31 @@ export class LabsService {
     return l;
   }
 
-  private summary(l: LabSpec, p: Progress) {
+  private summary(l: LabSpec, p: Progress, locked = false) {
     return { id: l.id, chapter: l.chapter, title: l.title, mode: l.mode, class: l.class,
-      tags: l.mode === 'capstone' ? [] : l.tags, solved: !!p.solvedAt, started: !!p.firstOpenAt };
+      tags: l.mode === 'capstone' ? [] : l.tags, solved: !!p.solvedAt, started: !!p.firstOpenAt, locked };
   }
 
   async list(uid: string) {
-    return Promise.all(this.visible().map(async (l) => this.summary(l, await this.store.getProgress(uid, l.id))));
+    const labs = this.visible();
+    const pairs = await Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })));
+    const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
+    const locks = computeLabLocks(labs, solvedIds);
+    return pairs.map(({ l, p }) => this.summary(l, p, locks.get(l.id) ?? false));
   }
 
   /** Tiến độ chi tiết của chính người gọi cho mọi lab hiển thị. */
   async myProgress(uid: string) {
     const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
-    const items = await Promise.all(
-      labs.map(async (l) => {
-        const p = await this.store.getProgress(uid, l.id);
-        return { ...this.summary(l, p), activeMinutes: p.activeMinutes, wrongSubmits: p.wrongSubmits, solvedAt: p.solvedAt ?? null };
-      }),
-    );
+    const pairs = await Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })));
+    const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
+    const locks = computeLabLocks(labs, solvedIds);
+    const items = pairs.map(({ l, p }) => ({
+      ...this.summary(l, p, locks.get(l.id) ?? false),
+      activeMinutes: p.activeMinutes,
+      wrongSubmits: p.wrongSubmits,
+      solvedAt: p.solvedAt ?? null,
+    }));
     return { uid, labs: items };
   }
 
