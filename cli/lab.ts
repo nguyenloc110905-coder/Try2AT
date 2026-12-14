@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listLabIds, loadLab } from '../core/spec.ts';
 import { runCreateCli } from './lab-create.ts';
+import { assertUniqueLabIds } from './lab-unique.ts';
 import { withLab } from './harness.ts';
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -39,6 +40,7 @@ if (cmd === 'verify') {
   console.log(bad ? `\n${bad}/${ids.length} lab fail` : `\n${ids.length}/${ids.length} lab xanh`);
   process.exit(bad ? 1 : 0);
 } else if (cmd === 'lint') {
+  assertUniqueLabIds();
   for (const id of listLabIds()) { loadLab(id); console.log(`ok ${id}`); }
 } else if (cmd === 'create') {
   await runCreateCli(args);
