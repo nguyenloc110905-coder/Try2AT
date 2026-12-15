@@ -9,6 +9,7 @@ export const UserSchema: z.ZodType<User> = z.object({
   role: z.enum(['student', 'staff']),
   createdAt: z.number().optional(),
   lastLoginAt: z.number().optional(),
+  disabled: z.boolean().optional(),
 });
 
 export const ProgressSchema: z.ZodType<Progress> = z.object({

@@ -61,9 +61,20 @@ export function authRoutes(
       if (!(await store.rateHit(`login_${req.ip}`, 10, 5 * 60_000)))
         throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
       const { code } = parse(Login, req.body);
-      const inv = cfg.invites.get(code.trim());
+      const rawCode = code.trim();
+      let inv: { id: string; name: string; role: 'student' | 'staff' } | undefined =
+        cfg.invites.get(rawCode);
+      if (!inv) {
+        const dyn = await store.getInvite(rawCode);
+        if (dyn && !dyn.revoked && (!dyn.expiresAt || dyn.expiresAt > Date.now())) {
+          inv = { id: dyn.uid, name: dyn.name, role: dyn.role };
+        }
+      }
       if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
       const user = { id: inv.id, name: inv.name, role: inv.role };
+      const existing = await store.getUser(user.id);
+      if (existing?.disabled)
+        throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
       await store.putUser(user);
       await startSession(res, user);
     }),
@@ -105,6 +116,9 @@ export function authRoutes(
       if (!(await store.claimInvite(hash(inv.code), ident.key)))
         throw new HttpError(409, 'Mã mời này đã được dùng bởi một tài khoản khác.', 'invite_taken');
       const user = { id: inv.id, name: inv.name, role: inv.role };
+      const existing = await store.getUser(user.id);
+      if (existing?.disabled)
+        throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
       await store.putUser(user);
       await store.linkIdentity(ident.key, user.id);
       await startSession(res, user, ident.provider);

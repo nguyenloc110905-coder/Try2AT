@@ -20,6 +20,17 @@ export interface User {
   role: 'student' | 'staff';
   createdAt?: number;
   lastLoginAt?: number;
+  disabled?: boolean;
+}
+export interface InviteRecord {
+  code: string;
+  uid: string;
+  name: string;
+  role: 'student' | 'staff';
+  expiresAt?: number;
+  revoked?: boolean;
+  createdAt: number;
+  createdBy: string;
 }
 export interface Submission {
   uid: string;
@@ -73,6 +84,11 @@ export interface PortalStore {
   exportUserData(uid: string): Promise<UserExport>;
   /** Xoá sạch mọi bản ghi liên quan đến một người dùng (LEG-007). */
   deleteUserData(uid: string): Promise<void>;
+  /** Quản lý mã mời có thời hạn và thu hồi (AUT-041 / AUT-046 / ADM-019..023). */
+  createInvite(inv: InviteRecord): Promise<void>;
+  getInvite(code: string): Promise<InviteRecord | null>;
+  listInvites(): Promise<InviteRecord[]>;
+  revokeInvite(code: string): Promise<boolean>;
 }
 
 interface Data {
@@ -85,6 +101,7 @@ interface Data {
   identities: Record<string, string>;
   claims: Record<string, string>;
   events: ActivityEvent[];
+  invites?: Record<string, InviteRecord>;
 }
 
 /** Dev/test: bộ nhớ, tuỳ chọn lưu JSON. Một process duy nhất nên không cần khoá. */
@@ -223,6 +240,23 @@ export class MemoryStore implements PortalStore {
     for (const [k, u] of Object.entries(this.d.identities))
       if (u === uid) delete this.d.identities[k];
     this.save();
+  }
+  async createInvite(inv: InviteRecord): Promise<void> {
+    (this.d.invites ??= {})[inv.code] = inv;
+    this.save();
+  }
+  async getInvite(code: string): Promise<InviteRecord | null> {
+    return this.d.invites?.[code] ?? null;
+  }
+  async listInvites(): Promise<InviteRecord[]> {
+    return Object.values(this.d.invites ?? {}).sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async revokeInvite(code: string): Promise<boolean> {
+    const inv = this.d.invites?.[code];
+    if (!inv) return false;
+    inv.revoked = true;
+    this.save();
+    return true;
   }
 }
 
@@ -431,6 +465,24 @@ export async function firestoreStore(): Promise<PortalStore> {
           refs.push(doc.ref);
       }
       await Promise.all(refs.map((ref) => ref.delete()));
+    },
+    async createInvite(inv) {
+      await db.doc(`${C.invites}/${inv.code}`).set(inv);
+    },
+    async getInvite(code) {
+      const s = await db.doc(`${C.invites}/${code}`).get();
+      return s.exists ? (s.data() as InviteRecord) : null;
+    },
+    async listInvites() {
+      const snap = await db.collection(C.invites).orderBy('createdAt', 'desc').get();
+      return snap.docs.map((d: any) => d.data() as InviteRecord);
+    },
+    async revokeInvite(code) {
+      const ref = db.doc(`${C.invites}/${code}`);
+      const s = await ref.get();
+      if (!s.exists) return false;
+      await ref.update({ revoked: true });
+      return true;
     },
   };
 }
