@@ -3,6 +3,16 @@ import { dirname } from 'node:path';
 import { adminApp } from './firebase.ts';
 import { C, type ActivityEvent } from './schema.ts';
 import { type Progress, emptyProgress } from './hints.ts';
+import {
+  ActivityEventSchema,
+  ProgressSchema,
+  ReviewSchema,
+  SubmissionSchema,
+  UserSchema,
+  parseDoc,
+  parseDocList,
+  serializeDoc,
+} from './store-codec.ts';
 
 export interface User { id: string; name: string; role: 'student' | 'staff'; createdAt?: number; lastLoginAt?: number }
 export interface Submission { uid: string; labId: string; value: string; correct: boolean; ts: number }
@@ -94,22 +104,35 @@ export async function firestoreStore(): Promise<PortalStore> {
   const db = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore();
   const pid = (u: string, l: string) => `${u}_${l}`;
   return {
-    async getUser(id) { const s = await db.doc(`${C.users}/${id}`).get(); return s.exists ? (s.data() as User) : null; },
+    async getUser(id) {
+      const s = await db.doc(`${C.users}/${id}`).get();
+      return s.exists ? parseDoc(UserSchema, s.data(), `users/${id}`) : null;
+    },
     async putUser(u) {
       const ref = db.doc(`${C.users}/${u.id}`);
       await db.runTransaction(async (tx: any) => {
         const x = await tx.get(ref);
         // createdAt chỉ đặt lần đầu; các lần sau giữ nguyên, merge để không mất trường khác.
-        tx.set(ref, JSON.parse(JSON.stringify({ ...u, createdAt: x.exists ? x.data().createdAt ?? u.createdAt : (u.createdAt ?? Date.now()) })), { merge: true });
+        const existingCreatedAt = x.exists && typeof x.data()?.createdAt === 'number' ? x.data().createdAt : undefined;
+        tx.set(ref, serializeDoc(UserSchema, { ...u, createdAt: existingCreatedAt ?? u.createdAt ?? Date.now() }), { merge: true });
       });
     },
-    async listUsers() { return (await db.collection(C.users).get()).docs.map((d: any) => d.data() as User); },
-    async getProgress(u, l) { const s = await db.doc(`${C.progress}/${pid(u, l)}`).get(); return s.exists ? (s.data() as Progress) : emptyProgress(); },
-    async putProgress(u, l, p) { await db.doc(`${C.progress}/${pid(u, l)}`).set(JSON.parse(JSON.stringify(p))); },
-    async addSubmission(s) { await db.collection(C.submissions).add(s); },
+    async listUsers() {
+      return parseDocList(UserSchema, (await db.collection(C.users).get()).docs.map((d: any) => d.data()), C.users);
+    },
+    async getProgress(u, l) {
+      const s = await db.doc(`${C.progress}/${pid(u, l)}`).get();
+      return s.exists ? (parseDoc(ProgressSchema, s.data(), `progress/${pid(u, l)}`) ?? emptyProgress()) : emptyProgress();
+    },
+    async putProgress(u, l, p) { await db.doc(`${C.progress}/${pid(u, l)}`).set(serializeDoc(ProgressSchema, p)); },
+    async addSubmission(s) { await db.collection(C.submissions).add(serializeDoc(SubmissionSchema, s)); },
     async addNote(u, l, t) { await db.collection(C.notes(pid(u, l))).add({ text: t, ts: Date.now() }); },
-    async listNotes(u, l) { return (await db.collection(C.notes(pid(u, l))).get()).docs.map((d: any) => d.data().text as string); },
-    async addReview(r) { await db.collection(C.reviewQueue).add(r); },
+    async listNotes(u, l) {
+      return (await db.collection(C.notes(pid(u, l))).get()).docs
+        .map((d: any) => d.data()?.text)
+        .filter((t: unknown): t is string => typeof t === 'string');
+    },
+    async addReview(r) { await db.collection(C.reviewQueue).add(serializeDoc(ReviewSchema, r)); },
     async getIdentity(k) { const x = await db.doc(`${C.identities}/${k}`).get(); return x.exists ? (x.data()!.userId as string) : null; },
     async linkIdentity(k, u) { await db.doc(`${C.identities}/${k}`).set({ userId: u, ts: Date.now() }); },
     async claimInvite(h, k) {
@@ -126,12 +149,16 @@ export async function firestoreStore(): Promise<PortalStore> {
       let q: any = db.collection(C.submissions);
       if (f.uid) q = q.where('uid', '==', f.uid); else if (f.labId) q = q.where('labId', '==', f.labId);
       else q = q.orderBy('ts', 'desc');
-      const rows = (await q.limit(500).get()).docs.map((d: any) => d.data() as Submission);
+      const rows = parseDocList(SubmissionSchema, (await q.limit(500).get()).docs.map((d: any) => d.data()), C.submissions);
       return rows.filter((x: Submission) => !f.labId || x.labId === f.labId).sort((a: Submission, b: Submission) => b.ts - a.ts).slice(0, f.limit ?? 100);
     },
-    async addEvent(e) { await db.collection(C.events).add(JSON.parse(JSON.stringify(e))); },
-    async listEvents(limit = 100) { return (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map((d: any) => d.data() as ActivityEvent); },
-    async listReviews() { return (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map((d: any) => d.data() as Review); },
+    async addEvent(e) { await db.collection(C.events).add(serializeDoc(ActivityEventSchema, e)); },
+    async listEvents(limit = 100) {
+      return parseDocList(ActivityEventSchema, (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map((d: any) => d.data()), C.events);
+    },
+    async listReviews() {
+      return parseDocList(ReviewSchema, (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map((d: any) => d.data()), C.reviewQueue);
+    },
     async rateHit(key, limit, windowMs) {
       const ref = db.doc(`${C.rate}/${key}`);
       try { return await db.runTransaction(async (tx: any) => {

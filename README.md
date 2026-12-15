@@ -9,6 +9,8 @@ Một chương hoàn chỉnh trước. Thiết kế đầy đủ: xem bản v2 +
 - `cli/lab.ts` `lab verify`, ghi `data/health.json` để portal ẩn lab fail
 - `deploy/` Caddy + compose (chưa kiểm thử)
 
+Chi tiết cây thư mục và nơi đặt code mới: [docs/STRUCTURE.md](docs/STRUCTURE.md).
+
 ## Chạy dev (không cần tài khoản Google)
 
 ```
