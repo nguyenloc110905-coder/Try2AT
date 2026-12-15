@@ -8,7 +8,7 @@
     "lab": "tsx cli/lab.ts",
     "verify": "tsx cli/lab.ts verify --all",
     "e2e": "tsx cli/e2e-portal.ts",
-    "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts",
+    "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts core/internal-auth.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
     "web": "next dev apps/web -p 3001",
     "web:build": "next build apps/web",
