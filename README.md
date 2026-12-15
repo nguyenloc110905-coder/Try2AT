@@ -1,6 +1,6 @@
 # Nền tảng thực hành bảo mật web (v2.1)
 
-Một chương hoàn chỉnh trước. Thiết kế đầy đủ: xem bản v2 + v2.1 (dữ liệu).
+Một chương hoàn chỉnh trước. Thiết kế đầy đủ: xem bản v2 + v2.1 (dữ liệu). Hướng dẫn cài đặt chi tiết cho người mới: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
 - `core/` flag HMAC, token, spec lab.yaml, thang gợi ý, `PortalStore` (Memory | Firestore)
 - `apps/portal/` API portal (đăng nhập mời, launch, nộp flag, gợi ý, ghi chú). UI Next.js: chưa làm.
