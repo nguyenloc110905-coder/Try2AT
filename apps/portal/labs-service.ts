@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { flagFor, labSecret, safeEqual, sign } from '../../core/crypto.ts';
-import { type Progress, conditions, noteIsValid, parseHints, touch, unlockedLevel } from '../../core/hints.ts';
+import { type Progress, conditions, emptyProgress, noteIsValid, parseHints, touch, unlockedLevel } from '../../core/hints.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import type { LabSpec } from '@try2at/lab-contract';
 import type { PortalStore } from '../../core/store.ts';
@@ -129,6 +129,15 @@ export class LabsService {
   async heartbeat(uid: string, id: string) {
     this.get(id);
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
+  }
+
+  /** Reset tiến độ lab của chính người gọi, có giới hạn tần suất (5 lần / 5 phút). */
+  async reset(uid: string, id: string) {
+    this.get(id);
+    if (!(await this.store.rateHit(`reset_${uid}_${id}`, 5, 5 * 60_000)))
+      throw new HttpError(429, 'Reset quá nhanh. Thử lại sau vài phút.', 'rate_limited');
+    await this.store.putProgress(uid, id, emptyProgress());
+    return { ok: true };
   }
 
   async submit(uid: string, id: string, raw: string) {

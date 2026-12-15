@@ -27,6 +27,7 @@ export function labRoutes(svc: LabsService, auth: any) {
   r.get('/:id', wrap(async (req, res) => res.json(await svc.detail(uid(req), req.params.id))));
   r.post('/:id/launch', wrap(async (req, res) => res.json(await svc.launch(uid(req), req.params.id))));
   r.post('/:id/heartbeat', wrap(async (req, res) => { await svc.heartbeat(uid(req), req.params.id); res.json({ ok: true }); }));
+  r.post('/:id/reset', wrap(async (req, res) => res.json(await svc.reset(uid(req), req.params.id))));
   r.post('/:id/submit', wrap(async (req, res) => res.json(await svc.submit(uid(req), req.params.id, parse(Submit, req.body).flag))));
   r.get('/:id/hints', wrap(async (req, res) => res.json(await svc.hints(uid(req), req.params.id))));
   r.get('/:id/notes', wrap(async (req, res) => res.json(await svc.notes(uid(req), req.params.id))));
