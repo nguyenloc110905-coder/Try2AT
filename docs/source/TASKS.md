@@ -664,13 +664,10 @@ Checklist bắt buộc:
 - [ ] `hints.md` đủ năm mức, L3 không chứa payload sẵn
 - [ ] Lab chạy đúng khi seed lại từ trắng
 
-### P4-04 · Chia sẻ writeup nội bộ
-Phụ thuộc: P4-01
-
-Xong khi:
-- [ ] Chỉ người đã giải mới đọc và viết được writeup của lab đó
-- [ ] Có kiểm duyệt trước khi hiện công khai trong nhóm
-- [ ] Không hiện writeup của capstone cho người chưa giải
+### P4-04 · Chia sẻ writeup nội bộ — ĐÃ HUỶ
+Huỷ 2026-12-15 (QĐ PLN-005): người học không tự viết writeup. Giữ mã để không tái sử dụng.
+Điều kiện còn lại thuộc EP-21: chỉ người đã giải (hoặc qua 7 ngày) mới đọc được writeup
+chính thức, và không hiện writeup capstone cho người chưa giải.
 
 ### P4-05 · Chương 2 và chương 5
 Phụ thuộc: Cửa G3

@@ -711,8 +711,7 @@ Khác `SCR-04` ở những điểm sau, phần còn lại giữ nguyên:
 
 - Hiển thị markdown đầy đủ, có mục lục khi dài hơn một màn hình.
 - Chưa đủ điều kiện → chuyển về trang lab kèm thông báo, kể cả khi gõ thẳng URL.
-- *(Chưa làm, hoãn sang phase 4, QĐ PLN-005)* Có khu cho người học viết writeup của mình; chỉ hiện sau khi giải. Nội dung
-  người học viết chờ quản trị viên duyệt mới hiện với người khác.
+- Chỉ có writeup chính thức do tác giả lab viết. Người học không tự viết writeup (QĐ PLN-005).
 
 ### SCR-07 · Tiến độ cá nhân — `/me`
 
