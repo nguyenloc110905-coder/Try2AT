@@ -21,13 +21,13 @@ lệch lockfile và lệch runtime giữa các thành viên.
 
 ### Các lựa chọn đã cân nhắc
 
-| Tiêu chí | npm workspaces | pnpm | yarn (berry) |
-|---|---|---|---|
-| Tốc độ cài | Trung bình | Nhanh nhất (hard-link store) | Nhanh |
-| Hỗ trợ workspace | Có, gắn sẵn trong npm ≥ 7 | Có, mạnh (filter, `-r`) | Có |
+| Tiêu chí            | npm workspaces                                   | pnpm                                  | yarn (berry)             |
+| ------------------- | ------------------------------------------------ | ------------------------------------- | ------------------------ |
+| Tốc độ cài          | Trung bình                                       | Nhanh nhất (hard-link store)          | Nhanh                    |
+| Hỗ trợ workspace    | Có, gắn sẵn trong npm ≥ 7                        | Có, mạnh (filter, `-r`)               | Có                       |
 | Bộ nhớ đệm trong CI | `actions/setup-node` cache sẵn, `npm ci` ổn định | Cần `pnpm/action-setup` + cache store | Cần cấu hình cache riêng |
-| Phụ thuộc thêm | Không (đi kèm Node) | Phải cài corepack/pnpm | Phải cài corepack/yarn |
-| Hiện trạng repo | `package-lock.json` đã có sẵn | Phải chuyển lockfile | Phải chuyển lockfile |
+| Phụ thuộc thêm      | Không (đi kèm Node)                              | Phải cài corepack/pnpm                | Phải cài corepack/yarn   |
+| Hiện trạng repo     | `package-lock.json` đã có sẵn                    | Phải chuyển lockfile                  | Phải chuyển lockfile     |
 
 ### Quyết định
 
@@ -39,16 +39,15 @@ lệch lockfile và lệch runtime giữa các thành viên.
      số package tăng mạnh và thời gian cài CI thành nút cổ chai, sẽ mở một quyết định
      mới để xét lại pnpm.
 
-2. **Phiên bản Node: Node 20 LTS ("Iron").**
-   - Lý do: khớp `@types/node ^20` đang dùng; là bản LTS được hỗ trợ dài hạn, ổn định
-     cho cả Next.js 15 và các script `tsx`.
-   - Khoá bằng `.nvmrc` (giá trị `20`) ở gốc repo; trường `engines` trong
+2. **Phiên bản Node: Node 24 LTS ("Krypton").**
+   - Lý do: Firebase CLI / Functions runtime yêu cầu `node >= 24`; đồng thời tương thích ổn định cho cả Next.js 15 và các script `tsx`.
+   - Khoá bằng `.nvmrc` (giá trị `24`) ở gốc repo; trường `engines` trong
      `package.json` chặn chạy trên phiên bản thấp hơn.
 
 ### Bằng chứng / bàn giao
 
-- `.nvmrc` ở gốc repo (giá trị `20`).
-- `engines` trong `package.json`: `node >= 20`, `npm >= 10`.
+- `.nvmrc` ở gốc repo (giá trị `24`).
+- `engines` trong `package.json`: `node >= 24`, `npm >= 10`.
 - Cài đặt chuẩn trên máy mới: `nvm use` rồi `npm ci`.
 
 ### Mở tiếp

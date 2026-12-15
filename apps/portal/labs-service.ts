@@ -323,7 +323,7 @@ export class LabsService {
   }
 
   async submit(uid: string, id: string, raw: string) {
-    const l = this.get(id);
+    this.get(id);
     if (!(await this.store.rateHit(`submit_${uid}_${id}`, 10, 5 * 60_000)))
       throw new HttpError(429, 'Nộp quá nhanh. Thử lại sau vài phút.', 'rate_limited');
     const value = raw.trim();
