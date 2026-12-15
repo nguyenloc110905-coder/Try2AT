@@ -23,9 +23,9 @@ Bảng so sánh dưới đây lấy từ `SPEC-PORTAL.md`, `TASKS.md` và code p
 |---|---|---|
 | `EP-35 GET /api/healthz` | `GET /healthz` | Đổi đường dẫn |
 | `EP-12 POST /api/labs/:id/open` | `POST /api/labs/:id/launch` | Đổi tên, thêm hàng đợi và state |
-| `EP-18 POST /api/labs/:id/hints/:level` | Chưa có | Làm mới |
+| `EP-18 POST /api/labs/:id/hints/:level` | Chưa thấy trong `docs/API-CONTRACT.md` | Kiểm lại rồi làm |
 | `EP-31..34` admin | `/api/staff/reviews`, `submissions`, `events` | Đổi tên và bổ sung |
-| Hình dạng response | `{ ok, data }` / `{ ok, error:{code} }` | Prototype: `{ error, code }` | Đổi theo spec |
+| Hình dạng response (spec 1.2) | `{ ok, data }` / `{ ok, error:{code} }` | `{ error, code }` | Đổi theo spec |
 
 ## Collection
 
