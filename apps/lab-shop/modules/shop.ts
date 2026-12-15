@@ -617,6 +617,43 @@ export function redeemCoupon(
   return { code: c.code, discount: c.discount_amount };
 }
 
+/** TEN-026 / TEN-027: Sinh dữ liệu nghiệp vụ và dàn user giả lập cho tenant mới. */
+export function seedTenantUsers(db: Db): number {
+  const ins = db.prepare(
+    'INSERT OR IGNORE INTO users(id, username, password, role, display) VALUES (?, ?, ?, ?, ?)',
+  );
+  const rows: [number, string, string, string, string][] = [
+    [1, 'alice', 'alice123', 'student', 'Alice'],
+    [2, 'bob', 'bob123', 'student', 'Bob'],
+    [99, 'owner', 'owner123', 'admin', 'Chủ gian'],
+  ];
+  let n = 0;
+  for (const r of rows) n += ins.run(...r).changes;
+  return n;
+}
+
+export function seedTenantCatalog(db: Db): number {
+  db.prepare("INSERT OR IGNORE INTO categories(slug, name) VALUES ('general', 'Phổ thông')").run();
+  const cat = db.prepare("SELECT id FROM categories WHERE slug = 'general'").get() as {
+    id: number;
+  };
+  const ins = db.prepare(
+    'INSERT OR IGNORE INTO products(category_id, slug, name, description, price, stock, image_url) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+  let n = 0;
+  n += ins.run(
+    cat.id,
+    'starter-kit',
+    'Bộ khởi đầu',
+    'Sản phẩm mẫu cho tenant mới',
+    100_000,
+    10,
+    '',
+  ).changes;
+  n += ins.run(cat.id, 'pro-pack', 'Gói nâng cao', 'Gói mở rộng', 250_000, 5, '').changes;
+  return n;
+}
+
 export const shopModule = {
   name: 'shop',
   migrate: migrateShop,
@@ -782,6 +819,23 @@ export const shopModule = {
       } catch (err) {
         if (err instanceof ShopError)
           return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    /** MOD-033: Khu quản lý của chủ gian hàng. */
+    app.get('/shop/admin', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        const rev = getShopRevenueReport(db, s.actor);
+        const orders = listAllOrders(db, s.actor);
+        res
+          .type('html')
+          .send(
+            `<!doctype html><meta charset="utf-8"><title>Quản lý gian hàng</title><link rel="stylesheet" href="/theme.css"><main><h1>Quản lý gian hàng</h1><p>Đơn hàng: ${rev.orderCount} · Doanh thu: ${rev.totalRevenue.toLocaleString('vi-VN')} đ</p><p>Tổng số đơn gần nhất: ${orders.length}</p></main>`,
+          );
+      } catch (err) {
+        if (err instanceof ShopError) return void res.status(err.status).send(err.message);
         throw err;
       }
     });

@@ -15,6 +15,8 @@ import {
   listCatalog,
   migrateShop,
   redeemCoupon,
+  seedTenantCatalog,
+  seedTenantUsers,
   submitReview,
 } from './shop.ts';
 import { getWalletState, migrateWallet, topupWallet } from './wallet.ts';
@@ -132,5 +134,12 @@ describe('QAT-029 / TEN-043 / MOD-035 / MOD-048 / MOD-051: cách ly tenant, doan
     assert.ok(!navNone.includes('/shop') && !navNone.includes('/api/wallet'));
     const navBoth = renderLabLayout('Shop', '<p>Hi</p>', ['shop', 'wallet']);
     assert.ok(navBoth.includes('/shop') && navBoth.includes('/api/wallet'));
+  });
+
+  it('TEN-026 / TEN-027: seedTenantUsers và seedTenantCatalog idempotent cho tenant mới', () => {
+    const db = openTenantMemDb();
+    assert.equal(seedTenantUsers(db), 1); // id=1,2 đã có sẵn, chỉ thêm id=99 (owner)
+    assert.equal(seedTenantCatalog(db), 2);
+    assert.equal(seedTenantCatalog(db), 0);
   });
 });

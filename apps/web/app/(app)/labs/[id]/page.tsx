@@ -63,6 +63,12 @@ export default function LabPage() {
           <dt>Lần nộp sai</dt>
           <dd>{d.progress.wrongSubmits}</dd>
         </div>
+        {isCapstone && (
+          <div>
+            <dt>Chế độ</dt>
+            <dd>Tổng hợp · {d.solved ? 'Đã hoàn thành' : 'Đang tự khám phá'}</dd>
+          </div>
+        )}
         {!isCapstone && (
           <div>
             <dt>Mức gợi ý đang mở</dt>
