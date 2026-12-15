@@ -63,6 +63,28 @@ export function getWalletState(
   return { balance: row?.balance ?? 0, transactions };
 }
 
+/** MOD-027: Đối soát số dư hiện tại với tổng giao dịch topup/payment. */
+export function reconcileWallet(
+  db: Db,
+  userId: number,
+): { userId: number; balance: number; computedBalance: number; matched: boolean; txCount: number } {
+  const row = db.prepare('SELECT balance FROM wallets WHERE user_id = ?').get(userId) as
+    { balance: number } | undefined;
+  const agg = db
+    .prepare(
+      "SELECT COALESCE(SUM(CASE WHEN kind = 'topup' THEN amount ELSE -amount END), 0) AS net, COUNT(*) AS cnt FROM wallet_transactions WHERE user_id = ?",
+    )
+    .get(userId) as { net: number; cnt: number };
+  const balance = row?.balance ?? 0;
+  return {
+    userId,
+    balance,
+    computedBalance: agg.net,
+    matched: balance === agg.net,
+    txCount: agg.cnt,
+  };
+}
+
 /** MOD-020: Nạp tiền vào ví, tăng số dư và ghi nhận giao dịch. */
 export function topupWallet(
   db: Db,
@@ -148,6 +170,11 @@ export const walletModule = {
     app.get('/api/wallet', needTenant, needActor, (req, res) => {
       const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
       res.json(getWalletState(db, s.actor));
+    });
+
+    app.get('/api/wallet/reconcile', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      res.json(reconcileWallet(db, s.actor));
     });
 
     app.post('/api/wallet/topup', needTenant, needActor, (req, res) => {

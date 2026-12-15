@@ -53,6 +53,10 @@ export function loadLab(id: string): LabSpec {
     ...(raw.brief ? [raw.brief] : []),
   ])
     if (!existsSync(join(dir, f))) errs.push(`không thấy file ${f}`);
+  const themesDir = join(import.meta.dirname, '..', 'apps', `lab-${raw.template}`, 'themes');
+  if (existsSync(themesDir) && !existsSync(join(themesDir, `${raw.theme}.json`))) {
+    errs.push(`không thấy theme ${raw.theme} trong ${themesDir}`);
+  }
   if (errs.length) throw new Error(`lab ${id}: ${errs.join('; ')}`);
   const modules = [...new Set(modRes.data)];
   return { version: LAB_SPEC_VERSION, tags: [], ...raw, modules, dir } as LabSpec;

@@ -436,6 +436,109 @@ export function getProductRatingSummary(
   };
 }
 
+function assertShopAdmin(db: Db, userId: number): void {
+  const u = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as
+    { role: string } | undefined;
+  if (!u || (u.role !== 'admin' && u.role !== 'staff')) {
+    throw new ShopError(403, 'Chỉ quản trị viên mới có quyền thực hiện.');
+  }
+}
+
+/** SHP-049: Tạo mới và cập nhật sản phẩm qua REST API. */
+export function createProduct(
+  db: Db,
+  actorId: number,
+  input: {
+    categoryId?: unknown;
+    slug?: unknown;
+    name?: unknown;
+    description?: unknown;
+    price?: unknown;
+    stock?: unknown;
+    imageUrl?: unknown;
+  },
+): ProductRow {
+  assertShopAdmin(db, actorId);
+  const categoryId = assertPositiveInt(input.categoryId, 'Danh mục');
+  const slug = typeof input.slug === 'string' ? input.slug.trim() : '';
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (!slug || !name) throw new ShopError(400, 'Thiếu slug hoặc tên sản phẩm.');
+  const price =
+    typeof input.price === 'number' && Number.isInteger(input.price) && input.price >= 0
+      ? input.price
+      : -1;
+  const stock =
+    typeof input.stock === 'number' && Number.isInteger(input.stock) && input.stock >= 0
+      ? input.stock
+      : -1;
+  if (price < 0 || stock < 0)
+    throw new ShopError(400, 'Giá và tồn kho phải là số nguyên không âm.');
+  const info = db
+    .prepare(
+      'INSERT INTO products(category_id, slug, name, description, price, stock, image_url) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      categoryId,
+      slug,
+      name,
+      String(input.description ?? ''),
+      price,
+      stock,
+      String(input.imageUrl ?? ''),
+    );
+  return getProduct(db, Number(info.lastInsertRowid))!;
+}
+
+export function updateProduct(
+  db: Db,
+  actorId: number,
+  productId: number,
+  patch: { name?: unknown; description?: unknown; price?: unknown; stock?: unknown },
+): ProductRow {
+  assertShopAdmin(db, actorId);
+  const existing = getProduct(db, productId);
+  if (!existing) throw new ShopError(404, 'Không tìm thấy sản phẩm.');
+  const name =
+    typeof patch.name === 'string' && patch.name.trim() ? patch.name.trim() : existing.name;
+  const description =
+    typeof patch.description === 'string' ? patch.description : existing.description;
+  const price =
+    patch.price !== undefined
+      ? typeof patch.price === 'number' && Number.isInteger(patch.price) && patch.price >= 0
+        ? patch.price
+        : -1
+      : existing.price;
+  const stock =
+    patch.stock !== undefined
+      ? typeof patch.stock === 'number' && Number.isInteger(patch.stock) && patch.stock >= 0
+        ? patch.stock
+        : -1
+      : existing.stock;
+  if (price < 0 || stock < 0)
+    throw new ShopError(400, 'Giá và tồn kho phải là số nguyên không âm.');
+  db.prepare(
+    'UPDATE products SET name = ?, description = ?, price = ?, stock = ? WHERE id = ?',
+  ).run(name, description, price, stock, productId);
+  return getProduct(db, productId)!;
+}
+
+/** SHP-045: Quản lý danh sách đơn hàng cho quản trị viên. */
+export function listAllOrders(db: Db, actorId: number, status?: string) {
+  assertShopAdmin(db, actorId);
+  if (status) {
+    return db
+      .prepare(
+        'SELECT id, user_id, total, status, shipping_address, payment_method FROM orders WHERE status = ? ORDER BY id DESC LIMIT 100',
+      )
+      .all(status);
+  }
+  return db
+    .prepare(
+      'SELECT id, user_id, total, status, shipping_address, payment_method FROM orders ORDER BY id DESC LIMIT 100',
+    )
+    .all();
+}
+
 export const shopModule = {
   name: 'shop',
   migrate: migrateShop,
@@ -480,6 +583,62 @@ export const shopModule = {
       const detail = getMyOrderDetail(db, s.actor, Number(req.params.id));
       if (!detail) return void res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
       res.json(detail);
+    });
+
+    app.post('/api/admin/products', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        res
+          .status(201)
+          .json(createProduct(db, s.actor, (req.body ?? {}) as Record<string, unknown>));
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    app.patch('/api/admin/products/:id', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        res.json(
+          updateProduct(
+            db,
+            s.actor,
+            Number(req.params.id),
+            (req.body ?? {}) as Record<string, unknown>,
+          ),
+        );
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    app.get('/api/admin/shop/orders', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+        res.json({ orders: listAllOrders(db, s.actor, status) });
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    app.patch('/api/admin/shop/orders/:id/status', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        assertShopAdmin(db, s.actor);
+        const { status } = (req.body ?? {}) as { status?: string };
+        res.json(transitionOrderStatus(db, Number(req.params.id), String(status ?? '')));
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
     });
 
     app.get('/api/products/:id', needTenant, (req, res) => {

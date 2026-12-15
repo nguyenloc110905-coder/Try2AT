@@ -9,10 +9,12 @@ import {
   ShopError,
   addToCart,
   checkoutOrder,
+  createProduct,
   getCart,
   getMyOrderDetail,
   getProduct,
   getProductRatingSummary,
+  listAllOrders,
   listCatalog,
   listMyOrders,
   migrateShop,
@@ -20,6 +22,7 @@ import {
   submitReview,
   transitionOrderStatus,
   updateCartItem,
+  updateProduct,
 } from './shop.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
@@ -191,5 +194,35 @@ describe('SHP-012 / SHP-020 / SHP-031 / SHP-032 / SHP-033 / SHP-036: tìm kiếm
     const summary = getProductRatingSummary(db, 1);
     assert.equal(summary.count, 2);
     assert.equal(summary.average, 4.5);
+  });
+
+  it('createProduct, updateProduct và listAllOrders chặn user thường và cho admin thao tác', () => {
+    const db = openShopTestDb();
+    db.prepare(
+      "INSERT INTO users(id, username, password, role, display) VALUES (1, 'bob', 'x', 'student', 'Bob'), (2, 'admin', 'x', 'admin', 'Admin')",
+    ).run();
+
+    assert.throws(
+      () =>
+        createProduct(db, 1, { categoryId: 1, slug: 'mu', name: 'Mũ', price: 50_000, stock: 2 }),
+      ShopError,
+    );
+    const created = createProduct(db, 2, {
+      categoryId: 1,
+      slug: 'mu',
+      name: 'Mũ',
+      price: 50_000,
+      stock: 2,
+    });
+    assert.equal(created.slug, 'mu');
+
+    const updated = updateProduct(db, 2, created.id, { price: 55_000, stock: 4 });
+    assert.equal(updated.price, 55_000);
+    assert.equal(updated.stock, 4);
+
+    addToCart(db, 1, created.id, 1);
+    checkoutOrder(db, 1, { address: '78 Nguyễn Huệ, Q1', paymentMethod: 'cod' });
+    assert.equal(listAllOrders(db, 2).length, 1);
+    assert.equal(listAllOrders(db, 2, 'pending').length, 1);
   });
 });

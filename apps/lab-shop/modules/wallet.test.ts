@@ -10,6 +10,7 @@ import {
   getWalletState,
   migrateWallet,
   payWithWallet,
+  reconcileWallet,
   topupWallet,
 } from './wallet.ts';
 
@@ -129,5 +130,11 @@ describe('MOD-019 / MOD-020 / MOD-021: sơ đồ ví, nạp tiền và thanh to�
       },
     );
     assert.equal(getWalletState(db, 2).balance, 25_000);
+
+    const rec = reconcileWallet(db, 2);
+    assert.equal(rec.matched, true);
+    assert.equal(rec.balance, 25_000);
+    assert.equal(rec.computedBalance, 25_000);
+    assert.equal(rec.txCount, 2);
   });
 });
