@@ -1,0 +1,59 @@
+name: Báo lỗi
+description: Báo một lỗi trong portal, app lab hoặc công cụ dòng lệnh
+title: '[Lỗi] '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Không dán secret, token, flag, mật khẩu hay khoá API vào đây**, kể cả của môi trường dev.
+        Nếu nghi lộ secret, xem `docs/runbooks/` và báo trực tiếp cho quản trị viên, đừng tạo issue công khai.
+        Nếu lỗi là lỗ hổng bảo mật của chính nền tảng, **không** tạo issue; báo riêng cho người giữ topic.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Bước tái hiện
+      description: Từng bước một, đủ để người khác làm lại được.
+      placeholder: |
+        1. Đăng nhập bằng ...
+        2. Mở lab ...
+        3. Bấm ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Kỳ vọng
+      description: Bạn mong thấy điều gì.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Thực tế
+      description: Điều đã xảy ra. Dán thông báo lỗi nếu có (đã xoá secret).
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Môi trường
+      description: Hệ điều hành, phiên bản Node (`node -v`), trình duyệt nếu là lỗi giao diện.
+      placeholder: Ubuntu 24.04, Node 24.x, Chrome 130
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Nhánh hoặc commit
+      description: Kết quả của `git rev-parse --short HEAD`.
+      placeholder: 0380d2e
+    validations:
+      required: false
+  - type: input
+    id: task
+    attributes:
+      label: Mã task liên quan
+      description: Nếu biết (ví dụ API-037).
+    validations:
+      required: false
