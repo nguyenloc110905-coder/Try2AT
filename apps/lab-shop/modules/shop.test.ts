@@ -5,14 +5,20 @@ import express from 'express';
 import { SCHEMA, type Db } from '../tenant.ts';
 import { loadModules } from './registry.ts';
 import {
+  ORDER_TRANSITIONS,
   ShopError,
   addToCart,
   checkoutOrder,
   getCart,
+  getMyOrderDetail,
   getProduct,
+  getProductRatingSummary,
   listCatalog,
+  listMyOrders,
   migrateShop,
   removeCartItem,
+  submitReview,
+  transitionOrderStatus,
   updateCartItem,
 } from './shop.ts';
 
@@ -137,5 +143,53 @@ describe('SHP-023 / SHP-026 / SHP-027: giỏ hàng & thanh toán giả lập', (
       unit_price: number;
     }[];
     assert.equal(items.length, 2);
+  });
+});
+
+describe('SHP-012 / SHP-020 / SHP-031 / SHP-032 / SHP-033 / SHP-036: tìm kiếm, phân trang, đơn hàng & đánh giá', () => {
+  it('listCatalog tìm theo tên/mô tả và phân trang chính xác', () => {
+    const db = openShopTestDb();
+    const s = listCatalog(db, { q: 'cotton', page: 1, pageSize: 1 });
+    assert.equal(s.total, 1);
+    assert.equal(s.products[0].slug, 'ao-den');
+
+    const p2 = listCatalog(db, { page: 2, pageSize: 1 });
+    assert.equal(p2.total, 2);
+    assert.equal(p2.totalPages, 2);
+    assert.equal(p2.products.length, 1);
+  });
+
+  it('listMyOrders, getMyOrderDetail và transitionOrderStatus đúng quyền và chặn chuyển sai trạng thái', () => {
+    const db = openShopTestDb();
+    addToCart(db, 1, 1, 1);
+    const o = checkoutOrder(db, 1, { address: '45 Hai Bà Trưng, Q1', paymentMethod: 'mock_card' });
+
+    const hist = listMyOrders(db, 1, { page: 1, pageSize: 5 });
+    assert.equal(hist.total, 1);
+    assert.equal(listMyOrders(db, 2).total, 0);
+
+    assert.equal(getMyOrderDetail(db, 2, o.orderId), null);
+    assert.ok(ORDER_TRANSITIONS.paid.includes('shipping'));
+    assert.throws(() => transitionOrderStatus(db, o.orderId, 'delivered'), ShopError);
+
+    const s1 = transitionOrderStatus(db, o.orderId, 'shipping');
+    assert.equal(s1.status, 'shipping');
+    const detail = getMyOrderDetail(db, 1, o.orderId);
+    assert.ok(detail);
+    assert.equal(detail.items.length, 1);
+    assert.deepEqual(
+      detail.history.map((h) => h.to_status),
+      ['paid', 'shipping'],
+    );
+  });
+
+  it('submitReview & getProductRatingSummary chấm sao 1..5 và tính trung bình đúng', () => {
+    const db = openShopTestDb();
+    assert.throws(() => submitReview(db, 1, 1, 6, 'quá'), ShopError);
+    submitReview(db, 1, 1, 5, 'Rất tốt');
+    submitReview(db, 2, 1, 4, 'Ổn');
+    const summary = getProductRatingSummary(db, 1);
+    assert.equal(summary.count, 2);
+    assert.equal(summary.average, 4.5);
   });
 });

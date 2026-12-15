@@ -19,6 +19,32 @@ export interface ProductRow {
   image_url: string;
 }
 
+export interface OrderStatusEvent {
+  id: number;
+  order_id: number;
+  from_status: string;
+  to_status: string;
+  changed_at: number;
+}
+
+export interface ProductReviewRow {
+  id: number;
+  product_id: number;
+  user_id: number;
+  rating: number;
+  comment: string;
+  created_at: number;
+}
+
+/** SHP-033: Sơ đồ chuyển trạng thái đơn hàng hợp lệ. */
+export const ORDER_TRANSITIONS: Record<string, readonly string[]> = {
+  pending: ['paid', 'cancelled'],
+  paid: ['shipping', 'cancelled'],
+  shipping: ['delivered'],
+  delivered: [],
+  cancelled: [],
+};
+
 export interface CartItemView {
   product_id: number;
   name: string;
@@ -66,7 +92,24 @@ CREATE TABLE IF NOT EXISTS order_items (
   qty INTEGER NOT NULL CHECK (qty > 0),
   unit_price INTEGER NOT NULL CHECK (unit_price >= 0)
 );
+CREATE TABLE IF NOT EXISTS order_status_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL,
+  from_status TEXT NOT NULL DEFAULT '',
+  to_status TEXT NOT NULL,
+  changed_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS product_reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  user_id INTEGER NOT NULL,
+  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_product ON product_reviews(product_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_status_history(order_id, id ASC);
 `;
 
 /** SHP-010: Di trú schema sản phẩm, danh mục, giỏ hàng và chi tiết đơn hàng. */
@@ -100,10 +143,18 @@ function assertPositiveInt(v: unknown, label: string): number {
   return v;
 }
 
+/** SHP-020: Tìm kiếm theo tên/mô tả và phân trang danh mục sản phẩm. */
 export function listCatalog(
   db: Db,
-  opts: { category?: string; q?: string } = {},
-): { categories: CategoryRow[]; products: ProductRow[] } {
+  opts: { category?: string; q?: string; page?: number; pageSize?: number } = {},
+): {
+  categories: CategoryRow[];
+  products: ProductRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+} {
   const categories = db
     .prepare('SELECT id, slug, name FROM categories ORDER BY id')
     .all() as CategoryRow[];
@@ -119,13 +170,28 @@ export function listCatalog(
     params.push(like, like);
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const page = Math.max(1, Math.floor(opts.page ?? 1));
+  const pageSize = Math.min(50, Math.max(1, Math.floor(opts.pageSize ?? 20)));
+  const offset = (page - 1) * pageSize;
+  const { total } = db
+    .prepare(
+      `SELECT COUNT(*) AS total FROM products p LEFT JOIN categories c ON c.id = p.category_id ${where}`,
+    )
+    .get(...params) as { total: number };
   const products = db
     .prepare(
       `SELECT p.id, p.category_id, p.slug, p.name, p.description, p.price, p.stock, p.image_url
-       FROM products p LEFT JOIN categories c ON c.id = p.category_id ${where} ORDER BY p.id`,
+       FROM products p LEFT JOIN categories c ON c.id = p.category_id ${where} ORDER BY p.id LIMIT ? OFFSET ?`,
     )
-    .all(...params) as ProductRow[];
-  return { categories, products };
+    .all(...params, pageSize, offset) as ProductRow[];
+  return {
+    categories,
+    products,
+    total,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+  };
 }
 
 export function getProduct(db: Db, id: number): ProductRow | null {
@@ -229,9 +295,145 @@ export function checkoutOrder(
     for (const item of cart.items) {
       insItem.run(orderId, item.product_id, item.qty, item.price);
     }
+    db.prepare(
+      "INSERT INTO order_status_history(order_id, from_status, to_status, changed_at) VALUES (?, '', ?, ?)",
+    ).run(orderId, status, Date.now());
     db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(userId);
     return { orderId, total: cart.total, status };
   })();
+}
+
+/** SHP-031: Lịch sử đơn hàng của người dùng có phân trang. */
+export function listMyOrders(
+  db: Db,
+  userId: number,
+  opts: { page?: number; pageSize?: number } = {},
+) {
+  const page = Math.max(1, Math.floor(opts.page ?? 1));
+  const pageSize = Math.min(50, Math.max(1, Math.floor(opts.pageSize ?? 10)));
+  const offset = (page - 1) * pageSize;
+  const { total } = db
+    .prepare('SELECT COUNT(*) AS total FROM orders WHERE user_id = ?')
+    .get(userId) as { total: number };
+  const orders = db
+    .prepare(
+      'SELECT id, user_id, total, status, shipping_address, payment_method FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?',
+    )
+    .all(userId, pageSize, offset) as {
+    id: number;
+    user_id: number;
+    total: number;
+    status: string;
+    shipping_address: string;
+    payment_method: string;
+  }[];
+  return { orders, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
+}
+
+/** SHP-032: Chi tiết đơn hàng gồm mặt hàng, tổng tiền, trạng thái và lịch sử chuyển trạng thái. */
+export function getMyOrderDetail(db: Db, userId: number, orderId: number) {
+  const order = db
+    .prepare(
+      'SELECT id, user_id, total, status, shipping_address, payment_method FROM orders WHERE id = ? AND user_id = ?',
+    )
+    .get(orderId, userId) as
+    | {
+        id: number;
+        user_id: number;
+        total: number;
+        status: string;
+        shipping_address: string;
+        payment_method: string;
+      }
+    | undefined;
+  if (!order) return null;
+  const items = db
+    .prepare(
+      `SELECT oi.product_id, p.name, oi.qty, oi.unit_price
+       FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id
+       WHERE oi.order_id = ? ORDER BY oi.id`,
+    )
+    .all(orderId) as { product_id: number; name: string | null; qty: number; unit_price: number }[];
+  const history = db
+    .prepare(
+      'SELECT id, order_id, from_status, to_status, changed_at FROM order_status_history WHERE order_id = ? ORDER BY id ASC',
+    )
+    .all(orderId) as OrderStatusEvent[];
+  return { order, items, history };
+}
+
+/** SHP-033: Chuyển trạng thái đơn hàng theo sơ đồ hợp lệ, chặn chuyển sai trạng thái. */
+export function transitionOrderStatus(
+  db: Db,
+  orderId: number,
+  nextStatus: string,
+): { orderId: number; status: string } {
+  const order = db.prepare('SELECT id, status FROM orders WHERE id = ?').get(orderId) as
+    { id: number; status: string } | undefined;
+  if (!order) throw new ShopError(404, 'Không tìm thấy đơn hàng.');
+  const allowed = ORDER_TRANSITIONS[order.status] ?? [];
+  if (!allowed.includes(nextStatus)) {
+    throw new ShopError(400, `Không thể chuyển trạng thái từ ${order.status} sang ${nextStatus}.`);
+  }
+  const now = Date.now();
+  db.transaction(() => {
+    db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(nextStatus, orderId);
+    db.prepare(
+      'INSERT INTO order_status_history(order_id, from_status, to_status, changed_at) VALUES (?, ?, ?, ?)',
+    ).run(orderId, order.status, nextStatus, now);
+  })();
+  return { orderId, status: nextStatus };
+}
+
+/** SHP-036: Chấm sao (1..5) và tính điểm trung bình cho sản phẩm. */
+export function submitReview(
+  db: Db,
+  userId: number,
+  productId: number,
+  ratingRaw: unknown,
+  comment = '',
+): ProductReviewRow {
+  const prod = getProduct(db, productId);
+  if (!prod) throw new ShopError(404, 'Không tìm thấy sản phẩm.');
+  if (
+    typeof ratingRaw !== 'number' ||
+    !Number.isInteger(ratingRaw) ||
+    ratingRaw < 1 ||
+    ratingRaw > 5
+  ) {
+    throw new ShopError(400, 'Điểm đánh giá phải là số nguyên từ 1 đến 5.');
+  }
+  const info = db
+    .prepare(
+      'INSERT INTO product_reviews(product_id, user_id, rating, comment, created_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    .run(productId, userId, ratingRaw, String(comment).trim().slice(0, 1000), Date.now());
+  return db
+    .prepare(
+      'SELECT id, product_id, user_id, rating, comment, created_at FROM product_reviews WHERE id = ?',
+    )
+    .get(Number(info.lastInsertRowid)) as ProductReviewRow;
+}
+
+export function getProductRatingSummary(
+  db: Db,
+  productId: number,
+): { average: number; count: number; reviews: ProductReviewRow[] } {
+  const agg = db
+    .prepare(
+      'SELECT COALESCE(AVG(rating), 0) AS avg_rating, COUNT(*) AS cnt FROM product_reviews WHERE product_id = ?',
+    )
+    .get(productId) as { avg_rating: number; cnt: number };
+  const reviews = db
+    .prepare(
+      'SELECT id, product_id, user_id, rating, comment, created_at FROM product_reviews WHERE product_id = ? ORDER BY id DESC LIMIT 50',
+    )
+    .all(productId) as ProductReviewRow[];
+  return {
+    average: Math.round(agg.avg_rating * 100) / 100,
+    count: agg.cnt,
+    reviews,
+  };
 }
 
 export const shopModule = {
@@ -242,7 +444,42 @@ export const shopModule = {
       const { db } = req as express.Request & { db: Db };
       const category = typeof req.query.category === 'string' ? req.query.category : undefined;
       const q = typeof req.query.q === 'string' ? req.query.q : undefined;
-      res.json(listCatalog(db, { category, q }));
+      const page = req.query.page ? Number(req.query.page) : undefined;
+      const pageSize = req.query.pageSize ? Number(req.query.pageSize) : undefined;
+      res.json(listCatalog(db, { category, q, page, pageSize }));
+    });
+
+    app.get('/api/products/:id/reviews', needTenant, (req, res) => {
+      const { db } = req as express.Request & { db: Db };
+      res.json(getProductRatingSummary(db, Number(req.params.id)));
+    });
+
+    app.post('/api/products/:id/reviews', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        const { rating, comment } = (req.body ?? {}) as { rating?: unknown; comment?: string };
+        res
+          .status(201)
+          .json(submitReview(db, s.actor, Number(req.params.id), rating, comment ?? ''));
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    app.get('/api/shop/orders', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      const page = req.query.page ? Number(req.query.page) : undefined;
+      const pageSize = req.query.pageSize ? Number(req.query.pageSize) : undefined;
+      res.json(listMyOrders(db, s.actor, { page, pageSize }));
+    });
+
+    app.get('/api/shop/orders/:id', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      const detail = getMyOrderDetail(db, s.actor, Number(req.params.id));
+      if (!detail) return void res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
+      res.json(detail);
     });
 
     app.get('/api/products/:id', needTenant, (req, res) => {
@@ -327,6 +564,46 @@ export const shopModule = {
         .type('html')
         .send(
           `<!doctype html><meta charset="utf-8"><title>${escapeHtml(p.name)}</title><link rel="stylesheet" href="/theme.css"><main><a href="/shop">← Danh mục</a><h1>${escapeHtml(p.name)}</h1><img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" width="240" height="240"><p>${escapeHtml(p.description)}</p><p><strong>Giá:</strong> ${p.price.toLocaleString('vi-VN')} đ</p><p><strong>Tồn kho:</strong> ${p.stock}</p><button id="add" type="button">Thêm vào giỏ</button><pre id="out"></pre><script>document.getElementById('add').onclick=async()=>{const r=await fetch('/api/cart/items',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({productId:${p.id},qty:1})});document.getElementById('out').textContent=r.status+' '+await r.text();};</script></main>`,
+        );
+    });
+
+    /** SHP-031: Trang lịch sử đơn hàng có phân trang. */
+    app.get('/shop/orders', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      const page = req.query.page ? Number(req.query.page) : 1;
+      const data = listMyOrders(db, s.actor, { page, pageSize: 10 });
+      const rows = data.orders
+        .map(
+          (o) =>
+            `<li><a href="/shop/orders/${o.id}">Đơn #${o.id}</a> — ${o.total.toLocaleString('vi-VN')} đ — <strong>${escapeHtml(o.status)}</strong></li>`,
+        )
+        .join('');
+      res
+        .type('html')
+        .send(
+          `<!doctype html><meta charset="utf-8"><title>Lịch sử đơn hàng</title><link rel="stylesheet" href="/theme.css"><main><a href="/shop">← Danh mục</a><h1>Lịch sử đơn hàng</h1><ul>${rows || '<li>Chưa có đơn hàng.</li>'}</ul><p>Trang ${data.page}/${data.totalPages}</p></main>`,
+        );
+    });
+
+    /** SHP-032: Trang chi tiết đơn hàng. */
+    app.get('/shop/orders/:id', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      const detail = getMyOrderDetail(db, s.actor, Number(req.params.id));
+      if (!detail)
+        return void res.status(404).type('html').send('<h1>Không tìm thấy đơn hàng</h1>');
+      const itemsHtml = detail.items
+        .map(
+          (i) =>
+            `<li>${escapeHtml(i.name ?? `#${i.product_id}`)} × ${i.qty} — ${i.unit_price.toLocaleString('vi-VN')} đ</li>`,
+        )
+        .join('');
+      const histHtml = detail.history
+        .map((h) => `<li>${escapeHtml(h.from_status || 'mới')} → ${escapeHtml(h.to_status)}</li>`)
+        .join('');
+      res
+        .type('html')
+        .send(
+          `<!doctype html><meta charset="utf-8"><title>Đơn #${detail.order.id}</title><link rel="stylesheet" href="/theme.css"><main><a href="/shop/orders">← Lịch sử đơn hàng</a><h1>Đơn #${detail.order.id}</h1><p>Trạng thái: <strong>${escapeHtml(detail.order.status)}</strong> · Tổng: ${detail.order.total.toLocaleString('vi-VN')} đ</p><h2>Mặt hàng</h2><ul>${itemsHtml}</ul><h2>Lịch sử trạng thái</h2><ul>${histHtml}</ul></main>`,
         );
     });
 
