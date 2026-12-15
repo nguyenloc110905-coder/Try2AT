@@ -92,8 +92,8 @@ Không có quy tắc nào nói bên nào đúng khi hai bên khác nhau.
 
 1. **Xác thực API:** Firebase ID token qua `Authorization: Bearer`, theo
    `SPEC-PORTAL.md` 1.1. Cookie `psess` của prototype sẽ được thay.
-2. **Vai trò:** custom claims `student` và `instructor`, không lưu `role` trong
-   Firestore (nguyên tắc bất biến 2). `staff` đổi thành `instructor`.
+2. **Vai trò:** custom claims `student` và `admin`, không lưu `role` trong
+   Firestore (nguyên tắc bất biến 2). `staff` đổi thành `admin`.
 3. **Phương thức đăng nhập:** hỗ trợ **cả hai**: email + mật khẩu qua lời mời
    (`TASKS.md` P0-04) và đăng nhập Google/Facebook (commit `0380d2e`). Đây là
    ngoại lệ so với "chọn một phương thức" của P0-04; cần sửa `TASKS.md` P0-04 và

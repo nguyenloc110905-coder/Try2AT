@@ -13,8 +13,8 @@ Bảng so sánh dưới đây lấy từ `SPEC-PORTAL.md`, `TASKS.md` và code p
 | Chủ đề | Spec | Prototype | Xử lý đề xuất |
 |---|---|---|---|
 | Xác thực API | `Authorization: Bearer <Firebase ID token>` | Cookie `psess` ký HMAC | Đổi code theo spec |
-| Vai trò | Custom claims `student`, `instructor` | `users.role` là `student`, `staff` | Đổi code theo spec |
-| Tên khu giảng viên | `/api/admin/*` | `/api/staff/*` | Đổi code theo spec |
+| Vai trò | Custom claims `student`, `admin` | `users.role` là `student`, `staff` | Đổi code theo spec |
+| Tên khu quản trị viên | `/api/admin/*` | `/api/staff/*` | Đổi code theo spec |
 | Phương thức đăng nhập | Email + mật khẩu (P0-04) | Mã mời, Google, Facebook | Lộc chốt: giữ cả hai, sửa P0-04 và SCR-01 |
 
 ## Endpoint
