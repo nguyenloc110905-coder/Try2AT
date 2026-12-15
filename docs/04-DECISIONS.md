@@ -91,9 +91,9 @@ còn mâu thuẫn giữa `TASKS.md` và `SPEC-PORTAL.md`.
 2. **Tên vai trò quản lý:** đổi `instructor` thành **`admin`**, chữ hiển thị là "quản trị
    viên" (không còn "giảng viên"). Đường dẫn `/api/admin/*` giữ nguyên. Thay trong
    `SPEC-PORTAL.md`, `CONVENTIONS.md` (bảng thuật ngữ 7.7), `TASKS.md`, rules và test.
-3. **Writeup do người học viết** (SPEC SCR-06, chờ quản trị viên duyệt): **hoãn sang phase 4**
-   (`TASKS.md` P4-04). Phase 0 chỉ có writeup chính thức (EP-21). Phần "khu viết writeup của
-   mình" trong SCR-06 đánh dấu là chưa làm.
+3. **Writeup do người học viết** (SPEC SCR-06, chờ quản trị viên duyệt): **bỏ hẳn**. Chỉ có
+   writeup chính thức do tác giả lab viết (EP-21). Bỏ phần "khu viết writeup của mình" khỏi
+   SCR-06 và task P4-04 trong `TASKS.md` (đánh dấu huỷ, không tái sử dụng mã).
 4. **Tính năng giao diện đã mô tả nhưng chưa có endpoint**, thêm vào `SPEC-PORTAL.md` ở
    phase 0 hoặc hoãn như sau:
 
@@ -104,7 +104,7 @@ còn mâu thuẫn giữa `TASKS.md` và `SPEC-PORTAL.md`.
 | Đăng xuất khỏi mọi thiết bị (SCR-08) | Dùng Firebase `revokeRefreshTokens` qua `POST /api/me/sessions/revoke` (phase 0) |
 | Đổi mật khẩu (SCR-08) | Phía client bằng Firebase SDK, không cần endpoint portal |
 | Chế độ bảo trì (5.3) | Cờ cấu hình, không cần endpoint |
-| Writeup do người học viết (SCR-06) | Hoãn, phase 4 |
+| Writeup do người học viết (SCR-06) | Bỏ hẳn |
 
 5. **Thêm vào `SPEC-PORTAL.md`** hai mục mới theo `CONVENTIONS.md` 4.5 (spec trước, code
    sau): `EP-36 POST /api/me/welcome-seen` và `EP-37 POST /api/me/sessions/revoke`, giới hạn
@@ -114,5 +114,5 @@ còn mâu thuẫn giữa `TASKS.md` và `SPEC-PORTAL.md`.
 
 - [ ] Sửa `TASKS.md` P0-18 (120 ký tự) và các chỗ "giảng viên"/`instructor`
 - [ ] Thêm EP-36 và EP-37 vào `SPEC-PORTAL.md`
-- [ ] Đánh dấu "chưa làm, phase 4" ở khu writeup người học trong SCR-06
+- [ ] Bỏ khu writeup người học khỏi SCR-06 và đánh dấu huỷ P4-04
 - [ ] Bỏ "lịch sử đăng nhập" khỏi SCR-08 phase 0
