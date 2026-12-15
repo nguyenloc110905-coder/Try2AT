@@ -21,3 +21,16 @@ test('CON-009: assertUniqueLabIds cho qua khi các lab khác id và báo lỗi k
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('CON-010: báo lỗi khi id lab sai quy ước đặt tên', () => {
+  const root = mkdtempSync(join(tmpdir(), 'try2at-name-'));
+  try {
+    mkdirSync(join(root, 'bad-lab'));
+    for (const badId of ['Ch01_IDOR', 'ch01--bad', '-leading']) {
+      writeFileSync(join(root, 'bad-lab', 'lab.yaml'), `id: ${badId}\n`);
+      assert.throws(() => assertUniqueLabIds(root), /sai quy ước đặt tên/);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
