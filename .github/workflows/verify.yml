@@ -3,14 +3,17 @@ name: verify-labs
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, ci/pipeline]
   schedule: [{ cron: '0 3 * * 1' }] # mỗi tuần một lần
   workflow_dispatch:
 
-# PR từ fork chạy được workflow này mà không chạm secret nào (TASKS P4-02): không job nào
-# dùng `secrets.*`. Secret chỉ có ở deploy.yml, và workflow đó chỉ chạy trên nhánh main.
+# CI dùng token GitHub chỉ đọc và không cần thông tin đăng nhập Firebase.
 permissions:
   contents: read
+
+env:
+  NODE_VERSION: '24'
+  FIREBASE_TOOLS_VERSION: '15.40.0'
 
 concurrency:
   group: verify-${{ github.ref }}
@@ -18,52 +21,59 @@ concurrency:
 
 jobs:
   check:
-    name: typecheck + test + lab lint
+    name: typecheck + test + lab lint + web build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npx tsx cli/lab.ts lint
+      - run: npm run ci:check
 
   firestore:
     name: Firestore emulator
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
-      - run: npm i -g firebase-tools
+      - run: npm install --global "firebase-tools@${FIREBASE_TOOLS_VERSION}"
       - run: npm run test:firestore # PortalStore + portal chạy trên emulator
       - run: npm run e2e:firestore
 
   labs:
     name: verify labs + e2e
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
       - run: npm ci
       - run: npm run verify # verify.intended + verify.negative cho mọi lab
       - run: npm run e2e
 
   secrets:
     name: secret scan
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 } # quét cả lịch sử, không chỉ commit mới nhất
+        with: { fetch-depth: 0, persist-credentials: false }
       - uses: gitleaks/gitleaks-action@v2
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+          GITLEAKS_ENABLE_SUMMARY: 'false'

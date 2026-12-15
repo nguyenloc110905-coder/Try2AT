@@ -1,7 +1,7 @@
 name: deploy
 
-# Chỉ chạy sau khi verify-labs xanh trên main. Bật bằng biến repo FIREBASE_PROJECT_ID;
-# chưa đặt biến thì workflow bỏ qua, không lỗi (Firebase project chưa tạo, task INF-001/002).
+# Tự chạy sau khi CI của một lần push lên main thành công.
+# Chỉ bật triển khai khi đã đặt biến FIREBASE_PROJECT_ID của repository.
 on:
   workflow_run:
     workflows: [verify-labs]
@@ -21,16 +21,31 @@ jobs:
     name: deploy Firestore rules + indexes
     if: >
       vars.FIREBASE_PROJECT_ID != '' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        )
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "${{ github.event.workflow_run.head_sha || github.sha }}" }
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with: { node-version: 24 }
+      - run: npm install --global firebase-tools@15.40.0
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-      - run: npx --yes firebase-tools@latest deploy --only firestore:rules,firestore:indexes --project "${{ vars.FIREBASE_PROJECT_ID }}" --non-interactive
+      - name: Deploy Firestore rules và indexes
+        env:
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: firebase deploy --only firestore:rules,firestore:indexes --project "$FIREBASE_PROJECT_ID" --non-interactive
