@@ -12,7 +12,7 @@
 
 1. Quy ước chung
 2. Mã lỗi
-3. Hợp đồng API — 35 endpoint
+3. Hợp đồng API — 37 endpoint
 4. Đặc tả màn hình — 13 màn hình
 5. Trạng thái toàn cục
 
@@ -529,6 +529,24 @@ Không cần xác thực
 
 Không lộ thông tin nào khác.
 
+
+### 3.7 Bổ sung (PLN-005)
+
+#### EP-36 · `POST /api/me/welcome-seen`
+
+Ghi `welcomeSeenAt` khi người dùng xem hoặc bỏ qua trang chào (`SCR-02`). Gọi lại không
+đổi mốc cũ.
+
+```json
+{ "ok": true, "data": { "welcomeSeenAt": "2026-12-16T08:00:00Z" } }
+```
+
+#### EP-37 · `POST /api/me/sessions/revoke`
+Giới hạn: 10 lần / giờ
+
+Thu hồi mọi phiên đăng nhập của chính người gọi (Firebase `revokeRefreshTokens`). Dùng cho
+nút "đăng xuất khỏi mọi thiết bị" ở `SCR-08`. Người gọi phải đăng nhập lại.
+
 ---
 
 ## 4 · Đặc tả màn hình
@@ -693,7 +711,7 @@ Khác `SCR-04` ở những điểm sau, phần còn lại giữ nguyên:
 
 - Hiển thị markdown đầy đủ, có mục lục khi dài hơn một màn hình.
 - Chưa đủ điều kiện → chuyển về trang lab kèm thông báo, kể cả khi gõ thẳng URL.
-- Có khu cho người học viết writeup của mình; chỉ hiện sau khi giải. Nội dung
+- *(Chưa làm, hoãn sang phase 4, QĐ PLN-005)* Có khu cho người học viết writeup của mình; chỉ hiện sau khi giải. Nội dung
   người học viết chờ quản trị viên duyệt mới hiện với người khác.
 
 ### SCR-07 · Tiến độ cá nhân — `/me`
@@ -718,8 +736,7 @@ Khác `SCR-04` ở những điểm sau, phần còn lại giữ nguyên:
 
 **Khối thông tin:** email (không sửa), tên hiển thị (sửa được), ngày tham gia, vai trò.
 
-**Khối bảo mật:** đổi mật khẩu (yêu cầu mật khẩu hiện tại) · lịch sử đăng nhập
-gần đây · nút đăng xuất khỏi mọi thiết bị.
+**Khối bảo mật:** đổi mật khẩu (yêu cầu mật khẩu hiện tại) · nút đăng xuất khỏi mọi thiết bị.
 
 **Khối dữ liệu:** yêu cầu xuất dữ liệu cá nhân · xoá tài khoản.
 

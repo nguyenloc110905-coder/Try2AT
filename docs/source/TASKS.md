@@ -313,7 +313,7 @@ Xong khi:
 Phụ thuộc: P0-17
 
 Xong khi:
-- [ ] Không viết đủ ba dòng thì không mở được L3, kiểm ở server
+- [ ] Ghi chú chưa đủ 120 ký tự (sau khi bỏ khoảng trắng thừa) thì không mở được L3, kiểm ở server
 - [ ] Ghi chú lưu lại và hiện ở `/admin`
 - [ ] Người học xem lại được ghi chú của chính mình
 
@@ -800,7 +800,7 @@ verify:
 | L0 | Tài liệu nguyên lý | Luôn mở |
 | L1 | Vùng cần nhìn, mức chức năng | Luôn mở |
 | L2 | Một câu hỏi dẫn hẹp hơn | 30 phút hoạt động, hoặc 5 lần nộp sai |
-| L3 | Tên kỹ thuật + một đường dẫn ngoài | Sau khi viết ba dòng "đã thử gì" |
+| L3 | Tên kỹ thuật + một đường dẫn ngoài | Sau khi viết ghi chú "đã thử gì" tối thiểu 120 ký tự |
 | L4 | Writeup đầy đủ | Sau khi giải xong, hoặc 7 ngày kể từ lần mở đầu |
 
 Capstone không có mức nào ngoài L4.
