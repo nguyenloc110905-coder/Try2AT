@@ -19,7 +19,7 @@ import {
   seedTenantUsers,
   submitReview,
 } from './shop.ts';
-import { getWalletState, migrateWallet, topupWallet } from './wallet.ts';
+import { getWalletState, migrateWallet, releasePaymentQuota, topupWallet } from './wallet.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
   DatabaseSync: new (path: string) => { exec(sql: string): void; prepare(sql: string): unknown };
@@ -141,5 +141,14 @@ describe('QAT-029 / TEN-043 / MOD-035 / MOD-048 / MOD-051: cách ly tenant, doan
     assert.equal(seedTenantUsers(db), 1); // id=1,2 đã có sẵn, chỉ thêm id=99 (owner)
     assert.equal(seedTenantCatalog(db), 2);
     assert.equal(seedTenantCatalog(db), 0);
+
+    const migrations = db.prepare('SELECT name FROM schema_migrations ORDER BY name').all() as {
+      name: string;
+    }[];
+    assert.deepEqual(
+      migrations.map((m) => m.name),
+      ['shop_v1', 'wallet_v1'],
+    );
+    assert.equal(releasePaymentQuota(100_000, 40_000), 60_000);
   });
 });

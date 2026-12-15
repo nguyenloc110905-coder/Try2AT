@@ -197,5 +197,10 @@ export function adminRoutes(
     }),
   );
 
+  /** ADM-013 / API-048 / CHT-016: Xem lịch sử mở gợi ý và giải nhanh bất thường. */
+  r.get('/hints-history', (_req, res) => {
+    res.json({ history: labs.getHintHistory(), fastSolves: labs.getFastSolves() });
+  });
+
   return r;
 }

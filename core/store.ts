@@ -89,6 +89,8 @@ export interface PortalStore {
   getInvite(code: string): Promise<InviteRecord | null>;
   listInvites(): Promise<InviteRecord[]>;
   revokeInvite(code: string): Promise<boolean>;
+  /** LEG-005: Xoá lịch sử nộp flag quá hạn lưu trữ. */
+  pruneOldSubmissions(maxAgeMs: number): Promise<number>;
 }
 
 interface Data {
@@ -257,6 +259,14 @@ export class MemoryStore implements PortalStore {
     inv.revoked = true;
     this.save();
     return true;
+  }
+  async pruneOldSubmissions(maxAgeMs: number): Promise<number> {
+    const cutoff = Date.now() - maxAgeMs;
+    const before = this.d.submissions.length;
+    this.d.submissions = this.d.submissions.filter((s) => s.ts >= cutoff);
+    const removed = before - this.d.submissions.length;
+    if (removed > 0) this.save();
+    return removed;
   }
 }
 
@@ -483,6 +493,12 @@ export async function firestoreStore(): Promise<PortalStore> {
       if (!s.exists) return false;
       await ref.update({ revoked: true });
       return true;
+    },
+    async pruneOldSubmissions(maxAgeMs) {
+      const cutoff = Date.now() - maxAgeMs;
+      const snap = await db.collection(C.submissions).where('ts', '<', cutoff).get();
+      await Promise.all(snap.docs.map((d: any) => d.ref.delete()));
+      return snap.size;
     },
   };
 }

@@ -40,6 +40,18 @@ CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id, id
 
 export function migrateWallet(db: Db): void {
   db.exec(WALLET_SCHEMA);
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);',
+  );
+  db.prepare('INSERT OR IGNORE INTO schema_migrations(name, applied_at) VALUES (?, ?)').run(
+    'wallet_v1',
+    Date.now(),
+  );
+}
+
+/** MOD-044: Giải phóng hạn mức tạm giữ sau khi thanh toán hoàn tất. */
+export function releasePaymentQuota(heldAmount: number, paidAmount: number): number {
+  return Math.max(0, heldAmount - Math.max(0, paidAmount));
 }
 
 function assertPositiveInt(amount: unknown): number {

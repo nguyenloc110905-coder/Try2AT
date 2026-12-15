@@ -140,6 +140,13 @@ export function migrateShop(db: Db): void {
       db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cod'");
     }
   }
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);',
+  );
+  db.prepare('INSERT OR IGNORE INTO schema_migrations(name, applied_at) VALUES (?, ?)').run(
+    'shop_v1',
+    Date.now(),
+  );
 }
 
 function escapeHtml(s: string): string {

@@ -40,6 +40,8 @@ export function loadLab(id: string): LabSpec {
     errs.push('version phải là số nguyên dương');
   if (raw.id !== id) errs.push(`id (${raw.id}) phải trùng tên thư mục (${id})`);
   if (!['A', 'B'].includes(raw.class)) errs.push('class phải là A hoặc B');
+  if (raw.class === 'B' && !raw.resources)
+    errs.push('lab class B phải khai báo tài nguyên container (resources)');
   if (raw.mode === 'capstone' && raw.tags?.length) errs.push('capstone không được có tags');
   const modRes = LabModulesSchema.safeParse(raw.modules);
   if (!modRes.success)

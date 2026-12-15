@@ -59,4 +59,10 @@ export class Tenants {
   countTenants(): number {
     return readdirSync(this.dir).filter((f) => f.endsWith('.db')).length;
   }
+
+  /** TEN-021: Chạy tác vụ nền gắn đúng ngữ cảnh DB của từng tenant. */
+  async runTenantTask<T>(tenant: string, fn: (db: Db) => Promise<T> | T): Promise<T> {
+    const db = this.open(tenant);
+    return await fn(db);
+  }
 }

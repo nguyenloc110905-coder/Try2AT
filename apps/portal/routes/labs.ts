@@ -9,12 +9,20 @@ const Note = z.object({ text: z.string().min(1).max(4000) });
 
 export function homeRoute(svc: LabsService, store: PortalStore, auth: any) {
   const r = Router();
-  r.get('/', auth, wrap(async (req, res) => {
-    const u = (req as Authed).user;
-    const data = await svc.home(u.id);
-    // Người đứng lớp thấy thêm số mục đang chờ xem xét.
-    res.json({ user: u, ...data, pendingReviews: u.role === 'staff' ? (await store.listReviews()).length : null });
-  }));
+  r.get(
+    '/',
+    auth,
+    wrap(async (req, res) => {
+      const u = (req as Authed).user;
+      const data = await svc.home(u.id);
+      // Người đứng lớp thấy thêm số mục đang chờ xem xét.
+      res.json({
+        user: u,
+        ...data,
+        pendingReviews: u.role === 'staff' ? (await store.listReviews()).length : null,
+      });
+    }),
+  );
   return r;
 }
 
@@ -23,14 +31,52 @@ export function labRoutes(svc: LabsService, auth: any) {
   r.use(auth);
   const uid = (req: unknown) => (req as Authed).user.id;
 
-  r.get('/', wrap(async (req, res) => res.json(await svc.list(uid(req)))));
-  r.get('/:id', wrap(async (req, res) => res.json(await svc.detail(uid(req), req.params.id))));
-  r.post('/:id/launch', wrap(async (req, res) => res.json(await svc.launch(uid(req), req.params.id))));
-  r.post('/:id/heartbeat', wrap(async (req, res) => { await svc.heartbeat(uid(req), req.params.id); res.json({ ok: true }); }));
-  r.post('/:id/reset', wrap(async (req, res) => res.json(await svc.reset(uid(req), req.params.id))));
-  r.post('/:id/submit', wrap(async (req, res) => res.json(await svc.submit(uid(req), req.params.id, parse(Submit, req.body).flag))));
-  r.get('/:id/hints', wrap(async (req, res) => res.json(await svc.hints(uid(req), req.params.id))));
-  r.get('/:id/notes', wrap(async (req, res) => res.json(await svc.notes(uid(req), req.params.id))));
-  r.post('/:id/notes', wrap(async (req, res) => res.json(await svc.addNote(uid(req), req.params.id, parse(Note, req.body).text))));
+  r.get(
+    '/',
+    wrap(async (req, res) => res.json(await svc.list(uid(req)))),
+  );
+  r.get(
+    '/:id',
+    wrap(async (req, res) => res.json(await svc.detail(uid(req), req.params.id))),
+  );
+  r.get(
+    '/:id/instance',
+    wrap(async (req, res) => res.json(await svc.instanceStatus(uid(req), req.params.id))),
+  );
+  r.post(
+    '/:id/launch',
+    wrap(async (req, res) => res.json(await svc.launch(uid(req), req.params.id))),
+  );
+  r.post(
+    '/:id/heartbeat',
+    wrap(async (req, res) => {
+      await svc.heartbeat(uid(req), req.params.id);
+      res.json({ ok: true });
+    }),
+  );
+  r.post(
+    '/:id/reset',
+    wrap(async (req, res) => res.json(await svc.reset(uid(req), req.params.id))),
+  );
+  r.post(
+    '/:id/submit',
+    wrap(async (req, res) =>
+      res.json(await svc.submit(uid(req), req.params.id, parse(Submit, req.body).flag)),
+    ),
+  );
+  r.get(
+    '/:id/hints',
+    wrap(async (req, res) => res.json(await svc.hints(uid(req), req.params.id))),
+  );
+  r.get(
+    '/:id/notes',
+    wrap(async (req, res) => res.json(await svc.notes(uid(req), req.params.id))),
+  );
+  r.post(
+    '/:id/notes',
+    wrap(async (req, res) =>
+      res.json(await svc.addNote(uid(req), req.params.id, parse(Note, req.body).text)),
+    ),
+  );
   return r;
 }

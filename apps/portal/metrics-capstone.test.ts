@@ -56,5 +56,28 @@ describe('CAP-015/021, INF-017 & OBS-014/015/017', () => {
     assert.equal(typeof m.json().avgLatencyMs, 'number');
     assert.equal(typeof m.json().launches, 'number');
     assert.equal(typeof m.json().solves, 'number');
+
+    const inst = await stu.get('/api/labs/ch01-orders-idor/instance');
+    assert.equal(inst.status, 200);
+    assert.equal(inst.json().status, 'ready');
+
+    assert.equal((await stu.get('/api/labs/ch01-orders-idor/hints')).status, 200);
+    const hh = await staff.get('/api/admin/hints-history');
+    assert.equal(hh.status, 200);
+    assert.ok(hh.json().history.length >= 1);
+  });
+
+  it('LEG-005: pruneOldSubmissions xoá bản ghi quá hạn lưu trữ', async () => {
+    const s = new MemoryStore();
+    await s.addSubmission({
+      uid: 'u1',
+      labId: 'l1',
+      value: 'x',
+      correct: false,
+      ts: Date.now() - 10_000,
+    });
+    await s.addSubmission({ uid: 'u1', labId: 'l1', value: 'y', correct: true, ts: Date.now() });
+    assert.equal(await s.pruneOldSubmissions(5_000), 1);
+    assert.equal((await s.listSubmissions({})).length, 1);
   });
 });
