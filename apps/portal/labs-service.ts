@@ -10,6 +10,13 @@ import { HttpError } from './http.ts';
 
 const LEVEL_TITLES = ['Nguyên lý', 'Vùng cần nhìn', 'Câu hỏi dẫn', 'Kỹ thuật và tài liệu', 'Lời giải'];
 
+/** Sắp xếp lab theo chương tăng dần, guided trước capstone, rồi theo id. */
+export function sortLabs<T extends Pick<LabSpec, 'id' | 'chapter' | 'mode'>>(labs: ReadonlyArray<T>): T[] {
+  return [...labs].sort(
+    (a, b) => a.chapter - b.chapter || (a.mode === b.mode ? 0 : a.mode === 'guided' ? -1 : 1) || a.id.localeCompare(b.id),
+  );
+}
+
 /**
  * Tính trạng thái khoá cho từng lab: lab ở chương sau bị khoá tới khi qua hết
  * các capstone của chương trước. Chương không có capstone không chặn chương sau.
@@ -59,7 +66,7 @@ export class LabsService {
   }
 
   async list(uid: string) {
-    const labs = this.visible();
+    const labs = sortLabs(this.visible());
     const pairs = await Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })));
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
     const locks = computeLabLocks(labs, solvedIds);
