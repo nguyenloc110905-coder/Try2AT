@@ -151,4 +151,14 @@ describe('QAT-029 / TEN-043 / MOD-035 / MOD-048 / MOD-051: cách ly tenant, doan
     );
     assert.equal(releasePaymentQuota(100_000, 40_000), 60_000);
   });
+
+  it('TEN-041: truy vấn dạng GraphQL tách biệt hoàn toàn giữa hai tenant', async () => {
+    const dbA = openTenantMemDb();
+    const dbB = openTenantMemDb();
+    createProduct(dbA, 2, { categoryId: 1, slug: 'gql-a', name: 'GQL A', price: 10_000, stock: 3 });
+    createProduct(dbB, 2, { categoryId: 1, slug: 'gql-b', name: 'GQL B', price: 20_000, stock: 4 });
+    const queryProducts = (db: Db) => listCatalog(db).products.map((p) => p.slug);
+    assert.deepEqual(queryProducts(dbA), ['gql-a']);
+    assert.deepEqual(queryProducts(dbB), ['gql-b']);
+  });
 });

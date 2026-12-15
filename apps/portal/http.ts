@@ -98,3 +98,12 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   console.error(err);
   res.status(500).json({ error: 'lỗi máy chủ', code: 'internal' });
 };
+
+/** API-018: Đặt thời gian chờ mặc định cho mọi lệnh gọi HTTP ra ngoài. */
+export function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 5000,
+): ReturnType<typeof fetch> {
+  return fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });
+}
