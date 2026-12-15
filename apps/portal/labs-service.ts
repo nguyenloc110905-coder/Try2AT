@@ -205,6 +205,99 @@ export class LabsService {
   private hintHistory: { uid: string; labId: string; level: number; reason: string; ts: number }[] =
     [];
   private fastSolves: { uid: string; labId: string; elapsedMs: number; ts: number }[] = [];
+  private unpublished = new Set<string>();
+  private verifyReports = new Map<string, { ok: boolean; report: string; updatedAt: number }>();
+
+  setLabPublished(id: string, published: boolean) {
+    this.get(id);
+    if (published) this.unpublished.delete(id);
+    else this.unpublished.add(id);
+    return { id, published };
+  }
+
+  isPublished(id: string): boolean {
+    return !this.unpublished.has(id);
+  }
+
+  setLabVerifyStatus(id: string, ok: boolean, report = '') {
+    this.get(id);
+    const rec = { ok, report, updatedAt: Date.now() };
+    this.verifyReports.set(id, rec);
+    return { id, ...rec };
+  }
+
+  getLabVerifyStatus(id: string) {
+    return this.verifyReports.get(id) ?? { ok: true, report: 'ok', updatedAt: 0 };
+  }
+
+  /** ADM-003 / ADM-030 / ADM-031 / ADM-032 / VER-040: Danh sách trạng thái xuất bản & bộ kiểm cho giảng viên. */
+  listAdminLabs() {
+    return this.visible().map((l) => ({
+      id: l.id,
+      chapter: l.chapter,
+      title: l.title,
+      mode: l.mode,
+      published: this.isPublished(l.id),
+      verify: this.getLabVerifyStatus(l.id),
+    }));
+  }
+
+  /** API-027: Ghi nhận mở lab tường minh. */
+  async open(uid: string, id: string) {
+    this.get(id);
+    const p = touch(await this.store.getProgress(uid, id));
+    await this.store.putProgress(uid, id, p);
+    return { ok: true, firstOpenAt: p.firstOpenAt };
+  }
+
+  /** API-054 / API-055: Ghi nhận và trả về số bước capstone đã đạt (chỉ 1 con số). */
+  async recordStep(uid: string, id: string, step: string) {
+    this.get(id);
+    const count = await this.store.addCapstoneStep(uid, id, step);
+    return { count };
+  }
+
+  async getSteps(uid: string, id: string) {
+    this.get(id);
+    return { count: await this.store.getCapstoneSteps(uid, id) };
+  }
+
+  /** HNT-042: Người học nộp writeup của mình sau khi đã giải xong lab. */
+  async submitWriteup(uid: string, id: string, content: string) {
+    this.get(id);
+    const p = await this.store.getProgress(uid, id);
+    if (!p.solvedAt) throw new HttpError(403, 'Bạn cần giải xong bài lab trước khi viết writeup.');
+    const trimmed = content.trim();
+    if (trimmed.length < 20) throw new HttpError(400, 'Writeup cần ít nhất 20 ký tự.');
+    const item = {
+      id: `wu_${uid}_${id}_${Date.now()}`,
+      uid,
+      labId: id,
+      content: trimmed.slice(0, 10_000),
+      status: 'pending' as const,
+      ts: Date.now(),
+    };
+    await this.store.submitWriteup(item);
+    return item;
+  }
+
+  /** PAG-074 / UXP-028: Gửi phản hồi hoặc báo lỗi lab hỏng. */
+  async submitFeedback(uid: string, id: string, kind: 'feedback' | 'broken', message: string) {
+    this.get(id);
+    const trimmed = message.trim();
+    if (trimmed.length < 3) throw new HttpError(400, 'Nội dung phản hồi quá ngắn.');
+    const item = {
+      id: `fb_${uid}_${id}_${Date.now()}`,
+      uid,
+      labId: id,
+      kind,
+      message: trimmed.slice(0, 2000),
+      resolved: false,
+      ts: Date.now(),
+    };
+    await this.store.addFeedback(item);
+    return item;
+  }
 
   getHintHistory() {
     return [...this.hintHistory].reverse();

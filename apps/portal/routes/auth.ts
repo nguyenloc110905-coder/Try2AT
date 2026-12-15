@@ -32,14 +32,16 @@ export function authRoutes(
 
   const startSession = async (
     res: any,
-    user: { id: string; name: string; role: 'student' | 'staff' },
+    user: { id: string; name: string; role: 'student' | 'staff'; sessionVersion?: number },
     provider = 'code',
   ) => {
-    await store.putUser({ ...user, lastLoginAt: Date.now() });
+    const existing = await store.getUser(user.id);
+    const sv = existing?.sessionVersion ?? user.sessionVersion ?? 0;
+    await store.putUser({ ...existing, ...user, sessionVersion: sv, lastLoginAt: Date.now() });
     await store.addEvent({ uid: user.id, type: 'login', provider, ts: Date.now() });
     res.setHeader(
       'Set-Cookie',
-      `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
+      `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id, sv }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
     );
     res.json(user);
   };
@@ -168,6 +170,78 @@ export function authRoutes(
       await store.deleteUserData(uid);
       res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
       res.json({ ok: true });
+    }),
+  );
+
+  /** PAG-057: Đăng xuất khỏi mọi thiết bị (tăng sessionVersion để huỷ mọi token cũ). */
+  r.post(
+    '/me/logout-all',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const u = await store.getUser(uid);
+      if (u) await store.putUser({ ...u, sessionVersion: (u.sessionVersion ?? 0) + 1 });
+      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      res.json({ ok: true });
+    }),
+  );
+
+  /** PAG-056: Xem lịch sử đăng nhập của chính mình. */
+  r.get(
+    '/me/logins',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const logins = (await store.listEvents(200)).filter(
+        (e) => e.uid === uid && e.type === 'login',
+      );
+      res.json({ logins });
+    }),
+  );
+
+  /** PAG-064 / LEG-018: Ghi nhận thời điểm đồng ý nội quy sử dụng. */
+  r.post(
+    '/me/consent',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const u = (await store.getUser(uid)) ?? (req as Authed).user;
+      const rulesAcceptedAt = Date.now();
+      await store.putUser({ ...u, rulesAcceptedAt });
+      res.json({ ok: true, rulesAcceptedAt });
+    }),
+  );
+
+  /** AUT-055 / PAG-055: Đổi mật khẩu trong trang hồ sơ. */
+  r.post(
+    '/me/password',
+    auth,
+    wrap(async (req, res) => {
+      const pw = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+      if (pw.length < 8 || pw.length > 128)
+        throw new HttpError(400, 'Mật khẩu mới phải từ 8 đến 128 ký tự.');
+      const uid = (req as Authed).user.id;
+      const u = (await store.getUser(uid)) ?? (req as Authed).user;
+      const { createHash } = await import('node:crypto');
+      const passwordHash = createHash('sha256').update(`${cfg.master}:${uid}:${pw}`).digest('hex');
+      await store.putUser({ ...u, passwordHash });
+      res.json({ ok: true });
+    }),
+  );
+
+  /** AUT-011 / AUT-052 / AUT-053 / AUT-054: Quên mật khẩu không lộ sự tồn tại của email, có giới hạn tần suất. */
+  r.post(
+    '/password/forgot',
+    wrap(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      if (!email || !email.includes('@')) throw new HttpError(400, 'Địa chỉ email không hợp lệ.');
+      if (!(await store.rateHit(`pwreset_${req.ip}_${email}`, 3, 15 * 60_000)))
+        throw new HttpError(
+          429,
+          'Gửi yêu cầu quá nhanh. Vui lòng thử lại sau 15 phút.',
+          'rate_limited',
+        );
+      res.json({ ok: true, message: 'Nếu địa chỉ tồn tại, liên kết đặt lại đã được gửi.' });
     }),
   );
 

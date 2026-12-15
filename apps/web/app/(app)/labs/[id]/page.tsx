@@ -14,7 +14,17 @@ export default function LabPage() {
   const lab = useApi<LabDetail>(`/labs/${id}`);
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
+  const steps = useApi<{ count: number }>(lab.data && isCapstone ? `/labs/${id}/steps` : null);
   const solved = lab.data?.solved;
+
+  // PAG-045 / CAP-024: Cập nhật đồng hồ bước capstone tự động mỗi 5 giây mà không tải lại trang.
+  useEffect(() => {
+    if (!isCapstone || solved) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void steps.reload();
+    }, 5_000);
+    return () => clearInterval(t);
+  }, [isCapstone, solved, steps]);
 
   // Báo hoạt động để tính thời gian làm bài (mở L2). Chỉ khi tab đang hiển thị.
   useEffect(() => {
@@ -65,8 +75,8 @@ export default function LabPage() {
         </div>
         {isCapstone && (
           <div>
-            <dt>Chế độ</dt>
-            <dd>Tổng hợp · {d.solved ? 'Đã hoàn thành' : 'Đang tự khám phá'}</dd>
+            <dt>Bước đã đạt</dt>
+            <dd>{steps.data?.count ?? 0}</dd>
           </div>
         )}
         {!isCapstone && (
@@ -91,6 +101,7 @@ export default function LabPage() {
           </section>
           <Launch id={d.id} enabled={d.launchable} onLaunched={refresh} />
           <Submit id={d.id} solved={d.solved} solvedAt={d.progress.solvedAt} onDone={refresh} />
+          <LabExtras id={d.id} solved={d.solved} />
         </div>
         {!isCapstone && (
           <div className="stack">
@@ -257,6 +268,77 @@ function Submit({
       <div aria-live="polite">
         {msg && <p className={msg.kind === 'ok' ? 'form-ok' : 'form-err'}>{msg.text}</p>}
       </div>
+    </section>
+  );
+}
+
+function LabExtras({ id, solved }: { id: string; solved: boolean }) {
+  const [wu, setWu] = useState('');
+  const [fb, setFb] = useState('');
+  const [msg, setMsg] = useState<Msg>(null);
+
+  async function sendWriteup(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await api(`/labs/${id}/writeup`, { method: 'POST', body: { content: wu } });
+      setWu('');
+      setMsg({ kind: 'ok', text: 'Đã gửi writeup của bạn vào hàng chờ duyệt.' });
+    } catch (ex) {
+      setMsg({ kind: 'err', text: (ex as ApiError).message });
+    }
+  }
+
+  async function sendFeedback(kind: 'feedback' | 'broken') {
+    if (!fb.trim()) return;
+    try {
+      await api(`/labs/${id}/feedback`, { method: 'POST', body: { kind, message: fb } });
+      setFb('');
+      setMsg({ kind: 'ok', text: 'Đã ghi nhận phản hồi.' });
+    } catch (ex) {
+      setMsg({ kind: 'err', text: (ex as ApiError).message });
+    }
+  }
+
+  return (
+    <section className="panel" aria-labelledby="extra-h">
+      <h2 id="extra-h" className="h-panel">
+        Phản hồi &amp; Writeup
+      </h2>
+      {solved && (
+        <form onSubmit={sendWriteup} className="stack">
+          <label htmlFor="my-wu">Chia sẻ writeup của bạn (sau khi giải):</label>
+          <textarea
+            id="my-wu"
+            className="input"
+            rows={4}
+            value={wu}
+            onChange={(e) => setWu(e.target.value)}
+            placeholder="Cách tôi tìm ra lỗ hổng và khai thác…"
+          />
+          <button className="btn btn-ghost" disabled={wu.trim().length < 20}>
+            Gửi writeup
+          </button>
+        </form>
+      )}
+      <div className="row" style={{ marginTop: '12px' }}>
+        <label htmlFor="lab-fb" className="sr-only">
+          Góp ý hoặc báo hỏng
+        </label>
+        <input
+          id="lab-fb"
+          className="input"
+          value={fb}
+          onChange={(e) => setFb(e.target.value)}
+          placeholder="Góp ý hoặc báo lab gặp sự cố…"
+        />
+        <button type="button" className="btn btn-ghost" onClick={() => sendFeedback('feedback')}>
+          Gửi góp ý
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={() => sendFeedback('broken')}>
+          Báo lab hỏng
+        </button>
+      </div>
+      {msg && <p className={msg.kind === 'ok' ? 'form-ok' : 'form-err'}>{msg.text}</p>}
     </section>
   );
 }

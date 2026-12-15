@@ -14,6 +14,9 @@ export const C = {
   rate: 'rate', // bộ đếm giới hạn tốc độ, tự xoá nhờ TTL trên expireAt
   meta: 'meta', // meta/schema: phiên bản mô hình dữ liệu
   invites: 'invites', // mã mời do giảng viên cấp (AUT-041 / ADM-019)
+  writeups: 'writeups', // writeup người học nộp (HNT-042 / ADM-043)
+  feedback: 'feedback', // phản hồi/báo hỏng lab (PAG-074 / ADM-045)
+  steps: 'steps', // bước capstone đạt được (API-054 / API-055)
 } as const;
 
 export const SCHEMA_VERSION = 2;

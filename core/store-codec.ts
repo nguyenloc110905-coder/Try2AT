@@ -10,6 +10,9 @@ export const UserSchema: z.ZodType<User> = z.object({
   createdAt: z.number().optional(),
   lastLoginAt: z.number().optional(),
   disabled: z.boolean().optional(),
+  sessionVersion: z.number().optional(),
+  rulesAcceptedAt: z.number().optional(),
+  passwordHash: z.string().optional(),
 });
 
 export const ProgressSchema: z.ZodType<Progress> = z.object({

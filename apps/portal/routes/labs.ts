@@ -78,5 +78,42 @@ export function labRoutes(svc: LabsService, auth: any) {
       res.json(await svc.addNote(uid(req), req.params.id, parse(Note, req.body).text)),
     ),
   );
+  r.post(
+    '/:id/open',
+    wrap(async (req, res) => res.json(await svc.open(uid(req), req.params.id))),
+  );
+  r.post(
+    '/:id/hints/:level',
+    wrap(async (req, res) => res.json(await svc.hints(uid(req), req.params.id))),
+  );
+  r.get(
+    '/:id/steps',
+    wrap(async (req, res) => res.json(await svc.getSteps(uid(req), req.params.id))),
+  );
+  r.post(
+    '/:id/steps',
+    wrap(async (req, res) =>
+      res.json(await svc.recordStep(uid(req), req.params.id, String(req.body?.step ?? ''))),
+    ),
+  );
+  r.post(
+    '/:id/writeup',
+    wrap(async (req, res) =>
+      res
+        .status(201)
+        .json(await svc.submitWriteup(uid(req), req.params.id, String(req.body?.content ?? ''))),
+    ),
+  );
+  r.post(
+    '/:id/feedback',
+    wrap(async (req, res) => {
+      const kind = req.body?.kind === 'broken' ? 'broken' : 'feedback';
+      res
+        .status(201)
+        .json(
+          await svc.submitFeedback(uid(req), req.params.id, kind, String(req.body?.message ?? '')),
+        );
+    }),
+  );
   return r;
 }

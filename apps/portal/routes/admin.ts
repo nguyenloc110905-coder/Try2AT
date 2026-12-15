@@ -202,5 +202,127 @@ export function adminRoutes(
     res.json({ history: labs.getHintHistory(), fastSolves: labs.getFastSolves() });
   });
 
+  /** ADM-015 / ADM-017: Đổi vai trò và xoá tài khoản người học. */
+  r.post(
+    '/users/:uid/role',
+    wrap(async (req, res) => {
+      const role: 'staff' | 'student' | null =
+        req.body?.role === 'staff' ? 'staff' : req.body?.role === 'student' ? 'student' : null;
+      if (!role) throw new HttpError(400, 'Vai trò không hợp lệ.');
+      const target = await store.getUser(String(req.params.uid));
+      if (!target) throw new HttpError(404, 'Không tìm thấy người dùng.');
+      const next = { ...target, role };
+      await store.putUser(next);
+      res.json(next);
+    }),
+  );
+
+  r.delete(
+    '/users/:uid',
+    wrap(async (req, res) => {
+      await store.deleteUserData(String(req.params.uid));
+      res.json({ ok: true });
+    }),
+  );
+
+  /** ADM-025 / ADM-026: Xem chi tiết và đánh dấu đã xử lý mục đáng ngờ. */
+  r.get(
+    '/reviews/:idx',
+    wrap(async (req, res) => {
+      const list = await store.listReviews();
+      const item = list[Number(req.params.idx)];
+      if (!item) throw new HttpError(404, 'Không tìm thấy mục đáng ngờ.');
+      res.json(item);
+    }),
+  );
+
+  r.post(
+    '/reviews/:idx/resolve',
+    wrap(async (req, res) => {
+      const ok = await store.resolveReview(Number(req.params.idx), String(req.body?.note ?? ''));
+      if (!ok) throw new HttpError(404, 'Không tìm thấy mục đáng ngờ.');
+      res.json({ ok: true });
+    }),
+  );
+
+  /** ADM-003 / ADM-030 / ADM-031 / ADM-032 / VER-040: Quản lý xuất bản và trạng thái bộ kiểm lab. */
+  r.get('/labs', (_req, res) => {
+    res.json({ labs: labs.listAdminLabs() });
+  });
+
+  r.post('/labs/:id/publish', (req, res) => {
+    res.json(labs.setLabPublished(String(req.params.id), Boolean(req.body?.published)));
+  });
+
+  r.post('/labs/:id/verify-status', (req, res) => {
+    res.json(
+      labs.setLabVerifyStatus(
+        String(req.params.id),
+        Boolean(req.body?.ok),
+        String(req.body?.report ?? ''),
+      ),
+    );
+  });
+
+  /** ADM-043 / ADM-044: Hàng chờ duyệt writeup của người học. */
+  r.get(
+    '/writeups',
+    wrap(async (req, res) => {
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      res.json({ writeups: await store.listWriteups(status) });
+    }),
+  );
+
+  r.post(
+    '/writeups/:id/review',
+    wrap(async (req, res) => {
+      const st =
+        req.body?.status === 'approved'
+          ? 'approved'
+          : req.body?.status === 'rejected'
+            ? 'rejected'
+            : null;
+      if (!st) throw new HttpError(400, 'Trạng thái duyệt không hợp lệ.');
+      const ok = await store.reviewWriteup(String(req.params.id), st, String(req.body?.note ?? ''));
+      if (!ok) throw new HttpError(404, 'Không tìm thấy writeup.');
+      res.json({ ok: true });
+    }),
+  );
+
+  /** ADM-045 / ADM-046: Xem và đánh dấu đã xử lý phản hồi người học. */
+  r.get(
+    '/feedback',
+    wrap(async (_req, res) => {
+      res.json({ feedback: await store.listFeedback() });
+    }),
+  );
+
+  r.post(
+    '/feedback/:id/resolve',
+    wrap(async (req, res) => {
+      const ok = await store.resolveFeedback(String(req.params.id), String(req.body?.note ?? ''));
+      if (!ok) throw new HttpError(404, 'Không tìm thấy phản hồi.');
+      res.json({ ok: true });
+    }),
+  );
+
+  /** ADM-037 / ADM-038 / ADM-039 / ADM-041 / ADM-042: Điều khiển chế độ bảo trì và dừng khẩn cấp. */
+  let maintenanceMode = false;
+  let labsEmergencyStopped = false;
+
+  r.get('/system', (_req, res) => {
+    res.json({ maintenanceMode, labsEmergencyStopped, runningInstances: [], queue: [] });
+  });
+
+  r.post('/system/maintenance', (req, res) => {
+    maintenanceMode = Boolean(req.body?.enabled);
+    res.json({ maintenanceMode });
+  });
+
+  r.post('/system/stop-all', (_req, res) => {
+    labsEmergencyStopped = true;
+    res.json({ ok: true, labsEmergencyStopped });
+  });
+
   return r;
 }

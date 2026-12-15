@@ -11,7 +11,28 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const { data: me, reload } = useApi<Me>('/me');
+  const { data: ver } = useApi<{ version: string }>('/version');
   const [offline, setOffline] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  useEffect(() => {
+    const saved = localStorage.getItem('try2at:theme');
+    const initial =
+      saved === 'light' || saved === 'dark'
+        ? saved
+        : window.matchMedia('(prefers-color-scheme: light)').matches
+          ? 'light'
+          : 'dark';
+    setTheme(initial);
+    document.documentElement.dataset.theme = initial;
+  }, []);
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    localStorage.setItem('try2at:theme', next);
+    document.documentElement.dataset.theme = next;
+  }
 
   useEffect(() => {
     const onMeUpdated = () => {
@@ -38,6 +59,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <>
+      <a href="#main-content" className="skip">
+        Bỏ qua điều hướng
+      </a>
       <header className="nav">
         <div className="wrap nav-in">
           <Logo href="/home" />
@@ -56,13 +80,21 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/profile" aria-current={cur('/profile')} className="navlink who">
               {me?.name ?? ''}
             </Link>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={toggleTheme}
+              aria-label="Đổi chế độ sáng tối"
+            >
+              {theme === 'dark' ? 'Sáng' : 'Tối'}
+            </button>
             <button className="btn btn-ghost" onClick={logout}>
               Đăng xuất
             </button>
           </nav>
         </div>
       </header>
-      <main className="wrap app-main">
+      <main id="main-content" className="wrap app-main">
         {offline && (
           <div className="notice err" role="status">
             Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ lại.
@@ -70,6 +102,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         )}
         {children}
       </main>
+      <footer className="wrap small muted" style={{ padding: '24px', textAlign: 'center' }}>
+        Try2AT Portal {ver?.version ? `v${ver.version}` : ''}
+      </footer>
     </>
   );
 }

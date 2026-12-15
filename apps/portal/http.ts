@@ -71,9 +71,13 @@ export function requireAuth(
   getUser: (id: string) => Promise<User | null>,
 ): RequestHandler {
   return wrap(async (req, _res, next) => {
-    const s = verify<{ uid: string }>(cfg.master, parseCookies(req.headers.cookie)[SESSION_COOKIE]);
+    const s = verify<{ uid: string; sv?: number }>(
+      cfg.master,
+      parseCookies(req.headers.cookie)[SESSION_COOKIE],
+    );
     const u = s && (await getUser(s.uid));
-    if (!u) throw new HttpError(401, 'chưa đăng nhập', 'unauthenticated');
+    if (!u || (s.sv ?? 0) !== (u.sessionVersion ?? 0))
+      throw new HttpError(401, 'chưa đăng nhập', 'unauthenticated');
     if (u.disabled) throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
     (req as Authed).user = u;
     next();

@@ -229,3 +229,12 @@ h1 { letter-spacing: -0.035em; line-height: 1.05; font-size: clamp(2.4rem, 5.6vw
 .tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
 .tbl-wrap .tbl th, .tbl-wrap .tbl td { padding-inline: 14px; }
 .clip { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+[data-theme="light"] {
+  --bg: #f8fafc; --bg2: #f1f5f9; --card: #ffffff; --line: #cbd5e1;
+  --fg: #0f172a; --muted: #475569; --accent: #0f766e; --accent-ink: #ffffff; --warn: #b45309;
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

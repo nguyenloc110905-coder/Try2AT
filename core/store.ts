@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { adminApp } from './firebase.ts';
 import { C, type ActivityEvent } from './schema.ts';
-import { type Progress, emptyProgress } from './hints.ts';
+import { emptyProgress, recordCapstoneStep, type Progress } from './hints.ts';
 import {
   ActivityEventSchema,
   ProgressSchema,
@@ -21,6 +21,9 @@ export interface User {
   createdAt?: number;
   lastLoginAt?: number;
   disabled?: boolean;
+  sessionVersion?: number;
+  rulesAcceptedAt?: number;
+  passwordHash?: string;
 }
 export interface InviteRecord {
   code: string;
@@ -44,6 +47,27 @@ export interface Review {
   labId: string;
   value: string;
   ownerUid: string;
+  ts: number;
+  resolved?: boolean;
+  resolvedNote?: string;
+}
+export interface LearnerWriteup {
+  id: string;
+  uid: string;
+  labId: string;
+  content: string;
+  status: 'pending' | 'approved' | 'rejected';
+  ts: number;
+  reviewNote?: string;
+}
+export interface LabFeedback {
+  id: string;
+  uid: string;
+  labId: string;
+  kind: 'feedback' | 'broken';
+  message: string;
+  resolved: boolean;
+  note?: string;
   ts: number;
 }
 export interface UserExport {
@@ -91,6 +115,19 @@ export interface PortalStore {
   revokeInvite(code: string): Promise<boolean>;
   /** LEG-005: Xoá lịch sử nộp flag quá hạn lưu trữ. */
   pruneOldSubmissions(maxAgeMs: number): Promise<number>;
+  /** API-054 / API-055: Ghi nhận và đọc số bước capstone đã đạt. */
+  addCapstoneStep(uid: string, labId: string, stepId: string): Promise<number>;
+  getCapstoneSteps(uid: string, labId: string): Promise<number>;
+  /** HNT-042 / ADM-043 / ADM-044: Writeup của người học và hàng chờ duyệt. */
+  submitWriteup(w: LearnerWriteup): Promise<void>;
+  listWriteups(status?: string): Promise<LearnerWriteup[]>;
+  reviewWriteup(id: string, status: 'approved' | 'rejected', note?: string): Promise<boolean>;
+  /** PAG-074 / UXP-028 / ADM-045 / ADM-046: Phản hồi & báo hỏng lab. */
+  addFeedback(f: LabFeedback): Promise<void>;
+  listFeedback(): Promise<LabFeedback[]>;
+  resolveFeedback(id: string, note?: string): Promise<boolean>;
+  /** ADM-025 / ADM-026: Đánh dấu mục đáng ngờ đã xử lý kèm ghi chú. */
+  resolveReview(idx: number, note?: string): Promise<boolean>;
 }
 
 interface Data {
@@ -104,6 +141,9 @@ interface Data {
   claims: Record<string, string>;
   events: ActivityEvent[];
   invites?: Record<string, InviteRecord>;
+  steps?: Record<string, string[]>;
+  writeups?: Record<string, LearnerWriteup>;
+  feedback?: Record<string, LabFeedback>;
 }
 
 /** Dev/test: bộ nhớ, tuỳ chọn lưu JSON. Một process duy nhất nên không cần khoá. */
@@ -267,6 +307,61 @@ export class MemoryStore implements PortalStore {
     const removed = before - this.d.submissions.length;
     if (removed > 0) this.save();
     return removed;
+  }
+  async addCapstoneStep(uid: string, labId: string, stepId: string): Promise<number> {
+    const k = `${uid}_${labId}`;
+    const cur = (this.d.steps ??= {})[k] ?? [];
+    const next = recordCapstoneStep(cur, stepId);
+    this.d.steps[k] = next;
+    if (next.length !== cur.length) this.save();
+    return next.length;
+  }
+  async getCapstoneSteps(uid: string, labId: string): Promise<number> {
+    return (this.d.steps?.[`${uid}_${labId}`] ?? []).length;
+  }
+  async submitWriteup(w: LearnerWriteup): Promise<void> {
+    (this.d.writeups ??= {})[w.id] = w;
+    this.save();
+  }
+  async listWriteups(status?: string): Promise<LearnerWriteup[]> {
+    const all = Object.values(this.d.writeups ?? {}).sort((a, b) => b.ts - a.ts);
+    return status ? all.filter((w) => w.status === status) : all;
+  }
+  async reviewWriteup(
+    id: string,
+    status: 'approved' | 'rejected',
+    note?: string,
+  ): Promise<boolean> {
+    const w = this.d.writeups?.[id];
+    if (!w) return false;
+    w.status = status;
+    w.reviewNote = note;
+    this.save();
+    return true;
+  }
+  async addFeedback(f: LabFeedback): Promise<void> {
+    (this.d.feedback ??= {})[f.id] = f;
+    this.save();
+  }
+  async listFeedback(): Promise<LabFeedback[]> {
+    return Object.values(this.d.feedback ?? {}).sort((a, b) => b.ts - a.ts);
+  }
+  async resolveFeedback(id: string, note?: string): Promise<boolean> {
+    const f = this.d.feedback?.[id];
+    if (!f) return false;
+    f.resolved = true;
+    f.note = note;
+    this.save();
+    return true;
+  }
+  async resolveReview(idx: number, note?: string): Promise<boolean> {
+    const revList = [...this.d.reviews].reverse();
+    const target = revList[idx];
+    if (!target) return false;
+    target.resolved = true;
+    target.resolvedNote = note;
+    this.save();
+    return true;
   }
 }
 
@@ -499,6 +594,52 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.submissions).where('ts', '<', cutoff).get();
       await Promise.all(snap.docs.map((d: any) => d.ref.delete()));
       return snap.size;
+    },
+    async addCapstoneStep(uid, labId, stepId) {
+      const ref = db.doc(`${C.steps}/${pid(uid, labId)}`);
+      const s = await ref.get();
+      const cur: string[] = s.exists ? (s.data()?.items ?? []) : [];
+      const next = recordCapstoneStep(cur, stepId);
+      await ref.set({ uid, labId, items: next });
+      return next.length;
+    },
+    async getCapstoneSteps(uid, labId) {
+      const s = await db.doc(`${C.steps}/${pid(uid, labId)}`).get();
+      return s.exists ? ((s.data()?.items as string[] | undefined)?.length ?? 0) : 0;
+    },
+    async submitWriteup(w) {
+      await db.doc(`${C.writeups}/${w.id}`).set(w);
+    },
+    async listWriteups(status) {
+      const snap = await db.collection(C.writeups).orderBy('ts', 'desc').get();
+      const all = snap.docs.map((d: any) => d.data() as LearnerWriteup);
+      return status ? all.filter((w: LearnerWriteup) => w.status === status) : all;
+    },
+    async reviewWriteup(id, status, note) {
+      const ref = db.doc(`${C.writeups}/${id}`);
+      if (!(await ref.get()).exists) return false;
+      await ref.update({ status, reviewNote: note ?? '' });
+      return true;
+    },
+    async addFeedback(f) {
+      await db.doc(`${C.feedback}/${f.id}`).set(f);
+    },
+    async listFeedback() {
+      const snap = await db.collection(C.feedback).orderBy('ts', 'desc').get();
+      return snap.docs.map((d: any) => d.data() as LabFeedback);
+    },
+    async resolveFeedback(id, note) {
+      const ref = db.doc(`${C.feedback}/${id}`);
+      if (!(await ref.get()).exists) return false;
+      await ref.update({ resolved: true, note: note ?? '' });
+      return true;
+    },
+    async resolveReview(idx, note) {
+      const snap = await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get();
+      const doc = snap.docs[idx];
+      if (!doc) return false;
+      await doc.ref.update({ resolved: true, resolvedNote: note ?? '' });
+      return true;
     },
   };
 }
