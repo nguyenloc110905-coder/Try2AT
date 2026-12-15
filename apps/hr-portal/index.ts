@@ -5,11 +5,31 @@
 import express from 'express';
 import { sign, verify } from '../../core/crypto.ts';
 
+export type HrRole = 'employee' | 'manager' | 'hr' | 'hr_admin';
+
 export interface Employee {
   id: string;
   name: string;
   department: string;
-  role: 'employee' | 'hr_admin';
+  role: HrRole;
+  managerId?: string;
+}
+
+export interface HrRequest {
+  id: number;
+  employeeId: string;
+  kind: 'leave' | 'procurement';
+  reason: string;
+  amount?: number;
+  status: 'pending' | 'approved' | 'rejected';
+  approverId?: string;
+}
+
+export interface HrNotification {
+  id: number;
+  recipientId: string;
+  message: string;
+  ts: number;
 }
 
 export interface AttendanceRecord {
@@ -31,6 +51,9 @@ export class HrError extends Error {
 export class HrStore {
   private employees = new Map<string, Employee>();
   private attendance: AttendanceRecord[] = [];
+  private requests: HrRequest[] = [];
+  private delegates = new Map<string, string>(); // managerId -> delegateId
+  private notifications: HrNotification[] = [];
   private seq = 0;
 
   upsertEmployee(emp: Employee): Employee {
@@ -56,9 +79,14 @@ export class HrStore {
       const id = typeof rec.id === 'string' ? rec.id.trim() : '';
       const name = typeof rec.name === 'string' ? rec.name.trim() : '';
       const department = typeof rec.department === 'string' ? rec.department.trim() : 'General';
-      const role = rec.role === 'hr_admin' ? 'hr_admin' : 'employee';
+      const role: HrRole =
+        rec.role === 'hr_admin' || rec.role === 'hr' || rec.role === 'manager'
+          ? rec.role
+          : 'employee';
+      const managerId =
+        typeof rec.managerId === 'string' && rec.managerId ? rec.managerId : undefined;
       if (!id || !name) throw new HrError(400, 'Thiếu id hoặc name trong bản ghi.');
-      this.upsertEmployee({ id, name, department, role });
+      this.upsertEmployee({ id, name, department, role, managerId });
       imported += 1;
     }
     return { imported };
@@ -86,6 +114,119 @@ export class HrStore {
       ? this.attendance.filter((a) => a.employeeId === employeeId)
       : [...this.attendance];
   }
+
+  /** HRP-009 / HRP-014 / HRP-015: Cây tổ chức cấp dưới và bảng công theo tháng cho quản lý. */
+  getSubordinates(managerId: string): Employee[] {
+    return [...this.employees.values()].filter((e) => e.managerId === managerId);
+  }
+
+  getMonthlyTimesheet(employeeId: string, yearMonth: string) {
+    const rows = this.attendance.filter((a) => {
+      const ym = new Date(a.checkInAt).toISOString().slice(0, 7);
+      return a.employeeId === employeeId && ym === yearMonth;
+    });
+    return { employeeId, yearMonth, sessions: rows.length, rows };
+  }
+
+  getTeamTimesheets(managerId: string, yearMonth: string) {
+    const subs = this.getSubordinates(managerId);
+    return subs.map((s) => this.getMonthlyTimesheet(s.id, yearMonth));
+  }
+
+  /** HRP-007 / HRP-016 / HRP-018 / HRP-020 / HRP-021 / HRP-033: Đơn nghỉ phép, đơn mua sắm, uỷ quyền duyệt & thông báo. */
+  delegateApproval(managerId: string, delegateId: string) {
+    this.delegates.set(managerId, delegateId);
+  }
+
+  submitRequest(
+    employeeId: string,
+    kind: 'leave' | 'procurement',
+    reason: string,
+    amount?: number,
+  ): HrRequest {
+    const emp = this.employees.get(employeeId);
+    if (!emp) throw new HrError(404, 'Không tìm thấy nhân viên.');
+    const req: HrRequest = {
+      id: ++this.seq,
+      employeeId,
+      kind,
+      reason: reason.trim(),
+      amount,
+      status: 'pending',
+    };
+    this.requests.push(req);
+    if (emp.managerId) {
+      const target = this.delegates.get(emp.managerId) ?? emp.managerId;
+      this.notifications.push({
+        id: ++this.seq,
+        recipientId: target,
+        message: `Đơn ${kind} #${req.id} từ ${emp.name}`,
+        ts: Date.now(),
+      });
+    }
+    return req;
+  }
+
+  listManagerQueue(actorId: string): HrRequest[] {
+    return this.requests.filter((r) => {
+      if (r.status !== 'pending') return false;
+      const emp = this.employees.get(r.employeeId);
+      const mgr = emp?.managerId;
+      return mgr === actorId || (mgr && this.delegates.get(mgr) === actorId);
+    });
+  }
+
+  reviewRequest(actorId: string, requestId: number, decision: 'approved' | 'rejected'): HrRequest {
+    const req = this.requests.find((r) => r.id === requestId);
+    if (!req || req.status !== 'pending') throw new HrError(404, 'Không tìm thấy đơn chờ duyệt.');
+    const queue = this.listManagerQueue(actorId);
+    const actor = this.employees.get(actorId);
+    if (!queue.some((q) => q.id === requestId) && actor?.role !== 'hr_admin') {
+      throw new HrError(403, 'Không có quyền duyệt đơn này.');
+    }
+    req.status = decision;
+    req.approverId = actorId;
+    this.notifications.push({
+      id: ++this.seq,
+      recipientId: req.employeeId,
+      message: `Đơn #${req.id} đã được ${decision}`,
+      ts: Date.now(),
+    });
+    return req;
+  }
+
+  listNotifications(recipientId: string): HrNotification[] {
+    return this.notifications.filter((n) => n.recipientId === recipientId);
+  }
+
+  /** HRP-022 / HRP-023 / HRP-025: Danh bạ nội bộ và báo cáo tổng hợp. */
+  searchDirectory(q = ''): Pick<Employee, 'id' | 'name' | 'department' | 'role'>[] {
+    const low = q.toLowerCase();
+    return [...this.employees.values()]
+      .filter(
+        (e) =>
+          !low || e.name.toLowerCase().includes(low) || e.department.toLowerCase().includes(low),
+      )
+      .map(({ id, name, department, role }) => ({ id, name, department, role }));
+  }
+
+  summaryReport() {
+    return {
+      totalEmployees: this.employees.size,
+      totalAttendance: this.attendance.length,
+      pendingRequests: this.requests.filter((r) => r.status === 'pending').length,
+    };
+  }
+}
+
+/** HRP-003 / HRP-004: Giao diện bố cục kiểu hệ thống nội bộ doanh nghiệp, tái sử dụng token màu. */
+export function renderHrLayout(
+  title: string,
+  body: string,
+  bg = '#f8fafc',
+  fg = '#0f172a',
+): string {
+  return `<!doctype html><meta charset="utf-8"><title>${title} · HR Portal</title><style>body{background:${bg};color:${fg};font-family:system-ui,sans-serif;margin:0}header{padding:12px 24px;border-bottom:1px solid #cbd5e1;font-weight:700}main{padding:24px;max-width:960px;margin:0 auto}</style><header>HR Portal Nội Bộ</header><main>${body}</main>`;
 }
 
 /** HRP-030 / HRP-031: Máy chủ định danh SSO giả lập phát hành và xác minh assertion ký HMAC. */

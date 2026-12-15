@@ -77,6 +77,28 @@ export class BotService {
   listLogs(): BotRunLog[] {
     return [...this.logs].reverse();
   }
+
+  /** BOT-021 / BOT-035: Hàng đợi xử lý tuần tự/song song có kiểm soát cho nhiều yêu cầu cùng lúc. */
+  async runBatch(urls: readonly string[], concurrency = 3): Promise<BotRunLog[]> {
+    const results: BotRunLog[] = [];
+    const queue = [...urls];
+    const workers = Array.from(
+      { length: Math.min(concurrency, Math.max(1, queue.length)) },
+      async () => {
+        while (queue.length > 0) {
+          const next = queue.shift();
+          if (next) results.push(await this.run(next));
+        }
+      },
+    );
+    await Promise.all(workers);
+    return results;
+  }
+}
+
+/** BOT-019 / BOT-023 / BOT-024: Giao diện gửi liên kết cho Admin Bot và nhận kết quả lượt chạy. */
+export function renderBotSubmitWidget(endpoint = '/visit'): string {
+  return `<section aria-label="Admin Bot"><form id="bot-f"><input name="url" placeholder="http://..." required><button>Gửi cho Admin Bot</button></form><pre id="bot-res"></pre><script>document.getElementById('bot-f').onsubmit=async e=>{e.preventDefault();const r=await fetch('${endpoint}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:e.target.url.value})});document.getElementById('bot-res').textContent=await r.text();};</script></section>`;
 }
 
 export function createBotApp(svc: BotService) {

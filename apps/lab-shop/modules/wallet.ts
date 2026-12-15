@@ -54,6 +54,16 @@ export function releasePaymentQuota(heldAmount: number, paidAmount: number): num
   return Math.max(0, heldAmount - Math.max(0, paidAmount));
 }
 
+/** MOD-026: Hoàn tiền vào ví khi huỷ đơn hàng. */
+export function refundWallet(
+  db: Db,
+  userId: number,
+  amount: number,
+  orderId: number,
+): { balance: number; transaction: WalletTx } {
+  return topupWallet(db, userId, amount, `Hoàn tiền huỷ đơn #${orderId}`);
+}
+
 function assertPositiveInt(amount: unknown): number {
   if (typeof amount !== 'number' || !Number.isInteger(amount) || amount <= 0) {
     throw new WalletError(400, 'Số tiền phải là số nguyên dương.');

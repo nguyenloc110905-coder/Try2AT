@@ -38,6 +38,8 @@ export interface OrchestratorOpts {
   extensionMs: number;
   maxExtensions: number;
   avgDurationMs: number;
+  minFreeDiskMb?: number;
+  freeDiskMbFn?: () => number;
   readyCheck?: (inst: LabInstance) => Promise<boolean>;
 }
 
@@ -125,6 +127,11 @@ export class Orchestrator {
     const existing = this.getUserInstance(input.uid, input.labId);
     if (existing && existing.status === 'ready') return { state: 'ready', instance: existing };
 
+    // ORC-058: Kiểm tra dung lượng đĩa trống trước khi dựng container mới.
+    if (this.opts.freeDiskMbFn && this.opts.freeDiskMbFn() < (this.opts.minFreeDiskMb ?? 512)) {
+      throw new OrchestratorError(507, 'Máy chủ hết dung lượng đĩa tạm thời.', 'disk_full');
+    }
+
     const activeCount = this.listRunning().length;
     if (activeCount >= this.opts.maxConcurrent) {
       let idx = this.queue.findIndex((q) => q.uid === input.uid && q.labId === input.labId);
@@ -203,6 +210,14 @@ export class Orchestrator {
     inst.extensions += 1;
     inst.expiresAt += this.opts.extensionMs;
     return inst;
+  }
+
+  /** ADM-039: Huỷ cưỡng bức một instance đang chạy. */
+  cancel(instanceId: string): boolean {
+    const inst = this.instances.get(instanceId);
+    if (!inst || inst.status === 'stopped') return false;
+    inst.status = 'stopped';
+    return true;
   }
 
   /** ORC-024: Dọn container mồ côi / hết hạn khi khởi động lại. */
