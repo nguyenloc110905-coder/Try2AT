@@ -530,7 +530,7 @@ Nói rõ vì sao rỗng và làm gì tiếp. Không để bảng trắng.
 | gợi ý | hint |
 | bài thi cuối chương | capstone (chỉ dùng trong mã) |
 | người học | học viên, sinh viên, user |
-| quản trị viên | admin, quản trị viên |
+| quản trị viên | giảng viên, admin |
 
 Trong mã dùng tiếng Anh như `capstone`, `admin` — quy ước này chỉ áp cho
 chữ hiển thị.
