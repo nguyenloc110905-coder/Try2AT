@@ -54,3 +54,36 @@ lệch lockfile và lệch runtime giữa các thành viên.
 ### Mở tiếp
 
 - REP-002 · Khởi tạo workspace gốc (dùng npm workspaces theo quyết định này).
+
+---
+
+## FLG-001 · Thuật toán, độ dài và bảng mã của flag
+
+- **Mã task:** FLG-001 · Sprint 002
+- **Trạng thái:** Đã chốt 2026-12-15
+- **Người quyết định:** Lộc
+
+### Quyết định
+
+```
+flag(labId, uid) = "FLAG{" + hex( HMAC-SHA256( labSecret(labId), "flag:" + uid ) )[0..20) + "}"
+```
+
+| Lựa chọn | Giá trị | Lý do |
+|---|---|---|
+| Hàm | HMAC-SHA256 | Cần **khoá bí mật** để không ai tính trước được flag từ `uid`; có sẵn trong `node:crypto`, không thêm phụ thuộc |
+| Không dùng | SHA-256 thuần | Không có khoá nên ai biết `uid` cũng tự tính được flag |
+| Không dùng | MD5, SHA-1 | Hàm cũ, không có lý do chọn |
+| Không dùng | bcrypt, argon2 | Làm chậm để chống dò mật khẩu; flag đã có giới hạn tần suất nộp và đầu vào có entropy cao |
+| Độ dài cắt | 20 ký tự hex (80 bit) | Đoán mò cần khoảng 2^79 lần thử, trong khi mỗi người chỉ được nộp 10 lần mỗi 5 phút mỗi lab. Va chạm giữa hai người trong 10.000 người dùng cỡ 10^-16, bỏ qua được. Dài hơn không tăng an toàn thực tế và khó dán |
+| Bảng mã | hex chữ thường | Chỉ gồm `0-9a-f`: không lẫn ký tự dễ nhầm, không cần escape trong URL, JSON hay shell |
+| Bao ngoài | `FLAG{...}` | Dễ nhận diện khi người học dán, dễ quét tự động để phát hiện flag lọt vào repo hay log |
+| Nội dung | Không chứa `uid` hay `labId` | Không lộ cấu trúc, không để suy ngược |
+| Tiền tố thông điệp | `flag:` | Tách miền với các giá trị khác cùng suy từ `labSecret` (ví dụ `derive`, khoá nội bộ), tránh dùng lẫn |
+
+### Ràng buộc đi kèm
+
+- So sánh bằng hàm chống đo thời gian (`safeEqual`), không dùng `===`.
+- Flag không bao giờ được lưu (QĐ-04, PLN-003).
+- Đổi công thức làm đổi toàn bộ flag đã phát hành; chỉ làm khi có QĐ mới. Xoay riêng một lab
+  dùng `secretVersion` (PLN-003).
