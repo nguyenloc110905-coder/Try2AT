@@ -27,3 +27,28 @@ export function loadModules(names: readonly string[]): LabModule[] {
   }
   return out;
 }
+
+/** MOD-007 / SHP-007: Thanh điều hướng & bố cục chung, tự ẩn mục của module đang tắt. */
+export function renderLabNav(enabledModules: readonly string[]): string {
+  const set = new Set(enabledModules);
+  const links = ['<a href="/">Trang chủ</a>'];
+  if (set.has('shop')) {
+    links.push(
+      '<a href="/shop">Cửa hàng</a>',
+      '<a href="/shop/orders">Đơn hàng</a>',
+      '<a href="/shop/checkout">Thanh toán</a>',
+    );
+  }
+  if (set.has('wallet')) {
+    links.push('<a href="/api/wallet">Ví</a>');
+  }
+  return `<nav aria-label="Điều hướng lab">${links.join(' · ')}</nav>`;
+}
+
+export function renderLabLayout(
+  title: string,
+  body: string,
+  enabledModules: readonly string[],
+): string {
+  return `<!doctype html><meta charset="utf-8"><title>${title}</title><link rel="stylesheet" href="/theme.css"><header>${renderLabNav(enabledModules)}</header><main>${body}</main>`;
+}

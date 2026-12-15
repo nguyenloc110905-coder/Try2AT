@@ -107,6 +107,20 @@ CREATE TABLE IF NOT EXISTS product_reviews (
   comment TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS coupons (
+  code TEXT PRIMARY KEY,
+  discount_amount INTEGER NOT NULL CHECK (discount_amount > 0),
+  single_use INTEGER NOT NULL DEFAULT 1,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coupon_redemptions (
+  code TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  order_id INTEGER NOT NULL,
+  redeemed_at INTEGER NOT NULL,
+  PRIMARY KEY (code, user_id)
+);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
 CREATE INDEX IF NOT EXISTS idx_reviews_product ON product_reviews(product_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_status_history(order_id, id ASC);
@@ -551,6 +565,56 @@ export function getShopRevenueReport(
     )
     .get() as { orderCount: number; totalRevenue: number };
   return { orderCount: row.orderCount, totalRevenue: row.totalRevenue };
+}
+
+/** TEN-015 / TEN-044: Mã giảm giá theo từng tenant, hỗ trợ dùng một lần. */
+export function createCoupon(
+  db: Db,
+  actorId: number,
+  input: { code?: unknown; discountAmount?: unknown; singleUse?: boolean },
+): { code: string; discount_amount: number; single_use: number } {
+  assertShopAdmin(db, actorId);
+  const code = typeof input.code === 'string' ? input.code.trim().toUpperCase() : '';
+  if (!code) throw new ShopError(400, 'Mã giảm giá không được trống.');
+  const amount = assertPositiveInt(input.discountAmount, 'Số tiền giảm');
+  const singleUse = input.singleUse === false ? 0 : 1;
+  db.prepare(
+    'INSERT INTO coupons(code, discount_amount, single_use, used_count, created_at) VALUES (?, ?, ?, 0, ?)',
+  ).run(code, amount, singleUse, Date.now());
+  return { code, discount_amount: amount, single_use: singleUse };
+}
+
+export function redeemCoupon(
+  db: Db,
+  userId: number,
+  rawCode: string,
+  orderId: number,
+): { code: string; discount: number } {
+  const code = rawCode.trim().toUpperCase();
+  const c = db
+    .prepare('SELECT code, discount_amount, single_use, used_count FROM coupons WHERE code = ?')
+    .get(code) as
+    { code: string; discount_amount: number; single_use: number; used_count: number } | undefined;
+  if (!c) throw new ShopError(404, 'Mã giảm giá không tồn tại.');
+  if (c.single_use && c.used_count > 0) {
+    throw new ShopError(400, 'Mã giảm giá đã được sử dụng.');
+  }
+  const dup = db
+    .prepare('SELECT 1 FROM coupon_redemptions WHERE code = ? AND user_id = ?')
+    .get(code, userId);
+  if (dup) throw new ShopError(400, 'Bạn đã dùng mã này rồi.');
+  db.transaction(() => {
+    const upd = db
+      .prepare(
+        'UPDATE coupons SET used_count = used_count + 1 WHERE code = ? AND (? = 0 OR used_count = 0)',
+      )
+      .run(code, c.single_use);
+    if (upd.changes === 0) throw new ShopError(400, 'Mã giảm giá đã được sử dụng.');
+    db.prepare(
+      'INSERT INTO coupon_redemptions(code, user_id, order_id, redeemed_at) VALUES (?, ?, ?, ?)',
+    ).run(code, userId, orderId, Date.now());
+  })();
+  return { code: c.code, discount: c.discount_amount };
 }
 
 export const shopModule = {

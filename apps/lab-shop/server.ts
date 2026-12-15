@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parseCookies } from '@try2at/shared';
 import { flagFor, sign, verify } from '../../core/crypto.ts';
 import { loadLab } from '../../core/spec.ts';
-import { loadModules } from './modules/registry.ts';
+import { loadModules, renderLabNav } from './modules/registry.ts';
 import { Tenants, type SeedFn } from './tenant.ts';
 
 // App lab chỉ nhận labSecret của chính nó. Không có MASTER_SECRET ở đây.
@@ -53,9 +53,11 @@ app.get('/theme.css', (_q, res) => {
     );
 });
 
+const modNames = enabledModules.map((m) => m.name);
+
 app.get('/', (_q, res) => {
   res.type('html').send(`<!doctype html><meta charset=utf-8><title>${theme.brand}</title>
-<link rel=stylesheet href=/theme.css><h1>${theme.brand}</h1><p>${theme.tagline}</p>
+<link rel=stylesheet href=/theme.css>${renderLabNav(modNames)}<h1>${theme.brand}</h1><p>${theme.tagline}</p>
 <div id=app>
 <form id=f>Tài khoản <input name=u value=alice> Mật khẩu <input name=p type=password value=alice123> <button>Đăng nhập</button></form>
 <button id=o>Đơn hàng của tôi</button> <button id=r>Làm lại từ đầu</button>

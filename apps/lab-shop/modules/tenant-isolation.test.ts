@@ -2,16 +2,19 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import { SCHEMA, type Db } from '../tenant.ts';
-import { loadModules } from './registry.ts';
+import { loadModules, renderLabLayout, renderLabNav } from './registry.ts';
 import {
+  ShopError,
   addToCart,
   checkoutOrder,
+  createCoupon,
   createProduct,
   getProduct,
   getProductRatingSummary,
   getShopRevenueReport,
   listCatalog,
   migrateShop,
+  redeemCoupon,
   submitReview,
 } from './shop.ts';
 import { getWalletState, migrateWallet, topupWallet } from './wallet.ts';
@@ -112,5 +115,22 @@ describe('QAT-029 / TEN-043 / MOD-035 / MOD-048 / MOD-051: cách ly tenant, doan
     );
     const elapsed = performance.now() - start;
     assert.ok(elapsed < 50, `loadModules took ${elapsed}ms`);
+  });
+
+  it('TEN-015 / TEN-044 / MOD-007 / SHP-007: mã giảm giá dùng 1 lần tách biệt theo tenant và nav ẩn mục module tắt', () => {
+    const tenantA = openTenantMemDb();
+    const tenantB = openTenantMemDb();
+
+    createCoupon(tenantA, 2, { code: 'VIP10', discountAmount: 10_000, singleUse: true });
+    assert.throws(() => redeemCoupon(tenantB, 1, 'VIP10', 1), ShopError);
+
+    const ok = redeemCoupon(tenantA, 1, 'VIP10', 1);
+    assert.equal(ok.discount, 10_000);
+    assert.throws(() => redeemCoupon(tenantA, 1, 'VIP10', 2), ShopError);
+
+    const navNone = renderLabNav([]);
+    assert.ok(!navNone.includes('/shop') && !navNone.includes('/api/wallet'));
+    const navBoth = renderLabLayout('Shop', '<p>Hi</p>', ['shop', 'wallet']);
+    assert.ok(navBoth.includes('/shop') && navBoth.includes('/api/wallet'));
   });
 });
