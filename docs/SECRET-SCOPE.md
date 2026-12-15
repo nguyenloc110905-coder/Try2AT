@@ -17,9 +17,9 @@ thêm secret hoặc đổi cách ghi submission.
 
 | Trường hợp | Lưu gì | Ai đọc |
 |---|---|---|
-| Nộp sai thường | `uid`, `labId`, thời điểm, băm có khoá, độ dài | Giảng viên |
-| Nộp đúng | `uid`, `labId`, `correct`, `solvedAt`; không lưu giá trị | Giảng viên |
-| Flag người khác | Như trên + giá trị nguyên văn + `belongsToUid`, `suspicious` | Giảng viên |
+| Nộp sai thường | `uid`, `labId`, thời điểm, băm có khoá, độ dài | Quản trị viên |
+| Nộp đúng | `uid`, `labId`, `correct`, `solvedAt`; không lưu giá trị | Quản trị viên |
+| Flag người khác | Như trên + giá trị nguyên văn + `belongsToUid`, `suspicious` | Quản trị viên |
 | Nộp lại lab đã giải | Không ghi bản mới | — |
 
 Phản hồi cho người nộp luôn cùng hình dạng với nộp sai khi flag là của người khác.

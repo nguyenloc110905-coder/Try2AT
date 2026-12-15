@@ -102,7 +102,7 @@ quan) và cập nhật `docs/FLAG-SYSTEM.md`.
 - Nộp sai thường: lưu **băm có khoá** của giá trị và độ dài, không lưu nguyên văn.
 - Nộp đúng: lưu `correct: true`, `solvedAt`, không lưu giá trị.
 - Flag của người khác (đáng ngờ): lưu **nguyên giá trị** kèm `belongsToUid`, để giảng
-  viên đối chiếu. Chỉ giảng viên đọc được.
+  viên đối chiếu. Chỉ quản trị viên đọc được.
 - Mọi bản ghi có `uid`, `labId`, thời điểm. Client không đọc, không ghi
   (`allow read, write: if false`).
 - Thay đổi so với prototype: prototype lưu nguyên giá trị mọi lần nộp; cần đổi.
@@ -115,10 +115,10 @@ hạn. Nội dung này phải ghi vào trang riêng tư (`/privacy`).
 **6. Chính sách phát hiện nộp flag của người khác.**
 - Phản hồi cho người nộp giống hệt nộp sai (`correct: false`), cùng hình dạng, thời
   gian xử lý tương đương, không tiết lộ đã bị đánh dấu.
-- Bản ghi vào hàng chờ giảng viên (`suspicious`). **Không có hình phạt tự động** nào.
-- Giao diện giảng viên trình bày dữ kiện, không dùng từ "gian lận": hai người ngồi cạnh
+- Bản ghi vào hàng chờ quản trị viên (`suspicious`). **Không có hình phạt tự động** nào.
+- Giao diện quản trị viên trình bày dữ kiện, không dùng từ "gian lận": hai người ngồi cạnh
   nhau mượn máy trông y hệt.
-- Không có cờ nào ngoài việc ghi nhận; quyết định xử lý là của giảng viên.
+- Không có cờ nào ngoài việc ghi nhận; quyết định xử lý là của quản trị viên.
 
 **7. Sao lưu `MASTER_SECRET`.** Bản lưu ngoài trong trình quản lý mật khẩu, do Lộc và
 Anh cùng giữ. Mất `MASTER_SECRET` thì flag chưa giải, token khởi chạy lab và phiên
@@ -126,7 +126,7 @@ Anh cùng giữ. Mất `MASTER_SECRET` thì flag chưa giải, token khởi ch�
 
 ### Đánh đổi và rủi ro còn lại
 
-- Băm có khoá cho lần nộp sai thì giảng viên không xem được người học gõ gì ở lần
+- Băm có khoá cho lần nộp sai thì quản trị viên không xem được người học gõ gì ở lần
   sai thường. Chấp nhận để giảm lượng flag nằm trong DB và bản sao lưu.
 - Một người chiếm được portal server là lấy được `MASTER_SECRET`. Giảm thiểu bằng
   secret chỉ ở một service và quét secret trong CI; không loại bỏ hoàn toàn.
