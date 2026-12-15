@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type Db = Database.Database;
@@ -53,5 +53,10 @@ export class Tenants {
     this.cache.delete(tenant);
     for (const s of ['', '-wal', '-shm']) rmSync(this.path(tenant) + s, { force: true });
     return this.open(tenant);
+  }
+
+  /** TEN-036: Thống kê số lượng tenant đang tồn tại trên đĩa. */
+  countTenants(): number {
+    return readdirSync(this.dir).filter((f) => f.endsWith('.db')).length;
   }
 }

@@ -539,6 +539,20 @@ export function listAllOrders(db: Db, actorId: number, status?: string) {
     .all();
 }
 
+/** MOD-035: Báo cáo doanh thu gian hàng (loại trừ đơn đã huỷ). */
+export function getShopRevenueReport(
+  db: Db,
+  actorId: number,
+): { orderCount: number; totalRevenue: number } {
+  assertShopAdmin(db, actorId);
+  const row = db
+    .prepare(
+      "SELECT COUNT(*) AS orderCount, COALESCE(SUM(total), 0) AS totalRevenue FROM orders WHERE status != 'cancelled'",
+    )
+    .get() as { orderCount: number; totalRevenue: number };
+  return { orderCount: row.orderCount, totalRevenue: row.totalRevenue };
+}
+
 export const shopModule = {
   name: 'shop',
   migrate: migrateShop,
@@ -634,6 +648,17 @@ export const shopModule = {
         assertShopAdmin(db, s.actor);
         const { status } = (req.body ?? {}) as { status?: string };
         res.json(transitionOrderStatus(db, Number(req.params.id), String(status ?? '')));
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    app.get('/api/admin/shop/revenue', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        res.json(getShopRevenueReport(db, s.actor));
       } catch (err) {
         if (err instanceof ShopError)
           return void res.status(err.status).json({ error: err.message });
