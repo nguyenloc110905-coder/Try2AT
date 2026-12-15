@@ -54,3 +54,58 @@ lệch lockfile và lệch runtime giữa các thành viên.
 ### Mở tiếp
 
 - REP-002 · Khởi tạo workspace gốc (dùng npm workspaces theo quyết định này).
+
+---
+
+## PLN-001 · Tên dự án và nguồn sự thật
+
+- **Mã task:** PLN-001 · Sprint 001
+- **Trạng thái:** Đề xuất, chờ Lộc ký và Anh + Tuấn review
+- **Ngày:** 2026-12-15
+- **Người quyết định:** Lộc · reviewer đề xuất: Anh, Tuấn
+
+### Bối cảnh
+
+Bốn tài liệu gốc (`TASKS.md`, `BACKLOG-FULL.md`, `SPEC-PORTAL.md`, `CONVENTIONS.md`)
+gọi dự án là "Không Đề (tên tạm)". Jira, repo GitHub và các tài liệu trong repo gọi
+là Try2AT. Code hiện có (prototype v2.1) lệch với `SPEC-PORTAL.md` ở mã endpoint,
+cơ chế xác thực và phạm vi collection; xem bảng đầy đủ ở `docs/SOURCE-OF-TRUTH.md`.
+Không có quy tắc nào nói bên nào đúng khi hai bên khác nhau.
+
+### Quyết định
+
+1. **Tên dự án: Try2AT.** "Không Đề" bỏ khỏi bốn tài liệu gốc.
+2. **Nguồn sự thật theo thứ tự ưu tiên khi mâu thuẫn:**
+   1. Nguyên tắc bất biến (`TASKS.md` mục 1, `docs/INVARIANTS.md`)
+   2. Sổ quyết định này (mục mới hơn thay mục cũ)
+   3. `SPEC-PORTAL.md` (hành vi, endpoint, màn hình)
+   4. `CONVENTIONS.md`, rồi `TASKS.md` và `BACKLOG-FULL.md`
+   5. Code hiện có
+3. **Code hiện có là prototype, không phải hợp đồng.** Chỗ code khác spec thì sửa
+   code theo spec, trừ khi có mục QĐ mới đổi spec (`CONVENTIONS.md` 4.5: spec trước,
+   code sau). Danh sách lệch và hướng xử lý: `docs/SOURCE-OF-TRUTH.md`.
+4. **Mã endpoint:** `EP-01` đến `EP-35` trong `SPEC-PORTAL.md` là mã chuẩn, mã nhận
+   dạng không đổi sau khi phát hành. **Phạm vi collection:** theo `TASKS.md` Phụ lục A,
+   bổ sung theo bảng đã duyệt ở `docs/SOURCE-OF-TRUTH.md`.
+
+### Điểm chưa chốt (cần Lộc quyết)
+
+- Xác thực: spec dùng Firebase ID token qua `Authorization: Bearer`; prototype dùng
+  cookie `psess` và mã mời. Đề xuất theo spec.
+- Vai trò: spec là custom claims `student|instructor`; prototype lưu `role` trong
+  `users` với `student|staff`. Đề xuất theo spec (nguyên tắc bất biến 2).
+- Đăng nhập Google/Facebook (commit `0380d2e`): `TASKS.md` P0-04 chọn một phương thức
+  email + mật khẩu. Giữ hay bỏ cần một mục QĐ riêng.
+- Catalog lab: spec có collection `labs` đồng bộ từ `lab.yaml`; prototype chỉ đọc
+  `lab.yaml` trực tiếp. Cần chọn một.
+- Số mức gợi ý: tài liệu ghi "bốn mức" nhưng bảng có L0 đến L4 (năm mức).
+
+### Bằng chứng / bàn giao
+
+- `docs/SOURCE-OF-TRUTH.md`
+- Cập nhật tên trong bốn tài liệu gốc (bản gốc nằm ngoài repo, xem checklist trong
+  file trên).
+
+### Mở tiếp
+
+REP-002, V4-001, V4-002, V4-003, V4-004, V4-022, V4-029.
