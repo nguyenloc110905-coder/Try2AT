@@ -266,9 +266,18 @@ function HintsPanel({
   error?: string;
   onChange: () => void;
 }) {
-  const [note, setNote] = useState('');
+  const draftKey = `try2at:note:${id}`;
+  const [note, setNote] = useState(() =>
+    typeof window !== 'undefined' ? (localStorage.getItem(draftKey) ?? '') : '',
+  );
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (note) localStorage.setItem(draftKey, note);
+    else localStorage.removeItem(draftKey);
+  }, [draftKey, note]);
 
   if (error)
     return (
@@ -311,6 +320,7 @@ function HintsPanel({
             },
       );
       setNote('');
+      localStorage.removeItem(draftKey);
       onChange();
     } catch (e) {
       setMsg({ kind: 'err', text: (e as ApiError).message });

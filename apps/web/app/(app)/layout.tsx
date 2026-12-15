@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import Logo from '../../components/Logo';
 import type { Me } from '../../lib/types';
@@ -11,13 +11,23 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const { data: me, reload } = useApi<Me>('/me');
+  const [offline, setOffline] = useState(false);
 
   useEffect(() => {
     const onMeUpdated = () => {
       void reload();
     };
+    const onOffline = () => setOffline(true);
+    const onOnline = () => setOffline(false);
+    setOffline(typeof navigator !== 'undefined' && !navigator.onLine);
     window.addEventListener('try2at:me-updated', onMeUpdated);
-    return () => window.removeEventListener('try2at:me-updated', onMeUpdated);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('try2at:me-updated', onMeUpdated);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
   }, [reload]);
 
   async function logout() {
@@ -52,7 +62,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           </nav>
         </div>
       </header>
-      <main className="wrap app-main">{children}</main>
+      <main className="wrap app-main">
+        {offline && (
+          <div className="notice err" role="status">
+            Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ lại.
+          </div>
+        )}
+        {children}
+      </main>
     </>
   );
 }
