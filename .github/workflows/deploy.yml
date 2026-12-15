@@ -1,0 +1,36 @@
+name: deploy
+
+# Chỉ chạy sau khi verify-labs xanh trên main. Bật bằng biến repo FIREBASE_PROJECT_ID;
+# chưa đặt biến thì workflow bỏ qua, không lỗi (Firebase project chưa tạo, task INF-001/002).
+on:
+  workflow_run:
+    workflows: [verify-labs]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  firestore:
+    name: deploy Firestore rules + indexes
+    if: >
+      vars.FIREBASE_PROJECT_ID != '' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.workflow_run.head_sha || github.sha }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - run: npx --yes firebase-tools@latest deploy --only firestore:rules,firestore:indexes --project "${{ vars.FIREBASE_PROJECT_ID }}" --non-interactive

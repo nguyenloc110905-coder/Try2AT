@@ -1,21 +1,69 @@
 name: verify-labs
+
 on:
   pull_request:
-  schedule: [{ cron: '0 3 * * 1' }]   # mỗi tuần một lần
+  push:
+    branches: [main]
+  schedule: [{ cron: '0 3 * * 1' }] # mỗi tuần một lần
+  workflow_dispatch:
+
+# PR từ fork chạy được workflow này mà không chạm secret nào (TASKS P4-02): không job nào
+# dùng `secrets.*`. Secret chỉ có ở deploy.yml, và workflow đó chỉ chạy trên nhánh main.
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
+  check:
+    name: typecheck + test + lab lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with: { node-version: 20, cache: npm }
       - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx tsx cli/lab.ts lint
+
+  firestore:
+    name: Firestore emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
       - run: npm i -g firebase-tools
-      - run: npm run typecheck
-      - run: npm run test:firestore   # PortalStore + portal chạy trên Firestore emulator
-      - run: npx tsx cli/lab.ts lint
-      - run: npm run verify
-      - run: npm run e2e
+      - run: npm run test:firestore # PortalStore + portal chạy trên emulator
       - run: npm run e2e:firestore
+
+  labs:
+    name: verify labs + e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npm run verify # verify.intended + verify.negative cho mọi lab
+      - run: npm run e2e
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # quét cả lịch sử, không chỉ commit mới nhất
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
