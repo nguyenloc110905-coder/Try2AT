@@ -19,8 +19,8 @@ service cloud.firestore {
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
-    function isInstructor() {
-      return isSignedIn() && request.auth.token.role == 'instructor';
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.role == 'admin';
     }
 
     // --- Danh sách collection (DAT-001) ---

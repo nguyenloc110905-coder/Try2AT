@@ -31,7 +31,7 @@ const actors = {
   'khách chưa đăng nhập': () => env.unauthenticatedContext(),
   'người học (alice)': () => env.authenticatedContext('alice', { role: 'student' }),
   'người học khác (bob)': () => env.authenticatedContext('bob', { role: 'student' }),
-  'giảng viên (claim instructor)': () => env.authenticatedContext('teacher', { role: 'instructor' }),
+  'quản trị viên (claim admin)': () => env.authenticatedContext('teacher', { role: 'admin' }),
 } as const;
 
 for (const [who, ctx] of Object.entries(actors)) {
@@ -61,7 +61,7 @@ describe('rules: các ca trong TASKS P0-06', () => {
     await assertFails(setDoc(doc(alice, 'progress', 'alice_ch01'), { status: 'solved' }));
     await assertFails(setDoc(doc(alice, 'progress', 'bob_ch01'), { status: 'solved' }));
     await assertFails(setDoc(doc(alice, 'labs', 'ch01'), { published: true }));
-    await assertFails(setDoc(doc(alice, 'users', 'alice'), { role: 'instructor' }));
+    await assertFails(setDoc(doc(alice, 'users', 'alice'), { role: 'admin' }));
   });
 
   it('client đọc progress và submissions của người khác: bị từ chối', async () => {
