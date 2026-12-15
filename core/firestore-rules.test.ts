@@ -3,14 +3,16 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import {
   assertFails,
+  assertSucceeds,
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, collection, getDocs, query, where } from 'firebase/firestore';
 
 // DAT-016 · Test rules trên emulator. Chạy bằng: npm run test:rules
-// Hiện KHÔNG có collection nào mở cho client; mọi truy cập đều phải bị từ chối.
+// Chỉ hint_notes mở đọc cho chủ sở hữu (DAT-024); mọi collection khác đóng hoàn toàn.
 const COLLECTIONS = ['users', 'labs', 'progress', 'submissions', 'hint_notes', 'invites'];
+const CLOSED = COLLECTIONS.filter((c) => c !== 'hint_notes');
 
 let env: RulesTestEnvironment;
 
@@ -36,7 +38,7 @@ const actors = {
 
 for (const [who, ctx] of Object.entries(actors)) {
   describe(`rules: ${who}`, () => {
-    for (const c of COLLECTIONS) {
+    for (const c of CLOSED) {
       it(`${c}: không đọc, không liệt kê, không ghi, không xoá`, async () => {
         const db = ctx().firestore();
         await assertFails(getDoc(doc(db, c, 'seed')));
@@ -68,6 +70,34 @@ describe('rules: các ca trong TASKS P0-06', () => {
     const alice = env.authenticatedContext('alice').firestore();
     await assertFails(getDoc(doc(alice, 'progress', 'bob_ch01')));
     await assertFails(getDoc(doc(alice, 'submissions', 'seed')));
+  });
+});
+
+describe('rules: hint_notes (DAT-024)', () => {
+  it('người học đọc được ghi chú của mình, không đọc được của người khác', async () => {
+    const alice = env.authenticatedContext('alice').firestore();
+    const bob = env.authenticatedContext('bob').firestore();
+    await assertSucceeds(getDoc(doc(alice, 'hint_notes', 'seed')));
+    await assertFails(getDoc(doc(bob, 'hint_notes', 'seed')));
+  });
+
+  it('khách chưa đăng nhập và quản trị viên qua client đều không đọc được', async () => {
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'hint_notes', 'seed')));
+    await assertFails(getDoc(doc(env.authenticatedContext('teacher', { role: 'admin' }).firestore(), 'hint_notes', 'seed')));
+  });
+
+  it('liệt kê: chỉ khi lọc đúng theo uid của mình', async () => {
+    const alice = env.authenticatedContext('alice').firestore();
+    await assertSucceeds(getDocs(query(collection(alice, 'hint_notes'), where('uid', '==', 'alice'))));
+    await assertFails(getDocs(collection(alice, 'hint_notes')));
+    await assertFails(getDocs(query(collection(alice, 'hint_notes'), where('uid', '==', 'bob'))));
+  });
+
+  it('client ghi, sửa, xoá ghi chú: luôn bị từ chối, kể cả của chính mình', async () => {
+    const alice = env.authenticatedContext('alice').firestore();
+    await assertFails(setDoc(doc(alice, 'hint_notes', 'alice_ch01'), { uid: 'alice', text: 'x' }));
+    await assertFails(setDoc(doc(alice, 'hint_notes', 'seed'), { uid: 'alice', text: 'sửa' }));
+    await assertFails(deleteDoc(doc(alice, 'hint_notes', 'seed')));
   });
 });
 

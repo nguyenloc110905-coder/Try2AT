@@ -4,10 +4,11 @@ rules_version = '2';
 //
 // Nguyên tắc (docs/INVARIANTS.md, TASKS.md mục 1):
 //  - Client không bao giờ ghi progress, submissions, hint_notes (QĐ-06).
+//  - Collection đang mở đọc cho client: hint_notes (chỉ của chính mình).
 //  - Vai trò nằm trong custom claims, không đọc từ Firestore (QĐ-07).
 //  - Mọi ghi đi qua server bằng Admin SDK, bỏ qua file này.
 //
-// Hiện tại KHÔNG có collection nào mở cho client. Muốn mở một collection thì sửa
+// Chỉ hint_notes mở đọc (của chính mình); các collection khác đóng. Muốn mở thêm thì sửa
 // khối của nó bên dưới, thêm test trên emulator trong cùng PR (CONVENTIONS 5.2).
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -37,8 +38,11 @@ service cloud.firestore {
     match /submissions/{submissionId} {
       allow read, write: if false;
     }
+    // DAT-024: người học đọc được ghi chú CỦA MÌNH; ghi, sửa, xoá chỉ qua server.
+    // Document có trường `uid`; rules dựa vào trường đó, không đoán từ id ghép `uid_labId`.
     match /hint_notes/{noteId} {
-      allow read, write: if false;
+      allow get, list: if isOwner(resource.data.uid);
+      allow create, update, delete: if false;
     }
     match /invites/{inviteId} {
       allow read, write: if false;
