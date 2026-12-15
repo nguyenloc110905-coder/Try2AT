@@ -60,7 +60,7 @@ lệch lockfile và lệch runtime giữa các thành viên.
 ## PLN-001 · Tên dự án và nguồn sự thật
 
 - **Mã task:** PLN-001 · Sprint 001
-- **Trạng thái:** Đề xuất, chờ Lộc ký và Anh + Tuấn review
+- **Trạng thái:** Lộc đã chốt 2026-12-15, chờ Anh + Tuấn review
 - **Ngày:** 2026-12-15
 - **Người quyết định:** Lộc · reviewer đề xuất: Anh, Tuấn
 
@@ -88,17 +88,21 @@ Không có quy tắc nào nói bên nào đúng khi hai bên khác nhau.
    dạng không đổi sau khi phát hành. **Phạm vi collection:** theo `TASKS.md` Phụ lục A,
    bổ sung theo bảng đã duyệt ở `docs/SOURCE-OF-TRUTH.md`.
 
-### Điểm chưa chốt (cần Lộc quyết)
+### Các điểm Lộc đã chốt
 
-- Xác thực: spec dùng Firebase ID token qua `Authorization: Bearer`; prototype dùng
-  cookie `psess` và mã mời. Đề xuất theo spec.
-- Vai trò: spec là custom claims `student|instructor`; prototype lưu `role` trong
-  `users` với `student|staff`. Đề xuất theo spec (nguyên tắc bất biến 2).
-- Đăng nhập Google/Facebook (commit `0380d2e`): `TASKS.md` P0-04 chọn một phương thức
-  email + mật khẩu. Giữ hay bỏ cần một mục QĐ riêng.
-- Catalog lab: spec có collection `labs` đồng bộ từ `lab.yaml`; prototype chỉ đọc
-  `lab.yaml` trực tiếp. Cần chọn một.
-- Số mức gợi ý: tài liệu ghi "bốn mức" nhưng bảng có L0 đến L4 (năm mức).
+1. **Xác thực API:** Firebase ID token qua `Authorization: Bearer`, theo
+   `SPEC-PORTAL.md` 1.1. Cookie `psess` của prototype sẽ được thay.
+2. **Vai trò:** custom claims `student` và `instructor`, không lưu `role` trong
+   Firestore (nguyên tắc bất biến 2). `staff` đổi thành `instructor`.
+3. **Phương thức đăng nhập:** hỗ trợ **cả hai**: email + mật khẩu qua lời mời
+   (`TASKS.md` P0-04) và đăng nhập Google/Facebook (commit `0380d2e`). Đây là
+   ngoại lệ so với "chọn một phương thức" của P0-04; cần sửa `TASKS.md` P0-04 và
+   `SPEC-PORTAL.md` SCR-01 cho khớp. Lời mời vẫn là cổng vào duy nhất (QĐ-11:
+   không đăng ký công khai).
+4. **Catalog lab:** collection `labs` đồng bộ từ `lab.yaml` khi deploy. Trường
+   `published` do portal quản lý, lần đồng bộ sau không ghi đè (EP-34).
+5. **Thang gợi ý:** năm mức L0 đến L4. Sửa chữ "bốn mức" thành "năm mức" ở mọi
+   tài liệu.
 
 ### Bằng chứng / bàn giao
 

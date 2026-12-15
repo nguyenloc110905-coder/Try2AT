@@ -15,7 +15,7 @@ Bảng so sánh dưới đây lấy từ `SPEC-PORTAL.md`, `TASKS.md` và code p
 | Xác thực API | `Authorization: Bearer <Firebase ID token>` | Cookie `psess` ký HMAC | Đổi code theo spec |
 | Vai trò | Custom claims `student`, `instructor` | `users.role` là `student`, `staff` | Đổi code theo spec |
 | Tên khu giảng viên | `/api/admin/*` | `/api/staff/*` | Đổi code theo spec |
-| Phương thức đăng nhập | Email + mật khẩu (P0-04) | Mã mời, Google, Facebook | Cần QĐ mới |
+| Phương thức đăng nhập | Email + mật khẩu (P0-04) | Mã mời, Google, Facebook | Lộc chốt: giữ cả hai, sửa P0-04 và SCR-01 |
 
 ## Endpoint
 
@@ -31,7 +31,7 @@ Bảng so sánh dưới đây lấy từ `SPEC-PORTAL.md`, `TASKS.md` và code p
 
 | Collection | Spec (TASKS Phụ lục A) | Prototype | Xử lý đề xuất |
 |---|---|---|---|
-| `labs` | Có, đồng bộ từ `lab.yaml` | Không, đọc `lab.yaml` + `data/health.json` | Cần QĐ: giữ nguồn duy nhất hay đồng bộ |
+| `labs` | Có, đồng bộ từ `lab.yaml` | Không, đọc `lab.yaml` + `data/health.json` | Lộc chốt: theo spec, thêm collection `labs` |
 | `progress` | `status`, `hintLevel`, `failedAttempts`, `stepsDone` | `activeMinutes`, `wrongSubmits`, `solvedAt` | Thống nhất tên trường |
 | `hint_notes` | `{uid}_{labId}` | Subcollection `progress/{id}/notes` | Theo spec, hoặc sửa spec |
 | `submissions` | `suspicious` trong cùng collection | Tách thành `reviewQueue` | Cần chọn một |
@@ -44,8 +44,9 @@ Ghi chú tài liệu: `TASKS.md` mục 1 dùng tên `hints_unlocked`, còn Phụ
 
 ## Việc còn lại để đóng PLN-001
 
-- [ ] Lộc chốt năm điểm trong mục "Điểm chưa chốt" của QĐ PLN-001
+- [x] Lộc chốt năm điểm (xem mục "Các điểm Lộc đã chốt" của QĐ PLN-001)
 - [ ] Anh và Tuấn review
 - [ ] Thay "Không Đề" bằng "Try2AT" trong `TASKS.md`, `BACKLOG-FULL.md`,
       `SPEC-PORTAL.md`, `CONVENTIONS.md` (bốn file này chưa nằm trong repo)
+- [ ] Sửa `TASKS.md` P0-04, `SPEC-PORTAL.md` SCR-01 (đăng nhập xã hội) và "bốn mức" thành "năm mức"
 - [ ] Cập nhật Phụ lục A của `TASKS.md` theo quyết định về collection
