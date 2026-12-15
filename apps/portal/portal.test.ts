@@ -291,7 +291,7 @@ describe('trang chủ (/api/home)', () => {
     const h = (await c.get('/api/home')).json();
     assert.equal(h.stats.solved, 0);
     assert.ok(h.stats.total >= 1);
-    assert.equal(h.next.id, LAB);
+    assert.ok(h.next.id.startsWith('ch01-'));
     assert.equal(h.next.inProgress, false);
     assert.equal(h.pendingReviews, null);
     assert.equal(h.user.id, 'u_d');
@@ -299,7 +299,8 @@ describe('trang chủ (/api/home)', () => {
   });
   it('mở bài thì thành "đang làm"; giải xong thì allSolved', async () => {
     const c = await login('c');
-    await c.post(`/api/labs/${LAB}/launch`, {});
+    const firstId = (await c.get('/api/home')).json().next.id as string;
+    await c.post(`/api/labs/${firstId}/launch`, {});
     assert.equal((await c.get('/api/home')).json().next.inProgress, true);
     const allLabs = (await c.get('/api/labs')).json() as { id: string }[];
     for (const lb of allLabs) {

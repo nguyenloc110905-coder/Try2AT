@@ -1,0 +1,16 @@
+id: ch01-coupon-reuse
+chapter: 1
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: Lạm dụng mã giảm giá (Lab 4)
+tags: [coupon]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

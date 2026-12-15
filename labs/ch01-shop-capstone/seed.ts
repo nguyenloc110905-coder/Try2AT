@@ -1,0 +1,15 @@
+import { derive } from '../../core/crypto.ts';
+import type { Db, SeedFn } from '../../apps/lab-shop/tenant.ts';
+
+/** CAP-013: Seed dữ liệu riêng cho capstone chương 1. */
+const seed: SeedFn = (db: Db, { secret, tenant }) => {
+  const insUser = db.prepare('INSERT INTO users(username,password,role,display) VALUES (?,?,?,?)');
+  insUser.run('alice', 'alice123', 'customer', 'Alice');
+  insUser.run('admin', 'admin-' + derive(secret, 'pw', tenant, 'cap').slice(0, 12), 'admin', 'Quản trị');
+
+  const base = 5000 + (parseInt(derive(secret, 'capstone-1', tenant).slice(0, 6), 16) % 5000);
+  const insOrder = db.prepare('INSERT INTO orders(id,user_id,total,status,note_kind,note) VALUES (?,?,?,?,?,?)');
+  insOrder.run(base, 1, 80_000, 'đang xử lý', 'text', 'Bước 1');
+  insOrder.run(base + 1, 2, 420_000, 'hoàn tất', 'flag', null);
+};
+export default seed;

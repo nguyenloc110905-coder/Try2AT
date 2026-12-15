@@ -35,12 +35,16 @@ describe('API-052: GET /api/me/progress', () => {
   it('chỉ trả tiến độ của chính người gọi, thử truyền uid người khác vẫn bị bỏ qua', async () => {
     const a = new Client(base);
     assert.equal((await a.post('/api/login', { code: 'a' })).status, 200);
-    assert.equal((await a.post('/api/labs/ch01-orders-idor/submit', { flag: 'FLAG{sai}' })).status, 200);
+    assert.equal(
+      (await a.post('/api/labs/ch01-orders-idor/submit', { flag: 'FLAG{sai}' })).status,
+      200,
+    );
 
     const progA = await a.get('/api/me/progress');
     assert.equal(progA.status, 200);
     assert.equal(progA.json().uid, 'u_a');
-    assert.equal(progA.json().labs[0].wrongSubmits, 1);
+    const rowA = progA.json().labs.find((l: { id: string }) => l.id === 'ch01-orders-idor');
+    assert.equal(rowA.wrongSubmits, 1);
 
     const b = new Client(base);
     assert.equal((await b.post('/api/login', { code: 'b' })).status, 200);
@@ -49,7 +53,8 @@ describe('API-052: GET /api/me/progress', () => {
     const progB = await b.get('/api/me/progress?uid=u_a&userId=u_a');
     assert.equal(progB.status, 200);
     assert.equal(progB.json().uid, 'u_b');
-    assert.equal(progB.json().labs[0].wrongSubmits, 0);
-    assert.equal(progB.json().labs[0].started, false);
+    const rowB = progB.json().labs.find((l: { id: string }) => l.id === 'ch01-orders-idor');
+    assert.equal(rowB.wrongSubmits, 0);
+    assert.equal(rowB.started, false);
   });
 });

@@ -1,0 +1,16 @@
+id: ch01-cart-tamper
+chapter: 1
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: Sửa giá giỏ hàng (Lab 2)
+tags: [business-logic]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

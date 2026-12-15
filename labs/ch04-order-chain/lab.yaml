@@ -1,0 +1,16 @@
+id: ch04-order-chain
+chapter: 4
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: Chuỗi khai thác đơn hàng nâng cao
+tags: [chain]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

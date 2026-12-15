@@ -1,0 +1,16 @@
+id: ch01-shop-capstone
+chapter: 1
+class: A
+template: shop
+theme: minimart
+mode: capstone
+title: Tổng hợp gian hàng (Capstone)
+tags: []
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts
