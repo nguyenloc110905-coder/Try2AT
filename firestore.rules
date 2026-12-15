@@ -1,7 +1,50 @@
 rules_version = '2';
-// Deny all client access. Only the portal (Admin SDK, bypasses rules) touches Firestore.
+
+// DAT-016 · Khung rules. Mặc định từ chối hết, mở dần từng collection.
+//
+// Nguyên tắc (docs/INVARIANTS.md, TASKS.md mục 1):
+//  - Client không bao giờ ghi progress, submissions, hint_notes (QĐ-06).
+//  - Vai trò nằm trong custom claims, không đọc từ Firestore (QĐ-07).
+//  - Mọi ghi đi qua server bằng Admin SDK, bỏ qua file này.
+//
+// Hiện tại KHÔNG có collection nào mở cho client. Muốn mở một collection thì sửa
+// khối của nó bên dưới, thêm test trên emulator trong cùng PR (CONVENTIONS 5.2).
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Hàm dùng chung. Chưa khối nào gọi tới; dùng khi mở collection.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function isInstructor() {
+      return isSignedIn() && request.auth.token.role == 'instructor';
+    }
+
+    // --- Danh sách collection (DAT-001) ---
+
+    match /users/{uid} {
+      allow read, write: if false;
+    }
+    match /labs/{labId} {
+      allow read, write: if false;
+    }
+    match /progress/{progressId} {
+      allow read, write: if false;
+    }
+    match /submissions/{submissionId} {
+      allow read, write: if false;
+    }
+    match /hint_notes/{noteId} {
+      allow read, write: if false;
+    }
+    match /invites/{inviteId} {
+      allow read, write: if false;
+    }
+
+    // Mặc định: từ chối mọi thứ còn lại, kể cả collection chưa khai báo.
     match /{document=**} {
       allow read, write: if false;
     }
