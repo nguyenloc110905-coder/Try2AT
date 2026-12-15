@@ -54,3 +54,45 @@ lệch lockfile và lệch runtime giữa các thành viên.
 ### Mở tiếp
 
 - REP-002 · Khởi tạo workspace gốc (dùng npm workspaces theo quyết định này).
+
+---
+
+## AUT-001 · Phương thức đăng nhập
+
+- **Mã task:** AUT-001 · Sprint 002
+- **Trạng thái:** Đã chốt 2026-12-15
+- **Người quyết định:** Lộc
+
+### Quyết định
+
+Hỗ trợ **hai** phương thức, cả hai đều chỉ dùng được khi có lời mời hợp lệ:
+
+1. Email + mật khẩu (Firebase Auth).
+2. Đăng nhập Google hoặc Facebook (Firebase Auth), bật bằng cờ `SOCIAL_LOGIN`.
+
+Đây là ngoại lệ so với mô tả gốc của AUT-001 ("chọn một phương thức duy nhất"). Lời mời
+vẫn là cổng vào duy nhất: một mã mời gắn với đúng một danh tính, không có đăng ký công
+khai (nguyên tắc bất biến 12).
+
+### Vì sao không dùng các phương thức khác
+
+| Phương thức | Lý do loại |
+|---|---|
+| Tự viết hệ thống mật khẩu | Nền tảng này dạy tấn công; xác thực tự viết là bề mặt rủi ro không cần thiết. Dùng Firebase Auth |
+| SMS OTP | Tốn chi phí, thu thập số điện thoại (trái nguyên tắc không thu thập dữ liệu thừa), SIM swap |
+| Magic link qua email | Phụ thuộc vào việc gửi email tới được, link hết hạn gây khó chịu, thêm luồng cần kiểm thử |
+| GitHub, Apple, Microsoft | Không thêm giá trị so với Google và Facebook cho nhóm hiện có, mỗi nhà cung cấp là một bề mặt cấu hình |
+| Đăng ký công khai | Cấm bởi nguyên tắc bất biến 12 |
+
+### Điều kiện an toàn
+
+- Chỉ chấp nhận danh tính xã hội có **email đã xác minh** từ nhà cung cấp; không tự liên
+  kết hai danh tính theo email chưa xác minh (tránh chiếm tài khoản).
+- Facebook có thể không trả email; khi đó chỉ dùng liên kết theo mã mời.
+- Thông báo lỗi đăng nhập chung một câu, không phân biệt email không tồn tại và mật khẩu
+  sai (`SPEC-PORTAL.md` SCR-01).
+
+### Đánh đổi
+
+Hai phương thức là hai luồng phải kiểm thử và hai chỗ cấu hình trên Firebase. Chấp nhận để
+người học không phải tạo thêm mật khẩu nếu muốn dùng tài khoản sẵn có.
