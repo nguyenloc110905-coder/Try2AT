@@ -92,8 +92,9 @@ Lab bị chiếm hoàn toàn thì kẻ tấn công chỉ lấy được `labSecr
 của lab đó chứ không phải lab khác.
 
 **3. Xoay `labSecret` từng lab.** `labSecret = HMAC(MASTER_SECRET,
-"lab:" + labId + ":v" + secretVersion)`. `secretVersion` là trường trong `lab.yaml`,
-mặc định `1`. Nghi lộ một lab thì tăng version của lab đó; flag cũ của lab đó vô
+"lab:" + labId + ":v" + secretVersion)` với `secretVersion >= 2`; phiên bản `1` giữ
+công thức cũ `"lab:" + labId` để flag đã phát hành không đổi. `secretVersion` là trường
+trong `lab.yaml`, mặc định `1`. Nghi lộ một lab thì tăng version của lab đó; flag cũ của lab đó vô
 hiệu, các lab khác không đổi. Cần thêm trường vào schema `lab.yaml` (task CON liên
 quan) và cập nhật `docs/FLAG-SYSTEM.md`.
 
