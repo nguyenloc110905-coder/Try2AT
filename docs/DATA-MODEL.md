@@ -28,6 +28,29 @@ Không cần composite index. `listSubmissions` lọc theo một trường rồi
 - `firestore.rules`: từ chối tất cả (lớp dự phòng). Database Enterprise của dự án này từ chối upload rules, nhưng không có rules thì client cũng bị chặn (đã kiểm: request ẩn danh trả 403).
 - Service account chỉ cần vai trò **Cloud Datastore User**. Chỉ portal được mount khoá; app lab và admin bot không bao giờ có.
 
+## Những gì KHÔNG lưu (DAT-009)
+
+Mỗi dòng dưới đây là quyết định, không phải việc chưa kịp làm. Thêm một dòng vào danh
+sách "có lưu" thì phải xem lại danh sách này.
+
+| Không lưu | Vì sao | Thay bằng |
+|---|---|---|
+| Flag, ở bất kỳ dạng nào | Flag suy ra từ `labSecret` và `uid`, lưu là tạo ra đường lấy flag (QĐ-04) | Tính lại khi cần |
+| Mật khẩu | Do Firebase Auth giữ dưới dạng băm; ứng dụng không bao giờ chạm tới | `uid` của Firebase |
+| Mã mời dạng gốc | Lộ bản sao lưu là lộ mọi lời mời chưa dùng | Chỉ lưu băm (`inviteClaims`) |
+| Token, ID token, cookie phiên | Lưu token là tạo ra thứ để đánh cắp | Xác minh mỗi request |
+| `MASTER_SECRET`, `labSecret`, khoá nội bộ, service account | Chỉ nằm ở biến môi trường của portal | Biến môi trường |
+| Giá trị người học gõ khi nộp sai thường | Có thể chứa flag của người khác hoặc thứ nhạy cảm | Băm có khoá và độ dài (PLN-003); nguyên văn chỉ cho flag của người khác |
+| Giá trị flag ở lần nộp đúng | Không cần, đã có `solvedAt` | `correct: true`, `solvedAt` |
+| Địa chỉ IP thô, lâu dài | Chỉ cần để giới hạn tần suất | Khoá `rate` có `expireAt`, xoá bằng `prune` |
+| Số điện thoại, ngày sinh, địa chỉ, ảnh đại diện | Không dùng tới | Không thu thập |
+| Nội dung request và payload khai thác trong app lab | Dữ liệu lab là dữ liệu giả, không phải dữ liệu người học | Chỉ nằm trong SQLite của tenant, xoá khi reset |
+| Dữ liệu tenant của lab trên portal | Ranh giới portal và lab | Chỉ lab giữ |
+| Secret, token, flag trong log | Nguyên tắc `CONVENTIONS.md` 8.3 | Bộ lọc log và test |
+
+Thời hạn giữ những gì **có** lưu: 180 ngày cho `submissions` và ghi chú; xoá tài khoản
+xoá ngay mọi bản ghi của người đó.
+
 ## Vận hành
 
 ```
