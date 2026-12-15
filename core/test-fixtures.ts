@@ -16,6 +16,7 @@ export function makeLabSpec(over: Partial<LabSpec> = {}): LabSpec {
   const n = nextSeq();
   const id = over.id ?? `ch01-test-${n}`;
   return {
+    version: 1,
     id,
     chapter: 1,
     class: 'A',

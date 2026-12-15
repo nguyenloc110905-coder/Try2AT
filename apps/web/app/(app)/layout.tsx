@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import Logo from '../../components/Logo';
 import type { Me } from '../../lib/types';
@@ -10,7 +10,15 @@ import { useApi } from '../../lib/use-api';
 export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
-  const { data: me } = useApi<Me>('/me');
+  const { data: me, reload } = useApi<Me>('/me');
+
+  useEffect(() => {
+    const onMeUpdated = () => {
+      void reload();
+    };
+    window.addEventListener('try2at:me-updated', onMeUpdated);
+    return () => window.removeEventListener('try2at:me-updated', onMeUpdated);
+  }, [reload]);
 
   async function logout() {
     await api('/logout', { method: 'POST', body: {} }).catch(() => {});
@@ -24,11 +32,23 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         <div className="wrap nav-in">
           <Logo href="/home" />
           <nav aria-label="Chính">
-            <Link href="/home" aria-current={cur('/home')} className="navlink">Trang chủ</Link>
-            <Link href="/labs" aria-current={cur('/labs')} className="navlink">Bài thực hành</Link>
-            {me?.role === 'staff' && <Link href="/staff" aria-current={cur('/staff')} className="navlink">Người đứng lớp</Link>}
-            <span className="who">{me?.name ?? ''}</span>
-            <button className="btn btn-ghost" onClick={logout}>Đăng xuất</button>
+            <Link href="/home" aria-current={cur('/home')} className="navlink">
+              Trang chủ
+            </Link>
+            <Link href="/labs" aria-current={cur('/labs')} className="navlink">
+              Bài thực hành
+            </Link>
+            {me?.role === 'staff' && (
+              <Link href="/staff" aria-current={cur('/staff')} className="navlink">
+                Người đứng lớp
+              </Link>
+            )}
+            <Link href="/profile" aria-current={cur('/profile')} className="navlink who">
+              {me?.name ?? ''}
+            </Link>
+            <button className="btn btn-ghost" onClick={logout}>
+              Đăng xuất
+            </button>
           </nav>
         </div>
       </header>
