@@ -54,3 +54,89 @@ lệch lockfile và lệch runtime giữa các thành viên.
 ### Mở tiếp
 
 - REP-002 · Khởi tạo workspace gốc (dùng npm workspaces theo quyết định này).
+
+---
+
+## PLN-003 · Phạm vi secret, lưu submission và chính sách nộp flag của người khác
+
+- **Mã task:** PLN-003 · Sprint 001
+- **Trạng thái:** Đã chốt 2026-12-15
+- **Ngày:** 2026-12-15
+- **Người quyết định:** Lộc
+
+### Bối cảnh
+
+Người học là người đang được dạy tấn công, nên mọi thứ họ chạm được phải coi là có thể
+bị khai thác. App lab được thiết kế để bị khai thác. Cần chốt ba việc: flag không
+được lưu, ai giữ secret nào, và portal ghi gì về lần nộp flag rồi giữ bao lâu.
+Prototype hiện lưu nguyên giá trị mọi lần nộp (`submissions.value`).
+
+### Quyết định
+
+**1. Không lưu flag (nguyên tắc bất biến 5, QĐ-04).** Flag luôn tính từ
+`labSecret` và uid đã xác thực, tại chỗ cần dùng. Không bảng flag, không cột flag,
+không bộ nhớ đệm, không trong repo, seed, HTML ban đầu hay response.
+
+**2. Phạm vi secret.**
+
+| Secret | Ai giữ | Không được ở |
+|---|---|---|
+| `MASTER_SECRET` | Chỉ server portal | Bundle client, app lab, orchestrator, repo, log |
+| `labSecret(labId, version)` | Portal tính; app lab đó chỉ nhận secret của chính nó | Lab khác, client, log |
+| `LAB_API_KEY` | Portal và lab, khác nhau giữa dev và prod | Client, repo |
+| Service account Firebase | Chỉ server portal | Container lab, orchestrator |
+| Mã mời | Chỉ lưu bản băm | Lưu dạng gốc, log |
+
+Trust boundary là ranh giới portal và lab. Chiều gọi duy nhất là portal gọi lab.
+Lab bị chiếm hoàn toàn thì kẻ tấn công chỉ lấy được `labSecret` của lab đó, và flag
+của lab đó chứ không phải lab khác.
+
+**3. Xoay `labSecret` từng lab.** `labSecret = HMAC(MASTER_SECRET,
+"lab:" + labId + ":v" + secretVersion)`. `secretVersion` là trường trong `lab.yaml`,
+mặc định `1`. Nghi lộ một lab thì tăng version của lab đó; flag cũ của lab đó vô
+hiệu, các lab khác không đổi. Cần thêm trường vào schema `lab.yaml` (task CON liên
+quan) và cập nhật `docs/FLAG-SYSTEM.md`.
+
+**4. Lưu submission.**
+- Nộp sai thường: lưu **băm có khoá** của giá trị và độ dài, không lưu nguyên văn.
+- Nộp đúng: lưu `correct: true`, `solvedAt`, không lưu giá trị.
+- Flag của người khác (đáng ngờ): lưu **nguyên giá trị** kèm `belongsToUid`, để giảng
+  viên đối chiếu. Chỉ giảng viên đọc được.
+- Mọi bản ghi có `uid`, `labId`, thời điểm. Client không đọc, không ghi
+  (`allow read, write: if false`).
+- Thay đổi so với prototype: prototype lưu nguyên giá trị mọi lần nộp; cần đổi.
+  Đây là sai lệch so với `TASKS.md` P0-15 ("kèm giá trị"), P0-15 cần sửa cho khớp.
+
+**5. Thời hạn lưu.** 180 ngày cho `submissions` và `hint_notes`, xoá tự động bằng
+script prune. Xoá tài khoản (EP-09) xoá ngay mọi bản ghi của người đó, không chờ hết
+hạn. Nội dung này phải ghi vào trang riêng tư (`/privacy`).
+
+**6. Chính sách phát hiện nộp flag của người khác.**
+- Phản hồi cho người nộp giống hệt nộp sai (`correct: false`), cùng hình dạng, thời
+  gian xử lý tương đương, không tiết lộ đã bị đánh dấu.
+- Bản ghi vào hàng chờ giảng viên (`suspicious`). **Không có hình phạt tự động** nào.
+- Giao diện giảng viên trình bày dữ kiện, không dùng từ "gian lận": hai người ngồi cạnh
+  nhau mượn máy trông y hệt.
+- Không có cờ nào ngoài việc ghi nhận; quyết định xử lý là của giảng viên.
+
+**7. Sao lưu `MASTER_SECRET`.** Bản lưu ngoài trong trình quản lý mật khẩu, do Lộc và
+Anh cùng giữ. Mất `MASTER_SECRET` thì flag chưa giải, token khởi chạy lab và phiên
+đang mở đều mất hiệu lực; tiến độ đã ghi (`solvedAt`) vẫn còn.
+
+### Đánh đổi và rủi ro còn lại
+
+- Băm có khoá cho lần nộp sai thì giảng viên không xem được người học gõ gì ở lần
+  sai thường. Chấp nhận để giảm lượng flag nằm trong DB và bản sao lưu.
+- Một người chiếm được portal server là lấy được `MASTER_SECRET`. Giảm thiểu bằng
+  secret chỉ ở một service và quét secret trong CI; không loại bỏ hoàn toàn.
+- Xoay `MASTER_SECRET` đổi mọi flag; chỉ làm khi nghi lộ toàn hệ thống.
+
+### Bằng chứng / bàn giao
+
+- Quyết định này và [docs/SECRET-SCOPE.md](SECRET-SCOPE.md).
+- Việc kéo theo: sửa `TASKS.md` P0-15, thêm `secretVersion` vào `lab.yaml`, đổi cách ghi
+  `submissions` trong `core/store.ts`, thêm mục lưu 180 ngày vào `/privacy`.
+
+### Mở tiếp
+
+DAT-016, FLG-001, V4-008, FLG-037, FLG-044, FLG-025, FLG-023.
