@@ -54,3 +54,77 @@ lệch lockfile và lệch runtime giữa các thành viên.
 ### Mở tiếp
 
 - REP-002 · Khởi tạo workspace gốc (dùng npm workspaces theo quyết định này).
+
+---
+
+## PLN-002 · Ranh giới giao tiếp Portal và Lab
+
+- **Mã task:** PLN-002 · Sprint 001
+- **Trạng thái:** Đã chốt 2026-12-15
+- **Ngày:** 2026-12-15
+- **Người quyết định:** Lộc
+
+### Bối cảnh
+
+`TASKS.md` mục 2 ghi "chiều gọi duy nhất qua ranh giới là portal → lab, không có chiều
+ngược lại". Nhưng `SPEC-PORTAL.md` có ba endpoint nội bộ do lab và orchestrator gọi
+vào portal: `EP-24` (activity), `EP-25` (steps), `EP-26` (instance-state). Hai tài
+liệu mâu thuẫn; cần đồng bộ và chốt quyền của từng dịch vụ.
+
+### Quyết định
+
+**1. Chiều gọi.** Chiều chính là portal → lab (cấp tenant, dựng container qua
+orchestrator). Lab và orchestrator chỉ được gọi **ngược** vào đúng ba endpoint
+`EP-24`, `EP-25`, `EP-26`. Không endpoint nào khác của portal mở cho lab.
+`TASKS.md` mục 2 sửa theo câu này.
+
+**2. Xác thực lab → portal.** Header `X-Internal-Key`. Mỗi lab có khoá riêng suy từ
+`labSecret`: `internalKey = derive(labSecret, "internal-key")`. Portal tính lại và so
+sánh chống đo thời gian. Khoá của lab nào chỉ hợp lệ cho `labId` của lab đó:
+
+- `EP-24`, `EP-25`: portal từ chối nếu `labId` trong body khác lab sở hữu khoá.
+- Lab bị chiếm chỉ ghi được activity và steps cho chính nó.
+
+**3. Orchestrator** dùng khoá riêng, khác khoá lab, chỉ hợp lệ cho `EP-26`.
+
+**4. Xác thực portal → lab.** `LAB_API_KEY`, khác nhau giữa dev và prod. Lab không
+nhận và không cần credential Firebase nào.
+
+**5. Quyền của từng dịch vụ.**
+
+| Dịch vụ | Gọi được | Không gọi được |
+|---|---|---|
+| Portal | API cấp tenant của lab; API orchestrator | — |
+| App lab | `EP-24`, `EP-25` (chỉ cho chính nó) | Mọi endpoint portal khác, Firestore |
+| Orchestrator | `EP-26`; Docker daemon | Firestore, `EP-24`, `EP-25` |
+| Container Class B | Không gọi ra ngoài | Portal, orchestrator, mạng nội bộ |
+
+**6. Kênh.** Endpoint `/api/internal/` không bao giờ được proxy ra internet và không
+nhận token người dùng. Sai hoặc thiếu khoá: `401 INTERNAL_AUTH_FAILED`.
+
+**7. Tính an toàn khi gọi lại.** `EP-24` chống dồn: tối đa một lần mỗi 30 giây mỗi
+cặp uid và lab. `EP-25` ghi nhận một lần, gọi lại cùng bước không tăng số đếm.
+
+**8. Kiểm thử ranh giới** (điều kiện xong, phải có trước khi coi PLN-002 là hoàn tất ở
+mức mã):
+- khoá của lab A gọi `EP-24` với `labId` của lab B: bị từ chối;
+- không có khoá hoặc sai khoá: `401`;
+- lab gọi một endpoint portal ngoài ba endpoint trên: bị từ chối;
+- khoá orchestrator gọi `EP-24`: bị từ chối.
+
+### Đánh đổi
+
+- Khoá suy từ `labSecret` nghĩa là xoay `secretVersion` (PLN-003) cũng đổi khoá nội bộ
+  của lab đó; chấp nhận vì là hành vi mong muốn khi nghi lộ.
+- Portal phải tính khoá cho mỗi request nội bộ; chi phí HMAC không đáng kể.
+
+### Mở tiếp
+
+V4-008, INT-001, INT-008, INT-012, INT-010, INT-025, INT-007, INT-016, INT-006,
+INT-019, INT-021, INT-011, INT-022, INT-015, INT-017.
+
+### Việc kéo theo (chưa làm)
+
+- [ ] Sửa `TASKS.md` mục 2 theo mục 1 ở trên
+- [ ] Cài khoá `internalKey` riêng mỗi lab trong portal và lab-shop
+- [ ] Viết bốn test ranh giới ở mục 8
