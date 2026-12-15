@@ -60,9 +60,9 @@ lệch lockfile và lệch runtime giữa các thành viên.
 ## PLN-001 · Tên dự án và nguồn sự thật
 
 - **Mã task:** PLN-001 · Sprint 001
-- **Trạng thái:** Lộc đã chốt 2026-12-15, chờ Anh + Tuấn review
+- **Trạng thái:** Đã chốt 2026-12-15
 - **Ngày:** 2026-12-15
-- **Người quyết định:** Lộc · reviewer đề xuất: Anh, Tuấn
+- **Người quyết định:** Lộc
 
 ### Bối cảnh
 

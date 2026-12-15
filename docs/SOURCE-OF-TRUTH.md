@@ -45,7 +45,6 @@ Ghi chú tài liệu: `TASKS.md` mục 1 dùng tên `hints_unlocked`, còn Phụ
 ## Việc còn lại để đóng PLN-001
 
 - [x] Lộc chốt năm điểm (xem mục "Các điểm Lộc đã chốt" của QĐ PLN-001)
-- [ ] Anh và Tuấn review
 - [ ] Thay "Không Đề" bằng "Try2AT" trong `TASKS.md`, `BACKLOG-FULL.md`,
       `SPEC-PORTAL.md`, `CONVENTIONS.md` (bốn file này chưa nằm trong repo)
 - [ ] Sửa `TASKS.md` P0-04, `SPEC-PORTAL.md` SCR-01 (đăng nhập xã hội) và "bốn mức" thành "năm mức"
