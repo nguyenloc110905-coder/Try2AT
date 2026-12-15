@@ -1,7 +1,13 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { openStore, type PortalStore, type User } from '../core/store.ts';
 
 /** Đặt hoặc gỡ vai trò (student | staff) cho tài khoản trong PortalStore. */
-export async function setUserRole(store: PortalStore, uid: string, role: User['role']): Promise<User> {
+export async function setUserRole(
+  store: PortalStore,
+  uid: string,
+  role: User['role'],
+): Promise<User> {
   const existing = await store.getUser(uid);
   if (!existing) {
     throw new Error(`Không tìm thấy tài khoản: ${uid}`);
@@ -12,8 +18,7 @@ export async function setUserRole(store: PortalStore, uid: string, role: User['r
 }
 
 const isMain =
-  process.argv[1] !== undefined &&
-  import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href;
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (isMain) {
   const [uid, role] = process.argv.slice(2);
