@@ -21,13 +21,13 @@ lệch lockfile và lệch runtime giữa các thành viên.
 
 ### Các lựa chọn đã cân nhắc
 
-| Tiêu chí | npm workspaces | pnpm | yarn (berry) |
-|---|---|---|---|
-| Tốc độ cài | Trung bình | Nhanh nhất (hard-link store) | Nhanh |
-| Hỗ trợ workspace | Có, gắn sẵn trong npm ≥ 7 | Có, mạnh (filter, `-r`) | Có |
+| Tiêu chí            | npm workspaces                                   | pnpm                                  | yarn (berry)             |
+| ------------------- | ------------------------------------------------ | ------------------------------------- | ------------------------ |
+| Tốc độ cài          | Trung bình                                       | Nhanh nhất (hard-link store)          | Nhanh                    |
+| Hỗ trợ workspace    | Có, gắn sẵn trong npm ≥ 7                        | Có, mạnh (filter, `-r`)               | Có                       |
 | Bộ nhớ đệm trong CI | `actions/setup-node` cache sẵn, `npm ci` ổn định | Cần `pnpm/action-setup` + cache store | Cần cấu hình cache riêng |
-| Phụ thuộc thêm | Không (đi kèm Node) | Phải cài corepack/pnpm | Phải cài corepack/yarn |
-| Hiện trạng repo | `package-lock.json` đã có sẵn | Phải chuyển lockfile | Phải chuyển lockfile |
+| Phụ thuộc thêm      | Không (đi kèm Node)                              | Phải cài corepack/pnpm                | Phải cài corepack/yarn   |
+| Hiện trạng repo     | `package-lock.json` đã có sẵn                    | Phải chuyển lockfile                  | Phải chuyển lockfile     |
 
 ### Quyết định
 
@@ -54,3 +54,20 @@ lệch lockfile và lệch runtime giữa các thành viên.
 ### Mở tiếp
 
 - REP-002 · Khởi tạo workspace gốc (dùng npm workspaces theo quyết định này).
+
+---
+
+## REP-001 (cập nhật) · Node 24 LTS, thay cho Node 20
+
+- **Trạng thái:** Đã chốt 2026-12-15, thay mục REP-001 ở trên về phiên bản Node
+- **Người quyết định:** Lộc
+
+Phiên bản Node là **Node 24 LTS** (`.nvmrc` = `24`, `engines.node` >= 24.12). Trình quản
+lý gói vẫn là npm workspaces.
+
+_Vì sao:_ `firebase@13` yêu cầu Node >= 24.12; các test lab-shop dùng `node:sqlite`
+(Node >= 22.5). Giữ Node 20 làm `npm ci` hỏng và 3 test không chạy được. Ràng buộc
+phiên bản Node của nhóm là thoải mái, không phải điều kiện cứng.
+
+Cùng lúc hạ `eslint` về `^9.39.5` (và `@eslint/js` về `^9.39.5`) vì `eslint-plugin-react@7.37.5`
+chưa hỗ trợ `eslint@10`; lockfile được tạo lại để khớp workspace.
