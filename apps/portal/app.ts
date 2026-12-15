@@ -4,6 +4,7 @@ import type { PortalStore } from '../../core/store.ts';
 import type { Config } from './config.ts';
 import { type Authed, csrf, errorHandler, notFound, requireAuth, requireStaff, securityHeaders, wrap } from './http.ts';
 import { LabsService } from './labs-service.ts';
+import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
 import { staffRoutes } from './routes/staff.ts';
@@ -24,6 +25,7 @@ export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVe
   app.use('/api/home', homeRoute(labs, store, auth));
   app.use('/api/labs', labRoutes(labs, auth));
   app.use('/api/staff', staffRoutes(store, auth, requireStaff));
+  app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff));
   app.use(notFound);
   app.use(errorHandler);
   return app;
