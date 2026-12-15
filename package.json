@@ -10,6 +10,10 @@
     "e2e": "tsx cli/e2e-portal.ts",
     "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "git config core.hooksPath .githooks",
     "web": "next dev apps/web -p 3001",
     "web:build": "next build apps/web",
     "setup": "tsx cli/setup.ts",
@@ -32,12 +36,20 @@
     "firebase-admin": "^13.0.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@next/eslint-plugin-next": "^16.5.1",
     "@types/better-sqlite3": "^7.6.11",
     "@types/express": "^4.17.21",
     "@types/node": "^20.14.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "prettier": "^3.4.2",
     "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.75.0"
   }
 }

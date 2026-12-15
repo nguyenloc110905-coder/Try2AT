@@ -1,0 +1,8 @@
+{
+  "name": "@try2at/orchestrator",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx server.ts"
+  }
+}

@@ -1,0 +1,15 @@
+# Quy định CODEOWNERS theo phạm vi — Try2AT
+# Các đường dẫn bảo mật trọng yếu yêu cầu 2 reviewer (bao gồm Security Lead)
+
+* @Tugle07 @nguyenloc110905-coder
+
+# Phạm vi bảo mật trọng yếu (bắt buộc 2 reviewer duyệt)
+/core/ @nguyenloc110905-coder @Tugle07
+/firestore.rules @nguyenloc110905-coder @Tugle07
+/apps/portal/ @nguyenloc110905-coder @Tugle07
+/apps/lab-shop/ @nguyenloc110905-coder @Tugle07
+/labs/ @nguyenloc110905-coder @Tugle07
+
+# Frontend & cấu hình chung
+/apps/web/ @Tugle07
+/.github/ @nguyenloc110905-coder @Tugle07
