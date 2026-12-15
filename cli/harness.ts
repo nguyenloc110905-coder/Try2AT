@@ -44,7 +44,7 @@ const freePort = () => new Promise<number>((ok, bad) => {
 export async function withLab<T>(spec: LabSpec, master: string, fn: (ctx: Ctx) => Promise<T>): Promise<T> {
   const port = await freePort();
   const dir = mkdtempSync(join(tmpdir(), 'lab-'));
-  const secret = labSecret(master, spec.id);
+  const secret = labSecret(master, spec.id, spec.secretVersion);
   const tsx = join(import.meta.dirname, '..', 'node_modules', '.bin', 'tsx');
   const child: ChildProcess = spawn(tsx, [join(import.meta.dirname, '..', 'apps', `lab-${spec.template}`, 'server.ts')], {
     env: { PATH: process.env.PATH, LAB_ID: spec.id, LAB_SECRET: secret, PORT: String(port), DATA_DIR: dir, LABS_DIR: join(spec.dir, '..') },

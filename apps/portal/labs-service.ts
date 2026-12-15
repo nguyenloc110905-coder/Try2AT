@@ -73,7 +73,7 @@ export class LabsService {
     if (l.class === 'B') throw new HttpError(501, 'lab Class B chưa được hỗ trợ', 'not_implemented');
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
     await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
-    const token = sign(labSecret(this.cfg.master, id), { uid, lab: id }, 120);
+    const token = sign(labSecret(this.cfg.master, id, l.secretVersion), { uid, lab: id }, 120);
     return { url: `${this.cfg.labUrlTemplate.replace('{lab}', id)}/enter?token=${token}` };
   }
 
@@ -87,7 +87,7 @@ export class LabsService {
     if (!(await this.store.rateHit(`submit_${uid}_${id}`, 10, 5 * 60_000)))
       throw new HttpError(429, 'Nộp quá nhanh. Thử lại sau vài phút.', 'rate_limited');
     const value = raw.trim();
-    const secret = labSecret(this.cfg.master, id);
+    const secret = labSecret(this.cfg.master, id, l.secretVersion);
     const correct = safeEqual(value, flagFor(secret, uid));
     await this.store.addSubmission({ uid, labId: id, value, correct, ts: Date.now() });
     let p = touch(await this.store.getProgress(uid, id));

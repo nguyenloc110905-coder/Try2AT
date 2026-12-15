@@ -16,7 +16,7 @@ const kids = [
   ['web   ', 'next', ['dev', 'apps/web', '-p', '3001'], env],
   // Lab chỉ nhận labSecret của chính nó, không có MASTER_SECRET.
   ...labs.slice(0, 1).map((l) => [`lab   `, 'tsx', ['apps/lab-shop/server.ts'], {
-    PATH: env.PATH, LAB_ID: l.id, LAB_SECRET: labSecret(master, l.id), PORT: '4100', DATA_DIR: `data/lab-${l.id}`,
+    PATH: env.PATH, LAB_ID: l.id, LAB_SECRET: labSecret(master, l.id, l.secretVersion), PORT: '4100', DATA_DIR: `data/lab-${l.id}`,
   }] as const),
 ] as const;
 

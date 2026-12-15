@@ -2,8 +2,17 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const hmac = (key: string, msg: string) => createHmac('sha256', key).update(msg).digest('hex');
 
-/** Secret riêng từng lab. App lab chỉ nhận cái này, không bao giờ nhận master. */
-export const labSecret = (master: string, labId: string) => hmac(master, `lab:${labId}`);
+/**
+ * Secret riêng từng lab. App lab chỉ nhận cái này, không bao giờ nhận master.
+ *
+ * `version` (PLN-003) cho phép xoay riêng một lab khi nghi lộ: tăng `secretVersion` trong
+ * lab.yaml thì flag cũ của lab đó vô hiệu, các lab khác không đổi. Phiên bản 1 giữ đúng
+ * công thức cũ để không làm đổi flag đã phát hành.
+ */
+export const labSecret = (master: string, labId: string, version = 1) => {
+  if (!Number.isInteger(version) || version < 1) throw new Error('secretVersion phải là số nguyên >= 1');
+  return hmac(master, version === 1 ? `lab:${labId}` : `lab:${labId}:v${version}`);
+};
 
 /** Flag suy ra, không lưu. Tính ngay tại chỗ tiết lộ. */
 export const flagFor = (secret: string, userId: string) =>

@@ -1,4 +1,5 @@
 id: ch01-orders-idor
+secretVersion: 1               # tăng khi nghi lộ labSecret của riêng lab này
 chapter: 1
 class: A                      # A = multi-tenant; B = container riêng
 template: shop

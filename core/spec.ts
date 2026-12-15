@@ -8,6 +8,8 @@ export interface LabSpec {
   seed: string; flag: 'hmac' | 'container-env'; hints: string;
   verify: { intended: string; negative: string };
   modules: string[];
+  /** Tăng khi nghi lộ labSecret của riêng lab này (PLN-003). Mặc định 1. */
+  secretVersion: number;
   brief?: string;
   dir: string;
 }
@@ -23,12 +25,14 @@ export function loadLab(id: string): LabSpec {
   if (!raw.verify?.intended || !raw.verify?.negative) errs.push('thiếu verify.intended / verify.negative');
   if (raw.id !== id) errs.push(`id (${raw.id}) phải trùng tên thư mục (${id})`);
   if (!['A', 'B'].includes(raw.class)) errs.push('class phải là A hoặc B');
+  if (raw.secretVersion !== undefined && (!Number.isInteger(raw.secretVersion) || raw.secretVersion < 1))
+    errs.push('secretVersion phải là số nguyên >= 1');
   if (raw.mode === 'capstone' && raw.tags?.length) errs.push('capstone không được có tags');
   if (errs.length) throw new Error(`lab.yaml của ${id} không hợp lệ: ${errs.join('; ')}`);
   for (const f of [raw.seed, raw.hints, raw.verify.intended, raw.verify.negative, ...(raw.brief ? [raw.brief] : [])])
     if (!existsSync(join(dir, f))) errs.push(`không thấy file ${f}`);
   if (errs.length) throw new Error(`lab ${id}: ${errs.join('; ')}`);
-  return { tags: [], modules: [], ...raw, dir } as LabSpec;
+  return { tags: [], modules: [], secretVersion: 1, ...raw, dir } as LabSpec;
 }
 
 export function listLabIds(): string[] {
