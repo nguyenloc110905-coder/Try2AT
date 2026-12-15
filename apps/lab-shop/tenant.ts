@@ -18,7 +18,14 @@ CREATE TABLE orders(id INTEGER PRIMARY KEY, user_id INTEGER, total INTEGER, stat
  */
 export class Tenants {
   private cache = new Map<string, Db>();
-  constructor(private dir: string, private secret: string, private seed: SeedFn) { mkdirSync(dir, { recursive: true }); }
+  constructor(
+    private dir: string,
+    private secret: string,
+    private seed: SeedFn,
+    private migrations: ((db: Db) => void)[] = [],
+  ) {
+    mkdirSync(dir, { recursive: true });
+  }
 
   private path(tenant: string) {
     return join(this.dir, createHash('sha256').update(tenant).digest('hex').slice(0, 24) + '.db');
@@ -29,7 +36,13 @@ export class Tenants {
     if (!db) {
       db = new Database(this.path(tenant));
       const fresh = !db.prepare("SELECT 1 FROM sqlite_master WHERE name='users'").get();
-      if (fresh) { db.exec(SCHEMA); db.transaction(() => this.seed(db!, { secret: this.secret, tenant }))(); }
+      if (fresh) {
+        db.exec(SCHEMA);
+        for (const migrate of this.migrations) migrate(db);
+        db.transaction(() => this.seed(db!, { secret: this.secret, tenant }))();
+      } else {
+        for (const migrate of this.migrations) migrate(db);
+      }
       this.cache.set(tenant, db);
     }
     return db;
