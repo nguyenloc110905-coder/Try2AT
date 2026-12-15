@@ -1,4 +1,6 @@
 import express from 'express';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const port = Number(process.env.ORCHESTRATOR_PORT ?? process.env.PORT ?? 4010);
 
@@ -10,8 +12,7 @@ app.get('/healthz', (_req, res) => {
 });
 
 const isMain =
-  process.argv[1] !== undefined &&
-  import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href;
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (isMain) {
   app.listen(port, '127.0.0.1', () => {
