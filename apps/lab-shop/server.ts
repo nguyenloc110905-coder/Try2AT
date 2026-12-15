@@ -119,5 +119,21 @@ app.post('/api/reset', needTenant, (req, res) => {
 
 for (const mod of enabledModules) mod.registerRoutes(app, { needTenant, needActor });
 
+// SHP-006: Xử lý lỗi tập trung cho app lab — không lộ vết ngăn xếp.
+app.use(
+  (err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('[lab-shop] unhandled error:', err instanceof Error ? err.message : err);
+    if (req.path.startsWith('/api/')) {
+      return void res.status(500).json({ error: 'Đã xảy ra lỗi nội bộ.' });
+    }
+    res
+      .status(500)
+      .type('html')
+      .send(
+        '<!doctype html><meta charset=utf-8><title>Lỗi</title><h1>Đã xảy ra lỗi</h1><p>Vui lòng thử lại sau.</p>',
+      );
+  },
+);
+
 const port = Number(process.env.PORT ?? 4100);
 app.listen(port, () => console.log(`lab ${LAB_ID} (${theme.brand}) :${port}`));

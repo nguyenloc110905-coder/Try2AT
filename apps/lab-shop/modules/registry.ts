@@ -1,5 +1,6 @@
 import type express from 'express';
 import type { Db } from '../tenant.ts';
+import { shopModule } from './shop.ts';
 import { walletModule, type ModuleRouteDeps } from './wallet.ts';
 
 export interface LabModule {
@@ -10,6 +11,7 @@ export interface LabModule {
 
 const REGISTRY: Record<string, LabModule> = {
   wallet: walletModule,
+  shop: shopModule,
 };
 
 /** MOD-003: Nạp danh sách module đã khai báo trong lab.yaml lúc khởi động app lab. */

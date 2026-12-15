@@ -8,7 +8,7 @@ import { LAB_SPEC_VERSION, type LabSpec } from '@try2at/lab-contract';
 // đang import LabSpec từ core/spec vẫn chạy.
 export { LAB_SPEC_VERSION, type LabSpec } from '@try2at/lab-contract';
 
-export const AVAILABLE_MODULES = ['wallet'] as const;
+export const AVAILABLE_MODULES = ['wallet', 'shop'] as const;
 export type LabModuleName = (typeof AVAILABLE_MODULES)[number];
 export const LabModulesSchema = z.array(z.enum(AVAILABLE_MODULES)).default([]);
 

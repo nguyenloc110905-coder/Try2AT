@@ -1,0 +1,342 @@
+import type express from 'express';
+import type { Db } from '../tenant.ts';
+import type { ModuleRouteDeps } from './wallet.ts';
+
+export interface CategoryRow {
+  id: number;
+  slug: string;
+  name: string;
+}
+
+export interface ProductRow {
+  id: number;
+  category_id: number;
+  slug: string;
+  name: string;
+  description: string;
+  price: number;
+  stock: number;
+  image_url: string;
+}
+
+export interface CartItemView {
+  product_id: number;
+  name: string;
+  price: number;
+  qty: number;
+  subtotal: number;
+  image_url: string;
+}
+
+export class ShopError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const SHOP_SCHEMA = `
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category_id INTEGER NOT NULL REFERENCES categories(id),
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL CHECK (price >= 0),
+  stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+  image_url TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS cart_items (
+  user_id INTEGER NOT NULL,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  PRIMARY KEY (user_id, product_id)
+);
+CREATE TABLE IF NOT EXISTS order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL,
+  product_id INTEGER NOT NULL,
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  unit_price INTEGER NOT NULL CHECK (unit_price >= 0)
+);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
+`;
+
+/** SHP-010: Di trú schema sản phẩm, danh mục, giỏ hàng và chi tiết đơn hàng. */
+export function migrateShop(db: Db): void {
+  db.exec(SHOP_SCHEMA);
+  const cols = (db.prepare('PRAGMA table_info(orders)').all() as { name: string }[]).map(
+    (c) => c.name,
+  );
+  if (cols.length > 0) {
+    if (!cols.includes('shipping_address')) {
+      db.exec("ALTER TABLE orders ADD COLUMN shipping_address TEXT NOT NULL DEFAULT ''");
+    }
+    if (!cols.includes('payment_method')) {
+      db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cod'");
+    }
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function assertPositiveInt(v: unknown, label: string): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) {
+    throw new ShopError(400, `${label} phải là số nguyên dương.`);
+  }
+  return v;
+}
+
+export function listCatalog(
+  db: Db,
+  opts: { category?: string; q?: string } = {},
+): { categories: CategoryRow[]; products: ProductRow[] } {
+  const categories = db
+    .prepare('SELECT id, slug, name FROM categories ORDER BY id')
+    .all() as CategoryRow[];
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (opts.category) {
+    clauses.push('c.slug = ?');
+    params.push(opts.category);
+  }
+  if (opts.q) {
+    clauses.push('(p.name LIKE ? OR p.description LIKE ?)');
+    const like = `%${opts.q}%`;
+    params.push(like, like);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const products = db
+    .prepare(
+      `SELECT p.id, p.category_id, p.slug, p.name, p.description, p.price, p.stock, p.image_url
+       FROM products p LEFT JOIN categories c ON c.id = p.category_id ${where} ORDER BY p.id`,
+    )
+    .all(...params) as ProductRow[];
+  return { categories, products };
+}
+
+export function getProduct(db: Db, id: number): ProductRow | null {
+  return (
+    (db
+      .prepare(
+        'SELECT id, category_id, slug, name, description, price, stock, image_url FROM products WHERE id = ?',
+      )
+      .get(id) as ProductRow | undefined) ?? null
+  );
+}
+
+/** SHP-023: Lấy giỏ hàng và tính tổng tiền phía máy chủ. */
+export function getCart(db: Db, userId: number): { items: CartItemView[]; total: number } {
+  const rows = db
+    .prepare(
+      `SELECT ci.product_id, p.name, p.price, ci.qty, p.image_url
+       FROM cart_items ci JOIN products p ON p.id = ci.product_id
+       WHERE ci.user_id = ? ORDER BY ci.product_id`,
+    )
+    .all(userId) as Omit<CartItemView, 'subtotal'>[];
+  const items: CartItemView[] = rows.map((r) => ({ ...r, subtotal: r.price * r.qty }));
+  const total = items.reduce((sum, it) => sum + it.subtotal, 0);
+  return { items, total };
+}
+
+export function addToCart(db: Db, userId: number, productIdRaw: unknown, qtyRaw: unknown) {
+  const productId = assertPositiveInt(productIdRaw, 'Mã sản phẩm');
+  const qty = assertPositiveInt(qtyRaw, 'Số lượng');
+  const prod = getProduct(db, productId);
+  if (!prod) throw new ShopError(404, 'Không tìm thấy sản phẩm.');
+  const existing = db
+    .prepare('SELECT qty FROM cart_items WHERE user_id = ? AND product_id = ?')
+    .get(userId, productId) as { qty: number } | undefined;
+  const nextQty = (existing?.qty ?? 0) + qty;
+  if (nextQty > prod.stock) throw new ShopError(400, 'Số lượng vượt quá tồn kho.');
+  db.prepare(
+    'INSERT INTO cart_items(user_id, product_id, qty) VALUES (?, ?, ?) ON CONFLICT(user_id, product_id) DO UPDATE SET qty = excluded.qty',
+  ).run(userId, productId, nextQty);
+  return getCart(db, userId);
+}
+
+export function updateCartItem(db: Db, userId: number, productId: number, qtyRaw: unknown) {
+  if (typeof qtyRaw !== 'number' || !Number.isInteger(qtyRaw) || qtyRaw < 0) {
+    throw new ShopError(400, 'Số lượng phải là số nguyên không âm.');
+  }
+  if (qtyRaw === 0) {
+    db.prepare('DELETE FROM cart_items WHERE user_id = ? AND product_id = ?').run(
+      userId,
+      productId,
+    );
+    return getCart(db, userId);
+  }
+  const prod = getProduct(db, productId);
+  if (!prod) throw new ShopError(404, 'Không tìm thấy sản phẩm.');
+  if (qtyRaw > prod.stock) throw new ShopError(400, 'Số lượng vượt quá tồn kho.');
+  const res = db
+    .prepare('UPDATE cart_items SET qty = ? WHERE user_id = ? AND product_id = ?')
+    .run(qtyRaw, userId, productId);
+  if (res.changes === 0) throw new ShopError(404, 'Sản phẩm chưa có trong giỏ hàng.');
+  return getCart(db, userId);
+}
+
+export function removeCartItem(db: Db, userId: number, productId: number) {
+  db.prepare('DELETE FROM cart_items WHERE user_id = ? AND product_id = ?').run(userId, productId);
+  return getCart(db, userId);
+}
+
+const VALID_METHODS = new Set(['cod', 'mock_card', 'wallet']);
+
+/** SHP-027: Luồng đặt hàng giả lập, kiểm kho và đổi trạng thái đơn. */
+export function checkoutOrder(
+  db: Db,
+  userId: number,
+  input: { address?: unknown; paymentMethod?: unknown },
+): { orderId: number; total: number; status: string } {
+  const address = typeof input.address === 'string' ? input.address.trim() : '';
+  if (address.length < 5) throw new ShopError(400, 'Địa chỉ giao hàng không hợp lệ.');
+  const method = typeof input.paymentMethod === 'string' ? input.paymentMethod : 'cod';
+  if (!VALID_METHODS.has(method)) throw new ShopError(400, 'Phương thức thanh toán không hợp lệ.');
+
+  return db.transaction(() => {
+    const cart = getCart(db, userId);
+    if (cart.items.length === 0) throw new ShopError(400, 'Giỏ hàng đang trống.');
+    for (const item of cart.items) {
+      const upd = db
+        .prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?')
+        .run(item.qty, item.product_id, item.qty);
+      if (upd.changes === 0) throw new ShopError(400, `Sản phẩm ${item.name} không đủ tồn kho.`);
+    }
+    const status = method === 'cod' ? 'pending' : 'paid';
+    const orderRes = db
+      .prepare(
+        "INSERT INTO orders(user_id, total, status, note_kind, note, shipping_address, payment_method) VALUES (?, ?, ?, 'text', ?, ?, ?)",
+      )
+      .run(userId, cart.total, status, `Thanh toán qua ${method}`, address, method);
+    const orderId = Number(orderRes.lastInsertRowid);
+    const insItem = db.prepare(
+      'INSERT INTO order_items(order_id, product_id, qty, unit_price) VALUES (?, ?, ?, ?)',
+    );
+    for (const item of cart.items) {
+      insItem.run(orderId, item.product_id, item.qty, item.price);
+    }
+    db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(userId);
+    return { orderId, total: cart.total, status };
+  })();
+}
+
+export const shopModule = {
+  name: 'shop',
+  migrate: migrateShop,
+  registerRoutes(app: express.Express, { needTenant, needActor }: ModuleRouteDeps): void {
+    app.get('/api/products', needTenant, (req, res) => {
+      const { db } = req as express.Request & { db: Db };
+      const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      res.json(listCatalog(db, { category, q }));
+    });
+
+    app.get('/api/products/:id', needTenant, (req, res) => {
+      const { db } = req as express.Request & { db: Db };
+      const prod = getProduct(db, Number(req.params.id));
+      if (!prod) return void res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+      res.json(prod);
+    });
+
+    app.get('/api/cart', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      res.json(getCart(db, s.actor));
+    });
+
+    app.post('/api/cart/items', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        const { productId, qty } = (req.body ?? {}) as { productId?: unknown; qty?: unknown };
+        res.json(addToCart(db, s.actor, productId, qty));
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    app.patch('/api/cart/items/:productId', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        const { qty } = (req.body ?? {}) as { qty?: unknown };
+        res.json(updateCartItem(db, s.actor, Number(req.params.productId), qty));
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    app.delete('/api/cart/items/:productId', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      res.json(removeCartItem(db, s.actor, Number(req.params.productId)));
+    });
+
+    app.post('/api/checkout/confirm', needTenant, needActor, (req, res) => {
+      const { db, s } = req as express.Request & { db: Db; s: { actor: number } };
+      try {
+        const { address, paymentMethod } = (req.body ?? {}) as {
+          address?: unknown;
+          paymentMethod?: unknown;
+        };
+        res.status(201).json(checkoutOrder(db, s.actor, { address, paymentMethod }));
+      } catch (err) {
+        if (err instanceof ShopError)
+          return void res.status(err.status).json({ error: err.message });
+        throw err;
+      }
+    });
+
+    /** SHP-019: Trang danh mục sản phẩm (có ảnh và giá). */
+    app.get('/shop', needTenant, (req, res) => {
+      const { db } = req as express.Request & { db: Db };
+      const { products } = listCatalog(db);
+      const cards = products
+        .map(
+          (p) =>
+            `<article class="card"><img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" width="120" height="120"><h3><a href="/shop/products/${p.id}">${escapeHtml(p.name)}</a></h3><p>${p.price.toLocaleString('vi-VN')} đ</p></article>`,
+        )
+        .join('');
+      res
+        .type('html')
+        .send(
+          `<!doctype html><meta charset="utf-8"><title>Danh mục sản phẩm</title><link rel="stylesheet" href="/theme.css"><main><h1>Danh mục sản phẩm</h1><nav><a href="/shop/checkout">Thanh toán</a></nav><section class="grid">${cards || '<p>Chưa có sản phẩm.</p>'}</section></main>`,
+        );
+    });
+
+    /** SHP-022: Trang chi tiết sản phẩm (ảnh, mô tả, giá, tồn kho, nút thêm giỏ). */
+    app.get('/shop/products/:id', needTenant, (req, res) => {
+      const { db } = req as express.Request & { db: Db };
+      const p = getProduct(db, Number(req.params.id));
+      if (!p) return void res.status(404).type('html').send('<h1>Không tìm thấy sản phẩm</h1>');
+      res
+        .type('html')
+        .send(
+          `<!doctype html><meta charset="utf-8"><title>${escapeHtml(p.name)}</title><link rel="stylesheet" href="/theme.css"><main><a href="/shop">← Danh mục</a><h1>${escapeHtml(p.name)}</h1><img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" width="240" height="240"><p>${escapeHtml(p.description)}</p><p><strong>Giá:</strong> ${p.price.toLocaleString('vi-VN')} đ</p><p><strong>Tồn kho:</strong> ${p.stock}</p><button id="add" type="button">Thêm vào giỏ</button><pre id="out"></pre><script>document.getElementById('add').onclick=async()=>{const r=await fetch('/api/cart/items',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({productId:${p.id},qty:1})});document.getElementById('out').textContent=r.status+' '+await r.text();};</script></main>`,
+        );
+    });
+
+    /** SHP-026: Trang thanh toán nhiều bước (địa chỉ -> phương thức -> xác nhận, quay lui được). */
+    app.get('/shop/checkout', needTenant, (_req, res) => {
+      res
+        .type('html')
+        .send(
+          `<!doctype html><meta charset="utf-8"><title>Thanh toán</title><link rel="stylesheet" href="/theme.css"><main><h1>Thanh toán nhiều bước</h1><div id="step1"><h2>Bước 1: Địa chỉ</h2><input id="addr" placeholder="Số nhà, đường, quận"><button type="button" onclick="go(2)">Tiếp tục</button></div><div id="step2" hidden><h2>Bước 2: Phương thức</h2><select id="pm"><option value="cod">COD</option><option value="mock_card">Thẻ giả lập</option><option value="wallet">Ví nội bộ</option></select><button type="button" onclick="go(1)">Quay lại</button><button type="button" onclick="go(3)">Tiếp tục</button></div><div id="step3" hidden><h2>Bước 3: Xác nhận</h2><p id="summary"></p><button type="button" onclick="go(2)">Quay lại</button><button type="button" onclick="confirmOrder()">Đặt hàng</button></div><pre id="out"></pre><script>function go(n){[1,2,3].forEach(i=>document.getElementById('step'+i).hidden=i!==n);if(n===3)document.getElementById('summary').textContent=document.getElementById('addr').value+' · '+document.getElementById('pm').value;}async function confirmOrder(){const r=await fetch('/api/checkout/confirm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:document.getElementById('addr').value,paymentMethod:document.getElementById('pm').value})});document.getElementById('out').textContent=r.status+' '+await r.text();}</script></main>`,
+        );
+    });
+  },
+};
