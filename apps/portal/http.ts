@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError, type ZodTypeAny, type z } from 'zod';
 import { verify } from '../../core/crypto.ts';
@@ -20,7 +21,11 @@ export const parse = <T extends ZodTypeAny>(schema: T, data: unknown): z.infer<T
 };
 
 export function securityHeaders(): RequestHandler {
-  return (_req, res, next) => {
+  return (req, res, next) => {
+    const rawId = req.headers['x-request-id'];
+    const rid = typeof rawId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(rawId) ? rawId : randomUUID();
+    res.locals.requestId = rid;
+    res.setHeader('X-Request-Id', rid);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
