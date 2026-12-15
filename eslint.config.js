@@ -86,6 +86,29 @@ export default tseslint.config(
     },
   },
   {
+    files: ['apps/portal/**/*.ts', 'core/**/*.ts'],
+    ignores: ['core/store.ts', 'core/firebase.ts', 'core/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'firebase-admin/firestore',
+              message:
+                'Mọi truy vấn Firestore phải đi qua lớp repository core/store.ts (PortalStore).',
+            },
+            {
+              name: 'better-sqlite3',
+              message:
+                'Không truy vấn SQLite trực tiếp trong portal/core; chỉ dùng trong lớp lưu trữ chuyên biệt.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     rules: {
       'no-empty': ['error', { allowEmptyCatch: true }],
       '@typescript-eslint/no-explicit-any': 'warn',
