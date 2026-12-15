@@ -15,6 +15,7 @@
     "setup": "tsx cli/setup.ts",
     "emulator": "firebase emulators:start --only firestore,auth --project demo-try2at",
     "test:firestore": "firebase emulators:exec --only firestore,auth --project demo-try2at \"tsx --test core/store.test.ts core/identity.test.ts apps/portal/portal.test.ts\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-try2at-rules \"tsx --test core/firestore-rules.test.ts\"",
     "e2e:firestore": "firebase emulators:exec --only firestore,auth --project demo-try2at \"STORE=firestore npm run -s e2e\"",
     "db": "tsx cli/db.ts"
   },
@@ -32,6 +33,7 @@
     "firebase-admin": "^13.0.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@types/better-sqlite3": "^7.6.11",
     "@types/express": "^4.17.21",
     "@types/node": "^20.14.0",
