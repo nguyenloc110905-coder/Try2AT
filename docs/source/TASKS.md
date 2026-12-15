@@ -158,7 +158,7 @@ Xong khi:
 ### P0-05 · Vai trò bằng custom claims
 Phụ thuộc: P0-04
 
-Hai vai trò: `student`, `instructor`. Đặt bằng Admin SDK qua script CLI.
+Hai vai trò: `student`, `admin`. Đặt bằng Admin SDK qua script CLI.
 
 Xong khi:
 - [ ] Script CLI đặt và gỡ được claim cho một uid
@@ -212,7 +212,7 @@ Nhóm theo chương. Lab chưa mở khoá hiện mờ. Lab `capstone` không hi�
 Xong khi:
 - [ ] Đọc từ `labs`, không hardcode trong component
 - [ ] Hiện trạng thái mỗi lab theo `progress` của người đang đăng nhập
-- [ ] Lab `published: false` không hiện với `student`, có hiện với `instructor`
+- [ ] Lab `published: false` không hiện với `student`, có hiện với `admin`
 
 ### P0-10 · Trang chi tiết lab
 Phụ thuộc: P0-09
@@ -281,7 +281,7 @@ Xong khi:
       khác lưu nguyên giá trị kèm `belongsToUid` (QĐ PLN-003)
 - [ ] Nộp đúng → `progress` thành `solved`, có `solvedAt`
 - [ ] Nộp flag thuộc về người khác → đánh dấu `suspicious`, **không** báo đúng,
-      **không** tự động phạt, đẩy vào hàng chờ cho `instructor`
+      **không** tự động phạt, đẩy vào hàng chờ cho `admin`
 - [ ] Nộp lại flag đã giải → không ghi trùng, không đổi `solvedAt`
 
 ### P0-16 · Lab giả chạy hết vòng
@@ -749,7 +749,7 @@ progress/{uid}_{labId}
 
 submissions/{autoId}
   uid, labId, value, correct, suspicious, at
-  (client không đọc, không ghi; chỉ server và instructor)
+  (client không đọc, không ghi; chỉ server và admin)
 
 hint_notes/{uid}_{labId}
   text, writtenAt

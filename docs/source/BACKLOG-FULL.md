@@ -621,7 +621,7 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
 ### 3.4 Vai trò và phân quyền
 
 - [ ] **AUT-029** · Định nghĩa tập vai trò · `PM` `S`
-  Hai vai trò: `student`, `instructor`. Ghi rõ mỗi vai trò làm được gì.
+  Hai vai trò: `student`, `admin`. Ghi rõ mỗi vai trò làm được gì.
   *Xong khi:* bảng quyền đã viết, không có vai trò thứ ba "để dành".
 
 - [ ] **AUT-030** · Đặt vai trò bằng custom claims qua Admin SDK · `BE` `M` ⟵ AUT-029
@@ -636,12 +636,12 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
   *Xong khi:* đổi vai trò xong, người dùng thấy hiệu lực mà không phải đăng nhập lại.
 
 - [ ] **AUT-033** · Helper `requireRole()` cho server route · `BE` `S` ⟵ AUT-030
-  *Xong khi:* route của giảng viên gọi bằng tài khoản học viên → 403.
+  *Xong khi:* route của quản trị viên gọi bằng tài khoản học viên → 403.
 
 - [ ] **AUT-034** · Hook client đọc vai trò từ token · `FE` `S` ⟵ AUT-032
   *Xong khi:* component biết vai trò hiện tại mà không gọi thêm mạng.
 
-- [ ] **AUT-035** · Ẩn mục điều hướng của giảng viên với học viên · `FE` `S` ⟵ AUT-034
+- [ ] **AUT-035** · Ẩn mục điều hướng của quản trị viên với học viên · `FE` `S` ⟵ AUT-034
   Đây là tiện lợi, không phải bảo mật. Bảo mật nằm ở `AUT-033`.
   *Xong khi:* học viên không thấy mục quản trị trên thanh điều hướng.
 
@@ -829,9 +829,9 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
 - [ ] **DAT-025** · Rules `invites`: client không chạm · `SEC` `S` ⟵ DAT-008
   *Xong khi:* đọc và ghi đều bị từ chối.
 
-- [ ] **DAT-026** · Rules cho vai trò giảng viên · `SEC` `M` ⟵ AUT-030
+- [ ] **DAT-026** · Rules cho vai trò quản trị viên · `SEC` `M` ⟵ AUT-030
   Đọc dữ liệu toàn nhóm dựa trên claim, không dựa trên field trong kho.
-  *Xong khi:* giảng viên đọc được, học viên không.
+  *Xong khi:* quản trị viên đọc được, học viên không.
 
 - [ ] **DAT-027** · Rules chặn ghi document có kích thước bất thường · `SEC` `M` ⟵ DAT-023
   *Xong khi:* ghi chuỗi rất dài vào field cho phép → bị từ chối.
@@ -889,10 +889,10 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
 - [ ] **DAT-043** · Case: học viên tự thêm field vai trò vào `users` · `QA` `S` ⟵ DAT-030
   *Xong khi:* bị từ chối.
 
-- [ ] **DAT-044** · Case: giảng viên đọc dữ liệu toàn nhóm · `QA` `S` ⟵ DAT-026
+- [ ] **DAT-044** · Case: quản trị viên đọc dữ liệu toàn nhóm · `QA` `S` ⟵ DAT-026
   *Xong khi:* được phép.
 
-- [ ] **DAT-045** · Case: học viên giả claim giảng viên trong token giả · `SEC` `M` ⟵ DAT-026
+- [ ] **DAT-045** · Case: học viên giả claim quản trị viên trong token giả · `SEC` `M` ⟵ DAT-026
   *Xong khi:* token không do Firebase cấp thì bị từ chối ngay.
 
 - [ ] **DAT-046** · Case: ghi document quá lớn · `QA` `S` ⟵ DAT-027
@@ -1128,9 +1128,9 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
 - [ ] **API-055** · `GET /api/labs/:id/steps` trả số bước đã đạt · `BE` `S` ⟵ API-054
   *Xong khi:* chỉ trả một con số, không trả tên hay mô tả bước.
 
-### 5.7 Endpoint giảng viên
+### 5.7 Endpoint quản trị viên
 
-- [ ] **API-056** · Nhóm endpoint giảng viên, chặn bằng `requireRole` · `BE` `M` ⟵ AUT-033
+- [ ] **API-056** · Nhóm endpoint quản trị viên, chặn bằng `requireRole` · `BE` `M` ⟵ AUT-033
   *Xong khi:* mọi endpoint trong nhóm đều qua cùng một lớp kiểm.
 
 - [ ] **API-057** · `GET /api/admin/users` danh sách người học · `BE` `M` ⟵ API-056
@@ -1219,7 +1219,7 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
   *Xong khi:* tự biến mất, xếp chồng được, không che nút quan trọng.
 
 - [ ] **DSN-021** · Component bảng dữ liệu · `FE` `M` ⟵ DSN-010
-  Dùng cho khu giảng viên.
+  Dùng cho khu quản trị viên.
   *Xong khi:* cuộn ngang được trên màn hình hẹp, tiêu đề cột dính.
 
 - [ ] **DSN-022** · Component phân trang · `FE` `S` ⟵ DSN-021
@@ -1374,8 +1374,8 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
 - [ ] **PAG-006** · Giải thích vì sao lab bị khoá · `FE` `S` ⟵ PAG-005
   *Xong khi:* di chuột hoặc bấm hiện câu giải thích điều kiện mở.
 
-- [ ] **PAG-007** · Lab chưa xuất bản chỉ hiện với giảng viên, có dấu riêng · `FE` `S` ⟵ PAG-003
-  *Xong khi:* học viên không thấy, giảng viên thấy kèm nhãn nháp.
+- [ ] **PAG-007** · Lab chưa xuất bản chỉ hiện với quản trị viên, có dấu riêng · `FE` `S` ⟵ PAG-003
+  *Xong khi:* học viên không thấy, quản trị viên thấy kèm nhãn nháp.
 
 - [ ] **PAG-008** · Lọc theo trạng thái · `FE` `M` ⟵ PAG-001
   *Xong khi:* lọc chưa mở, đang làm, đã giải; giữ lựa chọn khi quay lại trang.
@@ -1474,7 +1474,7 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
   *Xong khi:* không bấm nhầm mở được.
 
 - [ ] **PAG-037** · Hiện cảnh báo mở gợi ý được ghi lại · `FE` `XS` ⟵ PAG-036
-  *Xong khi:* người học biết giảng viên thấy được.
+  *Xong khi:* người học biết quản trị viên thấy được.
 
 - [ ] **PAG-038** · Ô viết ghi chú đã thử gì · `FE` `M` ⟵ API-049
   *Xong khi:* đếm ký tự, chỉ cho gửi khi đủ tối thiểu.
@@ -1567,7 +1567,7 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
   *Xong khi:* chưa đồng ý thì không mở được lab nào.
 
 - [ ] **PAG-065** · Ghi lại thời điểm đồng ý · `BE` `S` ⟵ PAG-064
-  *Xong khi:* có bản ghi, giảng viên xem được.
+  *Xong khi:* có bản ghi, quản trị viên xem được.
 
 ### 7.9 Chất lượng và hoàn thiện
 
@@ -1750,7 +1750,7 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
 ### 8.7 Vận hành
 
 - [ ] **FLG-041** · Công cụ dòng lệnh tính flag cho một uid và lab · `BE` `S` ⟵ FLG-004
-  Dùng khi hỗ trợ người học hoặc gỡ lỗi. Chỉ giảng viên chạy được.
+  Dùng khi hỗ trợ người học hoặc gỡ lỗi. Chỉ quản trị viên chạy được.
   *Xong khi:* chạy được, có cảnh báo trong mã về rủi ro dùng sai.
 
 - [ ] **FLG-042** · Ghi log mỗi lần dùng công cụ đó · `SEC` `S` ⟵ FLG-041
@@ -1877,7 +1877,7 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
 - [ ] **HNT-030** · Cho sửa ghi chú sau khi gửi · `BE` `S` ⟵ HNT-027
   *Xong khi:* sửa được, giữ lịch sử phiên bản.
 
-- [ ] **HNT-031** · Nhắc nhở người học ghi chú sẽ được giảng viên đọc · `CONTENT` `XS` ⟵ HNT-027
+- [ ] **HNT-031** · Nhắc nhở người học ghi chú sẽ được quản trị viên đọc · `CONTENT` `XS` ⟵ HNT-027
   *Xong khi:* câu nhắc nằm ngay cạnh ô nhập.
 
 ### 9.5 Ghi log và phân tích
@@ -1900,7 +1900,7 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
   *Xong khi:* số liệu có, hiểu được ý nghĩa.
 
 - [ ] **HNT-037** · Cảnh báo khi một lab có tỉ lệ mở L3 vượt ngưỡng · `BE` `M` ⟵ HNT-035
-  *Xong khi:* có thông báo tới giảng viên.
+  *Xong khi:* có thông báo tới quản trị viên.
 
 ### 9.6 Writeup
 
@@ -1920,7 +1920,7 @@ khi đã phát hành, kể cả khi task bị huỷ — đánh dấu huỷ chứ
   *Xong khi:* lưu được, chỉ người đã giải mới viết được.
 
 - [ ] **HNT-043** · Kiểm duyệt writeup người học trước khi hiện trong nhóm · `BE` `M` ⟵ HNT-042
-  *Xong khi:* giảng viên duyệt rồi mới hiện.
+  *Xong khi:* quản trị viên duyệt rồi mới hiện.
 
 - [ ] **HNT-044** · Không hiện writeup của capstone cho người chưa giải · `SEC` `S` ⟵ HNT-043
   *Xong khi:* có test.
@@ -2307,7 +2307,7 @@ Topic 01–11 đã chi tiết hoá. Topic 12–32 ở đợt sau.
 
 Topic 12 đến 32: template shop, mô hình tenant, theme, module nghiệp vụ, nội
 dung lab chương 1, capstone, orchestrator, cách ly container, Admin Bot,
-template nội bộ, nội dung lab chương 2–5, khu giảng viên, chống gian lận, kiểm
+template nội bộ, nội dung lab chương 2–5, khu quản trị viên, chống gian lận, kiểm
 thử, CI/CD, quan sát, bảo mật nền tảng, tài liệu, quy trình nhóm, pháp lý,
 trải nghiệm người học.
 
@@ -3538,7 +3538,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 ### 18.6 Quan sát và vận hành
 
 - [ ] **ORC-044** · Endpoint liệt kê instance đang chạy · `BE` `S` ⟵ ORC-007
-  *Xong khi:* chỉ giảng viên gọi được qua portal.
+  *Xong khi:* chỉ quản trị viên gọi được qua portal.
 
 - [ ] **ORC-045** · Số liệu: số instance, độ dài hàng đợi, tỉ lệ thất bại · `INFRA` `M` ⟵ ORC-044
   *Xong khi:* xuất ra được cho bảng theo dõi.
@@ -4884,11 +4884,11 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 
 ---
 
-## 23 · Khu giảng viên — `ADM` (50 task)
+## 23 · Khu quản trị viên — `ADM` (50 task)
 
 ### 23.1 Tổng quan
 
-- [ ] **ADM-001** · Bố cục khu giảng viên và điều hướng · `FE` `M` ⟵ AUT-033
+- [ ] **ADM-001** · Bố cục khu quản trị viên và điều hướng · `FE` `M` ⟵ AUT-033
   *Xong khi:* học viên vào → 404, không phải 403.
 
 - [ ] **ADM-002** · Trang tổng quan: bốn khối số liệu · `FE` `M` ⟵ ADM-001
@@ -4986,7 +4986,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 
 ### 23.5 Quản lý lab
 
-- [ ] **ADM-029** · Trang danh sách lab cho giảng viên · `FE` `M` ⟵ API-033
+- [ ] **ADM-029** · Trang danh sách lab cho quản trị viên · `FE` `M` ⟵ API-033
   *Xong khi:* đủ cột, sắp xếp theo từng cột.
 
 - [ ] **ADM-030** · Bật tắt xuất bản một lab · `FE` `S` ⟵ API-034
@@ -5051,15 +5051,15 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 - [ ] **ADM-047** · Test: mọi endpoint quản trị từ chối tài khoản học viên · `SEC` `M` ⟵ AUT-036
   *Xong khi:* xanh cho toàn bộ nhóm endpoint.
 
-- [ ] **ADM-048** · Test đầu cuối luồng giảng viên chính · `QA` `M` ⟵ ADM-026
+- [ ] **ADM-048** · Test đầu cuối luồng quản trị viên chính · `QA` `M` ⟵ ADM-026
   Mời người, xem tiến độ, xử lý mục đáng ngờ.
   *Xong khi:* chạy trong CI.
 
-- [ ] **ADM-049** · Kiểm khu giảng viên trên màn hình hẹp · `QA` `M` ⟵ ADM-036
+- [ ] **ADM-049** · Kiểm khu quản trị viên trên màn hình hẹp · `QA` `M` ⟵ ADM-036
   Bảng nhiều cột là chỗ hay vỡ nhất.
   *Xong khi:* cuộn ngang được, tiêu đề cột dính.
 
-- [ ] **ADM-050** · Rà soát: khu giảng viên không lộ gì qua API · `SEC` `M` ⟵ ADM-047
+- [ ] **ADM-050** · Rà soát: khu quản trị viên không lộ gì qua API · `SEC` `M` ⟵ ADM-047
   *Xong khi:* không endpoint nào trả thừa dữ liệu so với màn hình cần.
 
 ---
@@ -5115,8 +5115,8 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 - [ ] **CHT-014** · Không báo đúng khi nộp flag người khác · `SEC` `S` ⟵ CHT-012
   *Xong khi:* người nộp chỉ thấy "sai".
 
-- [ ] **CHT-015** · Đưa vào hàng chờ cho giảng viên · `BE` `M` ⟵ CHT-014
-  *Xong khi:* xuất hiện trong khu giảng viên.
+- [ ] **CHT-015** · Đưa vào hàng chờ cho quản trị viên · `BE` `M` ⟵ CHT-014
+  *Xong khi:* xuất hiện trong khu quản trị viên.
 
 - [ ] **CHT-016** · Phát hiện giải nhanh bất thường · `BE` `M` ⟵ ADM-035
   So với phân bố của chính lab đó, không so với ngưỡng cố định.
@@ -5166,7 +5166,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
   *Xong khi:* có test.
 
 - [ ] **CHT-029** · Kiểm duyệt writeup người học trước khi hiện · `BE` `M` ⟵ HNT-043
-  *Xong khi:* giảng viên duyệt rồi mới hiện trong nhóm.
+  *Xong khi:* quản trị viên duyệt rồi mới hiện trong nhóm.
 
 - [ ] **CHT-030** · Không hiện writeup capstone cho người chưa giải · `SEC` `S` ⟵ CHT-029
   *Xong khi:* có test.
@@ -5282,7 +5282,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 - [ ] **QAT-021** · Test tích hợp endpoint gợi ý · `QA` `M` ⟵ API-046
   *Xong khi:* phủ mọi điều kiện mở.
 
-- [ ] **QAT-022** · Test tích hợp endpoint giảng viên · `QA` `M` ⟵ API-056
+- [ ] **QAT-022** · Test tích hợp endpoint quản trị viên · `QA` `M` ⟵ API-056
   *Xong khi:* phủ cả nhánh từ chối vai trò.
 
 - [ ] **QAT-023** · Test tích hợp endpoint nội bộ · `QA` `M` ⟵ API-024
@@ -5299,7 +5299,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 - [ ] **QAT-026** · Phủ toàn bộ case rules đã liệt kê · `QA` `L` ⟵ DAT-047
   *Xong khi:* không case nào trong danh sách thiếu test.
 
-- [ ] **QAT-027** · Test rules cho vai trò giảng viên · `QA` `M` ⟵ DAT-026
+- [ ] **QAT-027** · Test rules cho vai trò quản trị viên · `QA` `M` ⟵ DAT-026
   *Xong khi:* xanh.
 
 - [ ] **QAT-028** · Test rules khi claim bị giả · `SEC` `M` ⟵ DAT-045
@@ -5357,7 +5357,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 - [ ] **QAT-044** · Đầu cuối: trang tiến độ · `QA` `S` ⟵ PAG-047
   *Xong khi:* xanh.
 
-- [ ] **QAT-045** · Đầu cuối: luồng giảng viên · `QA` `M` ⟵ ADM-048
+- [ ] **QAT-045** · Đầu cuối: luồng quản trị viên · `QA` `M` ⟵ ADM-048
   *Xong khi:* xanh.
 
 - [ ] **QAT-046** · Đầu cuối: xử lý token hết hạn · `QA` `M` ⟵ AUT-022
@@ -5647,7 +5647,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 
 - [ ] **OBS-024** · Bảng theo dõi sư phạm · `BE` `M` ⟵ OBS-015
   Tiến độ nhóm, lab nào khó, ai đang tắc.
-  *Xong khi:* giảng viên dùng được trước mỗi buổi.
+  *Xong khi:* quản trị viên dùng được trước mỗi buổi.
 
 - [ ] **OBS-025** · Bảng theo dõi chi phí · `INFRA` `S` ⟵ OBS-022
   *Xong khi:* so với dự toán, thấy chênh sớm.
@@ -6297,7 +6297,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
   *Xong khi:* viết bằng tiếng Việt dễ hiểu, không sao chép mẫu.
 
 - [ ] **LEG-010** · Nêu rõ ai xem được dữ liệu người học · `PM` `S` ⟵ LEG-009
-  Giảng viên xem được ghi chú và lịch sử nộp — phải nói trước.
+  Quản trị viên xem được ghi chú và lịch sử nộp — phải nói trước.
   *Xong khi:* nêu rõ trong chính sách và trong giao diện.
 
 ### 31.2 Nội quy sử dụng
@@ -6324,7 +6324,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
   *Xong khi:* chưa đồng ý thì không mở lab được.
 
 - [ ] **LEG-018** · Ghi lại thời điểm đồng ý · `BE` `S` ⟵ LEG-017
-  *Xong khi:* giảng viên xem được.
+  *Xong khi:* quản trị viên xem được.
 
 - [ ] **LEG-019** · Quy trình khi nội quy đổi · `PM` `S` ⟵ LEG-016
   *Xong khi:* người dùng được thông báo và đồng ý lại.
@@ -6776,7 +6776,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 - [ ] **VIS-026** · Thiết kế `SCR-09` nội quy · `DESIGN` `S` ⟵ VIS-014
   *Xong khi:* đọc được, nút đồng ý ở cuối.
 
-- [ ] **VIS-027** · Thiết kế `SCR-10` tổng quan giảng viên · `DESIGN` `L` ⟵ VIS-024
+- [ ] **VIS-027** · Thiết kế `SCR-10` tổng quan quản trị viên · `DESIGN` `L` ⟵ VIS-024
   *Xong khi:* bốn khối số liệu và ba danh sách.
 
 - [ ] **VIS-028** · Thiết kế `SCR-11` chi tiết người học · `DESIGN` `M` ⟵ VIS-027
@@ -6818,7 +6818,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
   Người học hay mở lab trên máy tính nhưng xem gợi ý trên điện thoại.
   *Xong khi:* khu gợi ý và ô nộp flag dùng được.
 
-- [ ] **VIS-039** · Thiết kế khu giảng viên trên màn hình hẹp · `DESIGN` `M` ⟵ VIS-027
+- [ ] **VIS-039** · Thiết kế khu quản trị viên trên màn hình hẹp · `DESIGN` `M` ⟵ VIS-027
   *Xong khi:* bảng cuộn ngang, tiêu đề cột dính.
 
 - [ ] **VIS-040** · Thiết kế điều hướng trên màn hình hẹp · `DESIGN` `S` ⟵ VIS-037
@@ -6967,7 +6967,7 @@ của nhóm để ra lịch, đừng cộng thẳng thành ngày công.
 | 20 | Admin Bot | `BOT` | 35 |
 | 21 | Template nội bộ | `HRP` | 45 |
 | 22 | Nội dung lab chương 2–5 | `LAB` | 227 |
-| 23 | Khu giảng viên | `ADM` | 50 |
+| 23 | Khu quản trị viên | `ADM` | 50 |
 | 24 | Chống gian lận | `CHT` | 40 |
 | 25 | Kiểm thử | `QAT` | 60 |
 | 26 | CI/CD | `CID` | 45 |

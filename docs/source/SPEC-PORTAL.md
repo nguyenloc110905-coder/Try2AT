@@ -135,7 +135,7 @@ Vượt → `413` `PAYLOAD_TOO_LARGE`, từ chối trước khi đọc hết và
 ### 3.1 Tài khoản và lời mời
 
 #### EP-01 · `POST /api/invites`
-Vai trò: `instructor` · Giới hạn: 20 lần / giờ
+Vai trò: `admin` · Giới hạn: 20 lần / giờ
 
 ```json
 // request
@@ -151,7 +151,7 @@ nhất trong response này. Không lưu mã gốc.
 Lỗi: `VALIDATION_FAILED` nếu email sai định dạng · `FORBIDDEN`
 
 #### EP-02 · `GET /api/invites`
-Vai trò: `instructor` · Phân trang
+Vai trò: `admin` · Phân trang
 
 ```json
 { "ok": true, "data": { "items": [
@@ -163,7 +163,7 @@ Vai trò: `instructor` · Phân trang
 `status`: `pending` | `accepted` | `revoked` | `expired`
 
 #### EP-03 · `DELETE /api/invites/:inviteId`
-Vai trò: `instructor`
+Vai trò: `admin`
 
 Thu hồi lời mời chưa dùng. Lời mời đã dùng → `409`. Sau khi thu hồi, mã không
 kích hoạt được nữa.
@@ -324,7 +324,7 @@ và độ dài; flag của người khác lưu nguyên giá trị kèm `belongsT
 
 Flag của người khác, flag của lab khác, và flag sai đều trả **đúng một hình
 dạng**: `correct: false`. Trường hợp flag người khác được đánh dấu `suspicious`
-trong `submissions` và vào hàng chờ của giảng viên — người nộp không biết.
+trong `submissions` và vào hàng chờ của quản trị viên — người nộp không biết.
 
 Nộp lại lab đã giải → `correct: true`, `solvedAt` giữ nguyên mốc cũ, không ghi
 bản ghi mới.
@@ -446,9 +446,9 @@ Xác thực: `X-Internal-Key`
 
 Orchestrator báo trạng thái instance đổi: `ready` | `expired` | `failed`.
 
-### 3.6 Giảng viên
+### 3.6 Quản trị viên
 
-> Toàn bộ nhóm này qua `requireRole('instructor')`. Có test gọi thẳng bằng
+> Toàn bộ nhóm này qua `requireRole('admin')`. Có test gọi thẳng bằng
 > tài khoản `student` cho từng endpoint.
 
 #### EP-27 · `GET /api/admin/users`
@@ -467,7 +467,7 @@ Trả hồ sơ, toàn bộ tiến độ, mức gợi ý từng lab, danh sách g
 #### EP-29 · `POST /api/admin/users/:uid/role`
 
 ```json
-{ "role": "instructor" }
+{ "role": "admin" }
 ```
 
 Đặt custom claim. Không ghi vai trò vào Firestore. Sau khi đổi, buộc làm mới
@@ -609,11 +609,11 @@ Không lộ thông tin nào khác.
 | `open` | Bình thường, bấm được |
 | `solved` | Dấu hoàn thành, vẫn bấm được |
 | `healthy: false` | Mờ, nhãn "Đang bảo trì", không bấm được |
-| Chưa xuất bản | Chỉ giảng viên thấy, nhãn "Nháp" |
+| Chưa xuất bản | Chỉ quản trị viên thấy, nhãn "Nháp" |
 
 **Trạng thái trang**
 - Đang tải: khung xương đúng hình dạng lưới, không nhảy bố cục khi dữ liệu về
-- Rỗng: "Chưa có lab nào được mở. Giảng viên sẽ mở khi sẵn sàng."
+- Rỗng: "Chưa có lab nào được mở. Quản trị viên sẽ mở khi sẵn sàng."
 - Lỗi: thông báo kèm nút thử lại
 
 **Hành vi**
@@ -694,7 +694,7 @@ Khác `SCR-04` ở những điểm sau, phần còn lại giữ nguyên:
 - Hiển thị markdown đầy đủ, có mục lục khi dài hơn một màn hình.
 - Chưa đủ điều kiện → chuyển về trang lab kèm thông báo, kể cả khi gõ thẳng URL.
 - Có khu cho người học viết writeup của mình; chỉ hiện sau khi giải. Nội dung
-  người học viết chờ giảng viên duyệt mới hiện với người khác.
+  người học viết chờ quản trị viên duyệt mới hiện với người khác.
 
 ### SCR-07 · Tiến độ cá nhân — `/me`
 
@@ -738,9 +738,9 @@ gần đây · nút đăng xuất khỏi mọi thiết bị.
 - Chưa đồng ý thì mọi lần gọi `EP-12` trả `RULES_NOT_ACCEPTED` và client đưa về
   đây.
 
-### SCR-10 · Tổng quan giảng viên — `/admin`
+### SCR-10 · Tổng quan quản trị viên — `/admin`
 
-**Ai xem:** `instructor`. `student` vào → 404, không phải 403.
+**Ai xem:** `admin`. `student` vào → 404, không phải 403.
 **Dữ liệu:** `EP-27`, `EP-31`, `EP-33`
 
 **Bố cục** — bốn khối số liệu ở trên, ba danh sách ở dưới
@@ -800,7 +800,7 @@ có vết ngăn xếp, không tên dịch vụ, không câu truy vấn.
 
 ### 5.3 Đang bảo trì
 
-Bật tắt bằng cấu hình, không cần triển khai lại. Giảng viên vẫn vào được để
+Bật tắt bằng cấu hình, không cần triển khai lại. Quản trị viên vẫn vào được để
 kiểm tra.
 
 ### 5.4 Mất mạng

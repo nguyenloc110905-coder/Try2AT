@@ -140,7 +140,7 @@ khác — học viên đã biết nó có, giấu chỉ gây khó chịu.
 Dự án tên Try2AT. Khi tài liệu và code mâu thuẫn, thứ tự ưu tiên: nguyên tắc bất
 biến, sổ quyết định, `SPEC-PORTAL.md`, `CONVENTIONS.md`, `TASKS.md` và `BACKLOG-FULL.md`,
 rồi code. API xác thực bằng Firebase ID token. Vai trò là custom claims `student` và
-`instructor`. Đăng nhập hỗ trợ email + mật khẩu và Google/Facebook, đều qua lời mời.
+`admin`. Đăng nhập hỗ trợ email + mật khẩu và Google/Facebook, đều qua lời mời.
 Catalog lab là collection `labs` đồng bộ từ `lab.yaml`. Thang gợi ý có **năm** mức L0
 đến L4; QĐ-09 viết "năm mức" là cách gọi cũ.
 
@@ -151,7 +151,7 @@ Chi tiết: `docs/04-DECISIONS.md` mục PLN-001.
 **Ngày:** 2026-12-15 · **Trạng thái:** còn hiệu lực
 
 Flag không lưu. `labSecret` có `secretVersion` để xoay riêng từng lab. Nộp sai thường
-chỉ lưu băm; flag người khác lưu nguyên văn cho giảng viên; giữ 180 ngày. Lab gọi
+chỉ lưu băm; flag người khác lưu nguyên văn cho quản trị viên; giữ 180 ngày. Lab gọi
 ngược portal chỉ qua `EP-24`, `EP-25` bằng khoá riêng mỗi lab. Class B: Docker siết
 chặt, chặn egress ở host, phát hành sau khi test cách ly xanh và đã diễn tập sự cố.
 
@@ -343,7 +343,7 @@ endpoint mới.
 - Hành động không biểu diễn được bằng động từ HTTP thì làm tài nguyên con:
   `POST /api/labs/:id/open`
 - Endpoint nội bộ luôn dưới `/api/internal/`
-- Endpoint giảng viên luôn dưới `/api/admin/`
+- Endpoint quản trị viên luôn dưới `/api/admin/`
 - Không có động từ trong đường dẫn trừ trường hợp trên. Không `/api/getLabs`.
 
 ### 4.2 Thứ tự kiểm tra trong mỗi handler
@@ -530,9 +530,9 @@ Nói rõ vì sao rỗng và làm gì tiếp. Không để bảng trắng.
 | gợi ý | hint |
 | bài thi cuối chương | capstone (chỉ dùng trong mã) |
 | người học | học viên, sinh viên, user |
-| giảng viên | admin, quản trị viên |
+| quản trị viên | admin, quản trị viên |
 
-Trong mã dùng tiếng Anh như `capstone`, `instructor` — quy ước này chỉ áp cho
+Trong mã dùng tiếng Anh như `capstone`, `admin` — quy ước này chỉ áp cho
 chữ hiển thị.
 
 ---
