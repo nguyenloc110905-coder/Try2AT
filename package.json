@@ -19,7 +19,7 @@
     "e2e": "tsx cli/e2e-portal.ts",
     "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts",
     "test:coverage": "tsx --test --experimental-test-coverage apps/portal/*.test.ts core/*.test.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web && tsx cli/check-circular.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
