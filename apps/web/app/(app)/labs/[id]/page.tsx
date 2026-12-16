@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import Countdown from '@/components/Countdown';
 import Markdown from '@/components/Markdown';
 import { ApiError, api } from '@/lib/api';
 import type { Hints, LabDetail } from '@/lib/types';
@@ -118,13 +119,32 @@ function Launch({
 }) {
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [expired, setExpired] = useState(false);
   const [err, setErr] = useState('');
+
+  const handleExpire = useCallback(() => {
+    setExpired(true);
+    setUrl(null);
+  }, []);
+
   async function go() {
     setBusy(true);
     setErr('');
+    setExpired(false);
     try {
-      const r = await api<{ url: string }>(`/labs/${id}/launch`, { method: 'POST', body: {} });
+      const r = await api<{ url: string; expiresAt?: string | number }>(`/labs/${id}/launch`, {
+        method: 'POST',
+        body: {},
+      });
       setUrl(r.url);
+      const exp =
+        typeof r.expiresAt === 'number'
+          ? r.expiresAt
+          : r.expiresAt
+            ? Date.parse(r.expiresAt)
+            : Date.now() + 45 * 60_000;
+      setExpiresAt(Number.isFinite(exp) ? exp : Date.now() + 45 * 60_000);
       window.open(r.url, '_blank', 'noopener');
       onLaunched();
     } catch (e) {
@@ -143,10 +163,20 @@ function Launch({
           <p className="muted">
             Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công portal.
           </p>
-          <button className="btn btn-primary" onClick={go} disabled={busy}>
-            {busy ? 'Đang mở…' : 'Mở lab'}
-          </button>
-          {url && (
+          <div className="row">
+            <button type="button" className="btn btn-primary" onClick={go} disabled={busy}>
+              {busy ? 'Đang mở…' : expired ? 'Mở lại lab' : 'Mở lab'}
+            </button>
+            {expiresAt && !expired && (
+              <Countdown targetMs={expiresAt} label="Phiên lab còn" onExpire={handleExpire} />
+            )}
+          </div>
+          {expired && (
+            <p className="small muted" role="status">
+              Phiên lab đã hết hạn và liên kết cũ đã bị gỡ. Bấm Mở lại lab để tạo phiên mới.
+            </p>
+          )}
+          {url && !expired && (
             <p className="small muted">
               Tab không tự mở?{' '}
               <a href={url} target="_blank" rel="noopener noreferrer">

@@ -1,24 +1,34 @@
 'use client';
 import { useEffect, useState } from 'react';
 
-/** DSN-024 / PAG-022 / UXP-013: Đồng hồ đếm ngược thời gian còn lại rõ ràng. */
+/** DSN-024 / PAG-022 / PAG-024: Đồng hồ đếm ngược thời gian còn lại, gọi onExpire khi hết hạn. */
 export default function Countdown({
   targetMs,
   label = 'Thời gian còn lại',
+  onExpire,
 }: {
   targetMs: number;
   label?: string;
+  onExpire?: () => void;
 }) {
   const [leftSec, setLeftSec] = useState(() =>
     Math.max(0, Math.floor((targetMs - Date.now()) / 1000)),
   );
 
   useEffect(() => {
-    const update = () => setLeftSec(Math.max(0, Math.floor((targetMs - Date.now()) / 1000)));
+    let fired = false;
+    const update = () => {
+      const next = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+      setLeftSec(next);
+      if (next === 0 && !fired) {
+        fired = true;
+        onExpire?.();
+      }
+    };
     update();
     const id = setInterval(update, 1000);
     return () => clearInterval(id);
-  }, [targetMs]);
+  }, [targetMs, onExpire]);
 
   const mins = Math.floor(leftSec / 60);
   const secs = leftSec % 60;
