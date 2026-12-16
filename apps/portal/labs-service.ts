@@ -17,11 +17,11 @@ import type { Config } from './config.ts';
 import { HttpError } from './http.ts';
 
 const LEVEL_TITLES = [
-  'Nguyên lý',
-  'Vùng cần nhìn',
-  'Câu hỏi dẫn',
-  'Kỹ thuật và tài liệu',
-  'Lời giải',
+  'Background theory',
+  'Area to inspect',
+  'Guiding question',
+  'Technique & reference',
+  'Solution',
 ];
 
 /** Sắp xếp lab theo chương tăng dần, guided trước capstone, rồi theo id. */
@@ -70,6 +70,42 @@ export class LabsService {
       ? JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'))[id]
       : undefined;
     return h ? !!h.ok : this.cfg.allowUnverified;
+  }
+
+  /** Snapshot of verification health for admin dashboard & lab-checks UI. */
+  healthSnapshot() {
+    const raw: Record<string, { ok?: boolean; at?: string; err?: string; durationMs?: number }> =
+      existsSync(this.cfg.healthFile) ? JSON.parse(readFileSync(this.cfg.healthFile, 'utf8')) : {};
+    const ids = listLabIds();
+    const labs = ids.map((id) => {
+      const rec = raw[id];
+      let title = id;
+      let chapter = 0;
+      try {
+        const spec = loadLab(id);
+        title = spec.title;
+        chapter = spec.chapter;
+      } catch {
+        // ignore invalid spec here; status will show unverified/fail
+      }
+      return {
+        id,
+        title,
+        chapter,
+        status: rec ? (rec.ok ? 'pass' : 'fail') : 'unverified',
+        ok: rec ? !!rec.ok : false,
+        checkedAt: rec?.at ?? null,
+        error: rec?.err ?? null,
+        durationMs: rec?.durationMs ?? null,
+      };
+    });
+    return {
+      total: labs.length,
+      passing: labs.filter((l) => l.status === 'pass').length,
+      failing: labs.filter((l) => l.status === 'fail').length,
+      unverified: labs.filter((l) => l.status === 'unverified').length,
+      labs,
+    };
   }
 
   visible(): LabSpec[] {

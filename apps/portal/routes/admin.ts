@@ -202,5 +202,10 @@ export function adminRoutes(
     res.json({ history: labs.getHintHistory(), fastSolves: labs.getFastSolves() });
   });
 
+  /** ADM-003 / OBS-009: Lab verification health status from health.json. */
+  r.get('/health', (_req, res) => {
+    res.json(labs.healthSnapshot());
+  });
+
   return r;
 }

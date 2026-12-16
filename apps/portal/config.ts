@@ -1,9 +1,23 @@
-export interface Invite { code: string; id: string; name: string; role: 'student' | 'staff' }
+export interface Invite {
+  code: string;
+  id: string;
+  name: string;
+  role: 'student' | 'staff';
+}
 
 export interface Config {
-  master: string; port: number; labUrlTemplate: string; webOrigin: string;
-  allowUnverified: boolean; secureCookies: boolean; trustProxy: boolean;
-  healthFile: string; codeLogin: boolean; socialLogin: boolean; invites: Map<string, Invite>;
+  master: string;
+  port: number;
+  labUrlTemplate: string;
+  webOrigin: string;
+  allowUnverified: boolean;
+  secureCookies: boolean;
+  trustProxy: boolean;
+  healthFile: string;
+  codeLogin: boolean;
+  socialLogin: boolean;
+  openSignup?: boolean;
+  invites: Map<string, Invite>;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -11,13 +25,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (master.length < 32) throw new Error('MASTER_SECRET phải có ≥32 ký tự (xem .env.example)');
   const invites = new Map<string, Invite>();
   // INVITES="code:userId:Tên[:staff]"
-  for (const e of (env.INVITES ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
+  for (const e of (env.INVITES ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)) {
     const [code, id, name, role] = e.split(':');
     if (!code || !id) throw new Error(`INVITES sai định dạng: ${e}`);
     invites.set(code, { code, id, name: name || id, role: role === 'staff' ? 'staff' : 'student' });
   }
   return {
-    master, invites,
+    master,
+    invites,
     port: Number(env.PORTAL_PORT ?? 3000),
     labUrlTemplate: env.LAB_URL_TEMPLATE ?? 'http://localhost:4100',
     webOrigin: env.WEB_ORIGIN ?? 'http://localhost:3001',
@@ -27,6 +45,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     healthFile: env.HEALTH_FILE ?? 'data/health.json',
     // Production nên đặt CODE_LOGIN=0 để chỉ cho vào bằng Google/Facebook (mã mời chỉ dùng để gắn danh tính lần đầu).
     codeLogin: env.CODE_LOGIN !== '0',
-    socialLogin: env.SOCIAL_LOGIN !== '0' && !!(env.FIREBASE_PROJECT_ID || env.FIREBASE_AUTH_EMULATOR_HOST),
+    socialLogin:
+      env.SOCIAL_LOGIN !== '0' && !!(env.FIREBASE_PROJECT_ID || env.FIREBASE_AUTH_EMULATOR_HOST),
+    openSignup: env.OPEN_SIGNUP === '1',
   };
 }

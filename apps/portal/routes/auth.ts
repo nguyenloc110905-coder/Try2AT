@@ -12,12 +12,21 @@ const Register = z.object({
   name: z.string().trim().min(1, 'Hãy nhập tên hiển thị.').max(80, 'Tên hiển thị tối đa 80 ký tự.'),
   email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
 });
-const RenameMe = z.object({
+const UpdateProfile = z.object({
   name: z
     .string()
     .trim()
-    .min(1, 'Tên hiển thị không được trống.')
-    .max(80, 'Tên hiển thị tối đa 80 ký tự.'),
+    .min(1, 'Display name cannot be empty.')
+    .max(80, 'Display name must be at most 80 characters.')
+    .optional(),
+  handle: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9_-]{0,32}$/, 'Handle may only contain letters, numbers, _ and -.')
+    .optional(),
+  bio: z.string().trim().max(240, 'Bio must be at most 240 characters.').optional(),
+  showOnLeaderboard: z.boolean().optional(),
+  preferredDifficulty: z.enum(['apprentice', 'practitioner', 'expert']).optional(),
 });
 const Social = z.object({
   idToken: z.string().min(20).max(4000),
@@ -131,12 +140,33 @@ export function authRoutes(
         const u = await store.getUser(linked);
         if (u) return startSession(res, u, ident.provider);
       }
-      if (!code?.trim())
+      if (!code?.trim()) {
+        if (cfg.openSignup) {
+          const uid = `u_${hash(ident.key).slice(0, 12)}`;
+          const existing = await store.getUser(uid);
+          if (existing?.disabled)
+            throw new HttpError(403, 'Account is disabled.', 'account_disabled');
+          const displayName =
+            existing?.name ||
+            ident.name?.trim() ||
+            ident.email?.split('@')[0] ||
+            `Learner ${uid.slice(-4)}`;
+          const user = {
+            id: uid,
+            name: displayName,
+            role: (existing?.role ?? 'student') as 'student' | 'staff',
+            showOnLeaderboard: existing?.showOnLeaderboard ?? true,
+          };
+          await store.putUser(user);
+          await store.linkIdentity(ident.key, user.id);
+          return startSession(res, user, ident.provider);
+        }
         throw new HttpError(
           403,
-          'Tài khoản này chưa được gắn với lời mời. Nhập mã mời để tiếp tục.',
+          'This account is not linked to an invite yet. Enter an invite code to continue.',
           'invite_required',
         );
+      }
       const inv = cfg.invites.get(code.trim());
       if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
       if (!(await store.claimInvite(hash(inv.code), ident.key)))
@@ -158,15 +188,37 @@ export function authRoutes(
 
   r.get('/me', auth, (req, res) => res.json((req as Authed).user));
 
-  /** PAG-054: Đổi tên hiển thị của tài khoản hiện tại. */
+  /** Update current user profile and commercial preferences (display name, handle, bio, leaderboard opt-in, preferred difficulty). */
   r.patch(
     '/me',
     auth,
     wrap(async (req, res) => {
-      const { name } = parse(RenameMe, req.body);
+      const patch = parse(UpdateProfile, req.body);
+      if (
+        patch.name === undefined &&
+        patch.handle === undefined &&
+        patch.bio === undefined &&
+        patch.showOnLeaderboard === undefined &&
+        patch.preferredDifficulty === undefined
+      ) {
+        throw new HttpError(400, 'At least one profile field is required.', 'bad_input');
+      }
       const cur = (req as Authed).user;
       const existing = await store.getUser(cur.id);
-      const next = { id: cur.id, name, role: existing?.role ?? cur.role };
+      const next = {
+        ...existing,
+        id: cur.id,
+        name: patch.name ?? existing?.name ?? cur.name,
+        role: existing?.role ?? cur.role,
+        ...(patch.handle !== undefined ? { handle: patch.handle || undefined } : {}),
+        ...(patch.bio !== undefined ? { bio: patch.bio || undefined } : {}),
+        ...(patch.showOnLeaderboard !== undefined
+          ? { showOnLeaderboard: patch.showOnLeaderboard }
+          : {}),
+        ...(patch.preferredDifficulty !== undefined
+          ? { preferredDifficulty: patch.preferredDifficulty }
+          : {}),
+      };
       await store.putUser(next);
       res.json(next);
     }),

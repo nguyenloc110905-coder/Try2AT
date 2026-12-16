@@ -16,6 +16,7 @@ import {
   wrap,
 } from './http.ts';
 import { LabsService } from './labs-service.ts';
+import { academyRoutes } from './routes/academy.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
@@ -63,6 +64,7 @@ export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVe
     }),
   );
   app.use('/api', authRoutes(cfg, store, auth, verifier));
+  app.use('/api', academyRoutes(store, labs, auth));
   app.get(
     '/api/me/progress',
     auth,
