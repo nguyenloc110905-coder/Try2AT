@@ -71,3 +71,15 @@ phiên bản Node của nhóm là thoải mái, không phải điều kiện c�
 
 Cùng lúc hạ `eslint` về `^9.39.5` (và `@eslint/js` về `^9.39.5`) vì `eslint-plugin-react@7.37.5`
 chưa hỗ trợ `eslint@10`; lockfile được tạo lại để khớp workspace.
+
+---
+
+## QĐ-13 · Tổng hợp chỗ hiểu sai L3 tiền dạy thử cho Chương 1
+
+**Ngày:** 2026-12-17 · **Trạng thái:** còn hiệu lực
+
+Nền tảng chưa có nhật ký ghi chú L3 từ đợt dạy thử với người học bên ngoài. Vì vậy, nhóm chọn phương án rà soát tĩnh đề bài, thang gợi ý và hành vi hiện hành của Chương 1, kết hợp mô phỏng hành trình người mới để lập báo cáo nền tại `docs/pilot/ch01-l3-notes-summary.md`. Báo cáo đi kèm cấu trúc nhập liệu chuẩn để tiếp nhận dữ liệu ghi chú L3 thật sau các buổi dạy thử (`L01-052` đến `L01-055`) và không tạo số liệu giả.
+
+_Vì sao:_ các task kế tiếp (`L01-057`, `L01-058`) cần danh sách điểm gây hiểu sai gắn trực tiếp với văn bản và mã nguồn hiện có để xử lý sớm các lỗi hiển nhiên trước khi đưa ra dạy thử. Khung phân loại và biểu mẫu nhập liệu chuẩn giúp tổng hợp ghi chú L3 thật nhanh, nhất quán và không bỏ sót tín hiệu.
+
+_Đánh đổi:_ báo cáo nền chưa có tần suất thống kê thực tế và mới kiểm chứng trực tiếp trên tệp hiện hành của Lab 1 (`ch01-orders-idor`), còn Lab 2 đến Lab 4 dựa trên đặc tả thiết kế. Sau khi thu đủ ghi chú L3 thật trong Firestore (`progress/{id}/notes`), nhóm cần cập nhật lại báo cáo này để hiệu chỉnh ưu tiên.
