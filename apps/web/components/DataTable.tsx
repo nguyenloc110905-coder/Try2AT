@@ -28,7 +28,7 @@ export default function DataTable<T>({
   }
 
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" role="region" aria-label="Bảng dữ liệu" tabIndex={0}>
       <table className="data-table">
         <thead>
           <tr>
