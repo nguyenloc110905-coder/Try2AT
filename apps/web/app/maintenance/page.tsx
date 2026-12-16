@@ -1,3 +1,7 @@
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = { title: 'Đang bảo trì' };
+
 /** DSN-039 / UXP-038: Trang đang bảo trì nói rõ lý do và thời gian dự kiến quay lại. */
 export default function MaintenancePage() {
   return (

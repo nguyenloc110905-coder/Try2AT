@@ -6,12 +6,14 @@ import Markdown from '@/components/Markdown';
 import { ApiError, api } from '@/lib/api';
 import type { Hints, LabDetail } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { usePageTitle } from '@/lib/use-page-title';
 
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
 
 export default function LabPage() {
   const { id } = useParams<{ id: string }>();
   const lab = useApi<LabDetail>(`/labs/${id}`);
+  usePageTitle(lab.data?.title);
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
   const solved = lab.data?.solved;

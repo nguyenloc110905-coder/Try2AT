@@ -6,10 +6,12 @@ import { api } from '../../lib/api';
 import Logo from '../../components/Logo';
 import type { Me } from '../../lib/types';
 import { useApi } from '../../lib/use-api';
+import { resolveRouteTitle, usePageTitle } from '../../lib/use-page-title';
 
 export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
+  usePageTitle(resolveRouteTitle(path));
   const { data: me, reload } = useApi<Me>('/me');
   const [offline, setOffline] = useState(false);
 
