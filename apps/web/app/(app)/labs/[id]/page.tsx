@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Markdown from '@/components/Markdown';
+import Modal from '@/components/Modal';
 import { ApiError, api } from '@/lib/api';
 import type { Hints, LabDetail } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
@@ -278,6 +279,30 @@ function HintsPanel({
   );
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
+  const revealKey = `try2at:hints-revealed:${id}`;
+  const [revealed, setRevealed] = useState<number[]>(() => {
+    if (typeof window === 'undefined') return [0];
+    try {
+      const raw = window.sessionStorage.getItem(revealKey);
+      return raw ? (JSON.parse(raw) as number[]) : [0];
+    } catch {
+      return [0];
+    }
+  });
+  const [confirmLevel, setConfirmLevel] = useState<number | null>(null);
+
+  function confirmReveal(level: number) {
+    setRevealed((prev) => {
+      const next = prev.includes(level) ? prev : [...prev, level];
+      try {
+        window.sessionStorage.setItem(revealKey, JSON.stringify(next));
+      } catch {
+        // Bỏ qua khi sessionStorage bị chặn.
+      }
+      return next;
+    });
+    setConfirmLevel(null);
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -353,7 +378,17 @@ function HintsPanel({
               )}
             </div>
             {h.unlocked ? (
-              <Markdown text={h.text ?? ''} />
+              h.level === 0 || revealed.includes(h.level) ? (
+                <Markdown text={h.text ?? ''} />
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setConfirmLevel(h.level)}
+                >
+                  Mở gợi ý L{h.level}
+                </button>
+              )
             ) : (
               <p className="small muted">
                 Mở khi: {h.condition?.need}.
@@ -396,6 +431,28 @@ function HintsPanel({
           </p>
         )}
       </div>
+      <Modal
+        open={confirmLevel !== null}
+        title={confirmLevel !== null ? `Mở gợi ý mức L${confirmLevel}` : ''}
+        onClose={() => setConfirmLevel(null)}
+      >
+        <p className="muted">
+          Mở gợi ý là việc bình thường khi bạn đang bế tắc. Lượt mở gợi ý được ghi lại trong tiến độ
+          để giảng viên theo dõi.
+        </p>
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => confirmLevel !== null && confirmReveal(confirmLevel)}
+          >
+            Mở gợi ý
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setConfirmLevel(null)}>
+            Để sau
+          </button>
+        </div>
+      </Modal>
     </section>
   );
 }
