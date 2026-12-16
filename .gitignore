@@ -1,15 +1,39 @@
 node_modules
 data
-.env
 *.db
+
+# Môi trường — mọi .env.* ngoại trừ file mẫu .env.example
+.env
+.env.*
+!.env.example
+
+# Khoá và chứng chỉ
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.jks
 deploy/firebase.json
+*firebase-adminsdk*.json
+serviceAccountKey.json
+
+# Build và cache
+.next
+.turbo
+dist
+build
+coverage
+next-env.d.ts
+*.tsbuildinfo
+
+# Log và dữ liệu cục bộ của Firebase
 firestore-debug.log
 ui-debug.log
 firebase-debug.log
 .firebase
-.next
-next-env.d.ts
-*.tsbuildinfo
+
+# Hệ điều hành
 .DS_Store
-.env.local
-.env*.local
+Thumbs.db
