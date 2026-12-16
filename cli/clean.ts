@@ -1,5 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const TARGETS = ['apps/web/.next', '.next', 'dist', 'data'];
 
@@ -16,11 +17,14 @@ export function cleanBuildArtifacts(root = process.cwd(), dryRun = false): strin
 }
 
 const isMain =
-  process.argv[1] !== undefined &&
-  import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href;
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (isMain) {
   const dry = process.argv.includes('--dry-run');
   const list = cleanBuildArtifacts(process.cwd(), dry);
-  console.log(list.length ? `${dry ? '[dry-run] ' : ''}Đã dọn: ${list.join(', ')}` : 'Không có sản phẩm build cần dọn.');
+  console.log(
+    list.length
+      ? `${dry ? '[dry-run] ' : ''}Đã dọn: ${list.join(', ')}`
+      : 'Không có sản phẩm build cần dọn.',
+  );
 }
