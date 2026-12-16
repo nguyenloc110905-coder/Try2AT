@@ -17,7 +17,7 @@
     "lab": "tsx cli/lab.ts",
     "verify": "tsx cli/lab.ts verify --all",
     "e2e": "tsx cli/e2e-portal.ts",
-    "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts",
+    "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts core/env-boundary.test.ts",
     "test:coverage": "tsx --test --experimental-test-coverage apps/portal/*.test.ts core/*.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
     "lint": "eslint .",
@@ -28,7 +28,7 @@
     "web:build": "next build apps/web",
     "setup": "tsx cli/setup.ts",
     "emulator": "firebase emulators:start --only firestore,auth --project demo-try2at",
-    "test:firestore": "firebase emulators:exec --only firestore,auth --project demo-try2at \"tsx --test core/store.test.ts core/identity.test.ts apps/portal/portal.test.ts\"",
+    "test:firestore": "firebase emulators:exec --only firestore,auth --project demo-try2at \"tsx --test core/store.test.ts core/identity.test.ts core/env-boundary.test.ts apps/portal/portal.test.ts\"",
     "e2e:firestore": "firebase emulators:exec --only firestore,auth --project demo-try2at \"STORE=firestore npm run -s e2e\"",
     "db": "tsx cli/db.ts"
   },

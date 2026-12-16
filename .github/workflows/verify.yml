@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm i -g firebase-tools
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:firestore # PortalStore + portal chạy trên Firestore emulator
       - run: npx tsx cli/lab.ts lint

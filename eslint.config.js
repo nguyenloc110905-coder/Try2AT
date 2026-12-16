@@ -86,6 +86,30 @@ export default tseslint.config(
     },
   },
   {
+    // REP-039: mã chạy trong trình duyệt (không phải next.config.mjs, chạy ở Node lúc build).
+    // Biến công khai phải có tiền tố NEXT_PUBLIC_ (quy ước Next.js); đọc biến khác bằng tên
+    // thẳng ở đây là dấu hiệu rò bí mật ra client — chặn ngay lúc lint/build, không để tới lúc
+    // chạy mới phát hiện (khi đó biến chỉ lặng lẽ thành undefined hoặc throw trong trình duyệt).
+    files: [
+      'apps/web/app/**/*.{ts,tsx}',
+      'apps/web/components/**/*.{ts,tsx}',
+      'apps/web/lib/**/*.{ts,tsx}',
+      'apps/web/lib.ts',
+      'apps/web/middleware.ts',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "MemberExpression[object.type='MemberExpression'][object.object.name='process'][object.property.name='env'][property.name=/^(?!NEXT_PUBLIC_)(?!NODE_ENV$).+$/]",
+          message:
+            'Biến môi trường không có tiền tố NEXT_PUBLIC_ là biến bí mật, cấm đọc trong mã client apps/web.',
+        },
+      ],
+    },
+  },
+  {
     files: ['apps/portal/**/*.ts', 'core/**/*.ts'],
     ignores: ['core/store.ts', 'core/firebase.ts', 'core/**/*.test.ts'],
     rules: {
