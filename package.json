@@ -26,6 +26,7 @@
     "prepare": "git config core.hooksPath .githooks",
     "web": "next dev apps/web -p 3001",
     "web:build": "next build apps/web",
+    "web:analyze": "tsx cli/bundle-report.ts",
     "setup": "tsx cli/setup.ts",
     "emulator": "firebase emulators:start --only firestore,auth --project demo-try2at",
     "test:firestore": "firebase emulators:exec --only firestore,auth --project demo-try2at \"tsx --test core/store.test.ts core/identity.test.ts apps/portal/portal.test.ts\"",
