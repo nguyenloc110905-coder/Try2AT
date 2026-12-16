@@ -1,0 +1,42 @@
+.banner {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  width: 100%;
+  background: #2b1419;
+  border-bottom: 1px solid rgba(252, 165, 165, 0.45);
+  color: #fecaca;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 10px 24px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 0.45em;
+  border-radius: 50%;
+  background: #f87171;
+}
+
+.message {
+  margin: 0;
+}
+
+@media (max-width: 520px) {
+  .inner {
+    padding: 10px 16px;
+    font-size: 0.85rem;
+  }
+}
