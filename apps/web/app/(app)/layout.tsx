@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import Logo from '../../components/Logo';
+import ThemeToggle from '../../components/ThemeToggle';
 import type { Me } from '../../lib/types';
 import { useApi } from '../../lib/use-api';
 
@@ -56,6 +57,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/profile" aria-current={cur('/profile')} className="navlink who">
               {me?.name ?? ''}
             </Link>
+            <ThemeToggle />
             <button className="btn btn-ghost" onClick={logout}>
               Đăng xuất
             </button>
