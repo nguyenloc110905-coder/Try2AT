@@ -1,14 +1,14 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import Badge from '../../../components/Badge';
-import DataTable, { type DataColumn } from '../../../components/DataTable';
-import InlineError from '../../../components/InlineError';
-import ProgressBar from '../../../components/ProgressBar';
-import Skeleton from '../../../components/Skeleton';
-import { ApiError, api } from '../../../lib/api';
-import type { Me } from '../../../lib/types';
-import { useApi } from '../../../lib/use-api';
+import Badge from '@/components/Badge';
+import DataTable, { type DataColumn } from '@/components/DataTable';
+import InlineError from '@/components/InlineError';
+import ProgressBar from '@/components/ProgressBar';
+import Skeleton from '@/components/Skeleton';
+import { ApiError, api } from '@/lib/api';
+import type { Me } from '@/lib/types';
+import { useApi } from '@/lib/use-api';
 
 interface MyLabRow {
   id: string;

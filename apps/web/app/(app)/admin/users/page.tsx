@@ -1,13 +1,13 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import Badge from '../../../../components/Badge';
-import DataTable, { type DataColumn } from '../../../../components/DataTable';
-import InlineError from '../../../../components/InlineError';
-import Select from '../../../../components/Select';
-import Skeleton from '../../../../components/Skeleton';
-import TextInput from '../../../../components/TextInput';
-import { useApi } from '../../../../lib/use-api';
+import Badge from '@/components/Badge';
+import DataTable, { type DataColumn } from '@/components/DataTable';
+import InlineError from '@/components/InlineError';
+import Select from '@/components/Select';
+import Skeleton from '@/components/Skeleton';
+import TextInput from '@/components/TextInput';
+import { useApi } from '@/lib/use-api';
 
 interface AdminUser {
   id: string;
@@ -78,7 +78,12 @@ export default function AdminUsersPage() {
           ]}
         />
       </div>
-      <DataTable columns={columns} rows={filtered} keyOf={(u) => u.id} emptyTitle="Không có người học phù hợp" />
+      <DataTable
+        columns={columns}
+        rows={filtered}
+        keyOf={(u) => u.id}
+        emptyTitle="Không có người học phù hợp"
+      />
     </section>
   );
 }

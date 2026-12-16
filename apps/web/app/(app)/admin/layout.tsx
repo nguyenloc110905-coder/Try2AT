@@ -2,8 +2,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
-import type { Me } from '../../../lib/types';
-import { useApi } from '../../../lib/use-api';
+import type { Me } from '@/lib/types';
+import { useApi } from '@/lib/use-api';
 
 const TABS = [
   { href: '/admin', label: 'Tổng quan' },
@@ -16,7 +16,12 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { data: me, loading } = useApi<Me>('/me');
 
-  if (loading) return <p className="muted" role="status">Đang tải…</p>;
+  if (loading)
+    return (
+      <p className="muted" role="status">
+        Đang tải…
+      </p>
+    );
   if (me?.role !== 'staff') {
     return (
       <div className="notice err" role="alert">

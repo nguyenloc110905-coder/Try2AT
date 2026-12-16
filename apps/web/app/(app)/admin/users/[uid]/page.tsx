@@ -1,10 +1,10 @@
 'use client';
 import { useParams } from 'next/navigation';
-import Badge from '../../../../../components/Badge';
-import DataTable, { type DataColumn } from '../../../../../components/DataTable';
-import InlineError from '../../../../../components/InlineError';
-import Skeleton from '../../../../../components/Skeleton';
-import { useApi } from '../../../../../lib/use-api';
+import Badge from '@/components/Badge';
+import DataTable, { type DataColumn } from '@/components/DataTable';
+import InlineError from '@/components/InlineError';
+import Skeleton from '@/components/Skeleton';
+import { useApi } from '@/lib/use-api';
 
 interface UserLabProgress {
   id: string;

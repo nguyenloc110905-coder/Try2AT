@@ -1,8 +1,8 @@
 'use client';
-import Card from '../../../components/Card';
-import InlineError from '../../../components/InlineError';
-import Skeleton from '../../../components/Skeleton';
-import { useApi } from '../../../lib/use-api';
+import Card from '@/components/Card';
+import InlineError from '@/components/InlineError';
+import Skeleton from '@/components/Skeleton';
+import { useApi } from '@/lib/use-api';
 
 interface AdminUserRow {
   id: string;

@@ -1,10 +1,10 @@
 'use client';
-import Badge from '../../../components/Badge';
-import Countdown from '../../../components/Countdown';
-import EmptyState from '../../../components/EmptyState';
-import InlineError from '../../../components/InlineError';
-import ProgressBar from '../../../components/ProgressBar';
-import Skeleton from '../../../components/Skeleton';
+import Badge from '@/components/Badge';
+import Countdown from '@/components/Countdown';
+import EmptyState from '@/components/EmptyState';
+import InlineError from '@/components/InlineError';
+import ProgressBar from '@/components/ProgressBar';
+import Skeleton from '@/components/Skeleton';
 
 /** DSN-054: Trang nội bộ trưng bày các component dùng chung. */
 export default function DesignSystemPage() {

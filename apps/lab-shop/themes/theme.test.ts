@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { scaffoldTheme } from '../../../cli/theme.ts';
+import { scaffoldTheme } from '@cli/theme.ts';
 import {
   FALLBACK_PRODUCT_IMAGE,
   contrastRatio,

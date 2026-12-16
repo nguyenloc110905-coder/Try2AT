@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
-import type { PortalStore } from '../../../core/store.ts';
+import type { PortalStore } from '@core/store.ts';
 import type { LabsService } from '../labs-service.ts';
 
 const CreateInviteSchema = z.object({

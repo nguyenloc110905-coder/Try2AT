@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import express from 'express';
-import { AVAILABLE_MODULES, LabModulesSchema, loadLab } from '../../../core/spec.ts';
+import { AVAILABLE_MODULES, LabModulesSchema, loadLab } from '@core/spec.ts';
 import type { Db } from '../tenant.ts';
 import { loadModules } from './registry.ts';
 import {

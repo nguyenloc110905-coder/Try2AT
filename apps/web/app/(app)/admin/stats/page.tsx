@@ -1,8 +1,8 @@
 'use client';
-import DataTable, { type DataColumn } from '../../../../components/DataTable';
-import InlineError from '../../../../components/InlineError';
-import Skeleton from '../../../../components/Skeleton';
-import { useApi } from '../../../../lib/use-api';
+import DataTable, { type DataColumn } from '@/components/DataTable';
+import InlineError from '@/components/InlineError';
+import Skeleton from '@/components/Skeleton';
+import { useApi } from '@/lib/use-api';
 
 interface LabDifficultyStat {
   labId: string;
