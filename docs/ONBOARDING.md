@@ -47,7 +47,27 @@ npm run e2e                   # kiểm thử end-to-end portal
 
 _(Nếu dùng Firestore emulator: `npm run emulator` ở terminal riêng, rồi `npm run test:firestore` / `npm run e2e:firestore`.)_
 
-## 5. Xử lý lỗi thường gặp
+## 5. Gỡ lỗi (debug) portal và orchestrator
+
+Portal và orchestrator chạy bằng `tsx` (biên dịch TypeScript lúc chạy qua esbuild), nên gỡ lỗi
+cần nạp loader của `tsx` vào chính tiến trình Node đang bật inspector, không chạy qua CLI `tsx`:
+
+```bash
+npm run debug:portal          # bật inspector ở cổng 9229, dừng sẵn ở dòng đầu
+npm run debug:orchestrator    # bật inspector ở cổng 9230, dừng sẵn ở dòng đầu
+```
+
+Gắn debugger vào bằng một trong hai cách:
+
+- **Chrome/Edge DevTools**: mở `chrome://inspect`, mục "Remote Target" sẽ thấy tiến trình, bấm
+  "inspect". Đặt điểm dừng trong tab Sources (file `.ts` gốc nhờ source map của `tsx`), bấm resume.
+- **VS Code**: "Run and Debug" → "Attach to Node Process" (hoặc tự tạo cấu hình `attach`, `port`
+  bằng 9229/9230, `restart: false`). Đặt điểm dừng ngay trong file `.ts` trong editor.
+
+Đã kiểm chứng: đặt điểm dừng trong handler `/healthz` của cả hai tiến trình rồi gọi request thật —
+tiến trình dừng đúng dòng, request treo tới khi resume.
+
+## 6. Xử lý lỗi thường gặp
 
 - **`better-sqlite3` lỗi biên dịch native khi `npm install`**: thường gặp khi máy chạy Node mới hơn bản có prebuild (ví dụ Node 26). Chuyển về **Node 24 LTS** (`nvm use`), hoặc chạy tạm `npm install --ignore-scripts` nếu chỉ cần kiểm tra `npm run typecheck`.
 - **Lỗi thiếu `MASTER_SECRET` / `LAB_SECRET`**: chạy lại `npm run setup` hoặc kiểm tra đã nạp biến từ `.env` vào shell chưa.

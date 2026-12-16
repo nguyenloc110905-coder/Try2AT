@@ -30,7 +30,9 @@
     "emulator": "firebase emulators:start --only firestore,auth --project demo-try2at",
     "test:firestore": "firebase emulators:exec --only firestore,auth --project demo-try2at \"tsx --test core/store.test.ts core/identity.test.ts apps/portal/portal.test.ts\"",
     "e2e:firestore": "firebase emulators:exec --only firestore,auth --project demo-try2at \"STORE=firestore npm run -s e2e\"",
-    "db": "tsx cli/db.ts"
+    "db": "tsx cli/db.ts",
+    "debug:portal": "node --inspect-brk=9229 --import tsx apps/portal/server.ts",
+    "debug:orchestrator": "node --inspect-brk=9230 --import tsx apps/orchestrator/server.ts"
   },
   "dependencies": {
     "better-sqlite3": "^11.5.0",
