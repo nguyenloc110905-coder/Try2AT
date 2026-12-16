@@ -143,7 +143,7 @@ function Launch({
           <p className="muted">
             Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công portal.
           </p>
-          <button className="btn btn-primary" onClick={go} disabled={busy}>
+          <button type="button" className="btn btn-primary" onClick={go} disabled={busy}>
             {busy ? 'Đang mở…' : 'Mở lab'}
           </button>
           {url && (
@@ -247,7 +247,7 @@ function Submit({
               required
               maxLength={200}
             />
-            <button className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? 'Đang kiểm tra…' : 'Nộp'}
             </button>
           </form>
@@ -374,12 +374,18 @@ function HintsPanel({
             rows={5}
             value={note}
             onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && note.trim() && !busy) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
             maxLength={4000}
             placeholder={'Đã thử …\nKết quả …\nTôi nghĩ vì …'}
           />
           <div className="row between">
-            <span className="small muted">{lines}/3 dòng</span>
-            <button className="btn btn-ghost" disabled={busy || !note.trim()}>
+            <span className="small muted">{lines}/3 dòng · Ctrl+Enter để lưu</span>
+            <button type="submit" className="btn btn-ghost" disabled={busy || !note.trim()}>
               Lưu ghi chú
             </button>
           </div>

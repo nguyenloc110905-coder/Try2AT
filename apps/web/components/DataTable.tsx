@@ -28,7 +28,12 @@ export default function DataTable<T>({
   }
 
   return (
-    <div className="table-wrap">
+    <div
+      className="table-wrap"
+      tabIndex={0}
+      role="region"
+      aria-label="Bảng dữ liệu có thể cuộn ngang"
+    >
       <table className="data-table">
         <thead>
           <tr>
