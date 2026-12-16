@@ -1,0 +1,29 @@
+{
+  "brand": "Chợ Phiên B2B",
+  "tagline": "Sàn giao dịch sỉ đa gian hàng cho doanh nghiệp",
+  "bg": "#f4f7f9",
+  "fg": "#102333",
+  "accent": "#0f6b5e",
+  "font": "'Inter', 'Noto Sans', system-ui, sans-serif",
+  "fontScale": {
+    "sm": "0.875rem",
+    "base": "1rem",
+    "lg": "1.25rem",
+    "xl": "1.75rem"
+  },
+  "space": {
+    "xs": "0.25rem",
+    "sm": "0.5rem",
+    "md": "1rem",
+    "lg": "1.5rem"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  },
+  "copy": {
+    "addToCart": "Thêm vào đơn sỉ",
+    "emptyCatalog": "Chưa có mặt hàng nào trên sàn."
+  }
+}

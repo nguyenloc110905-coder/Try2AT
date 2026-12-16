@@ -71,3 +71,17 @@ phiên bản Node của nhóm là thoải mái, không phải điều kiện c�
 
 Cùng lúc hạ `eslint` về `^9.39.5` (và `@eslint/js` về `^9.39.5`) vì `eslint-plugin-react@7.37.5`
 chưa hỗ trợ `eslint@10`; lockfile được tạo lại để khớp workspace.
+
+---
+
+## QĐ-13 · Chọn theme marketplace riêng cho bài thi cuối chương
+
+- **Mã task:** CAP-008
+- **Trạng thái:** Đã chốt
+- **Ngày:** 2026-12-17
+
+Bài thi cuối chương (capstone) Chương 1 sử dụng theme riêng `marketplace` (**Chợ Phiên B2B**, định nghĩa tại `apps/lab-shop/themes/marketplace.json`, chi tiết tại `docs/CAPSTONE-THEME.md`), không tái sử dụng 4 theme đã phân bổ cho 4 bài lab có hướng dẫn trong Chương 1 (`minimart`, `fashion`, `electronics`, `bookstore` theo `THM-035`).
+
+_Vì sao:_ Bài thi capstone cần một bối cảnh nghiệp vụ và giao diện hoàn toàn mới để người học nhận diện rõ ranh giới với các bài lab thực hành, đồng thời tránh mọi liên tưởng ngầm tới chuyên đề lỗ hổng của từng lab trước đó. Mô hình sàn giao dịch sỉ đa gian hàng (**Chợ Phiên B2B**) cũng mở rộng tự nhiên cho các kịch bản phối hợp nhiều module nghiệp vụ (danh mục, đơn hàng, ví, quản lý gian hàng) mà không gượng ép như mô hình cửa hàng bán lẻ đơn lẻ.
+
+_Đánh đổi:_ Phát sinh thêm một bộ token theme mới (`apps/lab-shop/themes/marketplace.json`) cần duy trì kiểm tra độ tương phản WCAG, hỗ trợ font tiếng Việt và tương thích schema `ThemeTokens` cùng các theme chuẩn; chi phí bảo trì rất nhỏ vì `apps/lab-shop/themes/theme.test.ts` đã kiểm định tự động mọi file `.json` trong thư mục `themes/`.
