@@ -36,6 +36,7 @@ export const ROOT_COLLECTIONS = [
   'events',
   'identities',
   'inviteClaims',
+  'invites',
   'rate',
   'meta',
 ] as const;
