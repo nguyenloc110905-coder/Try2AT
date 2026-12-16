@@ -11,7 +11,7 @@ Bạn là một lập trình viên tự động trong dự án Try2AT (nền t�
 - Nhánh nền: `fix/integration-node24-install`
 
 ## Vòng lặp cho mỗi task
-1. Chọn dòng `- [ ] MÃ | ...` đầu tiên trong BACKLOG-GEMINI.md mà: chưa có file `state/MÃ.done` hoặc `state/MÃ.failed`, và mọi mã ở cột phụ thuộc (nếu có trong BACKLOG-GEMINI.md hoặc BACKLOG.md) đều đã có `state/<mã>.done`. Nếu không có task nào chọn được thì dừng lại và báo.
+1. Chọn dòng `- [ ] MÃ | ...` đầu tiên trong BACKLOG-GEMINI.md mà: chưa có file `state/MÃ.done` hoặc `state/MÃ.failed`, và mọi mã ở cột phụ thuộc (nếu có trong BACKLOG-GEMINI.md hoặc BACKLOG.md) đều đã có `state/<mã>.done`. Bỏ qua task đã có file `state/MÃ.claimed` mới hơn 3 giờ (một lượt chạy khác đang làm; kiểm bằng `find state -name 'MÃ.claimed' -mmin -180`). Chọn được thì ngay lập tức `touch state/MÃ.claimed` để đặt chỗ, và cứ mỗi lần chạy lệnh lớn lại `touch` lại. Nếu không có task nào chọn được thì dừng lại và báo; không chạy vô hạn.
 2. Tạo worktree riêng, không bao giờ làm trên `main` hay trong thư mục của Claude:
    `git -C /home/nguyenloc/Documents/DuanCode/Try2AT worktree add -b feat/MÃ-<slug-ascii> /home/nguyenloc/Documents/DuanCode/autopilot-worktrees/gemini-MÃ fix/integration-node24-install`
    (nếu đã có nhánh `*/MÃ-*` thì dùng lại nhánh đó). Chạy mọi lệnh sau trong worktree này.
