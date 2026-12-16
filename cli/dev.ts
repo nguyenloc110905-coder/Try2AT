@@ -30,32 +30,40 @@ const withEmulator =
 const labs = listLabIds()
   .map(loadLab)
   .filter((l) => l.class === 'A');
+const labSecrets: Record<string, string> = {};
+for (const l of labs) labSecrets[l.id] = labSecret(master, l.id);
+
+const portalEnv: Record<string, string | undefined> = {
+  ...env,
+  LAB_URL_TEMPLATE:
+    env.LAB_URL_TEMPLATE && env.LAB_URL_TEMPLATE.includes('{lab}')
+      ? env.LAB_URL_TEMPLATE
+      : 'http://127.0.0.1:4100/lab/{lab}',
+};
+
 const kids: Array<
   readonly [string, string, readonly string[], Record<string, string | undefined>]
 > = [
-  ['portal', tsxBin, ['apps/portal/server.ts'], env],
+  ['portal', tsxBin, ['apps/portal/server.ts'], portalEnv],
   ['web   ', nextBin, ['dev', 'apps/web', '-p', '3001'], env],
   ['orch  ', tsxBin, ['apps/orchestrator/server.ts'], { ...env, ORCHESTRATOR_PORT: orchPort }],
-  // Lab chỉ nhận labSecret của chính nó, không có MASTER_SECRET.
-  ...labs.slice(0, 1).map(
-    (l) =>
-      [
-        'lab   ',
-        tsxBin,
-        ['apps/lab-shop/server.ts'],
-        {
-          PATH: env.PATH,
-          SystemRoot: env.SystemRoot,
-          ComSpec: env.ComSpec,
-          TEMP: env.TEMP,
-          TMP: env.TMP,
-          LAB_ID: l.id,
-          LAB_SECRET: labSecret(master, l.id),
-          PORT: '4100',
-          DATA_DIR: `data/lab-${l.id}`,
-        },
-      ] as const,
-  ),
+  // Multi-lab hub only receives derived per-lab secrets, never MASTER_SECRET.
+  [
+    'labs  ',
+    tsxBin,
+    ['apps/lab-shop/server.ts'],
+    {
+      PATH: env.PATH,
+      SystemRoot: env.SystemRoot,
+      ComSpec: env.ComSpec,
+      TEMP: env.TEMP,
+      TMP: env.TMP,
+      MULTI_LAB: '1',
+      LAB_SECRETS_JSON: JSON.stringify(labSecrets),
+      WEB_ORIGIN: env.WEB_ORIGIN ?? 'http://localhost:3001',
+      PORT: '4100',
+    },
+  ] as const,
   ...(withEmulator
     ? [
         [

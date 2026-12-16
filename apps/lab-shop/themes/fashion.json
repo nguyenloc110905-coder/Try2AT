@@ -1,0 +1,12 @@
+{
+  "brand": "Linen & Loom",
+  "tagline": "Minimalist contemporary apparel & studio tailoring",
+  "bg": "#faf8f5",
+  "fg": "#1c1917",
+  "accent": "#b45309",
+  "font": "Georgia, 'Noto Serif', serif",
+  "copy": {
+    "addToCart": "Add to bag",
+    "emptyCatalog": "No pieces found in this collection."
+  }
+}

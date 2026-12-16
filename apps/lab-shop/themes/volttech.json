@@ -1,0 +1,12 @@
+{
+  "brand": "VoltTech",
+  "tagline": "Precision hardware, studio audio & smart workstation gear",
+  "bg": "#f4f7fb",
+  "fg": "#0f172a",
+  "accent": "#2563eb",
+  "font": "Inter, system-ui, -apple-system, sans-serif",
+  "copy": {
+    "addToCart": "Add to cart",
+    "emptyCatalog": "No hardware items match your filter."
+  }
+}

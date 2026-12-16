@@ -7,14 +7,78 @@ export type Db = Database.Database;
 export type SeedFn = (db: Db, ctx: { secret: string; tenant: string }) => void;
 
 export const SCHEMA = `
-CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT UNIQUE, password TEXT, role TEXT, display TEXT);
-CREATE TABLE orders(id INTEGER PRIMARY KEY, user_id INTEGER, total INTEGER, status TEXT, note_kind TEXT, note TEXT);
+CREATE TABLE users(
+  id INTEGER PRIMARY KEY,
+  username TEXT UNIQUE,
+  password TEXT,
+  role TEXT,
+  display TEXT,
+  email TEXT DEFAULT '',
+  balance INTEGER DEFAULT 1000,
+  mfa_code TEXT DEFAULT '',
+  mfa_verified INTEGER DEFAULT 1,
+  api_key TEXT DEFAULT ''
+);
+CREATE TABLE orders(
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER,
+  total INTEGER,
+  status TEXT,
+  note_kind TEXT,
+  note TEXT
+);
+CREATE TABLE products(
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  price INTEGER NOT NULL,
+  released INTEGER NOT NULL DEFAULT 1,
+  description TEXT NOT NULL DEFAULT '',
+  sku TEXT NOT NULL DEFAULT '',
+  stock INTEGER NOT NULL DEFAULT 25,
+  secret_kind TEXT DEFAULT NULL
+);
+CREATE TABLE reviews(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  author TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE coupons(
+  code TEXT PRIMARY KEY,
+  discount INTEGER NOT NULL,
+  redeemed INTEGER NOT NULL DEFAULT 0,
+  redeemed_by INTEGER DEFAULT NULL
+);
+CREATE TABLE cart_items(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  product_id INTEGER NOT NULL,
+  qty INTEGER NOT NULL DEFAULT 1,
+  unit_price INTEGER NOT NULL
+);
+CREATE TABLE files(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL,
+  filename TEXT NOT NULL UNIQUE,
+  content_type TEXT NOT NULL,
+  content TEXT NOT NULL,
+  is_secret INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE posts(
+  id INTEGER PRIMARY KEY,
+  author_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  published INTEGER NOT NULL DEFAULT 1,
+  secret_kind TEXT DEFAULT NULL
+);
 `;
 
 /**
- * Ranh giới tenant CỨNG: mỗi (lab, tenant) một file SQLite.
- * Tenant lấy từ cookie đã ký, không bao giờ từ tham số request.
- * Không có đường code nào mở file của tenant khác nên không có filter để quên.
+ * Hard tenant boundary: one SQLite database file per (lab, tenant).
+ * Tenant ID comes strictly from the HMAC-signed session cookie, never from request parameters.
  */
 export class Tenants {
   private cache = new Map<string, Db>();
@@ -55,12 +119,12 @@ export class Tenants {
     return this.open(tenant);
   }
 
-  /** TEN-036: Thống kê số lượng tenant đang tồn tại trên đĩa. */
+  /** TEN-036: Count existing tenant databases on disk. */
   countTenants(): number {
     return readdirSync(this.dir).filter((f) => f.endsWith('.db')).length;
   }
 
-  /** TEN-021: Chạy tác vụ nền gắn đúng ngữ cảnh DB của từng tenant. */
+  /** TEN-021: Run a background task scoped to a specific tenant DB. */
   async runTenantTask<T>(tenant: string, fn: (db: Db) => Promise<T> | T): Promise<T> {
     const db = this.open(tenant);
     return await fn(db);

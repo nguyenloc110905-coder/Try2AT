@@ -1,11 +1,11 @@
 version: 1
 id: ch01-orders-idor
 chapter: 1
-class: A                      # A = multi-tenant; B = container riêng
+class: A # A = multi-tenant; B = container riêng
 template: shop
 theme: minimart
-mode: guided                  # guided | capstone
-title: Đơn hàng của người khác
+mode: guided # guided | capstone
+title: Insecure direct object references on customer order receipts
 tags: [idor]
 modules: []
 seed: seed.ts

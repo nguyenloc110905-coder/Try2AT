@@ -1,0 +1,12 @@
+{
+  "brand": "PageTurn Books",
+  "tagline": "Independent bookshop & curated engineering editions",
+  "bg": "#fdfcf7",
+  "fg": "#1e293b",
+  "accent": "#0f766e",
+  "font": "Georgia, 'Noto Serif', serif",
+  "copy": {
+    "addToCart": "Add to reading bag",
+    "emptyCatalog": "No titles found on this shelf."
+  }
+}

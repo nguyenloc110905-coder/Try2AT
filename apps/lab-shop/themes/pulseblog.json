@@ -1,0 +1,12 @@
+{
+  "brand": "PulseBlog",
+  "tagline": "Security engineering research, notes & community discussions",
+  "bg": "#ffffff",
+  "fg": "#111827",
+  "accent": "#dc2626",
+  "font": "Inter, system-ui, -apple-system, sans-serif",
+  "copy": {
+    "addToCart": "Save article",
+    "emptyCatalog": "No articles published in this topic yet."
+  }
+}

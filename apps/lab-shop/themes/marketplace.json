@@ -1,0 +1,12 @@
+{
+  "brand": "TradeHub B2B",
+  "tagline": "Enterprise procurement, supplier catalogs & invoice portal",
+  "bg": "#f8fafc",
+  "fg": "#0f172a",
+  "accent": "#4338ca",
+  "font": "Inter, system-ui, -apple-system, sans-serif",
+  "copy": {
+    "addToCart": "Add to PO",
+    "emptyCatalog": "No catalog SKUs matched your query."
+  }
+}
