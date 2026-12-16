@@ -11,10 +11,19 @@ import {
 } from './store-codec.ts';
 
 test('DAT-014: parseDoc và serializeDoc hoạt động đúng với document hợp lệ', () => {
-  const user = parseDoc(UserSchema, { id: 'u1', name: 'Tugle', role: 'student', createdAt: 100 }, 'users/u1');
+  const user = parseDoc(
+    UserSchema,
+    { id: 'u1', name: 'Tugle', role: 'student', createdAt: 100 },
+    'users/u1',
+  );
   assert.deepEqual(user, { id: 'u1', name: 'Tugle', role: 'student', createdAt: 100 });
 
-  const serialized = serializeDoc(UserSchema, { id: 'u1', name: 'Tugle', role: 'student', createdAt: undefined });
+  const serialized = serializeDoc(UserSchema, {
+    id: 'u1',
+    name: 'Tugle',
+    role: 'student',
+    createdAt: undefined,
+  });
   assert.equal('createdAt' in serialized, false);
 });
 
@@ -40,13 +49,21 @@ test('DAT-014: document sai hình dạng bị bắt, ghi log và không ném l�
       'submissions',
     );
     assert.equal(mixedSubs.length, 1);
-    assert.equal(mixedSubs[0].uid, 'u1');
+    const [firstSub] = mixedSubs;
+    assert.ok(firstSub);
+    assert.equal(firstSub.uid, 'u1');
 
-    const badEvent = parseDoc(ActivityEventSchema, { uid: 'u1', type: 'unknown', ts: 1 }, 'events/bad');
+    const badEvent = parseDoc(
+      ActivityEventSchema,
+      { uid: 'u1', type: 'unknown', ts: 1 },
+      'events/bad',
+    );
     assert.equal(badEvent, null);
 
     assert.equal(logs.length, 4);
-    assert.match(String(logs[0][0]), /document sai hình dạng/);
+    const [firstLog] = logs;
+    assert.ok(firstLog);
+    assert.match(String(firstLog[0]), /document sai hình dạng/);
   } finally {
     console.error = origErr;
   }

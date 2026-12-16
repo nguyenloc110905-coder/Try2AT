@@ -18,7 +18,7 @@ export class Client {
     headers.set('x-requested-with', 'fetch');
     const res = await fetch(this.base + path, { ...init, headers, redirect: 'manual' });
     for (const c of res.headers.getSetCookie()) {
-      const [kv] = c.split(';');
+      const [kv = ''] = c.split(';');
       const i = kv.indexOf('=');
       this.jar.set(kv.slice(0, i), kv.slice(i + 1));
     }

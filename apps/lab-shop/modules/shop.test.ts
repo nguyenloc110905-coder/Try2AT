@@ -85,7 +85,9 @@ describe('SHP-010 / SHP-019 / SHP-022: schema, danh mục & chi tiết sản ph�
     const cat = listCatalog(db, { category: 'ao' });
     assert.equal(cat.categories.length, 1);
     assert.equal(cat.products.length, 2);
-    assert.equal(cat.products[0].image_url, '/img/ao-den.png');
+    const [firstProduct] = cat.products;
+    assert.ok(firstProduct);
+    assert.equal(firstProduct.image_url, '/img/ao-den.png');
 
     const p = getProduct(db, 1);
     assert.ok(p);
@@ -154,7 +156,9 @@ describe('SHP-012 / SHP-020 / SHP-031 / SHP-032 / SHP-033 / SHP-036: tìm kiếm
     const db = openShopTestDb();
     const s = listCatalog(db, { q: 'cotton', page: 1, pageSize: 1 });
     assert.equal(s.total, 1);
-    assert.equal(s.products[0].slug, 'ao-den');
+    const [searchedProduct] = s.products;
+    assert.ok(searchedProduct);
+    assert.equal(searchedProduct.slug, 'ao-den');
 
     const p2 = listCatalog(db, { page: 2, pageSize: 1 });
     assert.equal(p2.total, 2);
@@ -172,6 +176,7 @@ describe('SHP-012 / SHP-020 / SHP-031 / SHP-032 / SHP-033 / SHP-036: tìm kiếm
     assert.equal(listMyOrders(db, 2).total, 0);
 
     assert.equal(getMyOrderDetail(db, 2, o.orderId), null);
+    assert.ok(ORDER_TRANSITIONS.paid);
     assert.ok(ORDER_TRANSITIONS.paid.includes('shipping'));
     assert.throws(() => transitionOrderStatus(db, o.orderId, 'delivered'), ShopError);
 

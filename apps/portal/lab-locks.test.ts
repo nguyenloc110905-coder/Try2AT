@@ -54,7 +54,9 @@ describe('API-022: computeLabLocks', () => {
     const svc = new LabsService(new MemoryStore(), cfg);
     const list = await svc.list('u_a');
     assert.equal(list.length >= 1, true);
-    assert.equal(list[0].locked, false);
+    const [first] = list;
+    assert.ok(first);
+    assert.equal(first.locked, false);
   });
 
   it('API-021: sortLabs sắp xếp theo chương, guided trước capstone, rồi theo id', () => {

@@ -12,7 +12,12 @@ export const emptyProgress = (): Progress => ({ activeMinutes: 0, wrongSubmits: 
 export function parseHints(file: string): string[] {
   const out: string[] = ['', '', '', '', ''];
   const parts = readFileSync(file, 'utf8').split(/^##\s*L([0-4])\s*$/m);
-  for (let i = 1; i < parts.length; i += 2) out[+parts[i]] = parts[i + 1].trim();
+  for (let i = 1; i < parts.length; i += 2) {
+    const level = parts[i];
+    const body = parts[i + 1];
+    if (level === undefined || body === undefined) continue;
+    out[+level] = body.trim();
+  }
   return out;
 }
 

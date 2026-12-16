@@ -57,11 +57,11 @@ function hexToRgb(hex: string): [number, number, number] {
 }
 
 function relLuminance([r, g, b]: [number, number, number]): number {
-  const lin = [r, g, b].map((v) => {
+  const linearize = (v: number) => {
     const c = v / 255;
     return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
 }
 
 /** THM-031: Tính tỷ lệ tương phản WCAG 2.1 giữa hai mã màu hex. */

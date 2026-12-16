@@ -57,12 +57,14 @@ describe('MOD-002 / MOD-003: khai báo & nạp module lab', () => {
   it('loadModules nạp đúng module đã đăng ký, bỏ trùng lặp và báo lỗi module lạ', () => {
     const mods = loadModules(['wallet', 'wallet']);
     assert.equal(mods.length, 1);
-    assert.equal(mods[0].name, 'wallet');
+    const [mod] = mods;
+    assert.ok(mod);
+    assert.equal(mod.name, 'wallet');
     assert.throws(() => loadModules(['nonexistent']), /Module không tồn tại/);
 
     const app = express();
     const noop: express.RequestHandler = (_q, _r, next) => next();
-    mods[0].registerRoutes(app, { needTenant: noop, needActor: noop });
+    mod.registerRoutes(app, { needTenant: noop, needActor: noop });
     assert.ok(app);
   });
 });
