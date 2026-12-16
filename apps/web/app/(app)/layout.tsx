@@ -40,19 +40,19 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     <>
       <header className="nav">
         <div className="wrap nav-in">
-          <Logo href="/home" />
-          <nav aria-label="Chính">
+          <Logo href="/labs" />
+          <nav aria-label="Primary">
             <Link href="/home" aria-current={cur('/home')} className="navlink">
-              Trang chủ
+              Dashboard
             </Link>
             <Link href="/labs" aria-current={cur('/labs')} className="navlink">
-              Tất cả bài lab
+              All labs
             </Link>
-            <Link href="/profile" aria-current={cur('/profile')} className="navlink who">
-              {me?.name ?? 'Hồ sơ'}
+            <Link href="/profile" aria-current={cur('/profile')} className="navlink">
+              {me?.name ?? 'Profile'}
             </Link>
             <button className="btn btn-ghost" onClick={logout}>
-              Đăng xuất
+              Sign out
             </button>
           </nav>
         </div>
@@ -60,17 +60,23 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       <main className="wrap app-main">
         {offline && (
           <div className="notice err" role="status">
-            Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ lại.
+            You are offline. Any unsent flag or note drafts stay saved in your browser.
           </div>
         )}
         {children}
       </main>
       <footer className="foot">
         <div className="wrap foot-in">
-          <span className="muted small">Chỉ kiểm thử trong phạm vi lab được cấp quyền.</span>
-          <nav aria-label="Hỗ trợ" className="foot-nav">
+          <span className="muted small">Only test inside your assigned lab origin.</span>
+          <nav aria-label="Support" className="foot-nav">
             <Link href="/welcome" aria-current={cur('/welcome')} className="link small">
-              Xem lại hướng dẫn mở đầu
+              Getting started
+            </Link>
+            <Link href="/privacy" aria-current={cur('/privacy')} className="link small">
+              Privacy
+            </Link>
+            <Link href="/rules" aria-current={cur('/rules')} className="link small">
+              Rules
             </Link>
           </nav>
         </div>

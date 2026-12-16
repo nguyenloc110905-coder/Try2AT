@@ -4,17 +4,22 @@ import { BRAND, DESCRIPTION, TAGLINE } from '../lib';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: { default: `${BRAND}: ${TAGLINE}`, template: `%s · ${BRAND}` },
+  title: { default: `${BRAND} — ${TAGLINE}`, template: `%s · ${BRAND}` },
   description: DESCRIPTION,
   applicationName: BRAND,
-  openGraph: { title: `${BRAND}: ${TAGLINE}`, description: DESCRIPTION, siteName: BRAND, type: 'website', locale: 'vi_VN' },
-  robots: { index: false, follow: false },  // nền tảng chỉ nhận lời mời, không cần lên công cụ tìm kiếm
+  openGraph: {
+    title: `${BRAND} — ${TAGLINE}`,
+    description: DESCRIPTION,
+    siteName: BRAND,
+    type: 'website',
+    locale: 'en_US',
+  },
 };
 export const viewport: Viewport = { themeColor: '#0a0c10', colorScheme: 'dark' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="vi">
+    <html lang="en">
       <body>{children}</body>
     </html>
   );

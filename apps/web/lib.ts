@@ -1,3 +1,4 @@
 export const BRAND = 'Try2AT';
-export const TAGLINE = 'Thử tấn công. Hiểu để phòng thủ.';
-export const DESCRIPTION = 'Phòng lab bảo mật web tự host cho nhóm nhỏ: ứng dụng có lỗ hổng thật, flag riêng cho từng người, thang gợi ý theo tiến độ. Chỉ nhận lời mời.';
+export const TAGLINE = 'Break real apps. Master web defense.';
+export const DESCRIPTION =
+  'Hands-on web security academy with isolated vulnerable labs, per-user dynamic flags, progressive hints, and 31 OWASP/CWE security topics.';

@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Button from '@/components/Button';
 import HintConfirmModal from '@/components/HintConfirmModal';
@@ -20,13 +20,24 @@ import styles from './lab-detail.module.css';
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
 
 const DIFF_CLASS: Record<Difficulty, string> = {
-  beginner: styles.diffBeginner,
-  intermediate: styles.diffIntermediate,
-  advanced: styles.diffAdvanced,
+  apprentice: styles.diffBeginner,
+  practitioner: styles.diffIntermediate,
+  expert: styles.diffAdvanced,
+};
+
+const ENGLISH_BRIEF_OVERRIDES: Record<string, string> = {
+  'ch01-orders-idor': `This lab runs **MiniMart**, a small e-commerce application with an access control vulnerability in how order details are retrieved.
+
+You have a regular customer account: \`alice\` / \`alice123\`.
+
+To solve the lab, inspect how the application fetches orders, retrieve another customer's order containing your personal \`FLAG{...}\`, and submit it below. Only test inside the assigned MiniMart lab tab.`,
 };
 
 export default function LabPage() {
   const { id } = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
+  const isMystery = searchParams.get('mystery') === '1';
+
   const lab = useApi<LabDetail>(`/labs/${id}`);
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
@@ -44,21 +55,25 @@ export default function LabPage() {
   if (lab.loading)
     return (
       <p className="muted" role="status">
-        Đang tải thông tin lab…
+        Loading lab details…
       </p>
     );
   if (lab.error || !lab.data)
     return (
       <div className="notice err" role="alert">
-        {lab.error?.status === 404
-          ? 'Không tìm thấy lab này, hoặc lab đang tạm ẩn.'
-          : lab.error?.message}{' '}
-        <Link href="/labs">Về danh sách chủ đề</Link>
+        {lab.error?.status === 404 ? 'Lab not found or currently unavailable.' : lab.error?.message}{' '}
+        <Link href="/labs">Back to all labs</Link>
       </div>
     );
 
   const d = lab.data;
-  const { topic, difficulty } = getTopicForLab(d);
+  const { topic, difficulty, titleEn } = getTopicForLab(d);
+  const hideSpoilers = isMystery && !d.solved;
+  const displayTitle = hideSpoilers ? 'Mystery lab challenge' : `Lab: ${titleEn ?? d.title}`;
+  const briefText = hideSpoilers
+    ? 'This is a **Mystery Lab**. The vulnerability class, title, and difficulty are hidden until you solve it.\n\nLaunch the target, map its attack surface, locate your personal `FLAG{...}`, and submit it below.'
+    : (ENGLISH_BRIEF_OVERRIDES[d.id] ?? d.brief);
+
   const refresh = () => {
     void lab.reload();
     if (!isCapstone) void hints.reload();
@@ -71,27 +86,35 @@ export default function LabPage() {
   return (
     <div className={styles.container}>
       <p className="crumb">
-        <Link href="/labs">Tất cả bài lab</Link> /{' '}
-        <Link href={`/labs#${topic.slug}`}>{topic.titleVi}</Link>
+        <Link href="/labs">All labs</Link> /{' '}
+        {hideSpoilers ? (
+          <span>Mystery challenge</span>
+        ) : (
+          <Link href={`/labs#${topic.slug}`}>{topic.title}</Link>
+        )}
       </p>
 
       <div className={styles.headerRow}>
-        <span className={`${styles.diffPill} ${DIFF_CLASS[difficulty]}`}>
-          {DIFFICULTY_LABEL[difficulty]}
-        </span>
-        <span className={d.solved ? 'pill on' : 'pill'}>{d.solved ? 'Đã giải' : 'Chưa giải'}</span>
+        {hideSpoilers ? (
+          <span className={`${styles.diffPill} ${styles.diffIntermediate}`}>Mystery</span>
+        ) : (
+          <span className={`${styles.diffPill} ${DIFF_CLASS[difficulty]}`}>
+            {DIFFICULTY_LABEL[difficulty]}
+          </span>
+        )}
+        <span className={d.solved ? 'pill on' : 'pill'}>{d.solved ? 'Solved' : 'Not solved'}</span>
       </div>
 
-      <h1 className="h-page">Lab: {d.title}</h1>
+      <h1 className="h-page">{displayTitle}</h1>
 
       <section className={styles.briefBox} aria-labelledby="de">
         <h2 id="de" className="sr-only">
-          Mô tả lab
+          Lab description
         </h2>
-        {d.brief ? (
-          <Markdown text={d.brief} />
+        {briefText ? (
+          <Markdown text={briefText} />
         ) : (
-          <p className="muted">Bài thi cuối chương: tự khám phá ứng dụng và tìm flag.</p>
+          <p className="muted">Capstone challenge: explore the target and capture the flag.</p>
         )}
       </section>
 
@@ -103,20 +126,20 @@ export default function LabPage() {
         onChange={refresh}
       />
 
-      <ul className={styles.metaStrip} aria-label="Thông tin phiên làm bài">
-        <li>Chủ đề: {topic.titleEn}</li>
-        <li>Thời gian hoạt động: {d.progress.activeMinutes} phút</li>
-        <li>Lần nộp sai: {d.progress.wrongSubmits}</li>
-        {!isCapstone && hints.data && <li>Gợi ý đang mở: L{hints.data.level}</li>}
+      <ul className={styles.metaStrip} aria-label="Session stats">
+        {!hideSpoilers && <li>Topic: {topic.title}</li>}
+        <li>Active time: {d.progress.activeMinutes} min</li>
+        <li>Wrong attempts: {d.progress.wrongSubmits}</li>
+        {!isCapstone && !hideSpoilers && hints.data && <li>Hints unlocked: L{hints.data.level}</li>}
       </ul>
 
       {!isCapstone && (
         <div className={styles.accordionStack}>
-          {l0 && (
+          {l0 && !hideSpoilers && (
             <details className={styles.accordion}>
               <summary className={styles.accordionSummary}>
-                <span className={styles.accordionTitle}>▸ Tài liệu nguyên lý (L0)</span>
-                <span className={styles.accordionMeta}>Mở sẵn · Không tiết lộ lời giải</span>
+                <span className={styles.accordionTitle}>▸ Background theory (L0)</span>
+                <span className={styles.accordionMeta}>Always open · No spoilers</span>
               </summary>
               <div className={styles.accordionBody}>
                 <Markdown text={l0.text ?? ''} />
@@ -124,19 +147,21 @@ export default function LabPage() {
             </details>
           )}
 
-          <HintsAccordion
-            id={d.id}
-            data={hints.data}
-            levels={ladderHints}
-            error={hints.error?.message}
-            onChange={refresh}
-          />
+          {!hideSpoilers && (
+            <HintsAccordion
+              id={d.id}
+              data={hints.data}
+              levels={ladderHints}
+              error={hints.error?.message}
+              onChange={refresh}
+            />
+          )}
 
           <details className={styles.accordion} open={d.solved}>
             <summary className={styles.accordionSummary}>
-              <span className={styles.accordionTitle}>▸ Lời giải (Solution · L4)</span>
+              <span className={styles.accordionTitle}>▸ Solution (L4)</span>
               <span className={styles.accordionMeta}>
-                {d.solved ? 'Đã mở sau khi hoàn thành' : 'Khoá cho đến khi nộp đúng flag'}
+                {d.solved ? 'Unlocked after solving' : 'Locked until you submit the flag'}
               </span>
             </summary>
             <div className={styles.accordionBody}>
@@ -144,8 +169,9 @@ export default function LabPage() {
                 <Markdown text={solution.text} />
               ) : (
                 <div className={styles.lockedSolution}>
-                  Lời giải mở tự động ngay sau khi bạn nộp đúng flag để tránh tiết lộ trước khi thử.
-                  Nếu đang bế tắc, mở mục <strong>Thang gợi ý (L1 – L3)</strong> ở trên.
+                  The full solution writeup unlocks automatically once you submit the correct flag.
+                  If you get stuck, use the <strong>Progressive hints (L1 – L3)</strong> section
+                  above.
                 </div>
               )}
             </div>
@@ -196,7 +222,7 @@ function LaunchAndSubmit({
     e.preventDefault();
     const cleaned = flag.trim();
     if (!cleaned) {
-      setMsg({ kind: 'err', text: 'Hãy nhập chuỗi flag trước khi nộp.' });
+      setMsg({ kind: 'err', text: 'Enter a flag before submitting.' });
       return;
     }
     setFlag(cleaned);
@@ -209,8 +235,11 @@ function LaunchAndSubmit({
       });
       setMsg(
         r.correct
-          ? { kind: 'ok', text: 'Chính xác. Lab này đã hoàn thành và mục Lời giải (L4) đã mở.' }
-          : { kind: 'err', text: 'Chưa đúng. Kiểm tra lại chuỗi flag bạn lấy được trong lab.' },
+          ? { kind: 'ok', text: 'Correct. Lab solved and Solution (L4) is now unlocked.' }
+          : {
+              kind: 'err',
+              text: 'Incorrect flag. Double-check the string retrieved from the lab.',
+            },
       );
       if (r.correct) setFlag('');
       onChange();
@@ -222,7 +251,7 @@ function LaunchAndSubmit({
   }
 
   return (
-    <section className={styles.actionCard} aria-label="Mở lab và nộp flag">
+    <section className={styles.actionCard} aria-label="Access lab and submit flag">
       <div className={styles.launchRow}>
         {enabled ? (
           <button
@@ -231,23 +260,25 @@ function LaunchAndSubmit({
             onClick={launch}
             disabled={busyLaunch}
           >
-            {busyLaunch ? 'Đang khởi tạo môi trường…' : 'Mở lab'}
+            {busyLaunch ? 'Starting target…' : 'Access the lab'}
           </button>
         ) : (
-          <span className="muted">Loại lab này chưa sẵn sàng trên môi trường hiện tại.</span>
+          <span className="muted">
+            This lab target is not available in the current environment.
+          </span>
         )}
         <span className="small muted">
-          Mở ở tab riêng · Trong lab có nút “Làm lại từ đầu” nếu muốn đặt lại dữ liệu.
+          Opens in a separate isolated tab · Use the in-lab Reset button to restore clean state.
         </span>
       </div>
 
       {url && (
         <p className="small muted" style={{ margin: 0 }}>
-          Tab không tự mở?{' '}
+          Popup blocked?{' '}
           <a href={url} target="_blank" rel="noopener noreferrer">
-            Bấm để mở môi trường lab
+            Open lab URL directly
           </a>{' '}
-          (liên kết hiệu lực 2 phút).
+          (launch token valid for 2 minutes).
         </p>
       )}
       {launchErr && (
@@ -258,13 +289,13 @@ function LaunchAndSubmit({
 
       {solved ? (
         <div className="notice ok" role="status">
-          <strong>Đã hoàn thành lab</strong>
-          {solvedAt ? ` · Giải lúc ${new Date(solvedAt).toLocaleString('vi-VN')}` : ''}
+          <strong>Lab solved</strong>
+          {solvedAt ? ` · Completed on ${new Date(solvedAt).toLocaleString('en-US')}` : ''}
         </div>
       ) : (
         <form onSubmit={submitFlag} className={styles.flagForm}>
           <label htmlFor="flag" className="sr-only">
-            Nộp flag
+            Submit flag
           </label>
           <input
             id="flag"
@@ -278,14 +309,14 @@ function LaunchAndSubmit({
                 setFlag(pasted.trim());
               }
             }}
-            placeholder="Dán chuỗi FLAG{…} để hoàn thành lab"
+            placeholder="Paste FLAG{…} to solve"
             autoComplete="off"
             spellCheck={false}
             required
             maxLength={200}
           />
           <button type="submit" className="btn btn-primary" disabled={busyFlag}>
-            {busyFlag ? 'Đang kiểm tra…' : 'Nộp flag'}
+            {busyFlag ? 'Checking…' : 'Submit flag'}
           </button>
         </form>
       )}
@@ -343,7 +374,7 @@ function HintsAccordion({
       try {
         window.sessionStorage.setItem(revealKey, JSON.stringify(next));
       } catch {
-        // Bỏ qua khi sessionStorage bị chặn.
+        // Ignore if sessionStorage is unavailable.
       }
       return next;
     });
@@ -363,7 +394,7 @@ function HintsAccordion({
     if (!readyForL3) {
       setMsg({
         kind: 'info',
-        text: 'Cần ít nhất 3 dòng có nội dung trước khi mở gợi ý mức L3.',
+        text: 'Write at least 3 non-empty lines describing what you tried to unlock L3.',
       });
       return;
     }
@@ -383,11 +414,11 @@ function HintsAccordion({
         });
         if (r.valid) {
           markRevealed(3);
-          setMsg({ kind: 'ok', text: 'Đã lưu ghi chú và mở gợi ý mức L3.' });
+          setMsg({ kind: 'ok', text: 'Notes saved and L3 hint unlocked.' });
         } else {
           setMsg({
             kind: 'info',
-            text: 'Đã lưu, nhưng chưa đủ 3 dòng có nội dung nên chưa mở gợi ý mức L3.',
+            text: 'Saved, but at least 3 non-empty lines are required to unlock L3.',
           });
         }
         setNote('');
@@ -409,21 +440,21 @@ function HintsAccordion({
   return (
     <details className={styles.accordion}>
       <summary className={styles.accordionSummary}>
-        <span className={styles.accordionTitle}>▸ Thang gợi ý (L1 – L3)</span>
+        <span className={styles.accordionTitle}>▸ Progressive hints (L1 – L3)</span>
         <span className={styles.accordionMeta}>
-          {data ? `Đang mở tới L${Math.min(data.level, 3)}` : 'Đang tải…'}
+          {data ? `Unlocked up to L${Math.min(data.level, 3)}` : 'Loading…'}
         </span>
       </summary>
       <div className={styles.accordionBody}>
         {error ? (
           <p className="form-err">{error}</p>
         ) : !data ? (
-          <p className="muted">Đang tải gợi ý…</p>
+          <p className="muted">Loading hints…</p>
         ) : (
           <>
             <p className="small muted">
-              Mở gợi ý là một phần bình thường của quá trình học. Chọn từng mức khi bạn cần thêm
-              hướng đi.
+              Using hints is a normal part of learning. Unlock one level at a time when you need a
+              nudge.
             </p>
             <ol className="hints">
               {levels.map((h) => {
@@ -434,7 +465,7 @@ function HintsAccordion({
                       <span className="lv">L{h.level}</span>
                       <strong>{h.title}</strong>
                       {!h.unlocked && (
-                        <span className="lock" aria-label="đang khoá">
+                        <span className="lock" aria-label="locked">
                           🔒
                         </span>
                       )}
@@ -447,15 +478,15 @@ function HintsAccordion({
                             setConfirmTarget({ level: confirmableLevel, submitNoteForL3: false })
                           }
                         >
-                          Mở gợi ý mức L{confirmableLevel}
+                          Reveal L{confirmableLevel} hint
                         </Button>
                       ) : (
                         <Markdown text={h.text ?? ''} />
                       )
                     ) : (
                       <p className="small muted">
-                        Mở khi: {h.condition?.need}.
-                        {h.condition?.have ? <> Hiện tại: {h.condition.have}.</> : null}
+                        Unlocks when: {h.condition?.need}.
+                        {h.condition?.have ? <> Current: {h.condition.have}.</> : null}
                       </p>
                     )}
                   </li>
@@ -466,7 +497,8 @@ function HintsAccordion({
             {data.level >= 2 && data.level < 3 && (
               <form onSubmit={requestUnlockL3} className="note">
                 <label htmlFor="note">
-                  <strong>Để mở L3:</strong> viết ít nhất ba dòng về những gì bạn đã thử và kết quả.
+                  <strong>To unlock L3:</strong> write at least 3 lines about what you observed and
+                  tested.
                 </label>
                 <textarea
                   id="note"
@@ -475,12 +507,12 @@ function HintsAccordion({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   maxLength={4000}
-                  placeholder={'Đã thử …\nKết quả …\nTôi nghĩ vì …'}
+                  placeholder={'Observed …\nTested …\nHypothesis …'}
                 />
                 <div className="row between">
-                  <span className="small muted">{lines}/3 dòng</span>
+                  <span className="small muted">{lines}/3 lines</span>
                   <Button type="submit" variant="ghost" disabled={busy || !readyForL3}>
-                    Mở gợi ý mức L3
+                    Unlock L3 hint
                   </Button>
                 </div>
               </form>

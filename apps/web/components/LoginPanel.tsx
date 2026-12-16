@@ -118,7 +118,7 @@ export default function LoginPanel() {
   if (!cfg)
     return (
       <p className="muted" role="status">
-        Đang tải…
+        Loading…
       </p>
     );
 
@@ -133,7 +133,7 @@ export default function LoginPanel() {
             disabled={!!busy}
           >
             <GoogleIcon />
-            {busy === 'google' ? 'Đang mở…' : 'Tiếp tục với Google'}
+            {busy === 'google' ? 'Opening…' : 'Continue with Google'}
           </button>
         </div>
       )}
@@ -141,7 +141,7 @@ export default function LoginPanel() {
       {!pending && cfg.openSignup && mode === 'open' ? (
         <form onSubmit={submitOpen} className="stack" aria-describedby="auth-msg">
           <label htmlFor="name" className="sr-only">
-            Tên hiển thị
+            Display name
           </label>
           <input
             id="name"
@@ -149,12 +149,12 @@ export default function LoginPanel() {
             className="input"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Tên hiển thị của bạn"
+            placeholder="Display name"
             required
             maxLength={80}
           />
           <label htmlFor="email" className="sr-only">
-            Email
+            Email address
           </label>
           <input
             id="email"
@@ -163,12 +163,12 @@ export default function LoginPanel() {
             className="input"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email để lưu tiến độ học"
+            placeholder="Email address"
             required
             maxLength={120}
           />
           <button type="submit" className="btn btn-primary" disabled={!!busy}>
-            {busy === 'open' ? 'Đang vào…' : 'Bắt đầu luyện tập miễn phí'}
+            {busy === 'open' ? 'Signing in…' : 'Start practicing for free'}
           </button>
           {cfg.codeLogin && (
             <button
@@ -179,28 +179,28 @@ export default function LoginPanel() {
                 setErr('');
               }}
             >
-              Hoặc đăng nhập bằng mã truy cập
+              Use an access code instead
             </button>
           )}
         </form>
       ) : (
         <form onSubmit={submitCode} className="invite" aria-describedby="auth-msg">
           <label htmlFor="code" className="sr-only">
-            Mã truy cập
+            Access code
           </label>
           <input
             id="code"
             name="code"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="Nhập mã truy cập"
+            placeholder="Enter access code"
             autoComplete="off"
             spellCheck={false}
             required
             maxLength={100}
           />
           <button type="submit" className="btn btn-primary" disabled={!!busy}>
-            {busy === 'code' ? 'Đang kiểm tra…' : 'Vào học'}
+            {busy === 'code' ? 'Checking…' : 'Sign in'}
           </button>
         </form>
       )}
@@ -214,7 +214,7 @@ export default function LoginPanel() {
             setErr('');
           }}
         >
-          Quay lại đăng ký tự do
+          Back to free sign up
         </button>
       )}
 

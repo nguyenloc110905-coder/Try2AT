@@ -99,3 +99,15 @@ Khi phiên lab hết hạn hoặc người học mở lại URL cũ của một 
 _Vì sao:_ Người học truy cập lại URL instance cũ thường gặp lỗi `502/503` thô của reverse proxy nếu không có fallback tĩnh ở lớp proxy; đồng thời portal vẫn cần một route `/instance-expired` có ngữ cảnh bài lab (`?lab=...&returnUrl=...`) để đưa người học bấm **Mở lại lab** trong một bước.
 
 _Đánh đổi:_ Cần duy trì hai mẫu giao diện (Next.js và HTML tĩnh cho Caddy) có cùng thông điệp 3 phần tiếng Việt. Đổi lại, trang báo hết hạn hoạt động ổn định cả khi upstream lab lẫn dịch vụ web gặp sự cố tạm thời và không phụ thuộc tài nguyên bên ngoài.
+
+---
+
+## QĐ-15 · Chuyển giao diện sang tiếng Anh, mở rộng 31 chủ đề chuẩn mở OWASP/CWE và bổ sung Mystery Lab
+
+- **Ngày:** 2026-12-17 · **Trạng thái:** còn hiệu lực (cập nhật QĐ-14 và quy ước ngôn ngữ UI ở CONVENTIONS.md §2.1)
+
+Chuyển toàn bộ giao diện người học (`apps/web`) sang tiếng Anh chuyên ngành (`All labs`, `Apprentice` / `Practitioner` / `Expert`, `Access the lab`, `Submit flag`, `Progressive hints`, `Solution`), mở rộng danh mục lên 31 chủ đề theo các chuẩn mở quốc tế (OWASP Top 10, OWASP WSTG 4.2/5.0, OWASP API Top 10, OWASP LLM Top 10 2026, CWE Top 25 và MCP Server Security) với nội dung tự biên soạn hoàn toàn (không sao chép nguyên văn nguồn ngoài), và bổ sung chế độ **Mystery Lab Challenge** (`?mystery=1`) ẩn tiêu đề, chủ đề và độ khó cho tới khi hoàn thành.
+
+_Vì sao:_ thuật ngữ bảo mật web bằng tiếng Anh ngắn gọn, nhất quán với tài liệu chuẩn quốc tế và tự nhiên hơn nhiều cho người học kỹ thuật; danh mục 31 chủ đề + Mystery Lab bao phủ cả các lớp lỗ hổng cổ điển lẫn hiện đại (API, GraphQL, LLM, MCP).
+
+_Đánh đổi:_ cần giữ đồng bộ các tệp mô tả/gợi ý lab mới viết bằng tiếng Anh khi triển khai thêm lab thực tế.

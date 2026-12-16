@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { DIFFICULTY_LABEL, type Difficulty, mergeTopicsWithLiveLabs } from '@/lib/topics';
 import type { LabSummary } from '@/lib/types';
@@ -9,12 +10,13 @@ import styles from './labs.module.css';
 type StatusFilter = 'all' | 'live' | 'unsolved' | 'solved';
 
 const DIFF_CLASS: Record<Difficulty, string> = {
-  beginner: styles.diffBeginner,
-  intermediate: styles.diffIntermediate,
-  advanced: styles.diffAdvanced,
+  apprentice: styles.diffApprentice,
+  practitioner: styles.diffPractitioner,
+  expert: styles.diffExpert,
 };
 
 export default function LabsPage() {
+  const router = useRouter();
   const { data, error, loading, reload } = useApi<LabSummary[]>('/labs');
   const [query, setQuery] = useState('');
   const [difficulty, setDifficulty] = useState<'all' | Difficulty>('all');
@@ -29,8 +31,8 @@ export default function LabsPage() {
       .map((sec) => {
         const topicMatches =
           !q ||
-          sec.titleVi.toLowerCase().includes(q) ||
-          sec.titleEn.toLowerCase().includes(q) ||
+          sec.title.toLowerCase().includes(q) ||
+          sec.standardRef.toLowerCase().includes(q) ||
           sec.summary.toLowerCase().includes(q);
 
         const labs = sec.labs.filter((lab) => {
@@ -54,10 +56,18 @@ export default function LabsPage() {
       .filter((sec) => sec.labs.length > 0);
   }, [allSections, difficulty, query, statusFilter]);
 
+  function launchMysteryLab() {
+    if (liveLabs.length === 0) return;
+    const pool = liveLabs.filter((l) => !l.solved);
+    const candidates = pool.length > 0 ? pool : liveLabs;
+    const pick = candidates[Math.floor(Math.random() * candidates.length)]!;
+    router.push(`/labs/${pick.id}?mystery=1`);
+  }
+
   if (loading)
     return (
       <p className="muted" role="status">
-        Đang tải danh sách chủ đề và lab…
+        Loading security topics and labs…
       </p>
     );
   if (error)
@@ -65,55 +75,77 @@ export default function LabsPage() {
       <div className="notice err" role="alert">
         {error.message}{' '}
         <button className="link" onClick={reload}>
-          Thử lại
+          Retry
         </button>
       </div>
     );
 
   const solvedCount = liveLabs.filter((l) => l.solved).length;
+  const totalCatalogLabs = allSections.reduce((sum, s) => sum + s.labs.length, 0);
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1 className="h-page">Tất cả bài lab theo chủ đề</h1>
+          <h1 className="h-page">All labs</h1>
           <p className="muted">
-            Đã giải {solvedCount}/{liveLabs.length} lab đang mở · {allSections.length} chủ đề bảo
-            mật web.
+            Solved {solvedCount}/{liveLabs.length} live labs · {allSections.length} topics ·{' '}
+            {totalCatalogLabs} curriculum labs (OWASP Top 10, WSTG, API &amp; LLM 2026).
           </p>
         </div>
       </div>
 
-      <div className={styles.toolbar} role="search" aria-label="Lọc bài lab">
+      <section className={styles.mysteryCard} aria-labelledby="mystery-title">
+        <div>
+          <p className={styles.mysteryEyebrow}>Recon &amp; Analysis</p>
+          <h2 id="mystery-title" className={styles.mysteryTitle}>
+            Mystery lab challenge
+          </h2>
+          <p className={styles.mysteryDesc}>
+            Solve a random live lab with its title, topic, and difficulty hidden until you submit
+            the flag. Ideal for practicing real-world recon without prior hints.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={launchMysteryLab}
+          disabled={liveLabs.length === 0}
+        >
+          Launch mystery lab
+        </button>
+      </section>
+
+      <div className={styles.toolbar} role="search" aria-label="Filter labs">
         <input
           type="search"
           className={styles.searchInput}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm theo chủ đề hoặc tên lab (ví dụ: SQL injection, IDOR, XSS…)"
-          aria-label="Tìm theo chủ đề hoặc tên lab"
+          placeholder="Search topics or labs (e.g. SQL injection, XSS, SSRF, JWT, MCP…)"
+          aria-label="Search topics or labs"
         />
 
-        <div className={styles.filterGroup} role="group" aria-label="Lọc theo độ khó">
-          {(['all', 'beginner', 'intermediate', 'advanced'] as const).map((level) => (
+        <div className={styles.filterGroup} role="group" aria-label="Filter by difficulty">
+          {(['all', 'apprentice', 'practitioner', 'expert'] as const).map((level) => (
             <button
               key={level}
               type="button"
               className={`${styles.filterBtn} ${difficulty === level ? styles.filterBtnActive : ''}`}
               onClick={() => setDifficulty(level)}
             >
-              {level === 'all' ? 'Mọi độ khó' : DIFFICULTY_LABEL[level]}
+              {level === 'all' ? 'All levels' : DIFFICULTY_LABEL[level]}
             </button>
           ))}
         </div>
 
-        <div className={styles.filterGroup} role="group" aria-label="Lọc theo trạng thái">
+        <div className={styles.filterGroup} role="group" aria-label="Filter by status">
           {(
             [
-              ['all', 'Tất cả'],
-              ['live', 'Mở được ngay'],
-              ['unsolved', 'Chưa giải'],
-              ['solved', 'Đã giải'],
+              ['all', 'All'],
+              ['live', 'Live now'],
+              ['unsolved', 'Unsolved'],
+              ['solved', 'Solved'],
             ] as const
           ).map(([val, label]) => (
             <button
@@ -128,18 +160,18 @@ export default function LabsPage() {
         </div>
       </div>
 
-      <nav className={styles.topicNav} aria-label="Nhảy nhanh tới chủ đề">
+      <nav className={styles.topicNav} aria-label="Jump to topic">
         {allSections.map((sec) => (
           <a key={sec.slug} href={`#${sec.slug}`} className={styles.topicChip}>
-            {sec.liveCount > 0 && <span className={styles.liveDot} aria-label="Có lab đang mở" />}
-            <span>{sec.titleEn}</span>
+            {sec.liveCount > 0 && <span className={styles.liveDot} aria-label="Live lab ready" />}
+            <span>{sec.title}</span>
           </a>
         ))}
       </nav>
 
       {filteredSections.length === 0 ? (
         <div className="notice">
-          Không tìm thấy lab nào khớp bộ lọc hiện tại. Thử xoá từ khoá hoặc chọn lại Mọi độ khó.
+          No labs match your current filter. Clear the search query or switch back to All levels.
         </div>
       ) : (
         filteredSections.map((sec) => (
@@ -152,14 +184,14 @@ export default function LabsPage() {
             <div className={styles.topicHead}>
               <div className={styles.topicTitleWrap}>
                 <h2 id={`topic-${sec.slug}`} className={styles.topicTitle}>
-                  {sec.titleVi}
+                  {sec.title}
                 </h2>
-                <span className={styles.topicEn}>{sec.titleEn}</span>
+                <span className={styles.topicRef}>{sec.standardRef}</span>
               </div>
               <span className="muted small">
                 {sec.liveCount > 0
-                  ? `${sec.solvedCount}/${sec.liveCount} đang mở đã giải`
-                  : `${sec.labs.length} bài trong lộ trình`}
+                  ? `${sec.solvedCount}/${sec.liveCount} live solved`
+                  : `${sec.labs.length} planned`}
               </span>
             </div>
             <p className={styles.topicSummary}>{sec.summary}</p>
@@ -182,7 +214,7 @@ export default function LabsPage() {
                             lab.solved ? styles.statusSolved : styles.statusReady
                           }`}
                         >
-                          {lab.solved ? 'Đã giải' : lab.started ? 'Đang làm' : 'Mở lab ngay'}
+                          {lab.solved ? 'Solved' : lab.started ? 'In progress' : 'Access lab'}
                         </span>
                       </Link>
                     </li>
@@ -200,7 +232,7 @@ export default function LabsPage() {
                         <p className={styles.labDesc}>{lab.summary}</p>
                       </div>
                       <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
-                        Sắp ra mắt
+                        Coming soon
                       </span>
                     </div>
                   </li>
