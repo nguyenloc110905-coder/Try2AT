@@ -2,9 +2,11 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import LabSessionTimer from '@/components/LabSessionTimer';
 import Markdown from '@/components/Markdown';
 import { ApiError, api } from '@/lib/api';
-import type { Hints, LabDetail } from '@/lib/types';
+import { parseExpiresAt, resolveSessionExpiresAt } from '@/lib/session-timer';
+import type { Hints, LabDetail, LabInstanceStatus } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
@@ -14,6 +16,7 @@ export default function LabPage() {
   const lab = useApi<LabDetail>(`/labs/${id}`);
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
+  const instance = useApi<LabInstanceStatus>(lab.data?.launchable ? `/labs/${id}/instance` : null);
   const solved = lab.data?.solved;
 
   // Báo hoạt động để tính thời gian làm bài (mở L2). Chỉ khi tab đang hiển thị.
@@ -40,9 +43,13 @@ export default function LabPage() {
       </div>
     );
   const d = lab.data;
+  const instanceExpiresAt = parseExpiresAt(
+    d.instance?.expiresAt ?? d.expiresAt ?? instance.data?.expiresAt,
+  );
   const refresh = () => {
     void lab.reload();
     if (!isCapstone) void hints.reload();
+    if (d.launchable) void instance.reload();
   };
 
   return (
@@ -89,7 +96,12 @@ export default function LabPage() {
               <p className="muted">Bài tổng hợp: không có đề. Hãy tự khám phá.</p>
             )}
           </section>
-          <Launch id={d.id} enabled={d.launchable} onLaunched={refresh} />
+          <Launch
+            id={d.id}
+            enabled={d.launchable}
+            initialExpiresAt={instanceExpiresAt}
+            onLaunched={refresh}
+          />
           <Submit id={d.id} solved={d.solved} solvedAt={d.progress.solvedAt} onDone={refresh} />
         </div>
         {!isCapstone && (
@@ -110,21 +122,30 @@ export default function LabPage() {
 function Launch({
   id,
   enabled,
+  initialExpiresAt,
   onLaunched,
 }: {
   id: string;
   enabled: boolean;
+  initialExpiresAt: number | null;
   onLaunched: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
+  const [launchedExpiresAt, setLaunchedExpiresAt] = useState<number | null>(null);
   const [err, setErr] = useState('');
+  const activeExpiresAt = launchedExpiresAt ?? initialExpiresAt;
+
   async function go() {
     setBusy(true);
     setErr('');
     try {
-      const r = await api<{ url: string }>(`/labs/${id}/launch`, { method: 'POST', body: {} });
+      const r = await api<{ url: string; expiresAt?: string | number }>(`/labs/${id}/launch`, {
+        method: 'POST',
+        body: {},
+      });
       setUrl(r.url);
+      setLaunchedExpiresAt(resolveSessionExpiresAt(r.expiresAt));
       window.open(r.url, '_blank', 'noopener');
       onLaunched();
     } catch (e) {
@@ -143,9 +164,12 @@ function Launch({
           <p className="muted">
             Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công portal.
           </p>
-          <button className="btn btn-primary" onClick={go} disabled={busy}>
-            {busy ? 'Đang mở…' : 'Mở lab'}
-          </button>
+          <div className="row session-actions">
+            <button className="btn btn-primary" onClick={go} disabled={busy}>
+              {busy ? 'Đang mở…' : 'Mở lab'}
+            </button>
+            {activeExpiresAt !== null && <LabSessionTimer expiresAt={activeExpiresAt} />}
+          </div>
           {url && (
             <p className="small muted">
               Tab không tự mở?{' '}
