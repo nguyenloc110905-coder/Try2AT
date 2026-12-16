@@ -1,0 +1,607 @@
+{
+  "theme": "bookstore",
+  "brand": "Hiệu Sách Phố Cổ",
+  "currency": "VND",
+  "products": [
+    {
+      "sku": "BK-001",
+      "name": "Dế Mèn Phiêu Lưu Ký",
+      "category": "Văn học Việt Nam",
+      "price": 75000,
+      "stock": 60,
+      "description": "Tác phẩm thiếu nhi kinh điển của nhà văn Tô Hoài với tranh minh họa màu.",
+      "attributes": {
+        "author": "Tô Hoài",
+        "publisher": "NXB Kim Đồng",
+        "year": 2022,
+        "pages": 168,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-002",
+      "name": "Số Đỏ",
+      "category": "Văn học Việt Nam",
+      "price": 82000,
+      "stock": 45,
+      "description": "Tiểu thuyết trào phúng sắc sảo phản ánh xã hội thành thị đầu thế kỷ XX.",
+      "attributes": {
+        "author": "Vũ Trọng Phụng",
+        "publisher": "NXB Văn Học",
+        "year": 2021,
+        "pages": 248,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-003",
+      "name": "Đất Rừng Phương Nam",
+      "category": "Văn học Việt Nam",
+      "price": 95000,
+      "stock": 50,
+      "description": "Hành trình lưu lạc của cậu bé An giữa thiên nhiên trù phú miền Tây Nam Bộ.",
+      "attributes": {
+        "author": "Đoàn Giỏi",
+        "publisher": "NXB Kim Đồng",
+        "year": 2023,
+        "pages": 304,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-004",
+      "name": "Mắt Biếc",
+      "category": "Văn học Việt Nam",
+      "price": 110000,
+      "stock": 70,
+      "description": "Câu chuyện tình tuổi thơ trong trẻo và day dứt gắn với làng Đo Đo.",
+      "attributes": {
+        "author": "Nguyễn Nhật Ánh",
+        "publisher": "NXB Trẻ",
+        "year": 2020,
+        "pages": 300,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-005",
+      "name": "Cho Tôi Xin Một Vé Đi Tuổi Thơ",
+      "category": "Văn học Việt Nam",
+      "price": 88000,
+      "stock": 65,
+      "description": "Những trang viết dí dỏm giúp người lớn nhìn lại thế giới qua đôi mắt trẻ thơ.",
+      "attributes": {
+        "author": "Nguyễn Nhật Ánh",
+        "publisher": "NXB Trẻ",
+        "year": 2022,
+        "pages": 212,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-006",
+      "name": "Cánh Đồng Bất Tận",
+      "category": "Văn học Việt Nam",
+      "price": 92000,
+      "stock": 40,
+      "description": "Tập truyện ngắn giàu chất thơ và nỗi niềm phận người miền sông nước.",
+      "attributes": {
+        "author": "Nguyễn Ngọc Tư",
+        "publisher": "NXB Trẻ",
+        "year": 2021,
+        "pages": 216,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-007",
+      "name": "Vang Bóng Một Thời",
+      "category": "Văn học Việt Nam",
+      "price": 86000,
+      "stock": 35,
+      "description": "Tuyển tập truyện ngắn tinh tế về thú chơi tao nhã và nhân cách xưa.",
+      "attributes": {
+        "author": "Nguyễn Tuân",
+        "publisher": "NXB Văn Học",
+        "year": 2020,
+        "pages": 236,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-008",
+      "name": "Chí Phèo và Những Truyện Ngắn Chọn Lọc",
+      "category": "Văn học Việt Nam",
+      "price": 79000,
+      "stock": 48,
+      "description": "Những trang viết hiện thực nhân đạo sâu sắc của Nam Cao.",
+      "attributes": {
+        "author": "Nam Cao",
+        "publisher": "NXB Văn Học",
+        "year": 2021,
+        "pages": 260,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-009",
+      "name": "Hoàng Tử Bé",
+      "category": "Văn học nước ngoài",
+      "price": 75000,
+      "stock": 80,
+      "description": "Câu chuyện triết lý nhẹ nhàng dành cho mọi lứa tuổi kèm tranh tác giả vẽ.",
+      "attributes": {
+        "author": "Antoine de Saint-Exupéry",
+        "publisher": "NXB Hội Nhà Văn",
+        "year": 2022,
+        "pages": 116,
+        "cover": "Bìa cứng"
+      }
+    },
+    {
+      "sku": "BK-010",
+      "name": "Nhà Giả Kim",
+      "category": "Văn học nước ngoài",
+      "price": 79000,
+      "stock": 95,
+      "description": "Hành trình theo đuổi vận mệnh và lắng nghe trái tim của chàng chăn cừu Santiago.",
+      "attributes": {
+        "author": "Paulo Coelho",
+        "publisher": "NXB Hội Nhà Văn",
+        "year": 2023,
+        "pages": 228,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-011",
+      "name": "Giết Con Chim Nhại",
+      "category": "Văn học nước ngoài",
+      "price": 135000,
+      "stock": 42,
+      "description": "Tiểu thuyết kinh điển về công lý, lòng trắc ẩn và sự trưởng thành.",
+      "attributes": {
+        "author": "Harper Lee",
+        "publisher": "NXB Hội Nhà Văn",
+        "year": 2021,
+        "pages": 412,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-012",
+      "name": "Ông Già Và Biển Cả",
+      "category": "Văn học nước ngoài",
+      "price": 68000,
+      "stock": 55,
+      "description": "Bản hùng ca về ý chí bền bỉ của con người trước thiên nhiên rộng lớn.",
+      "attributes": {
+        "author": "Ernest Hemingway",
+        "publisher": "NXB Văn Học",
+        "year": 2020,
+        "pages": 148,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-013",
+      "name": "Rừng Na Uy",
+      "category": "Văn học nước ngoài",
+      "price": 145000,
+      "stock": 38,
+      "description": "Ký ức thanh xuân nhiều mất mát và những bản nhạc da diết của thập niên 1960.",
+      "attributes": {
+        "author": "Haruki Murakami",
+        "publisher": "NXB Hội Nhà Văn",
+        "year": 2022,
+        "pages": 552,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-014",
+      "name": "Tội Ác Và Hình Phạt",
+      "category": "Văn học nước ngoài",
+      "price": 195000,
+      "stock": 26,
+      "description": "Kiệt tác tâm lý kinh điển khám phá giằng xé lương tâm của Raskolnikov.",
+      "attributes": {
+        "author": "Fyodor Dostoevsky",
+        "publisher": "NXB Văn Học",
+        "year": 2021,
+        "pages": 712,
+        "cover": "Bìa cứng"
+      }
+    },
+    {
+      "sku": "BK-015",
+      "name": "1984",
+      "category": "Văn học nước ngoài",
+      "price": 115000,
+      "stock": 54,
+      "description": "Tiểu thuyết phản địa đàng cảnh báo về kiểm soát thông tin và mất tự do.",
+      "attributes": {
+        "author": "George Orwell",
+        "publisher": "NXB Hội Nhà Văn",
+        "year": 2023,
+        "pages": 368,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-016",
+      "name": "Án Mạng Trên Chuyến Tàu Tốc Hành Phương Đông",
+      "category": "Trinh thám",
+      "price": 118000,
+      "stock": 44,
+      "description": "Thám tử Hercule Poirot phá vụ án hóc búa trên chuyến tàu kẹt giữa bão tuyết.",
+      "attributes": {
+        "author": "Agatha Christie",
+        "publisher": "NXB Trẻ",
+        "year": 2022,
+        "pages": 324,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-017",
+      "name": "Phía Sau Nghi Can X",
+      "category": "Trinh thám",
+      "price": 125000,
+      "stock": 48,
+      "description": "Cuộc đấu trí nghẹt thở giữa nhà toán học thiên tài và giáo sư vật lý.",
+      "attributes": {
+        "author": "Higashino Keigo",
+        "publisher": "NXB Hội Nhà Văn",
+        "year": 2023,
+        "pages": 396,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-018",
+      "name": "Sherlock Holmes Toàn Tập (Tập 1)",
+      "category": "Trinh thám",
+      "price": 165000,
+      "stock": 35,
+      "description": "Tuyển tập những vụ án kinh điển đầu tiên của thám tử phố Baker.",
+      "attributes": {
+        "author": "Arthur Conan Doyle",
+        "publisher": "NXB Văn Học",
+        "year": 2021,
+        "pages": 620,
+        "cover": "Bìa cứng"
+      }
+    },
+    {
+      "sku": "BK-019",
+      "name": "Sapiens: Lược Sử Loài Người",
+      "category": "Khoa học & Lịch sử",
+      "price": 209000,
+      "stock": 52,
+      "description": "Bức tranh toàn cảnh về tiến hóa nhận thức, nông nghiệp và xã hội loài người.",
+      "attributes": {
+        "author": "Yuval Noah Harari",
+        "publisher": "NXB Thế Giới",
+        "year": 2022,
+        "pages": 556,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-020",
+      "name": "Lược Sử Thời Gian",
+      "category": "Khoa học & Lịch sử",
+      "price": 115000,
+      "stock": 46,
+      "description": "Giải thích dễ hiểu về vụ nổ lớn, lỗ đen và bản chất không gian thời gian.",
+      "attributes": {
+        "author": "Stephen Hawking",
+        "publisher": "NXB Trẻ",
+        "year": 2021,
+        "pages": 276,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-021",
+      "name": "Súng, Vi Trùng Và Thép",
+      "category": "Khoa học & Lịch sử",
+      "price": 225000,
+      "stock": 30,
+      "description": "Lý giải sự phát triển khác biệt giữa các nền văn minh từ góc nhìn địa lý.",
+      "attributes": {
+        "author": "Jared Diamond",
+        "publisher": "NXB Thế Giới",
+        "year": 2020,
+        "pages": 584,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-022",
+      "name": "Việt Nam Sử Lược",
+      "category": "Khoa học & Lịch sử",
+      "price": 158000,
+      "stock": 40,
+      "description": "Bộ thông sử biên khảo ngắn gọn, mạch lạc về tiến trình lịch sử dân tộc.",
+      "attributes": {
+        "author": "Trần Trọng Kim",
+        "publisher": "NXB Kim Đồng",
+        "year": 2022,
+        "pages": 612,
+        "cover": "Bìa cứng"
+      }
+    },
+    {
+      "sku": "BK-023",
+      "name": "Vũ Trụ",
+      "category": "Khoa học & Lịch sử",
+      "price": 198000,
+      "stock": 34,
+      "description": "Hành trình khoa học đầy cảm hứng về các vì sao và vị trí của Trái Đất.",
+      "attributes": {
+        "author": "Carl Sagan",
+        "publisher": "NXB Thế Giới",
+        "year": 2021,
+        "pages": 468,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-024",
+      "name": "Gen: Lịch Sử Và Tương Lai Của Nhân Loại",
+      "category": "Khoa học & Lịch sử",
+      "price": 235000,
+      "stock": 24,
+      "description": "Câu chuyện hấp dẫn về khám phá di truyền học và đạo đức sinh học hiện đại.",
+      "attributes": {
+        "author": "Siddhartha Mukherjee",
+        "publisher": "NXB Thế Giới",
+        "year": 2022,
+        "pages": 648,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-025",
+      "name": "Tư Duy Nhanh Và Chậm",
+      "category": "Tâm lý & Kỹ năng",
+      "price": 219000,
+      "stock": 58,
+      "description": "Phân tích hai hệ thống tư duy và các thiên kiến nhận thức khi ra quyết định.",
+      "attributes": {
+        "author": "Daniel Kahneman",
+        "publisher": "NXB Thế Giới",
+        "year": 2023,
+        "pages": 612,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-026",
+      "name": "Thói Quen Nguyên Tử",
+      "category": "Tâm lý & Kỹ năng",
+      "price": 169000,
+      "stock": 75,
+      "description": "Phương pháp khoa học xây dựng thói quen bền vững từ những thay đổi nhỏ 1%.",
+      "attributes": {
+        "author": "James Clear",
+        "publisher": "NXB Thế Giới",
+        "year": 2023,
+        "pages": 392,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-027",
+      "name": "Làm Ra Làm, Chơi Ra Chơi (Deep Work)",
+      "category": "Tâm lý & Kỹ năng",
+      "price": 142000,
+      "stock": 50,
+      "description": "Rèn luyện khả năng tập trung sâu trong thế giới đầy xao nhãng số.",
+      "attributes": {
+        "author": "Cal Newport",
+        "publisher": "NXB Thế Giới",
+        "year": 2022,
+        "pages": 328,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-028",
+      "name": "Tâm Lý Học Về Tiền",
+      "category": "Kinh tế & Tài chính",
+      "price": 159000,
+      "stock": 62,
+      "description": "19 câu chuyện ngắn gọn về hành vi con người với rủi ro, tiết kiệm và đầu tư.",
+      "attributes": {
+        "author": "Morgan Housel",
+        "publisher": "NXB Dân Trí",
+        "year": 2022,
+        "pages": 364,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-029",
+      "name": "Kinh Tế Học Hài Hước",
+      "category": "Kinh tế & Tài chính",
+      "price": 135000,
+      "stock": 38,
+      "description": "Dùng dữ liệu thực nghiệm giải mã những động cơ ẩn sau hiện tượng đời sống.",
+      "attributes": {
+        "author": "Steven D. Levitt & Stephen J. Dubner",
+        "publisher": "NXB Thế Giới",
+        "year": 2021,
+        "pages": 344,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-030",
+      "name": "Thiết Kế Những Điều Thường Nhật",
+      "category": "Thiết kế & Sáng tạo",
+      "price": 185000,
+      "stock": 34,
+      "description": "Nguyên lý thiết kế lấy con người làm trung tâm qua những vật dụng quen thuộc.",
+      "attributes": {
+        "author": "Don Norman",
+        "publisher": "NXB Dân Trí",
+        "year": 2022,
+        "pages": 388,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-031",
+      "name": "Mã Sạch (Clean Code)",
+      "category": "Công nghệ & Bảo mật",
+      "price": 295000,
+      "stock": 42,
+      "description": "Nguyên tắc đặt tên, cấu trúc hàm và tái cấu trúc để phần mềm dễ bảo trì.",
+      "attributes": {
+        "author": "Robert C. Martin",
+        "publisher": "NXB Dân Trí",
+        "year": 2023,
+        "pages": 464,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-032",
+      "name": "Thiết Kế Ứng Dụng Dữ Liệu Quy Mô Lớn",
+      "category": "Công nghệ & Bảo mật",
+      "price": 365000,
+      "stock": 28,
+      "description": "Cẩm nang nền tảng về cơ sở dữ liệu, nhân bản, phân mảnh và hệ phân tán.",
+      "attributes": {
+        "author": "Martin Kleppmann",
+        "publisher": "NXB Thông Tin & Truyền Thông",
+        "year": 2023,
+        "pages": 616,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-033",
+      "name": "Nhập Môn Bảo Mật Ứng Dụng Web",
+      "category": "Công nghệ & Bảo mật",
+      "price": 245000,
+      "stock": 45,
+      "description": "Phân tích gốc rễ các lỗ hổng web phổ biến như IDOR, SQLi, XSS, CSRF và cách phòng thủ.",
+      "attributes": {
+        "author": "Nguyễn Minh Quân",
+        "publisher": "NXB Khoa Học & Kỹ Thuật",
+        "year": 2024,
+        "pages": 420,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-034",
+      "name": "Mật Mã Học Ứng Dụng Thực Chiến",
+      "category": "Công nghệ & Bảo mật",
+      "price": 275000,
+      "stock": 32,
+      "description": "Giải thích hàm băm, HMAC, AES-GCM, TLS và những sai lầm triển khai cần tránh.",
+      "attributes": {
+        "author": "Jean-Philippe Aumasson",
+        "publisher": "NXB Thông Tin & Truyền Thông",
+        "year": 2023,
+        "pages": 384,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-035",
+      "name": "Lập Trình Hệ Thống Linux Từ Cơ Bản",
+      "category": "Công nghệ & Bảo mật",
+      "price": 260000,
+      "stock": 30,
+      "description": "Tiến trình, quyền hạn, hệ thống tệp, socket và cách cô lập tài nguyên trên Linux.",
+      "attributes": {
+        "author": "Trần Hoàng Nam",
+        "publisher": "NXB Khoa Học & Kỹ Thuật",
+        "year": 2024,
+        "pages": 452,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-036",
+      "name": "Cấu Trúc Dữ Liệu Và Giải Thuật Trực Quan",
+      "category": "Công nghệ & Bảo mật",
+      "price": 215000,
+      "stock": 50,
+      "description": "Trình bày trực quan mảng, bảng băm, cây, đồ thị và phân tích độ phức tạp.",
+      "attributes": {
+        "author": "Jay Wengrow",
+        "publisher": "NXB Dân Trí",
+        "year": 2023,
+        "pages": 496,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-037",
+      "name": "Mạng Máy Tính Tiếp Cận Từ Trên Xuống",
+      "category": "Công nghệ & Bảo mật",
+      "price": 320000,
+      "stock": 26,
+      "description": "Giáo trình chuẩn về HTTP, DNS, TCP/IP, định tuyến và bảo mật tầng mạng.",
+      "attributes": {
+        "author": "James F. Kurose & Keith W. Ross",
+        "publisher": "NXB Giáo Dục",
+        "year": 2022,
+        "pages": 740,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-038",
+      "name": "Kỹ Thuật Viết Tài Liệu Kỹ Thuật Rõ Ràng",
+      "category": "Công nghệ & Bảo mật",
+      "price": 175000,
+      "stock": 36,
+      "description": "Hướng dẫn viết tài liệu API, hướng dẫn sử dụng và báo cáo sự cố mạch lạc.",
+      "attributes": {
+        "author": "Lê Thu Hà",
+        "publisher": "NXB Thông Tin & Truyền Thông",
+        "year": 2024,
+        "pages": 288,
+        "cover": "Bìa mềm"
+      }
+    },
+    {
+      "sku": "BK-039",
+      "name": "Bách Khoa Thư Khoa Học Cho Thiếu Nhi",
+      "category": "Thiếu nhi",
+      "price": 195000,
+      "stock": 40,
+      "description": "Hình minh họa sinh động giải đáp hàng trăm câu hỏi về tự nhiên và cơ thể người.",
+      "attributes": {
+        "author": "Nhiều tác giả",
+        "publisher": "NXB Kim Đồng",
+        "year": 2023,
+        "pages": 256,
+        "cover": "Bìa cứng"
+      }
+    },
+    {
+      "sku": "BK-040",
+      "name": "Totto-Chan Bên Cửa Sổ",
+      "category": "Thiếu nhi",
+      "price": 98000,
+      "stock": 64,
+      "description": "Hồi ức ấm áp về ngôi trường Tomoe nơi mọi trẻ em được tôn trọng sự khác biệt.",
+      "attributes": {
+        "author": "Kuroyanagi Tetsuko",
+        "publisher": "NXB Hội Nhà Văn",
+        "year": 2022,
+        "pages": 324,
+        "cover": "Bìa mềm"
+      }
+    }
+  ]
+}
