@@ -1,5 +1,6 @@
 'use client';
 import { useEffect } from 'react';
+import { formatUserError } from '../lib/error-messages';
 
 export type ToastKind = 'info' | 'success' | 'error';
 
@@ -19,12 +20,22 @@ export default function Toast({ message, kind = 'info', onClose, durationMs = 35
   }, [message, onClose, durationMs]);
 
   if (!message) return null;
+  const displayMessage = kind === 'error' ? formatUserError(message) : message;
 
   return (
-    <div className={`toast toast-${kind}`} role={kind === 'error' ? 'alert' : 'status'} aria-live="polite">
-      <span>{message}</span>
+    <div
+      className={`toast toast-${kind}`}
+      role={kind === 'error' ? 'alert' : 'status'}
+      aria-live="polite"
+    >
+      <span>{displayMessage}</span>
       {onClose && (
-        <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Đóng thông báo">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={onClose}
+          aria-label="Đóng thông báo"
+        >
           ✕
         </button>
       )}

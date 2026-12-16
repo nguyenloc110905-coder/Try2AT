@@ -2,6 +2,7 @@
 import Card from '../../../components/Card';
 import InlineError from '../../../components/InlineError';
 import Skeleton from '../../../components/Skeleton';
+import { formatUserError } from '../../../lib/error-messages';
 import { useApi } from '../../../lib/use-api';
 
 interface AdminUserRow {
@@ -22,7 +23,16 @@ export default function AdminOverviewPage() {
 
   if (users.loading || stats.loading || susp.loading) return <Skeleton lines={4} />;
   if (users.error || stats.error || susp.error) {
-    return <InlineError message={(users.error ?? stats.error ?? susp.error)!.message} />;
+    return (
+      <InlineError
+        message={formatUserError(users.error ?? stats.error ?? susp.error)}
+        onRetry={() => {
+          void users.reload();
+          void stats.reload();
+          void susp.reload();
+        }}
+      />
+    );
   }
 
   const students = (users.data ?? []).filter((u) => u.role === 'student');

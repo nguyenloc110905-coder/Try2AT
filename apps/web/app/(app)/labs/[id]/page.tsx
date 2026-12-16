@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Markdown from '@/components/Markdown';
-import { ApiError, api } from '@/lib/api';
+import { api } from '@/lib/api';
+import { formatUserError } from '@/lib/error-messages';
 import type { Hints, LabDetail } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
@@ -35,7 +36,9 @@ export default function LabPage() {
   if (lab.error || !lab.data)
     return (
       <div className="notice err" role="alert">
-        {lab.error?.status === 404 ? 'Không có bài này, hoặc bài đang tạm ẩn.' : lab.error?.message}{' '}
+        {lab.error?.status === 404
+          ? 'Không tìm thấy lab này vì đường dẫn không đúng hoặc lab đang tạm ẩn. Quay lại danh sách lab để chọn bài khác.'
+          : formatUserError(lab.error)}{' '}
         <Link href="/labs">Về danh sách</Link>
       </div>
     );
@@ -97,7 +100,7 @@ export default function LabPage() {
             <HintsPanel
               id={d.id}
               data={hints.data}
-              error={hints.error?.message}
+              error={hints.error ? formatUserError(hints.error) : undefined}
               onChange={refresh}
             />
           </div>
@@ -128,7 +131,7 @@ function Launch({
       window.open(r.url, '_blank', 'noopener');
       onLaunched();
     } catch (e) {
-      setErr((e as ApiError).message);
+      setErr(formatUserError(e));
     } finally {
       setBusy(false);
     }
@@ -158,7 +161,10 @@ function Launch({
           <p className="small muted">Làm hỏng dữ liệu? Trong lab có nút “Làm lại từ đầu”.</p>
         </>
       ) : (
-        <p className="muted">Loại lab này chưa được hỗ trợ.</p>
+        <p className="muted">
+          Chưa mở được môi trường cho lab này vì loại lab Class B chưa được hỗ trợ. Chọn lab khác
+          trong danh sách hoặc hỏi giảng viên về lịch mở.
+        </p>
       )}
       {err && (
         <p className="form-err" role="alert">
@@ -188,7 +194,10 @@ function Submit({
     e.preventDefault();
     const cleaned = flag.trim();
     if (!cleaned) {
-      setMsg({ kind: 'err', text: 'Vui lòng nhập flag.' });
+      setMsg({
+        kind: 'err',
+        text: 'Chưa kiểm tra được vì ô flag đang trống. Dán chuỗi flag bạn lấy được trong lab rồi nộp lại.',
+      });
       return;
     }
     setFlag(cleaned);
@@ -201,13 +210,16 @@ function Submit({
       });
       setMsg(
         r.correct
-          ? { kind: 'ok', text: 'Chính xác! Bài này đã giải xong. Lời giải (L4) đã mở.' }
-          : { kind: 'err', text: 'Chưa đúng. Kiểm tra lại chuỗi bạn lấy được.' },
+          ? { kind: 'ok', text: 'Chính xác. Lab này đã giải xong và lời giải (L4) đã mở.' }
+          : {
+              kind: 'err',
+              text: 'Flag chưa khớp với tài khoản của bạn vì chuỗi có thể thiếu ký tự hoặc sai định dạng. Kiểm tra lại giá trị trong lab rồi nộp lại.',
+            },
       );
       if (r.correct) setFlag('');
       onDone();
     } catch (e) {
-      setMsg({ kind: 'err', text: (e as ApiError).message });
+      setMsg({ kind: 'err', text: formatUserError(e) });
     } finally {
       setBusy(false);
     }
@@ -329,7 +341,7 @@ function HintsPanel({
       localStorage.removeItem(draftKey);
       onChange();
     } catch (e) {
-      setMsg({ kind: 'err', text: (e as ApiError).message });
+      setMsg({ kind: 'err', text: formatUserError(e) });
     } finally {
       setBusy(false);
     }

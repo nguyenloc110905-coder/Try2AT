@@ -6,7 +6,8 @@ import DataTable, { type DataColumn } from '../../../components/DataTable';
 import InlineError from '../../../components/InlineError';
 import ProgressBar from '../../../components/ProgressBar';
 import Skeleton from '../../../components/Skeleton';
-import { ApiError, api } from '../../../lib/api';
+import { api } from '../../../lib/api';
+import { formatUserError } from '../../../lib/error-messages';
 import type { Me } from '../../../lib/types';
 import { useApi } from '../../../lib/use-api';
 
@@ -41,14 +42,27 @@ export default function ProfilePage() {
   }, [me.data?.name]);
 
   if (me.loading || prog.loading) return <Skeleton lines={5} />;
-  if (me.error || prog.error) return <InlineError message={(me.error ?? prog.error)!.message} />;
+  if (me.error || prog.error) {
+    return (
+      <InlineError
+        message={formatUserError(me.error ?? prog.error)}
+        onRetry={() => {
+          void me.reload();
+          void prog.reload();
+        }}
+      />
+    );
+  }
   if (!me.data) return null;
 
   async function saveName(e: React.FormEvent) {
     e.preventDefault();
     const cleaned = nameInput.trim();
     if (!cleaned) {
-      setRenameMsg({ kind: 'err', text: 'Tên hiển thị không được để trống.' });
+      setRenameMsg({
+        kind: 'err',
+        text: 'Chưa lưu được tên hiển thị vì ô nhập đang trống. Nhập ít nhất một ký tự rồi lưu lại.',
+      });
       return;
     }
     setRenameBusy(true);
@@ -59,7 +73,7 @@ export default function ProfilePage() {
       window.dispatchEvent(new Event('try2at:me-updated'));
       setRenameMsg({ kind: 'ok', text: 'Đã cập nhật tên hiển thị.' });
     } catch (err) {
-      setRenameMsg({ kind: 'err', text: (err as ApiError).message });
+      setRenameMsg({ kind: 'err', text: formatUserError(err) });
     } finally {
       setRenameBusy(false);
     }
@@ -72,7 +86,7 @@ export default function ProfilePage() {
       await api<{ ok: boolean }>('/me', { method: 'DELETE' });
       router.replace('/login');
     } catch (err) {
-      setActionErr((err as ApiError).message);
+      setActionErr(formatUserError(err));
       setDeleteBusy(false);
     }
   }

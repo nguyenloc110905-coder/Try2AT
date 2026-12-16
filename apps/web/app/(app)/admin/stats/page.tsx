@@ -2,6 +2,7 @@
 import DataTable, { type DataColumn } from '../../../../components/DataTable';
 import InlineError from '../../../../components/InlineError';
 import Skeleton from '../../../../components/Skeleton';
+import { formatUserError } from '../../../../lib/error-messages';
 import { useApi } from '../../../../lib/use-api';
 
 interface LabDifficultyStat {
@@ -17,10 +18,10 @@ interface LabDifficultyStat {
 
 /** ADM-034: Thống kê độ khó từng lab (tỉ lệ giải, thời gian TB, số lần sai TB). */
 export default function AdminStatsPage() {
-  const { data, loading, error } = useApi<LabDifficultyStat[]>('/admin/stats');
+  const { data, loading, error, reload } = useApi<LabDifficultyStat[]>('/admin/stats');
 
   if (loading) return <Skeleton lines={5} />;
-  if (error) return <InlineError message={error.message} />;
+  if (error) return <InlineError message={formatUserError(error)} onRetry={reload} />;
 
   const columns: DataColumn<LabDifficultyStat>[] = [
     { key: 'chap', header: 'Chương', render: (s) => `C${s.chapter}` },

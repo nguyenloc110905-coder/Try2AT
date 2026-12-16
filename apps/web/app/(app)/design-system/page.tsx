@@ -23,7 +23,7 @@ export default function DesignSystemPage() {
         </div>
         <ProgressBar value={3} max={5} label="Tiến độ mẫu 3/5" />
         <Skeleton lines={2} />
-        <InlineError message="Thông báo lỗi mẫu" />
+        <InlineError message="Không tải được dữ liệu mẫu vì máy chủ chưa phản hồi. Nhấn Thử lại sau ít phút." />
         <EmptyState title="Trạng thái rỗng mẫu" description="Mô tả ngắn gọn." />
       </div>
     </section>

@@ -65,7 +65,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       <main className="wrap app-main">
         {offline && (
           <div className="notice err" role="status">
-            Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ lại.
+            Mất kết nối mạng nên thao tác gửi lên máy chủ tạm chưa thực hiện được. Dữ liệu bạn đang
+            nhập vẫn được giữ lại, hãy kiểm tra kết nối rồi thử lại.
           </div>
         )}
         {children}

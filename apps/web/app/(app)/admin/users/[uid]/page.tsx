@@ -4,6 +4,7 @@ import Badge from '../../../../../components/Badge';
 import DataTable, { type DataColumn } from '../../../../../components/DataTable';
 import InlineError from '../../../../../components/InlineError';
 import Skeleton from '../../../../../components/Skeleton';
+import { formatUserError } from '../../../../../lib/error-messages';
 import { useApi } from '../../../../../lib/use-api';
 
 interface UserLabProgress {
@@ -23,10 +24,10 @@ interface AdminUserDetail {
 /** ADM-010/011: Chi tiết một người học và bảng tiến độ từng lab. */
 export default function AdminUserDetailPage() {
   const { uid } = useParams<{ uid: string }>();
-  const { data, loading, error } = useApi<AdminUserDetail>(`/admin/users/${uid}`);
+  const { data, loading, error, reload } = useApi<AdminUserDetail>(`/admin/users/${uid}`);
 
   if (loading) return <Skeleton lines={5} />;
-  if (error) return <InlineError message={error.message} />;
+  if (error) return <InlineError message={formatUserError(error)} onRetry={reload} />;
   if (!data) return null;
 
   const columns: DataColumn<UserLabProgress>[] = [
