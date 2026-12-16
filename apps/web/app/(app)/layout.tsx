@@ -12,6 +12,20 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { data: me, reload } = useApi<Me>('/me');
   const [offline, setOffline] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [path]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   useEffect(() => {
     const onMeUpdated = () => {
@@ -41,7 +55,21 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       <header className="nav">
         <div className="wrap nav-in">
           <Logo href="/home" />
-          <nav aria-label="Chính">
+          <button
+            type="button"
+            className="btn btn-ghost nav-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="app-primary-nav"
+            aria-label={menuOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            {menuOpen ? '✕' : '☰'}
+          </button>
+          <nav
+            id="app-primary-nav"
+            aria-label="Chính"
+            className={menuOpen ? 'app-nav is-open' : 'app-nav'}
+          >
             <Link href="/home" aria-current={cur('/home')} className="navlink">
               Trang chủ
             </Link>
@@ -56,7 +84,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/profile" aria-current={cur('/profile')} className="navlink who">
               {me?.name ?? ''}
             </Link>
-            <button className="btn btn-ghost" onClick={logout}>
+            <button type="button" className="btn btn-ghost" onClick={logout}>
               Đăng xuất
             </button>
           </nav>
