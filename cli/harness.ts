@@ -72,13 +72,20 @@ export async function withLab<T>(
   const port = await freePort();
   const dir = mkdtempSync(join(tmpdir(), 'lab-'));
   const secret = labSecret(master, spec.id);
-  const tsx = join(import.meta.dirname, '..', 'node_modules', '.bin', 'tsx');
   const child: ChildProcess = spawn(
-    tsx,
-    [join(import.meta.dirname, '..', 'apps', `lab-${spec.template}`, 'server.ts')],
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      join(import.meta.dirname, '..', 'apps', `lab-${spec.template}`, 'server.ts'),
+    ],
     {
       env: {
         PATH: process.env.PATH,
+        ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+        ...(process.env.ComSpec ? { ComSpec: process.env.ComSpec } : {}),
+        ...(process.env.TEMP ? { TEMP: process.env.TEMP } : {}),
+        ...(process.env.TMP ? { TMP: process.env.TMP } : {}),
         LAB_ID: spec.id,
         LAB_SECRET: secret,
         PORT: String(port),
@@ -116,7 +123,13 @@ export async function withLab<T>(
     };
     return await fn(ctx);
   } finally {
+    const exited = new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) return resolve();
+      child.once('close', () => resolve());
+      setTimeout(resolve, 2000).unref();
+    });
     child.kill('SIGKILL');
-    rmSync(dir, { recursive: true, force: true });
+    await exited;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }

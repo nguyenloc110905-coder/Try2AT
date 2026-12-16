@@ -1,6 +1,7 @@
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseCookies } from '@try2at/shared';
 import { flagFor, sign, verify } from '../../core/crypto.ts';
 import { loadLab } from '../../core/spec.ts';
@@ -14,7 +15,7 @@ if (!LAB_ID || !SECRET) throw new Error('cần LAB_ID và LAB_SECRET');
 
 const spec = loadLab(LAB_ID);
 const enabledModules = loadModules(spec.modules ?? []);
-const seed: SeedFn = (await import(join(spec.dir, spec.seed))).default;
+const seed: SeedFn = (await import(pathToFileURL(join(spec.dir, spec.seed)).href)).default;
 const theme = JSON.parse(
   readFileSync(join(import.meta.dirname, 'themes', `${spec.theme}.json`), 'utf8'),
 );
