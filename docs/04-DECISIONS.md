@@ -71,3 +71,19 @@ phiên bản Node của nhóm là thoải mái, không phải điều kiện c�
 
 Cùng lúc hạ `eslint` về `^9.39.5` (và `@eslint/js` về `^9.39.5`) vì `eslint-plugin-react@7.37.5`
 chưa hỗ trợ `eslint@10`; lockfile được tạo lại để khớp workspace.
+
+---
+
+## ORC-042 · Trang báo instance đã hết hạn (`/instance-expired` và fallback tĩnh cho proxy)
+
+- **Ngày:** 2026-12-17
+- **Trạng thái:** Đã chốt
+
+Khi phiên lab hết hạn hoặc người học mở lại URL cũ của một instance đã dừng, hệ thống dùng hai lớp hiển thị đồng bộ:
+
+1. **Trang Next.js tại `apps/web/app/instance-expired/page.tsx`** (route `/instance-expired`, nhận tuỳ chọn `?lab=<labId>&returnUrl=<internalPath>`): dùng khi portal hoặc reverse proxy chuyển hướng về web app; `lab` chỉ chấp nhận slug hợp lệ và `returnUrl` chỉ chấp nhận đường dẫn nội bộ bắt đầu bằng `/` (chặn open redirect và vòng lặp tự chuyển hướng).
+2. **Trang HTML tĩnh độc lập tại `deploy/caddy/instance-expired.html`** (gắn vào `deploy/Caddyfile` cho `*.lab.example.com` qua fallback `handle` và `handle_errors` 502/503/504): dùng khi người học mở thẳng URL cũ của instance đã tắt, không phụ thuộc Next.js hay container upstream.
+
+_Vì sao:_ Người học truy cập lại URL instance cũ thường gặp lỗi `502/503` thô của reverse proxy nếu không có fallback tĩnh ở lớp proxy; đồng thời portal vẫn cần một route `/instance-expired` có ngữ cảnh bài lab (`?lab=...&returnUrl=...`) để đưa người học bấm **Mở lại lab** trong một bước.
+
+_Đánh đổi:_ Cần duy trì hai mẫu giao diện (Next.js và HTML tĩnh cho Caddy) có cùng thông điệp 3 phần tiếng Việt. Đổi lại, trang báo hết hạn hoạt động ổn định cả khi upstream lab lẫn dịch vụ web gặp sự cố tạm thời và không phụ thuộc tài nguyên bên ngoài.

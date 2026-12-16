@@ -4,21 +4,24 @@ services:
     build: { context: .., dockerfile: deploy/Dockerfile }
     command: npx tsx apps/portal/server.ts
     env_file: ../.env
-    environment: { STORE: firestore, NODE_ENV: production, TRUST_PROXY: "1" }
-    volumes: ["../data:/app/data", "./firebase.json:/run/secrets/firebase.json:ro"]
-  lab-ch01-orders-idor:           # lab nhận labSecret, KHÔNG nhận MASTER_SECRET
+    environment: { STORE: firestore, NODE_ENV: production, TRUST_PROXY: '1' }
+    volumes: ['../data:/app/data', './firebase.json:/run/secrets/firebase.json:ro']
+  lab-ch01-orders-idor: # lab nhận labSecret, KHÔNG nhận MASTER_SECRET
     build: { context: .., dockerfile: deploy/Dockerfile }
     command: npx tsx apps/lab-shop/server.ts
-    environment: { LAB_ID: ch01-orders-idor, LAB_SECRET: "${LAB_SECRET_CH01}", PORT: "4100", DATA_DIR: /data }
-    volumes: ["lab01:/data"]
+    environment:
+      { LAB_ID: ch01-orders-idor, LAB_SECRET: '${LAB_SECRET_CH01}', PORT: '4100', DATA_DIR: /data }
+    volumes: ['lab01:/data']
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    security_opt: ['no-new-privileges:true']
     mem_limit: 256m
     pids_limit: 100
   caddy:
     image: caddy:2
-    ports: ["80:80", "443:443"]
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    ports: ['80:80', '443:443']
+    volumes:
+      - './Caddyfile:/etc/caddy/Caddyfile:ro'
+      - './caddy:/etc/caddy/pages:ro'
 volumes: { lab01: {} }
