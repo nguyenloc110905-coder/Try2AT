@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
+import KeyboardShortcutsProvider from '../../components/KeyboardShortcutsProvider';
 import Logo from '../../components/Logo';
 import type { Me } from '../../lib/types';
 import { useApi } from '../../lib/use-api';
@@ -37,7 +38,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const cur = (p: string) => (path.startsWith(p) ? 'page' : undefined);
 
   return (
-    <>
+    <KeyboardShortcutsProvider>
       <header className="nav">
         <div className="wrap nav-in">
           <Logo href="/home" />
@@ -70,6 +71,6 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         )}
         {children}
       </main>
-    </>
+    </KeyboardShortcutsProvider>
   );
 }
