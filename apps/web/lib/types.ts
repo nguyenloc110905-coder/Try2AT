@@ -1,12 +1,45 @@
-export interface Me { id: string; name: string; role: 'student' | 'staff' }
-export interface LabSummary { id: string; chapter: number; title: string; mode: 'guided' | 'capstone'; class: 'A' | 'B'; tags: string[]; solved: boolean; started: boolean }
+export interface Me {
+  id: string;
+  name: string;
+  role: 'student' | 'staff';
+}
+export interface LabSummary {
+  id: string;
+  chapter: number;
+  title: string;
+  mode: 'guided' | 'capstone';
+  class: 'A' | 'B';
+  tags: string[];
+  solved: boolean;
+  started: boolean;
+  published?: boolean;
+}
 export interface LabDetail extends LabSummary {
-  brief: string; launchable: boolean;
+  brief: string;
+  launchable: boolean;
   progress: { activeMinutes: number; wrongSubmits: number; solvedAt: number | null };
 }
-export interface HintLevel { level: number; title: string; unlocked: boolean; text?: string; condition?: { need: string; have: string } }
-export interface Hints { capstone: boolean; level: number; levels: HintLevel[] }
-export interface Review { uid: string; labId: string; value: string; ownerUid: string; ts: number; submitter: string; owner: string }
+export interface HintLevel {
+  level: number;
+  title: string;
+  unlocked: boolean;
+  text?: string;
+  condition?: { need: string; have: string };
+}
+export interface Hints {
+  capstone: boolean;
+  level: number;
+  levels: HintLevel[];
+}
+export interface Review {
+  uid: string;
+  labId: string;
+  value: string;
+  ownerUid: string;
+  ts: number;
+  submitter: string;
+  owner: string;
+}
 export interface Home {
   user: Me;
   stats: { solved: number; total: number; activeMinutes: number; wrongSubmits: number };
@@ -15,5 +48,19 @@ export interface Home {
   allSolved: boolean;
   pendingReviews: number | null;
 }
-export interface SubmissionRow { uid: string; user: string; labId: string; value: string; correct: boolean; ts: number }
-export interface EventRow { uid: string; user: string; type: 'login' | 'launch' | 'solve'; labId?: string; provider?: string; ts: number }
+export interface SubmissionRow {
+  uid: string;
+  user: string;
+  labId: string;
+  value: string;
+  correct: boolean;
+  ts: number;
+}
+export interface EventRow {
+  uid: string;
+  user: string;
+  type: 'login' | 'launch' | 'solve';
+  labId?: string;
+  provider?: string;
+  ts: number;
+}
