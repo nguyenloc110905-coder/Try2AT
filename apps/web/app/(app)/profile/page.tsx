@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Badge from '../../../components/Badge';
 import DataTable, { type DataColumn } from '../../../components/DataTable';
+import EmptyState from '../../../components/EmptyState';
 import InlineError from '../../../components/InlineError';
 import ProgressBar from '../../../components/ProgressBar';
 import Skeleton from '../../../components/Skeleton';
@@ -79,6 +80,8 @@ export default function ProfilePage() {
 
   const labs = prog.data?.labs ?? [];
   const solvedCount = labs.filter((l) => l.solved).length;
+  const startedOrSolvedCount = labs.filter((l) => l.started || l.solved).length;
+  const firstLabHref = labs[0] ? `/labs/${labs[0].id}` : '/labs';
 
   const columns: DataColumn<MyLabRow>[] = [
     { key: 'chap', header: 'Chương', render: (l) => `C${l.chapter}` },
@@ -137,7 +140,16 @@ export default function ProfilePage() {
         </div>
       </section>
 
-      <DataTable columns={columns} rows={labs} keyOf={(l) => l.id} />
+      {startedOrSolvedCount === 0 ? (
+        <EmptyState
+          title="Bạn chưa bắt đầu lab nào"
+          description="Mở lab đầu tiên để làm quen môi trường thực hành, cách tìm lỗ hổng và nộp flag."
+          actionLabel="Vào lab đầu tiên"
+          actionHref={firstLabHref}
+        />
+      ) : (
+        <DataTable columns={columns} rows={labs} keyOf={(l) => l.id} />
+      )}
 
       <section className="panel" aria-labelledby="privacy-title">
         <h2 id="privacy-title" className="h-panel">
