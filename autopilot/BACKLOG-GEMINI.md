@@ -1,0 +1,379 @@
+# Hàng đợi autopilot, làn Gemini (FE/CONTENT) (sinh bởi gen-backlog.py, đừng sửa tay)
+
+Định dạng: `- [ ] MÃ | Tiêu đề | Chi tiết | Phụ thuộc`. Phụ thuộc nằm ở làn kia cũng phải .done trong autopilot/state.
+
+- [ ] HNT-001 | Chốt định dạng `hints.md` bốn mức | [CONTENT/M] *Xong khi:* định dạng ghi vào tài liệu, có ví dụ đầy đủ. | 
+- [ ] REP-017 | Luật ESLint cho React và Next | [FE/S] Thêm bộ luật hooks và Next, bật luật về key và dependency array. *Xong khi:* lint bắt được một lỗi hooks cố tình tạo ra. | REP-016
+- [ ] REP-047 | Script phân tích kích thước bundle | [FE/S] *Xong khi:* chạy ra báo cáo, biết package nào nặng nhất. | REP-003
+- [ ] REP-048 | Ngưỡng cảnh báo kích thước bundle | [FE/S] *Xong khi:* vượt ngưỡng thì cảnh báo, chưa cần chặn. | REP-047
+- [ ] AUT-004 | Cấu hình SDK client, tách biến theo môi trường | [FE/S] *Xong khi:* chạy dev nối vào emulator, chạy prod nối vào project thật. | AUT-002
+- [ ] AUT-008 | Dựng trang đăng nhập | [FE/M] *Xong khi:* nhập đúng thì vào được, nhập sai thì báo lỗi. | AUT-004
+- [ ] AUT-009 | Trạng thái đang xử lý khi bấm đăng nhập | [FE/S] Chặn bấm hai lần. *Xong khi:* bấm liên tục không tạo nhiều yêu cầu. | AUT-008
+- [ ] AUT-010 | Thông báo lỗi đăng nhập viết cho người | [FE/S] Không hiện mã lỗi thô của SDK. *Xong khi:* mọi nhánh lỗi có câu tiếng Việt rõ nghĩa. | AUT-008
+- [ ] AUT-012 | Kiểm tra định dạng đầu vào phía client | [FE/S] *Xong khi:* email sai định dạng báo ngay, không gọi mạng. | AUT-008
+- [ ] AUT-013 | Hỗ trợ trình quản lý mật khẩu | [FE/S] Đặt đúng thuộc tính tự điền cho ô email và mật khẩu. *Xong khi:* trình quản lý mật khẩu điền và lưu được. | AUT-008
+- [ ] AUT-014 | Nút hiện và ẩn mật khẩu | [FE/XS] *Xong khi:* bấm chuyển được, có nhãn cho trình đọc màn hình. | AUT-008
+- [ ] AUT-015 | Chuyển hướng về trang người dùng định vào trước đó | [FE/M] Vào thẳng một lab khi chưa đăng nhập thì sau khi đăng nhập phải về đúng lab đó. *Xong khi:* thử với ba đường dẫn khác nhau đều về đúng chỗ. | AUT-008
+- [ ] AUT-017 | Trang đăng nhập chạy đúng trên màn hình hẹp | [FE/S] *Xong khi:* kiểm trên máy thật, bàn phím ảo không che ô nhập. | AUT-008
+- [ ] AUT-018 | Giữ phiên qua lần tải lại trang | [FE/S] *Xong khi:* tải lại trang không phải đăng nhập lại. | AUT-008
+- [ ] AUT-022 | Client tự làm mới token khi hết hạn và thử lại một lần | [FE/M] Thử lại đúng một lần, tránh vòng lặp vô tận. *Xong khi:* để token hết hạn rồi thao tác, người dùng không thấy lỗi. | AUT-021
+- [ ] AUT-023 | Đăng xuất xoá sạch trạng thái client | [FE/S] Không còn dữ liệu người dùng trong bộ nhớ hay bộ nhớ trình duyệt. *Xong khi:* đăng xuất rồi bấm nút lùi không thấy lại dữ liệu cũ. | AUT-018
+- [ ] AUT-027 | Middleware chặn trang cần đăng nhập | [FE/M] *Xong khi:* vào trang cần đăng nhập khi chưa đăng nhập → về `/login`. | AUT-020
+- [ ] AUT-028 | Tránh nháy nội dung trước khi middleware chạy | [FE/M] *Xong khi:* không thấy nội dung riêng tư hiện thoáng rồi biến mất. | AUT-027
+- [ ] AUT-034 | Hook client đọc vai trò từ token | [FE/S] *Xong khi:* component biết vai trò hiện tại mà không gọi thêm mạng. | AUT-032
+- [ ] AUT-035 | Ẩn mục điều hướng của giảng viên với học viên | [FE/S] Đây là tiện lợi, không phải bảo mật. Bảo mật nằm ở `AUT-033`. *Xong khi:* học viên không thấy mục quản trị trên thanh điều hướng. | AUT-034
+- [ ] AUT-043 | Trang kích hoạt tài khoản từ lời mời | [FE/M] *Xong khi:* đặt mật khẩu và vào thẳng được nền tảng. | AUT-042
+- [ ] AUT-047 | Danh sách lời mời đang chờ | [FE/S] *Xong khi:* thấy ai được mời, mời lúc nào, còn hiệu lực không. | AUT-046
+- [ ] AUT-052 | Luồng quên mật khẩu | [FE/M] *Xong khi:* nhận được liên kết đặt lại, đặt lại thành công. | AUT-008
+- [ ] AUT-055 | Đổi mật khẩu trong trang hồ sơ | [FE/M] Yêu cầu nhập mật khẩu hiện tại. *Xong khi:* không nhập đúng mật khẩu cũ thì không đổi được. | AUT-018
+- [ ] DSN-010 | Đưa toàn bộ token vào mã | [FE/M] *Xong khi:* không còn giá trị màu hay khoảng cách viết thẳng trong component. | 
+- [ ] DSN-011 | Component nút, các biến thể chính | [FE/M] *Xong khi:* có đủ biến thể chính, phụ, nguy hiểm, chỉ chữ. | DSN-010
+- [ ] DSN-012 | Nút: trạng thái tải, vô hiệu, tiêu điểm | [FE/S] *Xong khi:* trạng thái tải chặn bấm lại, có chỉ báo. | DSN-011
+- [ ] DSN-013 | Component ô nhập một dòng | [FE/M] *Xong khi:* có nhãn, chú thích, thông báo lỗi, trạng thái vô hiệu. | DSN-010
+- [ ] DSN-014 | Component vùng văn bản nhiều dòng | [FE/S] *Xong khi:* đếm ký tự, tự giãn chiều cao. | DSN-013
+- [ ] DSN-015 | Component chọn một trong nhiều | [FE/M] *Xong khi:* dùng được bằng bàn phím. | DSN-013
+- [ ] DSN-016 | Component ô đánh dấu và nút chọn | [FE/S] *Xong khi:* vùng bấm đủ lớn trên màn hình cảm ứng. | DSN-013
+- [ ] DSN-017 | Component thẻ | [FE/M] Dùng cho danh sách lab. *Xong khi:* có biến thể bấm được và không bấm được. | DSN-010
+- [ ] DSN-018 | Component huy hiệu trạng thái | [FE/S] Chưa mở, đang làm, đã giải, đang hỏng. *Xong khi:* phân biệt được cả khi in đen trắng, không chỉ dựa vào màu. | DSN-010
+- [ ] DSN-019 | Component hộp thoại | [FE/M] *Xong khi:* bẫy tiêu điểm bên trong, đóng bằng phím thoát. | DSN-011
+- [ ] DSN-020 | Component thông báo nổi | [FE/M] *Xong khi:* tự biến mất, xếp chồng được, không che nút quan trọng. | DSN-010
+- [ ] DSN-021 | Component bảng dữ liệu | [FE/M] Dùng cho khu giảng viên. *Xong khi:* cuộn ngang được trên màn hình hẹp, tiêu đề cột dính. | DSN-010
+- [ ] DSN-022 | Component phân trang | [FE/S] *Xong khi:* dùng được bằng bàn phím, hiện rõ trang hiện tại. | DSN-021
+- [ ] DSN-023 | Component thanh tiến trình | [FE/S] *Xong khi:* có nhãn cho trình đọc màn hình. | DSN-010
+- [ ] DSN-024 | Component đồng hồ đếm ngược | [FE/M] Dùng cho thời gian còn lại của instance. *Xong khi:* đếm đúng khi tab bị ẩn rồi quay lại. | DSN-010
+- [ ] DSN-025 | Component hiển thị mã | [FE/M] Dùng cho flag và đoạn mã trong tài liệu. *Xong khi:* có nút sao chép, phản hồi khi sao chép xong. | DSN-010
+- [ ] DSN-026 | Component hiển thị markdown | [FE/M] *Xong khi:* đủ tiêu đề, danh sách, mã, liên kết, bảng. | DSN-025
+- [ ] DSN-027 | Component khung xương khi đang tải | [FE/M] *Xong khi:* khung xương khớp hình dạng nội dung thật, không nhảy khi tải xong. | DSN-017
+- [ ] DSN-028 | Component trạng thái rỗng | [FE/S] *Xong khi:* có chữ giải thích và một hành động gợi ý. | DSN-017
+- [ ] DSN-029 | Component thông báo lỗi trong khối | [FE/S] *Xong khi:* có nút thử lại. | DSN-020
+- [ ] DSN-030 | Component chỉ báo bắt buộc và tuỳ chọn | [FE/XS] *Xong khi:* nhất quán trên mọi biểu mẫu. | DSN-013
+- [ ] DSN-031 | Khung trang chung | [FE/M] *Xong khi:* thanh điều hướng, vùng nội dung, chân trang. | DSN-010
+- [ ] DSN-032 | Thanh điều hướng cho máy tính | [FE/M] *Xong khi:* đánh dấu mục đang mở. | DSN-031
+- [ ] DSN-033 | Thanh điều hướng cho màn hình hẹp | [FE/M] *Xong khi:* mở đóng được, không che nội dung khi đóng. | DSN-032
+- [ ] DSN-034 | Khu tài khoản trên thanh điều hướng | [FE/M] *Xong khi:* hiện tên, có lối vào hồ sơ và đăng xuất. | DSN-032
+- [ ] DSN-035 | Chân trang với phiên bản đang chạy | [FE/S] *Xong khi:* hiện mã commit, bấm được để xem chi tiết. | INF-017
+- [ ] DSN-036 | Trang 404 | [FE/S] *Xong khi:* có lối quay về, không lộ thông tin hệ thống. | DSN-031
+- [ ] DSN-037 | Trang lỗi 500 | [FE/S] *Xong khi:* có mã theo dõi để báo lỗi, không lộ vết ngăn xếp. | DSN-036
+- [ ] DSN-038 | Ranh giới lỗi bao quanh vùng nội dung | [FE/M] *Xong khi:* một component lỗi không làm trắng cả trang. | DSN-037
+- [ ] DSN-039 | Trang đang bảo trì | [FE/S] *Xong khi:* bật tắt được bằng cấu hình. | DSN-031
+- [ ] DSN-040 | Tiêu đề trang động theo nội dung | [FE/S] *Xong khi:* mỗi trang có tiêu đề riêng, thấy được trên tab trình duyệt. | DSN-031
+- [ ] DSN-042 | Kiểm mọi trang trên màn hình hẹp | [FE/M] Trên máy thật, không chỉ trong công cụ mô phỏng. *Xong khi:* không có cuộn ngang ngoài ý muốn. | 
+- [ ] DSN-043 | Kiểm mọi trang trên màn hình rộng | [FE/S] *Xong khi:* nội dung không bị kéo dài quá mức khó đọc. | 
+- [ ] DSN-044 | Thứ tự tiêu điểm hợp lý trên mọi trang | [FE/M] *Xong khi:* đi bằng phím tab theo đúng thứ tự thị giác. | DSN-031
+- [ ] DSN-045 | Chỉ báo tiêu điểm rõ ở cả hai chế độ màu | [FE/S] *Xong khi:* nhìn thấy rõ, không bị tắt bằng kiểu dáng. | DSN-044
+- [ ] DSN-046 | Liên kết bỏ qua điều hướng | [FE/S] *Xong khi:* phím tab lần đầu hiện liên kết nhảy tới nội dung. | DSN-044
+- [ ] DSN-047 | Nhãn cho trình đọc màn hình ở mọi nút chỉ có biểu tượng | [FE/S] *Xong khi:* không nút nào đọc lên là "nút" trống. | DSN-011
+- [ ] DSN-048 | Vai trò và vùng mốc cho khung trang | [FE/S] *Xong khi:* điều hướng bằng vùng mốc hoạt động. | DSN-031
+- [ ] DSN-049 | Thông báo động cho trình đọc màn hình | [FE/M] *Xong khi:* nộp flag xong, trình đọc màn hình đọc kết quả. | DSN-020
+- [ ] DSN-050 | Tôn trọng tuỳ chọn giảm chuyển động | [FE/S] *Xong khi:* bật tuỳ chọn hệ thống thì hiệu ứng tắt. | DSN-020
+- [ ] DSN-052 | Chế độ tối, nhớ lựa chọn người dùng | [FE/M] *Xong khi:* đổi chế độ, tải lại trang vẫn giữ, không nháy màu lúc tải. | 
+- [ ] DSN-053 | Theo mặc định dùng chế độ của hệ thống | [FE/S] *Xong khi:* chưa chọn gì thì theo hệ điều hành. | DSN-052
+- [ ] DSN-054 | Trang nội bộ trưng bày toàn bộ component | [FE/M] *Xong khi:* xem được mọi component ở mọi trạng thái trên một trang. | DSN-030
+- [ ] DSN-055 | Trang trưng bày có cả hai chế độ màu | [FE/S] *Xong khi:* đổi chế độ ngay trên trang đó. | DSN-054
+- [ ] DSN-057 | Quy ước viết chữ trong giao diện | [CONTENT/M] Xưng hô, dấu câu, viết hoa, cách viết thông báo lỗi. *Xong khi:* quy ước đã viết, có ví dụ đúng và sai. | 
+- [ ] DSN-058 | Rà soát toàn bộ chữ trong giao diện theo quy ước | [CONTENT/M] *Xong khi:* đã rà hết, danh sách sửa đã làm xong. | DSN-057
+- [ ] PAG-001 | Khung trang danh sách lab | [FE/M] *Xong khi:* gọi API, hiện danh sách, có trạng thái tải và lỗi. | API-019
+- [ ] PAG-002 | Nhóm lab theo chương | [FE/M] *Xong khi:* mỗi chương một khối, có tiêu đề và mô tả ngắn. | PAG-001
+- [ ] PAG-003 | Thẻ lab hiện tiêu đề, chương, trạng thái | [FE/M] *Xong khi:* nhìn thẻ là biết lab đang ở trạng thái nào. | DSN-017
+- [ ] PAG-004 | Thẻ lab hiện tags khi là lab chuyên đề | [FE/S] *Xong khi:* lab capstone không hiện tags. | PAG-003
+- [ ] PAG-005 | Lab chưa mở khoá hiện mờ và không bấm được | [FE/S] *Xong khi:* bấm vào không đi đâu, con trỏ không gợi ý bấm được. | PAG-003
+- [ ] PAG-006 | Giải thích vì sao lab bị khoá | [FE/S] *Xong khi:* di chuột hoặc bấm hiện câu giải thích điều kiện mở. | PAG-005
+- [ ] PAG-007 | Lab chưa xuất bản chỉ hiện với giảng viên, có dấu riêng | [FE/S] *Xong khi:* học viên không thấy, giảng viên thấy kèm nhãn nháp. | PAG-003
+- [ ] PAG-008 | Lọc theo trạng thái | [FE/M] *Xong khi:* lọc chưa mở, đang làm, đã giải; giữ lựa chọn khi quay lại trang. | PAG-001
+- [ ] PAG-009 | Thanh tiến độ tổng theo chương | [FE/M] *Xong khi:* hiện số lab đã giải trên tổng số. | DSN-023
+- [ ] PAG-010 | Trạng thái rỗng khi chưa có lab nào | [FE/S] *Xong khi:* chữ giải thích tử tế, không phải bảng trắng. | DSN-028
+- [ ] PAG-011 | Trạng thái tải bằng khung xương | [FE/S] *Xong khi:* không nhảy bố cục khi dữ liệu về. | DSN-027
+- [ ] PAG-012 | Xử lý lỗi tải danh sách | [FE/S] *Xong khi:* có nút thử lại, không trắng trang. | DSN-029
+- [ ] PAG-013 | Đánh dấu lab đang hỏng bộ kiểm | [FE/S] *Xong khi:* lab hỏng không bấm được, có giải thích. | VER-012
+- [ ] PAG-014 | Khung trang chi tiết lab | [FE/M] *Xong khi:* bố cục có đủ chỗ cho mô tả, nút mở, ô nộp, khu gợi ý. | API-023
+- [ ] PAG-015 | Khu mô tả lab, hiển thị markdown | [FE/M] *Xong khi:* hiện đúng định dạng, không chạy mã nhúng. | DSN-026
+- [ ] PAG-017 | Hiện thông tin lab: chương, lớp lỗ hổng, template | [FE/S] *Xong khi:* ẩn đúng phần khi là capstone. | PAG-014
+- [ ] PAG-018 | Nút mở lab | [FE/M] *Xong khi:* bấm là gọi API, có trạng thái đang xử lý. | API-027
+- [ ] PAG-019 | Trạng thái đang dựng instance | [FE/M] *Xong khi:* hiện rõ đang dựng, tự hỏi lại trạng thái, không bắt bấm lại. | API-030
+- [ ] PAG-020 | Hiện vị trí trong hàng đợi | [FE/M] *Xong khi:* số thứ tự cập nhật, có ước lượng thời gian chờ. | ORC-014
+- [ ] PAG-021 | Hiện URL instance và nút mở tab mới | [FE/S] *Xong khi:* bấm mở đúng tab mới, có nút sao chép URL. | API-032
+- [ ] PAG-022 | Đồng hồ đếm ngược thời gian còn lại | [FE/M] *Xong khi:* đếm đúng, đổi màu khi sắp hết. | DSN-024
+- [ ] PAG-023 | Cảnh báo trước khi instance hết hạn | [FE/M] *Xong khi:* còn năm phút thì có thông báo rõ. | PAG-022
+- [ ] PAG-024 | Xử lý khi instance đã hết hạn | [FE/S] *Xong khi:* nút đổi về mở lại, không để URL chết. | PAG-022
+- [ ] PAG-025 | Nút reset lab của tôi | [FE/M] *Xong khi:* có hộp thoại xác nhận nói rõ mất gì và giữ gì. | API-033
+- [ ] PAG-026 | Thông báo khi lab tạm thời không dựng được | [FE/S] *Xong khi:* chữ rõ nghĩa, có hướng xử lý. | API-031
+- [ ] PAG-027 | Ô nộp flag | [FE/M] *Xong khi:* nhập và gửi được, có trạng thái đang xử lý. | API-035
+- [ ] PAG-028 | Phản hồi khi nộp đúng | [FE/S] *Xong khi:* rõ ràng, cập nhật trạng thái lab ngay không cần tải lại. | PAG-027
+- [ ] PAG-029 | Phản hồi khi nộp sai | [FE/S] Không gợi ý gì về chỗ sai. *Xong khi:* chỉ báo sai, không nói "gần đúng" hay tương tự. | PAG-027
+- [ ] PAG-030 | Hiện số lần đã thử | [FE/S] *Xong khi:* số khớp với dữ liệu server. | API-040
+- [ ] PAG-031 | Thông báo khi bị giới hạn tần suất | [FE/S] *Xong khi:* nói rõ còn bao lâu mới thử lại được. | API-037
+- [ ] PAG-032 | Tự cắt khoảng trắng khi dán flag | [FE/XS] *Xong khi:* dán kèm khoảng trắng vẫn nộp đúng. | API-044
+- [ ] PAG-033 | Ẩn ô nộp flag khi lab đã giải | [FE/S] *Xong khi:* thay bằng dấu đã hoàn thành và thời điểm giải. | PAG-028
+- [ ] PAG-034 | Khung khu gợi ý với bốn mức | [FE/M] *Xong khi:* mức đã mở hiện nội dung, mức chưa mở hiện khoá. | API-045
+- [ ] PAG-035 | Hiện điều kiện còn thiếu để mở mức tiếp theo | [FE/M] *Xong khi:* nói rõ còn bao nhiêu phút hoặc bao nhiêu lần thử. | PAG-034
+- [ ] PAG-036 | Hộp thoại xác nhận trước khi mở một mức | [FE/S] Mở gợi ý phải là hành động cố ý. *Xong khi:* không bấm nhầm mở được. | DSN-019
+- [ ] PAG-037 | Hiện cảnh báo mở gợi ý được ghi lại | [FE/XS] *Xong khi:* người học biết giảng viên thấy được. | PAG-036
+- [ ] PAG-038 | Ô viết ghi chú đã thử gì | [FE/M] *Xong khi:* đếm ký tự, chỉ cho gửi khi đủ tối thiểu. | API-049
+- [ ] PAG-039 | Lưu nháp ghi chú khi đang gõ | [FE/M] *Xong khi:* tải lại trang không mất những gì đã gõ. | PAG-038
+- [ ] PAG-040 | Xem lại ghi chú đã viết | [FE/S] *Xong khi:* hiện lại nội dung và thời điểm viết. | API-050
+- [ ] PAG-041 | Ẩn toàn bộ khu gợi ý khi là capstone | [FE/S] *Xong khi:* không có vết nào của khu gợi ý trong mã trang. | API-024
+- [ ] PAG-042 | Trang writeup sau khi đủ điều kiện | [FE/M] *Xong khi:* chưa đủ điều kiện thì không vào được, kể cả gõ thẳng URL. | API-051
+- [ ] PAG-043 | Bố cục trang capstone | [FE/M] Chỉ có mô tả rất ngắn, nút mở, ô nộp flag. *Xong khi:* không có tags, không có gợi ý, không có lớp lỗ hổng. | PAG-014
+- [ ] PAG-044 | Đồng hồ bước, chỉ một con số | [FE/M] *Xong khi:* hiện dạng đã đạt mấy trên mấy, không tên bước. | API-055
+- [ ] PAG-045 | Cập nhật đồng hồ bước mà không cần tải lại | [FE/M] *Xong khi:* đạt bước mới thì số đổi trong vòng vài giây. | PAG-044
+- [ ] PAG-047 | Khung trang tiến độ | [FE/M] *Xong khi:* tổng quan theo chương, đọc được trong mười giây. | API-053
+- [ ] PAG-048 | Danh sách lab đã giải kèm thời điểm | [FE/S] *Xong khi:* sắp theo thời gian giải. | PAG-047
+- [ ] PAG-049 | Danh sách lab đang làm | [FE/S] *Xong khi:* có lối vào nhanh từng lab. | PAG-047
+- [ ] PAG-050 | Hiện mức gợi ý đã dùng từng lab | [FE/S] *Xong khi:* nhìn là biết lab nào mình phải mở nhiều gợi ý. | PAG-047
+- [ ] PAG-051 | Lối vào ghi chú của mình từ trang tiến độ | [FE/S] *Xong khi:* bấm là mở đúng ghi chú của lab đó. | PAG-040
+- [ ] PAG-052 | Trạng thái rỗng khi chưa làm lab nào | [FE/S] *Xong khi:* có lời dẫn vào lab đầu tiên. | DSN-028
+- [ ] PAG-053 | Trang hồ sơ | [FE/M] *Xong khi:* hiện email, tên hiển thị, ngày tham gia. | AUT-018
+- [ ] PAG-054 | Đổi tên hiển thị | [FE/S] *Xong khi:* đổi xong thấy ngay trên thanh điều hướng. | PAG-053
+- [ ] PAG-055 | Đổi mật khẩu | [FE/M] *Xong khi:* yêu cầu mật khẩu hiện tại, báo lỗi rõ khi sai. | AUT-055
+- [ ] PAG-056 | Xem lịch sử đăng nhập của mình | [FE/M] *Xong khi:* hiện thời điểm và thiết bị gần đây. | AUT-057
+- [ ] PAG-057 | Đăng xuất khỏi mọi thiết bị | [FE/S] *Xong khi:* có xác nhận, thực hiện xong thì thiết bị khác bị đăng xuất. | AUT-024
+- [ ] PAG-058 | Yêu cầu xuất dữ liệu cá nhân | [FE/M] *Xong khi:* gửi yêu cầu được, nhận được tệp. | DAT-055
+- [ ] PAG-059 | Xoá tài khoản | [FE/M] *Xong khi:* có xác nhận hai bước, nói rõ mất gì. | AUT-051
+- [ ] PAG-060 | Màn hình chào lần đầu đăng nhập | [FE/M] *Xong khi:* giải thích nền tảng hoạt động thế nào, bỏ qua được. | 
+- [ ] PAG-061 | Giải thích cơ chế gợi ý trong màn hình chào | [CONTENT/S] *Xong khi:* người học hiểu trước khi gặp lần đầu. | PAG-060
+- [ ] PAG-062 | Giải thích vì sao không có đáp án sẵn | [CONTENT/S] *Xong khi:* một đoạn ngắn, không giảng đạo. | PAG-061
+- [ ] PAG-063 | Trang nội quy sử dụng | [FE/M] *Xong khi:* đọc được, có ngày cập nhật. | 
+- [ ] PAG-064 | Bắt đồng ý nội quy trước lab đầu tiên | [FE/M] *Xong khi:* chưa đồng ý thì không mở được lab nào. | PAG-063
+- [ ] PAG-066 | Điều hướng bằng bàn phím cho mọi trang | [FE/M] *Xong khi:* làm hết một lab mà không chạm chuột. | DSN-044
+- [ ] PAG-067 | Lối tắt bàn phím cho thao tác hay dùng | [FE/M] *Xong khi:* có bảng tra lối tắt, bật bằng một phím. | PAG-066
+- [ ] PAG-072 | Thêm liên kết sâu cho mọi trang | [FE/S] *Xong khi:* gửi URL cho người khác thì mở đúng chỗ. | PAG-014
+- [ ] PAG-073 | Giữ trạng thái lọc trong URL | [FE/M] *Xong khi:* bấm lùi quay về đúng bộ lọc cũ. | PAG-008
+- [ ] PAG-074 | Thu phản hồi ngay trong trang lab | [FE/M] *Xong khi:* gửi được phản hồi gắn với lab cụ thể. | PAG-014
+- [ ] PAG-075 | Rà soát chữ toàn bộ trang theo quy ước | [CONTENT/M] *Xong khi:* đã rà hết, danh sách sửa đã làm xong. | DSN-057
+- [ ] HNT-014 | Hiển thị thời gian đã dành cho lab | [FE/S] *Xong khi:* người học thấy được số của mình. | HNT-012
+- [ ] HNT-031 | Nhắc nhở người học ghi chú sẽ được giảng viên đọc | [CONTENT/XS] *Xong khi:* câu nhắc nằm ngay cạnh ô nhập. | HNT-027
+- [ ] HNT-041 | Trang đọc writeup | [FE/M] *Xong khi:* hiển thị markdown đầy đủ, có mục lục nếu dài. | PAG-042
+- [ ] HNT-046 | Rà soát mức L1 không lộ tên lỗ hổng | [CONTENT/S] *Xong khi:* đã rà hết. | HNT-005
+- [ ] HNT-047 | Rà soát mức L2 là câu hỏi, không phải câu trả lời | [CONTENT/S] *Xong khi:* đã rà hết. | HNT-006
+- [ ] CON-029 | Khung sinh ra có chú thích hướng dẫn trong từng file | [CONTENT/S] *Xong khi:* người viết lab biết phải điền gì vào đâu. | CON-028
+- [ ] CON-032 | Lab mẫu hoàn chỉnh để đọc theo | [CONTENT/L] Đầy đủ: `lab.yaml`, seed, hints bốn mức, hai kịch bản kiểm, writeup. *Xong khi:* người mới đọc lab mẫu là viết được lab của mình. | CON-029
+- [ ] CON-033 | Lab mẫu có chú thích giải thích từng quyết định | [CONTENT/M] *Xong khi:* mỗi file trong lab mẫu có phần giải thích. | CON-032
+- [ ] VER-040 | Trang xem trạng thái bộ kiểm từng lab | [FE/M] *Xong khi:* thấy lab nào xanh, lab nào đỏ, hỏng từ lúc nào. | 
+- [ ] SHP-007 | Trang bố cục chung | [FE/M] Đầu trang, điều hướng, chân trang, khu nội dung. *Xong khi:* mọi trang dùng chung bố cục. | SHP-002
+- [ ] SHP-019 | Trang danh mục sản phẩm | [FE/M] *Xong khi:* hiện danh sách, có ảnh và giá. | SHP-010
+- [ ] SHP-022 | Trang chi tiết sản phẩm | [FE/M] *Xong khi:* ảnh, mô tả, giá, tồn kho, nút thêm giỏ. | SHP-019
+- [ ] SHP-026 | Trang thanh toán nhiều bước | [FE/L] Địa chỉ, phương thức, xác nhận. *Xong khi:* đi hết ba bước, quay lui được. | SHP-023
+- [ ] SHP-031 | Lịch sử đơn hàng | [FE/M] *Xong khi:* xem được đơn của mình, có phân trang. | SHP-027
+- [ ] SHP-032 | Trang chi tiết đơn hàng | [FE/M] *Xong khi:* hiện đủ mặt hàng, tổng tiền, trạng thái, lịch sử chuyển trạng thái. | SHP-031
+- [ ] SHP-043 | Khu quản trị: bố cục và điều hướng | [FE/M] *Xong khi:* chỉ vai trò quản trị vào được. | SHP-016
+- [ ] TEN-029 | Dữ liệu seed trông thật | [CONTENT/M] Tên người, tên sản phẩm, địa chỉ hợp lý. Không `test1`, `user2`. *Xong khi:* đọc qua không thấy dấu vết dữ liệu giả. | TEN-027
+- [ ] THM-001 | Rà soát mọi chỗ viết cứng màu, font, logo trong shop | [FE/M] *Xong khi:* có danh sách đầy đủ chỗ cần tách. | SHP-007
+- [ ] THM-002 | Tách màu ra token | [FE/M] *Xong khi:* không còn giá trị màu viết thẳng trong giao diện shop. | THM-001
+- [ ] THM-003 | Tách font và thang chữ ra token | [FE/M] *Xong khi:* đổi font bằng một chỗ. | THM-002
+- [ ] THM-004 | Tách khoảng cách và bo góc ra token | [FE/S] *Xong khi:* đổi phong cách bo góc bằng một chỗ. | THM-003
+- [ ] THM-005 | Tách logo và hình ảnh thương hiệu | [FE/M] *Xong khi:* đổi logo không đụng mã. | THM-002
+- [ ] THM-006 | Tách chữ hiển thị ra file nội dung | [FE/L] Tên cửa hàng, khẩu hiệu, nhãn nút đặc thù. *Xong khi:* đổi giọng cửa hàng không đụng mã. | THM-005
+- [ ] THM-015 | Theme 1 — dữ liệu mẫu | [CONTENT/M] *Xong khi:* 40–60 sản phẩm, tên và giá hợp lý. | 
+- [ ] THM-018 | Theme 2 — dữ liệu mẫu | [CONTENT/M] *Xong khi:* có thuộc tính riêng của ngành: cỡ, màu. | 
+- [ ] THM-021 | Theme 3 — dữ liệu mẫu | [CONTENT/M] *Xong khi:* có thông số kỹ thuật, bảo hành. | 
+- [ ] THM-024 | Theme 4 — dữ liệu mẫu | [CONTENT/M] *Xong khi:* có tác giả, nhà xuất bản, năm. | 
+- [ ] THM-027 | Tối ưu kích thước hình | [FE/M] *Xong khi:* trang danh mục tải nhanh ở mạng chậm. | THM-026
+- [ ] THM-028 | Hình dự phòng khi thiếu | [FE/S] *Xong khi:* sản phẩm không có ảnh vẫn hiển thị gọn. | THM-027
+- [ ] THM-029 | Trang xem thử mọi theme cạnh nhau | [FE/M] *Xong khi:* so sánh được nhanh, chỉ nội bộ. | THM-024
+- [ ] THM-035 | Phân công theme cho từng lab chương 1 | [CONTENT/S] Tránh hai lab liền nhau dùng cùng theme. *Xong khi:* bảng phân công ghi vào `lab.yaml` từng lab. | THM-024
+- [ ] MOD-007 | Điều hướng tự ẩn mục của module tắt | [FE/S] *Xong khi:* không có liên kết chết. | MOD-003
+- [ ] MOD-015 | Giao diện hàng chờ cho người duyệt | [FE/M] *Xong khi:* lọc theo cấp và trạng thái. | MOD-012
+- [ ] MOD-023 | Lịch sử giao dịch ví | [FE/M] *Xong khi:* xem được, có phân trang, số dư khớp tổng giao dịch. | MOD-021
+- [ ] MOD-033 | Khu quản lý của chủ gian | [FE/L] Bề mặt tốt cho bài nâng vai trò. *Xong khi:* quản lý sản phẩm, đơn hàng, thông tin gian. | MOD-032
+- [ ] MOD-055 | Phân công tổ hợp module cho từng lab chương 1 | [CONTENT/S] *Xong khi:* bảng phân công ghi vào `lab.yaml` từng lab. | MOD-049
+- [ ] L01-001 | Đề cương tài liệu nguyên lý chương 1 | [CONTENT/M] *Xong khi:* đề cương duyệt xong, nêu rõ mỗi mục dạy gì. | 
+- [ ] L01-002 | Viết: kiểm soát truy cập là gì | [CONTENT/M] *Xong khi:* đọc hiểu được bởi người chưa biết gì, không nhắc bài cụ thể. | L01-001
+- [ ] L01-003 | Viết: phân quyền dọc và ngang khác nhau thế nào | [CONTENT/M] *Xong khi:* có ví dụ cho từng loại. | L01-002
+- [ ] L01-004 | Viết: tham chiếu đối tượng trực tiếp | [CONTENT/M] *Xong khi:* giải thích nguyên lý, không nêu cách khai thác bài nào. | L01-003
+- [ ] L01-005 | Viết: gán thuộc tính hàng loạt | [CONTENT/M] *Xong khi:* giải thích vì sao khung làm việc dễ dính. | L01-004
+- [ ] L01-006 | Viết: luồng nghiệp vụ và chỗ bỏ bước | [CONTENT/M] *Xong khi:* giải thích khái niệm trạng thái hợp lệ. | L01-005
+- [ ] L01-007 | Viết: cách phòng tránh từng loại | [CONTENT/M] Phần này quan trọng — người học sẽ đi làm và phải vá, không chỉ phá. *Xong khi:* mỗi loại có cách phòng cụ thể, có mã ví dụ. | L01-006
+- [ ] L01-015 | Viết bốn mức gợi ý cho lab 1 | [CONTENT/M] *Xong khi:* qua checklist rà soát gợi ý. | L01-011
+- [ ] L01-016 | Viết writeup cho lab 1 | [CONTENT/M] *Xong khi:* theo khung chuẩn, phần suy luận đầy đủ. | L01-015
+- [ ] L01-023 | Viết bốn mức gợi ý cho lab 2 | [CONTENT/M] *Xong khi:* qua checklist. | L01-019
+- [ ] L01-024 | Viết writeup cho lab 2 | [CONTENT/M] *Xong khi:* theo khung chuẩn. | L01-023
+- [ ] L01-032 | Viết bốn mức gợi ý cho lab 3 | [CONTENT/M] *Xong khi:* qua checklist. | L01-027
+- [ ] L01-033 | Viết writeup cho lab 3 | [CONTENT/M] *Xong khi:* theo khung chuẩn. | L01-032
+- [ ] L01-041 | Viết bốn mức gợi ý cho lab 4 | [CONTENT/M] *Xong khi:* qua checklist. | L01-036
+- [ ] L01-042 | Viết writeup cho lab 4 | [CONTENT/M] *Xong khi:* theo khung chuẩn. | L01-041
+- [ ] L01-048 | Rà soát: độ khó tăng dần qua bốn lab | [CONTENT/M] *Xong khi:* có đánh giá, thứ tự đã điều chỉnh nếu cần. | L01-042
+- [ ] L01-049 | Rà soát: không hai lab dùng cùng theme liền nhau | [CONTENT/S] *Xong khi:* bảng phân công đã kiểm. | THM-035
+- [ ] L01-050 | Rà soát: không hai lab dùng cùng tổ hợp module | [CONTENT/S] *Xong khi:* bảng phân công đã kiểm. | MOD-055
+- [ ] L01-056 | Đọc toàn bộ ghi chú L3 của đợt dạy thử | [CONTENT/M] Đây là dữ liệu tốt nhất về chỗ đề bài gây hiểu sai. *Xong khi:* có tổng hợp chỗ hiểu sai lặp lại. | 
+- [ ] L01-057 | Sửa mô tả lab theo kết quả dạy thử | [CONTENT/M] *Xong khi:* chỗ gây hiểu sai đã sửa. | L01-056
+- [ ] L01-058 | Sửa gợi ý theo kết quả dạy thử | [CONTENT/M] *Xong khi:* mức nào vô dụng đã viết lại. | L01-056
+- [ ] CAP-007 | Chọn tổ hợp module cho capstone | [CONTENT/S] *Xong khi:* tổ hợp khác mọi lab trong chương. | MOD-049
+- [ ] CAP-008 | Chọn theme cho capstone | [CONTENT/XS] *Xong khi:* theme chưa dùng trong chương. | THM-035
+- [ ] CAP-014 | Mô tả lab rất ngắn, không gợi ý gì | [CONTENT/S] *Xong khi:* chỉ nói đây là bài tổng kết chương và mục tiêu là lấy flag. | CAP-009
+- [ ] CAP-024 | Đồng hồ bước cập nhật trong vài giây | [FE/M] *Xong khi:* đạt bước mới, số đổi mà không cần tải lại. | PAG-045
+- [ ] CAP-027 | Không có khu gợi ý, kể cả phần khoá | [FE/S] *Xong khi:* mã trang không có dấu vết khu gợi ý. | PAG-041
+- [ ] CAP-043 | Hiệu chỉnh độ khó theo kết quả | [CONTENT/M] *Xong khi:* chỗ quá khó hoặc quá dễ đã sửa. | CAP-042
+- [ ] CAP-044 | Viết writeup cho capstone | [CONTENT/L] Dài hơn writeup lab thường vì phải giải thích cả chuỗi. *Xong khi:* theo khung chuẩn, phần suy luận nối được ba bước. | CAP-043
+- [ ] ORC-042 | Trang báo instance đã hết hạn | [FE/S] *Xong khi:* truy cập URL cũ thấy thông báo rõ, không lỗi proxy thô. | 
+- [ ] BOT-023 | Giao diện trong lab để gửi liên kết cho bot | [FE/M] *Xong khi:* gửi được, thấy trạng thái đang xử lý. | BOT-021
+- [ ] BOT-024 | Phản hồi kết quả lượt chạy cho người học | [FE/M] Đủ để biết bot đã chạy, không đủ để dò thông tin. *Xong khi:* chỉ báo đã chạy xong hay thất bại. | BOT-023
+- [ ] HRP-004 | Bố cục giao diện kiểu hệ thống nội bộ | [FE/M] Dày đặc, nhiều bảng, ít hình. Khác hẳn shop. *Xong khi:* nhìn là thấy khác loại hệ thống. | HRP-001
+- [ ] HRP-014 | Bảng công theo tháng | [FE/M] *Xong khi:* tổng hợp đúng, xem được của mình. | HRP-013
+- [ ] HRP-021 | Hàng chờ duyệt cho người quản lý | [FE/M] *Xong khi:* lọc theo loại đơn và trạng thái. | HRP-019
+- [ ] HRP-022 | Danh bạ nội bộ | [FE/M] *Xong khi:* tìm theo tên, phòng ban, chức danh. | HRP-006
+- [ ] HRP-023 | Trang hồ sơ nhân viên | [FE/M] Có trường công khai và trường chỉ nhân sự xem được. *Xong khi:* phân quyền trường đúng. | HRP-022
+- [ ] HRP-024 | Khu quản lý nhân sự | [FE/L] *Xong khi:* thêm sửa nhân viên, đổi phòng ban, đổi vai trò. | HRP-010
+- [ ] HRP-034 | Seed dữ liệu nhân sự trông thật | [CONTENT/L] Cây tổ chức ba cấp, vài chục nhân viên, lịch sử đơn từ. *Xong khi:* đọc qua thấy như hệ thống đang chạy thật. | HRP-006
+- [ ] LAB-001 | Đề cương tài liệu nguyên lý chương 2 | [CONTENT/M] *Xong khi:* đề cương duyệt xong, nêu rõ mỗi mục dạy gì. | 
+- [ ] LAB-002 | Viết: phiên hoạt động thế nào | [CONTENT/M] *Xong khi:* giải thích vòng đời phiên, không nhắc bài cụ thể. | LAB-001
+- [ ] LAB-003 | Viết: token có chữ ký hoạt động thế nào | [CONTENT/M] *Xong khi:* giải thích cấu trúc, chữ ký, chỗ hay cấu hình sai. | LAB-002
+- [ ] LAB-004 | Viết: uỷ quyền bên thứ ba | [CONTENT/M] *Xong khi:* giải thích luồng và các điểm hay sai. | LAB-003
+- [ ] LAB-005 | Viết: yếu tố thứ hai và các cách bị bỏ qua | [CONTENT/M] *Xong khi:* giải thích nguyên lý. | LAB-004
+- [ ] LAB-006 | Viết: điều kiện tranh chấp | [CONTENT/M] *Xong khi:* giải thích nguyên lý và cách phòng. | LAB-005
+- [ ] LAB-007 | Viết: cách phòng tránh từng loại | [CONTENT/M] *Xong khi:* mỗi loại có cách phòng cụ thể, có mã ví dụ. | LAB-006
+- [ ] LAB-013 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist rà soát gợi ý. | LAB-010
+- [ ] LAB-018 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-015
+- [ ] LAB-023 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-020
+- [ ] LAB-028 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-025
+- [ ] LAB-033 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-030
+- [ ] LAB-038 | Gợi ý bốn mức và writeup | [CONTENT/M] Mức L3 nêu tên kỹ thuật và khái niệm công cụ, không nêu cách cấu hình. *Xong khi:* qua checklist. | LAB-035
+- [ ] LAB-046 | Writeup capstone | [CONTENT/L] *Xong khi:* phần suy luận nối được ba bước. | LAB-045
+- [ ] LAB-047 | Phân công theme và module cho từng lab | [CONTENT/S] *Xong khi:* không hai lab liền nhau trùng tổ hợp. | LAB-035
+- [ ] LAB-051 | Rà soát độ khó tăng dần | [CONTENT/M] *Xong khi:* thứ tự đã điều chỉnh nếu cần. | LAB-046
+- [ ] LAB-053 | Đọc ghi chú L3 của đợt dạy thử | [CONTENT/M] *Xong khi:* có tổng hợp chỗ hiểu sai lặp lại. | 
+- [ ] LAB-054 | Sửa đề và gợi ý theo kết quả | [CONTENT/M] *Xong khi:* chỗ gây hiểu sai đã sửa. | LAB-053
+- [ ] LAB-056 | Đề cương tài liệu nguyên lý chương 3 | [CONTENT/M] *Xong khi:* đề cương duyệt xong. | 
+- [ ] LAB-057 | Viết: nguyên lý chung của tiêm dữ liệu | [CONTENT/L] Một nguyên lý, nhiều biểu hiện. Dạy nguyên lý trước, biểu hiện sau. *Xong khi:* đọc hiểu được, áp được cho cả bốn loại tiêm trong chương. | LAB-056
+- [ ] LAB-058 | Viết: tiêm vào truy vấn dữ liệu | [CONTENT/M] *Xong khi:* bao cả kho quan hệ và phi quan hệ. | LAB-057
+- [ ] LAB-059 | Viết: tiêm vào template phía server | [CONTENT/M] *Xong khi:* giải thích vì sao template engine nguy hiểm khi nhận đầu vào. | LAB-057
+- [ ] LAB-060 | Viết: tiêm vào lệnh hệ thống | [CONTENT/M] *Xong khi:* giải thích nguyên lý và cách phòng đúng. | LAB-057
+- [ ] LAB-061 | Viết: yêu cầu phía server và vì sao bộ lọc hay thất bại | [CONTENT/M] *Xong khi:* giải thích nguyên lý, không liệt kê cách vượt cụ thể. | LAB-056
+- [ ] LAB-062 | Viết: giải tuần tự hoá không an toàn | [CONTENT/M] *Xong khi:* giải thích nguyên lý. | LAB-056
+- [ ] LAB-063 | Viết: cách phòng tránh từng loại | [CONTENT/M] *Xong khi:* mỗi loại có cách phòng cụ thể. | LAB-062
+- [ ] LAB-069 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-066
+- [ ] LAB-074 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-071
+- [ ] LAB-079 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-076
+- [ ] LAB-085 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-081
+- [ ] LAB-091 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-088
+- [ ] LAB-096 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-093
+- [ ] LAB-104 | Writeup capstone | [CONTENT/L] *Xong khi:* theo khung chuẩn. | LAB-103
+- [ ] LAB-105 | Phân công template và module cho từng lab | [CONTENT/S] *Xong khi:* bảng phân công xong. | LAB-093
+- [ ] LAB-111 | Sửa đề và gợi ý theo kết quả | [CONTENT/M] *Xong khi:* chỗ gây hiểu sai đã sửa. | 
+- [ ] LAB-113 | Đề cương tài liệu nguyên lý chương 4 | [CONTENT/M] *Xong khi:* đề cương duyệt xong. | 
+- [ ] LAB-114 | Viết: mô hình nguồn gốc của trình duyệt | [CONTENT/L] Nền tảng của cả chương. Không hiểu origin thì không hiểu bài nào. *Xong khi:* đọc hiểu được, có ví dụ cụ thể. | LAB-113
+- [ ] LAB-115 | Viết: kịch bản chéo trang và các biến thể | [CONTENT/M] *Xong khi:* phân biệt được loại phản xạ, lưu trữ, và trong DOM. | LAB-114
+- [ ] LAB-116 | Viết: ô nhiễm nguyên mẫu | [CONTENT/M] *Xong khi:* giải thích nguyên lý ngôn ngữ, không chỉ triệu chứng. | LAB-114
+- [ ] LAB-117 | Viết: chia sẻ tài nguyên khác nguồn | [CONTENT/M] *Xong khi:* giải thích cấu hình đúng và các cách cấu hình sai. | LAB-114
+- [ ] LAB-118 | Viết: nhắn tin giữa khung và bộ nhớ đệm web | [CONTENT/M] *Xong khi:* giải thích nguyên lý. | LAB-117
+- [ ] LAB-119 | Viết: cách phòng tránh từng loại | [CONTENT/M] *Xong khi:* mỗi loại có cách phòng cụ thể. | LAB-118
+- [ ] LAB-124 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-121
+- [ ] LAB-129 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-126
+- [ ] LAB-134 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-131
+- [ ] LAB-139 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-136
+- [ ] LAB-144 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-142
+- [ ] LAB-152 | Writeup capstone | [CONTENT/L] *Xong khi:* theo khung chuẩn. | LAB-151
+- [ ] LAB-159 | Sửa đề và gợi ý theo kết quả | [CONTENT/M] *Xong khi:* chỗ gây hiểu sai đã sửa. | 
+- [ ] LAB-161 | Đề cương tài liệu nguyên lý chương 5 | [CONTENT/M] *Xong khi:* đề cương duyệt xong. | 
+- [ ] LAB-162 | Viết: bề mặt tấn công của API | [CONTENT/M] *Xong khi:* giải thích vì sao API lộ nhiều hơn giao diện. | LAB-161
+- [ ] LAB-163 | Viết: mô hình phân quyền trong GraphQL | [CONTENT/L] Phân quyền ở tầng trường khác hẳn ở tầng endpoint. *Xong khi:* giải thích rõ khác biệt. | LAB-162
+- [ ] LAB-164 | Viết: xử lý đường dẫn tệp | [CONTENT/M] *Xong khi:* giải thích nguyên lý và cách phòng đúng. | LAB-161
+- [ ] LAB-165 | Viết: nhận tệp từ người dùng | [CONTENT/M] *Xong khi:* giải thích đủ các lớp kiểm cần có. | LAB-164
+- [ ] LAB-166 | Viết: cách phòng tránh từng loại | [CONTENT/M] *Xong khi:* mỗi loại có cách phòng cụ thể. | LAB-165
+- [ ] LAB-171 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-168
+- [ ] LAB-176 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-173
+- [ ] LAB-181 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-178
+- [ ] LAB-186 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-183
+- [ ] LAB-191 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-188
+- [ ] LAB-196 | Gợi ý bốn mức và writeup | [CONTENT/M] *Xong khi:* qua checklist. | LAB-193
+- [ ] LAB-204 | Writeup capstone | [CONTENT/L] *Xong khi:* theo khung chuẩn. | LAB-203
+- [ ] LAB-205 | Phân công template và module cho từng lab | [CONTENT/S] *Xong khi:* bảng phân công xong. | LAB-193
+- [ ] LAB-210 | Sửa đề và gợi ý theo kết quả | [CONTENT/M] *Xong khi:* chỗ gây hiểu sai đã sửa. | 
+- [ ] LAB-212 | Rà soát chương 5 không trùng lỗ hổng với chương trước | [CONTENT/M] *Xong khi:* đã đối chiếu, chỗ trùng đã đổi. | LAB-206
+- [ ] LAB-214 | Rà soát toàn lộ trình không trùng lớp lỗ hổng | [CONTENT/L] *Xong khi:* bảng đối chiếu đầy đủ, chỗ trùng đã xử lý. | LAB-212
+- [ ] LAB-215 | Rà soát độ khó tăng dần qua năm chương | [CONTENT/L] Dựa trên số liệu thật, không dựa trên cảm giác. *Xong khi:* có phân tích, thứ tự chương đã điều chỉnh nếu cần. | LAB-214
+- [ ] LAB-216 | Rà soát mỗi chương dùng đủ các template | [CONTENT/M] *Xong khi:* không chương nào chỉ chạy trên một template. | LAB-205
+- [ ] LAB-225 | Viết lộ trình học đề xuất cho người mới | [CONTENT/M] *Xong khi:* có thứ tự đề xuất và ước lượng thời gian mỗi chương. | LAB-215
+- [ ] LAB-226 | Viết tài liệu tổng quan năm chương cho người học | [CONTENT/M] *Xong khi:* một trang, đọc là biết sẽ học gì. | LAB-225
+- [ ] ADM-001 | Bố cục khu giảng viên và điều hướng | [FE/M] *Xong khi:* học viên vào → 404, không phải 403. | AUT-033
+- [ ] ADM-002 | Trang tổng quan: bốn khối số liệu | [FE/M] Số người học, lab đã xuất bản, lab đang hỏng, mục chờ xử lý. *Xong khi:* số khớp khi kiểm tay. | ADM-001
+- [ ] ADM-003 | Danh sách lab đang hỏng bộ kiểm | [FE/M] *Xong khi:* hiện hỏng từ lúc nào, liên kết tới báo cáo. | VER-040
+- [ ] ADM-004 | Danh sách mục đáng ngờ mới nhất | [FE/M] *Xong khi:* năm mục gần nhất, liên kết tới trang xử lý. | API-031
+- [ ] ADM-005 | Danh sách lab có tỉ lệ mở mức L3 cao | [FE/M] Tín hiệu lab quá khó hoặc đề gây hiểu sai. *Xong khi:* xếp theo tỉ lệ giảm dần. | HNT-035
+- [ ] ADM-006 | Biểu đồ tiến độ nhóm theo thời gian | [FE/M] *Xong khi:* thấy được nhóm đang nhanh hay chậm dần. | ADM-002
+- [ ] ADM-007 | Danh sách người học | [FE/M] *Xong khi:* có phân trang, sắp xếp theo cột. | API-027
+- [ ] ADM-008 | Tìm kiếm người học | [FE/S] *Xong khi:* tìm theo tên và email. | ADM-007
+- [ ] ADM-009 | Lọc theo trạng thái tài khoản | [FE/S] *Xong khi:* lọc được người bị vô hiệu hoá. | ADM-007
+- [ ] ADM-010 | Trang chi tiết người học | [FE/M] *Xong khi:* hồ sơ, vai trò, trạng thái tài khoản. | API-028
+- [ ] ADM-011 | Bảng tiến độ từng lab của người học | [FE/M] *Xong khi:* trạng thái, mức gợi ý, số lần sai, thời gian, thời điểm giải. | ADM-010
+- [ ] ADM-012 | Xem ghi chú đã thử gì của người học | [FE/M] *Xong khi:* đọc toàn văn, có thời điểm, có lịch sử sửa. | API-050
+- [ ] ADM-013 | Xem lịch sử mở gợi ý | [FE/S] *Xong khi:* biết mở mức nào lúc nào, vì lý do gì. | HNT-032
+- [ ] ADM-014 | Xem lịch sử nộp flag | [FE/M] *Xong khi:* có phân trang, thấy đúng sai từng lần. | CHT-001
+- [ ] ADM-015 | Đổi vai trò người học | [FE/M] *Xong khi:* có xác nhận, tự đổi vai trò mình bị chặn. | API-029
+- [ ] ADM-016 | Vô hiệu hoá và kích hoạt lại tài khoản | [FE/M] *Xong khi:* có xác nhận, nêu rõ hệ quả. | API-030
+- [ ] ADM-017 | Xoá tài khoản người học | [FE/M] *Xong khi:* xác nhận hai bước, nêu rõ dữ liệu sẽ mất. | AUT-051
+- [ ] ADM-019 | Trang quản lý lời mời | [FE/M] *Xong khi:* danh sách, lọc theo trạng thái. | API-002
+- [ ] ADM-020 | Mời một người | [FE/M] *Xong khi:* nhập email, nhận lại đường dẫn kích hoạt. | API-001
+- [ ] ADM-021 | Mời nhiều người cùng lúc | [FE/M] Dán danh sách email. *Xong khi:* mời được cả lớp trong một thao tác. | ADM-020
+- [ ] ADM-022 | Thu hồi lời mời | [FE/S] *Xong khi:* thu hồi xong mã không dùng được nữa. | API-003
+- [ ] ADM-023 | Gửi lại lời mời | [FE/S] *Xong khi:* sinh mã mới, mã cũ hết hiệu lực. | ADM-020
+- [ ] ADM-024 | Trang hàng chờ đáng ngờ | [FE/M] *Xong khi:* bảng đủ cột, phân trang, lọc đã xử lý hay chưa. | API-031
+- [ ] ADM-025 | Chi tiết một mục đáng ngờ | [FE/M] Lịch sử nộp của cả hai người quanh thời điểm đó. *Xong khi:* nhìn là hiểu bối cảnh. | ADM-024
+- [ ] ADM-026 | Đánh dấu đã xử lý kèm ghi chú | [FE/S] *Xong khi:* lưu được, biết ai xử lý lúc nào. | API-032
+- [ ] ADM-027 | Rà soát ngôn ngữ trên trang này | [CONTENT/S] Không dùng từ "gian lận" ở bất kỳ nhãn nào. *Xong khi:* đã rà, dùng từ trung tính. | ADM-025
+- [ ] ADM-029 | Trang danh sách lab cho giảng viên | [FE/M] *Xong khi:* đủ cột, sắp xếp theo từng cột. | API-033
+- [ ] ADM-030 | Bật tắt xuất bản một lab | [FE/S] *Xong khi:* có xác nhận, hiệu lực ngay. | API-034
+- [ ] ADM-031 | Xem trạng thái bộ kiểm từng lab | [FE/M] *Xong khi:* xanh đỏ rõ, có lần kiểm gần nhất. | VER-040
+- [ ] ADM-032 | Xem báo cáo lỗi của bộ kiểm | [FE/M] *Xong khi:* đọc được bước nào hỏng, mong đợi gì. | VER-006
+- [ ] ADM-034 | Thống kê độ khó từng lab | [FE/M] Tỉ lệ giải, thời gian trung bình, mức gợi ý trung bình. *Xong khi:* số khớp khi kiểm tay trên dữ liệu nhỏ. | API-060
+- [ ] ADM-035 | Phân bố thời gian giải của một lab | [FE/M] Trung bình giấu mất đuôi dài; cần thấy phân bố. *Xong khi:* biểu đồ đọc được. | ADM-034
+- [ ] ADM-036 | So sánh độ khó giữa các lab trong chương | [FE/M] *Xong khi:* thấy được lab nào lệch khỏi phần còn lại. | ADM-035
+- [ ] ADM-037 | Danh sách instance đang chạy | [FE/M] *Xong khi:* thấy ai đang chạy lab nào, còn bao lâu. | ORC-044
+- [ ] ADM-038 | Xem hàng đợi hiện tại | [FE/S] *Xong khi:* thấy ai đang chờ, chờ bao lâu rồi. | ORC-031
+- [ ] ADM-039 | Huỷ một instance | [FE/S] *Xong khi:* có xác nhận, người học nhận được thông báo. | ORC-023
+- [ ] ADM-040 | Gia hạn một instance | [FE/S] *Xong khi:* gia hạn được trong trần cho phép. | ORC-021
+- [ ] ADM-041 | Nút tắt toàn bộ lab | [FE/M] *Xong khi:* xác nhận hai bước, nêu rõ hệ quả. | 
+- [ ] ADM-042 | Bật chế độ bảo trì | [FE/S] *Xong khi:* bật tắt được, instance đang chạy không bị cắt. | 
+- [ ] ADM-043 | Hàng chờ duyệt writeup của người học | [FE/M] *Xong khi:* danh sách chờ duyệt, đọc được toàn văn. | HNT-043
+- [ ] ADM-044 | Duyệt hoặc từ chối writeup | [FE/S] *Xong khi:* duyệt thì hiện trong nhóm, từ chối thì kèm lý do. | ADM-043
+- [ ] ADM-045 | Xem phản hồi người học gửi từ trang lab | [FE/M] *Xong khi:* gắn đúng lab, có phân trang. | PAG-074
+- [ ] ADM-046 | Đánh dấu phản hồi đã xử lý | [FE/S] *Xong khi:* lọc được cái chưa xử lý. | ADM-045
+- [ ] CHT-034 | Rà soát ngôn ngữ ở mọi nơi hiển thị tín hiệu | [CONTENT/S] *Xong khi:* không chỗ nào dùng từ kết tội. | ADM-027
+- [ ] SEC-006 | Sửa mã để hết vi phạm chính sách nội dung | [FE/L] Bỏ kiểu và mã nội tuyến. *Xong khi:* báo cáo vi phạm về không. | SEC-005
+- [ ] DOC-031 | Hướng dẫn sử dụng nền tảng | [CONTENT/M] *Xong khi:* người học tự tìm hiểu được, không cần hỏi. | 
+- [ ] DOC-032 | Giải thích cơ chế gợi ý cho người học | [CONTENT/S] *Xong khi:* hiểu trước khi gặp lần đầu. | DOC-031
+- [ ] DOC-033 | Giải thích vì sao không có đáp án sẵn | [CONTENT/S] *Xong khi:* một đoạn ngắn, không giảng đạo. | DOC-032
+- [ ] DOC-034 | Hướng dẫn viết ghi chú đã thử gì | [CONTENT/S] *Xong khi:* có ví dụ ghi chú tốt. | DOC-033
+- [ ] DOC-035 | Câu hỏi thường gặp | [CONTENT/M] *Xong khi:* gom từ câu hỏi thật của đợt dạy thử. | DOC-031
+- [ ] DOC-036 | Tài liệu nguyên lý từng chương | [CONTENT/L] *Xong khi:* mỗi chương có tài liệu mức L0 đầy đủ. | L01-007
+- [ ] DOC-037 | Danh sách tài liệu đọc thêm | [CONTENT/M] *Xong khi:* mỗi lớp lỗ hổng có vài nguồn ngoài đáng đọc. | DOC-036
+- [ ] LEG-009 | Trang chính sách riêng tư | [FE/M] *Xong khi:* viết bằng tiếng Việt dễ hiểu, không sao chép mẫu. | 
+- [ ] LEG-016 | Trang nội quy trên portal | [FE/M] *Xong khi:* đọc được, có ngày cập nhật. | PAG-063
+- [ ] LEG-026 | Quy ước trích dẫn nguồn trong tài liệu nguyên lý | [CONTENT/S] *Xong khi:* không sao chép nguyên văn nguồn ngoài. | DOC-037
+- [ ] LEG-030 | Rà soát dữ liệu mẫu không chứa nội dung nhạy cảm | [CONTENT/S] *Xong khi:* đã rà. | 
+- [ ] UXP-005 | Màn hình chào | [FE/M] *Xong khi:* ngắn, bỏ qua được, vào lại được. | PAG-060
+- [ ] UXP-006 | Giải thích nền tảng hoạt động thế nào | [CONTENT/M] *Xong khi:* một màn hình, đọc trong một phút. | UXP-005
+- [ ] UXP-007 | Giải thích cơ chế gợi ý | [CONTENT/S] *Xong khi:* hiểu trước khi gặp lần đầu. | UXP-006
+- [ ] UXP-008 | Giải thích vì sao không có đáp án sẵn | [CONTENT/S] *Xong khi:* một đoạn, không giảng đạo. | UXP-007
+- [ ] UXP-009 | Giải thích flag là gì và nộp ở đâu | [CONTENT/S] *Xong khi:* có hình minh hoạ. | UXP-006
+- [ ] UXP-010 | Lab đầu tiên dễ hơn hẳn | [CONTENT/M] Mục đích là quen cơ chế, không phải thử thách. *Xong khi:* người mới giải được trong một buổi. | L01-002
+- [ ] UXP-011 | Dẫn người học vào lab đầu tiên sau màn hình chào | [FE/S] *Xong khi:* một nút, không phải tự tìm. | UXP-010
+- [ ] UXP-012 | Trạng thái đang dựng lab có phản hồi | [FE/M] *Xong khi:* không để treo im, có chỉ báo tiến trình. | PAG-019
+- [ ] UXP-013 | Hiện thời gian còn lại rõ ràng | [FE/S] *Xong khi:* nhìn là biết còn bao lâu. | PAG-022
+- [ ] UXP-014 | Cảnh báo trước khi hết hạn | [FE/M] *Xong khi:* còn năm phút thì báo, không làm giật mình. | PAG-023
+- [ ] UXP-015 | Gia hạn dễ dàng khi còn đang làm | [FE/M] *Xong khi:* một nút, không mất tiến độ trong lab. | ORC-021
+- [ ] UXP-016 | Giải thích rõ nút reset làm gì và không làm gì | [CONTENT/S] Người học sợ bấm reset vì không biết mất gì. *Xong khi:* hộp thoại nói rõ giữ tiến độ, chỉ xoá dữ liệu trong lab. | PAG-025
+- [ ] UXP-017 | Phản hồi nộp flag tức thì | [FE/S] *Xong khi:* dưới một giây thấy kết quả. | PAG-028
+- [ ] UXP-018 | Thông báo giới hạn tần suất nói rõ còn bao lâu | [FE/S] *Xong khi:* có đếm ngược. | PAG-031
+- [ ] UXP-019 | Hiện số lần đã thử | [FE/S] Giúp người học biết mình đang tiến gần điều kiện mở gợi ý. *Xong khi:* số khớp dữ liệu server. | PAG-030
+- [ ] UXP-020 | Nói rõ điều kiện còn thiếu để mở mức tiếp | [FE/M] Bằng con số cụ thể, không bằng câu chung chung. *Xong khi:* "cần thêm 18 phút, hoặc thêm 2 lần thử". | PAG-035
+- [ ] UXP-021 | Hiện thời gian đã dành cho lab | [FE/S] *Xong khi:* người học thấy mình đã bỏ ra bao nhiêu. | HNT-014
+- [ ] UXP-022 | Mở gợi ý phải cố ý, không bấm nhầm được | [FE/S] *Xong khi:* có hộp thoại xác nhận. | PAG-036
+- [ ] UXP-023 | Không làm người học thấy xấu hổ khi mở gợi ý | [CONTENT/S] Ngôn ngữ trung tính. Mở gợi ý là việc bình thường. *Xong khi:* đã rà chữ, không có từ mang ý phán xét. | UXP-022
+- [ ] UXP-024 | Ô viết ghi chú dễ dùng | [FE/M] *Xong khi:* đếm ký tự, lưu nháp, không mất khi tải lại. | PAG-038
+- [ ] UXP-025 | Gợi ý cấu trúc khi viết ghi chú | [CONTENT/S] Đã thử gì, kết quả ra sao, nghĩ gì tiếp. *Xong khi:* có chữ mờ gợi ý trong ô. | UXP-024
+- [ ] UXP-026 | Nói rõ ghi chú để làm gì | [CONTENT/S] Không phải thủ tục; viết ra là tự thấy lỗ trong suy luận. *Xong khi:* một dòng giải thích ngay cạnh ô. | UXP-025
+- [ ] UXP-027 | Đồng hồ bước capstone giảm cảm giác lạc đường | [FE/M] *Xong khi:* người học biết mình đang đi đúng hướng. | PAG-044
+- [ ] UXP-028 | Lối báo lỗi khi nghi lab hỏng | [FE/M] Người học bế tắc hay nghi lab hỏng; cần chỗ nói ra. *Xong khi:* gửi được phản hồi gắn với lab. | PAG-074
+- [ ] UXP-029 | Màn hình chúc mừng khi giải xong | [FE/S] Rõ ràng nhưng không loè loẹt. *Xong khi:* có, và không gây khó chịu khi gặp lần thứ năm. | PAG-028
+- [ ] UXP-030 | Hiện lab vừa được mở khoá | [FE/S] *Xong khi:* nêu rõ giải xong mở được gì. | UXP-029
+- [ ] UXP-031 | Gợi ý lab tiếp theo | [FE/M] *Xong khi:* một nút đi thẳng tới lab kế. | UXP-030
+- [ ] UXP-032 | Mở writeup ngay sau khi giải | [FE/S] *Xong khi:* có lối vào rõ ràng từ màn hình chúc mừng. | PAG-042
+- [ ] UXP-033 | Mời viết writeup của mình | [FE/M] *Xong khi:* có lối vào, không bắt buộc. | HNT-042
+- [ ] UXP-034 | Rà soát mọi thông báo lỗi theo quy ước ba phần | [CONTENT/M] *Xong khi:* không thông báo nào chỉ có mã lỗi. | DSN-057
+- [ ] UXP-035 | Thông báo khi mất mạng | [FE/M] *Xong khi:* thanh báo ở trên, tự biến mất khi có lại. | DSN-014
+- [ ] UXP-036 | Không mất dữ liệu đang gõ khi mất mạng | [FE/M] *Xong khi:* ghi chú và flag đang gõ vẫn còn. | UXP-035
+- [ ] UXP-037 | Xử lý token hết hạn không lộ ra người dùng | [FE/M] *Xong khi:* tự làm mới, người dùng không thấy gì. | AUT-022
+- [ ] UXP-038 | Trang bảo trì nói rõ khi nào quay lại | [FE/S] *Xong khi:* có thông tin, không chỉ "đang bảo trì". | DSN-039
+- [ ] UXP-039 | Thông báo khi lab đang hỏng bộ kiểm | [FE/S] Nói thật là lab hỏng, không để người học nghĩ mình kém. *Xong khi:* chữ rõ ràng, có thời điểm dự kiến sửa nếu biết. | PAG-013
+- [ ] UXP-041 | Lối tắt bàn phím cho thao tác hay dùng | [FE/M] *Xong khi:* có bảng tra, bật bằng một phím. | PAG-067
+- [ ] UXP-050 | Sửa theo danh sách ưu tiên | [FE/L] *Xong khi:* mọi mục đã xử lý hoặc có lý do không xử lý. | 

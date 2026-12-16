@@ -25,13 +25,20 @@ ids = sprint + [i for i in order if i not in set(sprint)]
 def human(i): return tasks[i]["role"] in HUMAN_ROLES or i.startswith(HUMAN_PREFIX)
 auto = [i for i in ids if not human(i)]
 auto_set = set(auto)
+GEMINI_ROLES = {"FE", "CONTENT"}          # Gemini: giao diện, nội dung lab. Claude: BE, SEC, QA
 clean = lambda s: s.replace("|", "¦")
-out = ["# Hàng đợi autopilot (sinh bởi gen-backlog.py, đừng sửa tay; sửa nguồn rồi sinh lại)", "",
-       "Định dạng: `- [ ] MÃ | Tiêu đề | Chi tiết | Phụ thuộc`. Task cần người đã bị loại.", ""]
-for i in auto:
-    t = tasks[i]
-    deps = ",".join(x for x in t["deps"] if x in auto_set)
-    out.append(f"- [ ] {i} | {clean(t['title'])} | [{t['role']}/{t['size']}] {clean(' '.join(t['body']))} | {deps}")
-(pathlib.Path(__file__).parent / "BACKLOG.md").write_text("\n".join(out) + "\n", encoding="utf-8")
-print(f"tổng {len(order)}, tự động {len(auto)}, cần người {len(order)-len(auto)}, trong Sprint 1: {len(sprint)} (tự động {sum(1 for i in sprint if i in auto_set)})")
-print("Sprint 1 cần người:", ", ".join(i for i in sprint if human(i)))
+def lines(sel):
+    r = []
+    for i in sel:
+        t = tasks[i]
+        deps = ",".join(x for x in t["deps"] if x in auto_set)
+        r.append(f"- [ ] {i} | {clean(t['title'])} | [{t['role']}/{t['size']}] {clean(' '.join(t['body']))} | {deps}")
+    return r
+claude = [i for i in auto if tasks[i]["role"] not in GEMINI_ROLES]
+gemini = [i for i in auto if tasks[i]["role"] in GEMINI_ROLES]
+hdr = lambda lane: ["# Hàng đợi autopilot, làn " + lane + " (sinh bởi gen-backlog.py, đừng sửa tay)", "",
+       "Định dạng: `- [ ] MÃ | Tiêu đề | Chi tiết | Phụ thuộc`. Phụ thuộc nằm ở làn kia cũng phải .done trong autopilot/state.", ""]
+here = pathlib.Path(__file__).parent
+(here / "BACKLOG.md").write_text("\n".join(hdr("Claude (BE/SEC/QA)") + lines(claude)) + "\n", encoding="utf-8")
+(here / "BACKLOG-GEMINI.md").write_text("\n".join(hdr("Gemini (FE/CONTENT)") + lines(gemini)) + "\n", encoding="utf-8")
+print(f"tổng {len(order)}, tự động {len(auto)} (Claude {len(claude)}, Gemini {len(gemini)}), cần người {len(order)-len(auto)}")
