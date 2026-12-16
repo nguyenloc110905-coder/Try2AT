@@ -1,11 +1,4 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": [
-    "core",
-    "apps/portal",
-    "apps/lab-shop",
-    "cli",
-    "labs",
-    "packages"
-  ]
+  "include": ["core", "apps/portal", "apps/lab-shop", "cli", "labs", "packages"]
 }

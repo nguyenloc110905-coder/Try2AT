@@ -9,6 +9,7 @@ npx tsx cli/lab.ts verify <id>     # chạy intended + negative
 ```
 
 ## Quy tắc
+
 - Không flag nào trong repo, seed hay HTML ban đầu. Flag tính bằng `flagFor(secret, userId)` tại chỗ tiết lộ.
 - Class A: mọi dữ liệu nằm trong SQLite của tenant (`Tenants`). Không đọc tenant từ tham số request.
 - Có khả năng thực thi code thì phải là Class B.
@@ -17,6 +18,7 @@ npx tsx cli/lab.ts verify <id>     # chạy intended + negative
 - `verify.negative` phải bắt được rò giữa tenant. Thử phá cố ý lớp tenant để chắc test đỏ.
 
 ## Checklist review
+
 - [ ] intended và negative xanh trong CI
 - [ ] Không flag trong repo / seed / HTML đầu
 - [ ] Phân loại class đúng

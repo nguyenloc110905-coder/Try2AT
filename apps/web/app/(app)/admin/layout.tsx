@@ -16,7 +16,12 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { data: me, loading } = useApi<Me>('/me');
 
-  if (loading) return <p className="muted" role="status">Đang tải…</p>;
+  if (loading)
+    return (
+      <p className="muted" role="status">
+        Đang tải…
+      </p>
+    );
   if (me?.role !== 'staff') {
     return (
       <div className="notice err" role="alert">

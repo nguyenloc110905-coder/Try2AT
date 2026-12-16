@@ -13,7 +13,10 @@ test('QAT-003: tạo user, lab, progress giả bằng một dòng', async () => 
   const p = makeProgress({ wrongSubmits: 3 });
   assert.equal(p.wrongSubmits, 3);
 
-  const seeded = await seedFixtureStore({ labId: 'ch01-orders-idor', progress: { activeMinutes: 15 } });
+  const seeded = await seedFixtureStore({
+    labId: 'ch01-orders-idor',
+    progress: { activeMinutes: 15 },
+  });
   const savedUser = await seeded.store.getUser(seeded.user.id);
   const savedProgress = await seeded.store.getProgress(seeded.user.id, 'ch01-orders-idor');
   assert.equal(savedUser?.id, seeded.user.id);

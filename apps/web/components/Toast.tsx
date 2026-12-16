@@ -21,10 +21,19 @@ export default function Toast({ message, kind = 'info', onClose, durationMs = 35
   if (!message) return null;
 
   return (
-    <div className={`toast toast-${kind}`} role={kind === 'error' ? 'alert' : 'status'} aria-live="polite">
+    <div
+      className={`toast toast-${kind}`}
+      role={kind === 'error' ? 'alert' : 'status'}
+      aria-live="polite"
+    >
       <span>{message}</span>
       {onClose && (
-        <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Đóng thông báo">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={onClose}
+          aria-label="Đóng thông báo"
+        >
           ✕
         </button>
       )}

@@ -97,7 +97,9 @@ function getFlag(args: string[], name: string): string | undefined {
 export async function runCreateCli(args: string[]): Promise<void> {
   const positionalId = args.find((a) => !a.startsWith('--'));
   const nonInteractive = args.includes('--yes');
-  const rl = nonInteractive ? null : createInterface({ input: process.stdin, output: process.stdout });
+  const rl = nonInteractive
+    ? null
+    : createInterface({ input: process.stdin, output: process.stdout });
 
   const ask = async (label: string, fallback: string) => {
     if (!rl) return fallback;
@@ -115,8 +117,15 @@ export async function runCreateCli(args: string[]): Promise<void> {
     const rawMode = getFlag(args, 'mode') ?? (await ask('Mode (guided|capstone)', 'guided'));
     const mode: 'guided' | 'capstone' = rawMode === 'capstone' ? 'capstone' : 'guided';
     const title = getFlag(args, 'title') ?? (await ask('Tiêu đề bài lab', id));
-    const rawTags = getFlag(args, 'tags') ?? (mode === 'guided' ? await ask('Tags (phân tách dấu phẩy)', '') : '');
-    const tags = rawTags ? rawTags.split(',').map((t) => t.trim()).filter(Boolean) : [];
+    const rawTags =
+      getFlag(args, 'tags') ??
+      (mode === 'guided' ? await ask('Tags (phân tách dấu phẩy)', '') : '');
+    const tags = rawTags
+      ? rawTags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+      : [];
 
     const dir = scaffoldLab({ id, chapter, labClass, template, theme, mode, title, tags });
     loadLab(id);

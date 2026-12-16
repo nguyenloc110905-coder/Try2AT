@@ -5,7 +5,11 @@ export interface InlineErrorProps {
 }
 
 /** Thông báo lỗi trong khối, kèm nút thử lại. */
-export default function InlineError({ message, onRetry, retryLabel = 'Thử lại' }: InlineErrorProps) {
+export default function InlineError({
+  message,
+  onRetry,
+  retryLabel = 'Thử lại',
+}: InlineErrorProps) {
   return (
     <div className="inline-error" role="alert">
       <p className="form-err">{message}</p>

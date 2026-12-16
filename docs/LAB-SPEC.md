@@ -3,6 +3,7 @@
 Mỗi bài lab nằm tại `labs/<id>/lab.yaml` với `id` khớp tên thư mục (`^[a-z0-9]+(?:-[a-z0-9]+)*$`).
 
 ## Trường bắt buộc
+
 - `id`: định danh duy nhất của lab (trùng tên thư mục).
 - `chapter`: số thứ tự chương.
 - `class`: `'A'` (multi-tenant SQLite) hoặc `'B'` (container riêng).
@@ -13,6 +14,7 @@ Mỗi bài lab nằm tại `labs/<id>/lab.yaml` với `id` khớp tên thư mụ
 - `flag`: `'hmac'` hoặc `'container-env'`.
 
 ## Trường tuỳ chọn
+
 - `version`: phiên bản định dạng (`1` mặc định).
 - `tags`: mảng nhãn chuyên đề (chỉ dùng cho `guided`).
 - `modules`: danh sách module nghiệp vụ bật kèm.

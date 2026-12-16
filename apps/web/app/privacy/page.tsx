@@ -6,8 +6,8 @@ export default function PrivacyPage() {
     <main className="wrap legal-page">
       <h1>Chính sách riêng tư</h1>
       <p>
-        Try2AT chỉ lưu thông tin cần thiết để quản lý tiến độ học tập và xác thực phiên: mã tài khoản, tên hiển thị,
-        vai trò, tiến độ bài lab, ghi chú cá nhân và lịch sử nộp flag.
+        Try2AT chỉ lưu thông tin cần thiết để quản lý tiến độ học tập và xác thực phiên: mã tài
+        khoản, tên hiển thị, vai trò, tiến độ bài lab, ghi chú cá nhân và lịch sử nộp flag.
       </p>
       <ul>
         <li>Không lưu mật khẩu dạng văn bản rõ; phiên đăng nhập dùng cookie bảo mật HttpOnly.</li>

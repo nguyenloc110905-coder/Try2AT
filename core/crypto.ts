@@ -13,22 +13,30 @@ export const flagFor = (secret: string, userId: string) =>
 export const derive = (secret: string, ...parts: string[]) => hmac(secret, parts.join(':'));
 
 export function safeEqual(a: string, b: string) {
-  const x = Buffer.from(a), y = Buffer.from(b);
+  const x = Buffer.from(a),
+    y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
 /** Token ký HMAC: base64url(json).sig. Dùng cho cả launch token và cookie. */
 export function sign(secret: string, payload: Record<string, unknown>, ttlSec: number) {
-  const body = Buffer.from(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + ttlSec })).toString('base64url');
+  const body = Buffer.from(
+    JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + ttlSec }),
+  ).toString('base64url');
   return `${body}.${hmac(secret, `tok:${body}`)}`;
 }
 
-export function verify<T extends Record<string, unknown>>(secret: string, token: string | undefined): (T & { exp: number }) | null {
+export function verify<T extends Record<string, unknown>>(
+  secret: string,
+  token: string | undefined,
+): (T & { exp: number }) | null {
   if (!token) return null;
   const [body, sig] = token.split('.');
   if (!body || !sig || !safeEqual(sig, hmac(secret, `tok:${body}`))) return null;
   try {
     const p = JSON.parse(Buffer.from(body, 'base64url').toString());
     return typeof p.exp === 'number' && p.exp > Date.now() / 1000 ? p : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }

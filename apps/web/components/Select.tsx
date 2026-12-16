@@ -14,7 +14,14 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 /** Component chọn một trong nhiều lựa chọn, đồng bộ nhãn và trạng thái lỗi. */
-export default function Select({ id, label, options, error, className = '', ...rest }: SelectProps) {
+export default function Select({
+  id,
+  label,
+  options,
+  error,
+  className = '',
+  ...rest
+}: SelectProps) {
   return (
     <div className={`field ${className}`.trim()}>
       <label htmlFor={id} className="field-label">

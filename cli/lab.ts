@@ -12,7 +12,10 @@ const MASTER = process.env.MASTER_SECRET ?? 'verify-only-secret-not-used-in-prod
 async function verifyOne(id: string) {
   const spec = loadLab(id);
   const t0 = Date.now();
-  const steps: [string, string][] = [['intended', spec.verify.intended], ['negative', spec.verify.negative]];
+  const steps: [string, string][] = [
+    ['intended', spec.verify.intended],
+    ['negative', spec.verify.negative],
+  ];
   for (const [name, file] of steps) {
     try {
       const mod = await import(join(spec.dir, file));
@@ -27,7 +30,8 @@ async function verifyOne(id: string) {
 }
 
 if (cmd === 'verify') {
-  const ids = args.includes('--all') || !args.length ? listLabIds() : args.filter((a) => !a.startsWith('--'));
+  const ids =
+    args.includes('--all') || !args.length ? listLabIds() : args.filter((a) => !a.startsWith('--'));
   const results: Record<string, unknown> = {};
   let bad = 0;
   for (const id of ids) {
@@ -37,7 +41,7 @@ if (cmd === 'verify') {
     if (!r.ok) bad++;
   }
   mkdirSync('data', { recursive: true });
-  writeFileSync('data/health.json', JSON.stringify(results, null, 2));  // portal ẩn lab fail dựa vào file này
+  writeFileSync('data/health.json', JSON.stringify(results, null, 2)); // portal ẩn lab fail dựa vào file này
   console.log(bad ? `\n${bad}/${ids.length} lab fail` : `\n${ids.length}/${ids.length} lab xanh`);
   process.exit(bad ? 1 : 0);
 } else if (cmd === 'lint') {

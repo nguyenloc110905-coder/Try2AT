@@ -78,7 +78,12 @@ export default function AdminUsersPage() {
           ]}
         />
       </div>
-      <DataTable columns={columns} rows={filtered} keyOf={(u) => u.id} emptyTitle="Không có người học phù hợp" />
+      <DataTable
+        columns={columns}
+        rows={filtered}
+        keyOf={(u) => u.id}
+        emptyTitle="Không có người học phù hợp"
+      />
     </section>
   );
 }

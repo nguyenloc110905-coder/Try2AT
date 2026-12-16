@@ -35,7 +35,10 @@ describe('API-052: GET /api/me/progress', () => {
   it('chỉ trả tiến độ của chính người gọi, thử truyền uid người khác vẫn bị bỏ qua', async () => {
     const a = new Client(base);
     assert.equal((await a.post('/api/login', { code: 'a' })).status, 200);
-    assert.equal((await a.post('/api/labs/ch01-orders-idor/submit', { flag: 'FLAG{sai}' })).status, 200);
+    assert.equal(
+      (await a.post('/api/labs/ch01-orders-idor/submit', { flag: 'FLAG{sai}' })).status,
+      200,
+    );
 
     const progA = await a.get('/api/me/progress');
     assert.equal(progA.status, 200);

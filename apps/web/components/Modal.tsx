@@ -32,7 +32,12 @@ export default function Modal({ open, title, onClose, children }: ModalProps) {
       >
         <div className="modal-head">
           <h2 id="modal-title">{title}</h2>
-          <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Đóng hộp thoại">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={onClose}
+            aria-label="Đóng hộp thoại"
+          >
             ✕
           </button>
         </div>

@@ -11,7 +11,15 @@ export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
 }
 
 /** Vùng văn bản nhiều dòng: tự giãn chiều cao theo nội dung và đếm ký tự. */
-export default function TextArea({ id, label, value, maxLength, error, className = '', ...rest }: TextAreaProps) {
+export default function TextArea({
+  id,
+  label,
+  value,
+  maxLength,
+  error,
+  className = '',
+  ...rest
+}: TextAreaProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
