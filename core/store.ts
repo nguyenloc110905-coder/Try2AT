@@ -5,6 +5,8 @@ import { C, type ActivityEvent } from './schema.ts';
 import { type Progress, emptyProgress } from './hints.ts';
 import {
   ActivityEventSchema,
+  BookmarkSchema,
+  CertificateSchema,
   ProgressSchema,
   ReviewSchema,
   SubmissionSchema,
@@ -14,6 +16,8 @@ import {
   serializeDoc,
 } from './store-codec.ts';
 
+export type DifficultyPreference = 'apprentice' | 'practitioner' | 'expert';
+
 export interface User {
   id: string;
   name: string;
@@ -21,6 +25,28 @@ export interface User {
   createdAt?: number;
   lastLoginAt?: number;
   disabled?: boolean;
+  handle?: string;
+  bio?: string;
+  showOnLeaderboard?: boolean;
+  preferredDifficulty?: DifficultyPreference;
+}
+export interface Bookmark {
+  uid: string;
+  labId: string;
+  createdAt: number;
+}
+export interface Certificate {
+  id: string;
+  uid: string;
+  pathId: string;
+  pathTitle: string;
+  issuedAt: number;
+  solvedLabIds: string[];
+}
+export interface ProgressEntry {
+  uid: string;
+  labId: string;
+  progress: Progress;
 }
 export interface InviteRecord {
   code: string;
@@ -55,6 +81,8 @@ export interface UserExport {
   reviews: Review[];
   events: ActivityEvent[];
   identities: string[];
+  bookmarks?: Bookmark[];
+  certificates?: Certificate[];
 }
 
 /** Mọi truy cập dữ liệu portal đi qua đây. Đổi Firestore sang thứ khác chỉ sửa file này. */
@@ -64,6 +92,12 @@ export interface PortalStore {
   listUsers(): Promise<User[]>;
   getProgress(uid: string, labId: string): Promise<Progress>;
   putProgress(uid: string, labId: string, p: Progress): Promise<void>;
+  listAllProgress(): Promise<ProgressEntry[]>;
+  listBookmarks(uid: string): Promise<Bookmark[]>;
+  addBookmark(uid: string, labId: string): Promise<Bookmark>;
+  removeBookmark(uid: string, labId: string): Promise<void>;
+  listCertificates(uid: string): Promise<Certificate[]>;
+  putCertificate(cert: Certificate): Promise<void>;
   addSubmission(s: Submission): Promise<void>;
   addNote(uid: string, labId: string, text: string): Promise<void>;
   listNotes(uid: string, labId: string): Promise<string[]>;
@@ -104,6 +138,8 @@ interface Data {
   claims: Record<string, string>;
   events: ActivityEvent[];
   invites?: Record<string, InviteRecord>;
+  bookmarks?: Record<string, Bookmark>;
+  certificates?: Record<string, Certificate>;
 }
 
 /** Dev/test: bộ nhớ, tuỳ chọn lưu JSON. Một process duy nhất nên không cần khoá. */
@@ -149,6 +185,64 @@ export class MemoryStore implements PortalStore {
   }
   async putProgress(u: string, l: string, p: Progress) {
     this.d.progress[`${u}_${l}`] = p;
+    this.save();
+  }
+  async listAllProgress(): Promise<ProgressEntry[]> {
+    const out: ProgressEntry[] = [];
+    for (const [k, progress] of Object.entries(this.d.progress)) {
+      const sep = k.indexOf('_');
+      if (sep <= 0) continue;
+      // Handle user IDs containing underscores (e.g. u_demo1_ch01-orders-idor) by matching known user IDs first
+      let uid = '';
+      let labId = '';
+      for (const candidate of Object.keys(this.d.users)) {
+        if (k.startsWith(`${candidate}_`)) {
+          uid = candidate;
+          labId = k.slice(candidate.length + 1);
+          break;
+        }
+      }
+      if (!uid) {
+        const chIdx = k.lastIndexOf('_ch');
+        if (chIdx > 0) {
+          uid = k.slice(0, chIdx);
+          labId = k.slice(chIdx + 1);
+        } else {
+          uid = k.slice(0, sep);
+          labId = k.slice(sep + 1);
+        }
+      }
+      if (uid && labId) out.push({ uid, labId, progress });
+    }
+    return out;
+  }
+  async listBookmarks(uid: string): Promise<Bookmark[]> {
+    return Object.values(this.d.bookmarks ?? {})
+      .filter((b) => b.uid === uid)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async addBookmark(uid: string, labId: string): Promise<Bookmark> {
+    const key = `${uid}_${labId}`;
+    const existing = this.d.bookmarks?.[key];
+    if (existing) return existing;
+    const item: Bookmark = { uid, labId, createdAt: Date.now() };
+    (this.d.bookmarks ??= {})[key] = item;
+    this.save();
+    return item;
+  }
+  async removeBookmark(uid: string, labId: string): Promise<void> {
+    if (this.d.bookmarks?.[`${uid}_${labId}`]) {
+      delete this.d.bookmarks[`${uid}_${labId}`];
+      this.save();
+    }
+  }
+  async listCertificates(uid: string): Promise<Certificate[]> {
+    return Object.values(this.d.certificates ?? {})
+      .filter((c) => c.uid === uid)
+      .sort((a, b) => b.issuedAt - a.issuedAt);
+  }
+  async putCertificate(cert: Certificate): Promise<void> {
+    (this.d.certificates ??= {})[`${cert.uid}_${cert.pathId}`] = cert;
     this.save();
   }
   async addSubmission(s: Submission) {
@@ -228,6 +322,8 @@ export class MemoryStore implements PortalStore {
       identities: Object.entries(this.d.identities)
         .filter(([, u]) => u === uid)
         .map(([k]) => k),
+      bookmarks: await this.listBookmarks(uid),
+      certificates: await this.listCertificates(uid),
     };
   }
   async deleteUserData(uid: string): Promise<void> {
@@ -236,6 +332,10 @@ export class MemoryStore implements PortalStore {
     for (const k of Object.keys(this.d.progress))
       if (k.startsWith(prefix)) delete this.d.progress[k];
     for (const k of Object.keys(this.d.notes)) if (k.startsWith(prefix)) delete this.d.notes[k];
+    for (const k of Object.keys(this.d.bookmarks ?? {}))
+      if (k.startsWith(prefix)) delete this.d.bookmarks![k];
+    for (const k of Object.keys(this.d.certificates ?? {}))
+      if (k.startsWith(prefix)) delete this.d.certificates![k];
     this.d.submissions = this.d.submissions.filter((s) => s.uid !== uid);
     this.d.reviews = this.d.reviews.filter((r) => r.uid !== uid);
     this.d.events = this.d.events.filter((e) => e.uid !== uid);
@@ -317,7 +417,76 @@ export async function firestoreStore(): Promise<PortalStore> {
         : emptyProgress();
     },
     async putProgress(u, l, p) {
-      await db.doc(`${C.progress}/${pid(u, l)}`).set(serializeDoc(ProgressSchema, p));
+      await db.doc(`${C.progress}/${pid(u, l)}`).set({
+        ...serializeDoc(ProgressSchema, p),
+        uid: u,
+        labId: l,
+      });
+    },
+    async listAllProgress() {
+      const [usersSnap, progSnap] = await Promise.all([
+        db.collection(C.users).get(),
+        db.collection(C.progress).get(),
+      ]);
+      const userIds = usersSnap.docs.map((d: any) => d.id as string);
+      const out: ProgressEntry[] = [];
+      for (const doc of progSnap.docs) {
+        const raw = doc.data();
+        const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
+        if (!parsed) continue;
+        let uid = typeof raw?.uid === 'string' ? raw.uid : '';
+        let labId = typeof raw?.labId === 'string' ? raw.labId : '';
+        if (!uid || !labId) {
+          for (const candidate of userIds) {
+            if (doc.id.startsWith(`${candidate}_`)) {
+              uid = candidate;
+              labId = doc.id.slice(candidate.length + 1);
+              break;
+            }
+          }
+        }
+        if (uid && labId) out.push({ uid, labId, progress: parsed });
+      }
+      return out;
+    },
+    async listBookmarks(uid) {
+      const snap = await db.collection(C.bookmarks).where('uid', '==', uid).get();
+      return parseDocList(
+        BookmarkSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.bookmarks,
+      ).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async addBookmark(uid, labId) {
+      const ref = db.doc(`${C.bookmarks}/${pid(uid, labId)}`);
+      const existing = await ref.get();
+      if (existing.exists) {
+        const parsed = parseDoc(
+          BookmarkSchema,
+          existing.data(),
+          `${C.bookmarks}/${pid(uid, labId)}`,
+        );
+        if (parsed) return parsed;
+      }
+      const item: Bookmark = { uid, labId, createdAt: Date.now() };
+      await ref.set(serializeDoc(BookmarkSchema, item));
+      return item;
+    },
+    async removeBookmark(uid, labId) {
+      await db.doc(`${C.bookmarks}/${pid(uid, labId)}`).delete();
+    },
+    async listCertificates(uid) {
+      const snap = await db.collection(C.certificates).where('uid', '==', uid).get();
+      return parseDocList(
+        CertificateSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.certificates,
+      ).sort((a, b) => b.issuedAt - a.issuedAt);
+    },
+    async putCertificate(cert) {
+      await db
+        .doc(`${C.certificates}/${pid(cert.uid, cert.pathId)}`)
+        .set(serializeDoc(CertificateSchema, cert));
     },
     async addSubmission(s) {
       await db.collection(C.submissions).add(serializeDoc(SubmissionSchema, s));
@@ -447,8 +616,22 @@ export async function firestoreStore(): Promise<PortalStore> {
         ),
         C.events,
       );
-      const identities = (await db.collection(C.identities).where('uid', '==', uid).get()).docs.map(
-        (d: any) => d.id,
+      const identities = (
+        await db.collection(C.identities).where('userId', '==', uid).get()
+      ).docs.map((d: any) => d.id);
+      const bookmarks = parseDocList(
+        BookmarkSchema,
+        (await db.collection(C.bookmarks).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.bookmarks,
+      );
+      const certificates = parseDocList(
+        CertificateSchema,
+        (await db.collection(C.certificates).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.certificates,
       );
       return {
         exportedAt: new Date().toISOString(),
@@ -459,6 +642,8 @@ export async function firestoreStore(): Promise<PortalStore> {
         reviews,
         events,
         identities,
+        bookmarks,
+        certificates,
       };
     },
     async deleteUserData(uid) {
@@ -470,10 +655,12 @@ export async function firestoreStore(): Promise<PortalStore> {
           refs.push(doc.ref);
         }
       }
-      for (const col of [C.submissions, C.reviewQueue, C.events, C.identities]) {
+      for (const col of [C.submissions, C.reviewQueue, C.events, C.bookmarks, C.certificates]) {
         for (const doc of (await db.collection(col).where('uid', '==', uid).get()).docs)
           refs.push(doc.ref);
       }
+      for (const doc of (await db.collection(C.identities).where('userId', '==', uid).get()).docs)
+        refs.push(doc.ref);
       await Promise.all(refs.map((ref) => ref.delete()));
     },
     async createInvite(inv) {

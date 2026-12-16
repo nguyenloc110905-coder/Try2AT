@@ -111,3 +111,15 @@ Chuyển toàn bộ giao diện người học (`apps/web`) sang tiếng Anh chu
 _Vì sao:_ thuật ngữ bảo mật web bằng tiếng Anh ngắn gọn, nhất quán với tài liệu chuẩn quốc tế và tự nhiên hơn nhiều cho người học kỹ thuật; danh mục 31 chủ đề + Mystery Lab bao phủ cả các lớp lỗ hổng cổ điển lẫn hiện đại (API, GraphQL, LLM, MCP).
 
 _Đánh đổi:_ cần giữ đồng bộ các tệp mô tả/gợi ý lab mới viết bằng tiếng Anh khi triển khai thêm lab thực tế.
+
+### QĐ-16 — Mở rộng nền tảng thương mại: Hall of Fame, Progress Analytics, Certificates, Firebase đầy đủ và Multi-Lab Hub cục bộ (2026-12-17)
+
+**Quyết định:**
+
+1. Mở rộng nền tảng Try2AT thành sản phẩm học viện bảo mật web hoàn chỉnh: bổ sung Hall of Fame / Leaderboard (`/leaderboard`, có công tắc opt-in `showOnLeaderboard` trong hồ sơ), bảng theo dõi tiến độ chuyên sâu (`/progress` với heatmap 84 ngày, chuỗi ngày học, phân tách độ khó, Learning Paths, Badges và Certificates), trang hồ sơ & cài đặt đầy đủ (`/account`, `/profile`, lưu dấu lab yêu thích `bookmarks`), và Daily Featured Lab + Mystery Lab Challenge. (Cập nhật QĐ-11 theo yêu cầu mới của chủ dự án về tính năng Ranking & Processing.)
+2. Hoàn thiện toàn bộ cấu hình Firebase (Auth đa nhà cung cấp Google/GitHub/Facebook/Email+Password, Firestore `firestore.rules` deny-all mọi collection, `firestore.indexes.json` kèm TTL, `firebase.json` Hosting + Emulators, hỗ trợ `FIREBASE_SERVICE_ACCOUNT_JSON` và tài liệu `docs/FIREBASE-SETUP.md`).
+3. Nâng cấp `apps/lab-shop` thành Multi-Lab Hub (`MULTI_LAB=1` phục vụ đồng thời toàn bộ lab Class A trên `/lab/<labId>` mà không cần VPS/Docker, vẫn giữ nguyên chế độ đơn lẻ `LAB_ID=<id>` cho `cli/harness.ts` và `npm run verify`) với 6 giao diện ứng dụng web thương mại khác nhau.
+
+_Vì sao:_ đáp ứng định hướng phát triển Try2AT thành học viện bảo mật web thương mại chuyên nghiệp, cho phép học viên chạy hàng chục lab thực chiến ngay tại máy cục bộ mà không phụ thuộc VPS/Docker, đồng thời sẵn sàng triển khai lên Firebase/Cloud Run bất cứ lúc nào.
+
+_Đánh đổi:_ tăng nhẹ bề mặt dữ liệu trong `PortalStore` (thêm `bookmarks`, `certificates`, `listAllProgress`) và cần đảm bảo mọi lab Class A mới đều tuân thủ nghiêm 12 nguyên tắc bất biến (1 lỗ hổng chủ đích, cách ly SQLite theo tenant, không hardcode flag, đủ `verify.intended` + `verify.negative`).

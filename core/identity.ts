@@ -1,8 +1,18 @@
-/** Xác minh danh tính từ nhà cung cấp bên ngoài. Tách thành interface để test không cần Firebase. */
-export interface Identity { key: string; provider: 'google.com' | 'facebook.com'; email?: string }
-export interface IdentityVerifier { verify(idToken: string): Promise<Identity | null> }
+/** Identity verification interface for Firebase Auth (abstracted for unit testing). */
+export type AuthProviderId = 'google.com' | 'github.com' | 'facebook.com' | 'password';
 
-const ALLOWED = new Set(['google.com', 'facebook.com']);
+export interface Identity {
+  key: string;
+  provider: AuthProviderId;
+  email?: string;
+  name?: string;
+}
+
+export interface IdentityVerifier {
+  verify(idToken: string): Promise<Identity | null>;
+}
+
+const ALLOWED = new Set<string>(['google.com', 'github.com', 'facebook.com', 'password']);
 
 export async function firebaseVerifier(): Promise<IdentityVerifier> {
   const { adminApp } = await import('./firebase.ts');
@@ -13,10 +23,16 @@ export async function firebaseVerifier(): Promise<IdentityVerifier> {
       try {
         const t = await auth.verifyIdToken(idToken);
         const provider = t.firebase?.sign_in_provider;
-        // Chỉ nhận Google/Facebook: project có thể lỡ bật ẩn danh hay email-mật khẩu.
         if (!provider || !ALLOWED.has(provider)) return null;
-        return { key: `${provider}_${t.uid}`, provider: provider as Identity['provider'], email: t.email };
-      } catch { return null; }
+        return {
+          key: `${provider}_${t.uid}`,
+          provider: provider as AuthProviderId,
+          email: t.email,
+          name: typeof t.name === 'string' ? t.name : undefined,
+        };
+      } catch {
+        return null;
+      }
     },
   };
 }

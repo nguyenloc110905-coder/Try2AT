@@ -1,15 +1,36 @@
-/** Khởi tạo Firebase Admin một lần, dùng chung cho Firestore và Auth. Nạp động để dev không cần cài. */
+/**
+ * Shared Firebase Admin initializer for Firestore and Auth.
+ * Dynamically loaded so local dev works without Firebase credentials when STORE=memory.
+ */
 export async function adminApp() {
   const modName = 'firebase-admin/app';
-  const { initializeApp, applicationDefault, getApps, getApp } = await import(modName);
+  const { initializeApp, applicationDefault, cert, getApps, getApp } = await import(modName);
   if (getApps().length) return getApp();
-  const emulator = !!(process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST);
+
+  const emulator = !!(
+    process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST
+  );
   const projectId = process.env.FIREBASE_PROJECT_ID ?? (emulator ? 'demo-try2at' : undefined);
-  if (!emulator && !projectId) throw new Error('Cần FIREBASE_PROJECT_ID (hoặc emulator khi dev)');
-  return initializeApp(emulator ? { projectId } : { projectId, credential: applicationDefault() });
+  if (!emulator && !projectId) {
+    throw new Error('FIREBASE_PROJECT_ID is required (or run with Firebase Emulators in dev)');
+  }
+
+  if (emulator) {
+    return initializeApp({ projectId });
+  }
+
+  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (rawJson) {
+    const parsed = JSON.parse(
+      rawJson.trim().startsWith('{') ? rawJson : Buffer.from(rawJson, 'base64').toString('utf8'),
+    );
+    return initializeApp({ projectId, credential: cert(parsed) });
+  }
+
+  return initializeApp({ projectId, credential: applicationDefault() });
 }
 
-/** Firestore theo cấu hình môi trường (project, tên database). Dùng cho script quản trị. */
+/** Firestore client configured by environment (project + optional named database). */
 export async function firestoreDb() {
   const app = await adminApp();
   const { getFirestore } = await import('firebase-admin/firestore');

@@ -5,18 +5,20 @@
 export const C = {
   users: 'users', // users/{userId}
   progress: 'progress', // progress/{userId}_{labId}
-  notes: (progressId: string) => `progress/${progressId}/notes`, // ghi chú "đã thử gì" (mở L3)
-  submissions: 'submissions', // log mọi lần nộp flag, kèm giá trị
-  reviewQueue: 'reviewQueue', // flag của người khác bị nộp lên, cho người đứng lớp xem
-  events: 'events', // nhật ký hoạt động: login, launch, solve
-  identities: 'identities', // {provider}_{firebaseUid} -> userId (đăng nhập Google/Facebook)
-  inviteClaims: 'inviteClaims', // sha256(mã mời) -> danh tính đã dùng
-  rate: 'rate', // bộ đếm giới hạn tốc độ, tự xoá nhờ TTL trên expireAt
-  meta: 'meta', // meta/schema: phiên bản mô hình dữ liệu
-  invites: 'invites', // mã mời do giảng viên cấp (AUT-041 / ADM-019)
+  notes: (progressId: string) => `progress/${progressId}/notes`, // learner notes ("what I tried", unlocks L3)
+  submissions: 'submissions', // every flag submission log
+  reviewQueue: 'reviewQueue', // another learner's flag submitted (anti-sharing review)
+  events: 'events', // activity log: login, launch, solve
+  identities: 'identities', // {provider}_{firebaseUid} -> userId (Google/GitHub/Facebook/Email Auth)
+  inviteClaims: 'inviteClaims', // sha256(inviteCode) -> claimed identity
+  rate: 'rate', // rate-limit counters, auto-deleted via TTL on expireAt
+  meta: 'meta', // meta/schema: data model version
+  invites: 'invites', // managed invite codes (AUT-041 / ADM-019)
+  bookmarks: 'bookmarks', // bookmarks/{userId}_{labId} saved labs
+  certificates: 'certificates', // certificates/{userId}_{pathId} earned completion credentials
 } as const;
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export type EventType = 'login' | 'launch' | 'solve';
 export interface ActivityEvent {
@@ -27,7 +29,7 @@ export interface ActivityEvent {
   ts: number;
 }
 
-/** Mọi collection (không kể subcollection) để script kiểm tra duyệt qua. */
+/** All root collections (excluding subcollections) for audit & verification scripts. */
 export const ROOT_COLLECTIONS = [
   'users',
   'progress',
@@ -38,4 +40,7 @@ export const ROOT_COLLECTIONS = [
   'inviteClaims',
   'rate',
   'meta',
+  'invites',
+  'bookmarks',
+  'certificates',
 ] as const;

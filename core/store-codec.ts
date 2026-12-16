@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Progress } from './hints.ts';
 import type { ActivityEvent } from './schema.ts';
-import type { Review, Submission, User } from './store.ts';
+import type { Bookmark, Certificate, Review, Submission, User } from './store.ts';
 
 export const UserSchema: z.ZodType<User> = z.object({
   id: z.string().min(1),
@@ -10,6 +10,25 @@ export const UserSchema: z.ZodType<User> = z.object({
   createdAt: z.number().optional(),
   lastLoginAt: z.number().optional(),
   disabled: z.boolean().optional(),
+  handle: z.string().optional(),
+  bio: z.string().optional(),
+  showOnLeaderboard: z.boolean().optional(),
+  preferredDifficulty: z.enum(['apprentice', 'practitioner', 'expert']).optional(),
+});
+
+export const BookmarkSchema: z.ZodType<Bookmark> = z.object({
+  uid: z.string().min(1),
+  labId: z.string().min(1),
+  createdAt: z.number(),
+});
+
+export const CertificateSchema: z.ZodType<Certificate> = z.object({
+  id: z.string().min(1),
+  uid: z.string().min(1),
+  pathId: z.string().min(1),
+  pathTitle: z.string().min(1),
+  issuedAt: z.number(),
+  solvedLabIds: z.array(z.string()),
 });
 
 export const ProgressSchema: z.ZodType<Progress> = z.object({
