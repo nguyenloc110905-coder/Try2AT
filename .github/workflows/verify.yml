@@ -14,6 +14,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: npm i -g firebase-tools
       - run: npm run typecheck
+      - run: npm run test:all # mọi *.test.ts trong apps/core/cli/packages (bộ nhớ)
       - run: npm run test:firestore # PortalStore + portal chạy trên Firestore emulator
       - run: npx tsx cli/lab.ts lint
       - run: npm run verify

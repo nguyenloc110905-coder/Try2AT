@@ -40,6 +40,7 @@ LAB_ID=ch01-orders-idor LAB_SECRET=<labSecret> PORT=4100 npx tsx apps/lab-shop/s
 ```bash
 npm run typecheck             # kiểm tra kiểu TypeScript (gốc + apps/web)
 npm test                      # unit test portal + PortalStore (memory)
+npm run test:all              # test toàn workspace: gom kết quả mọi *.test.ts trong apps/core/cli/packages
 npx tsx cli/lab.ts lint       # kiểm tra schema lab.yaml
 npm run verify                # chạy verify intended + negative cho mọi lab
 npm run e2e                   # kiểm thử end-to-end portal

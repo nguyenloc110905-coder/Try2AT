@@ -18,6 +18,7 @@ npm install
 npm run setup            # tạo .env với MASTER_SECRET ngẫu nhiên + mã mời staff
 npm run verify           # intended + negative cho mọi lab
 npm test                 # test portal + PortalStore (bộ nhớ)
+npm run test:all         # test toàn workspace: mọi *.test.ts trong apps/core/cli/packages
 npm run db -- init       # khởi tạo/kiểm tra Firestore (xem docs/DATA-MODEL.md)
 npm run test:firestore   # cùng bộ test trên Firestore emulator (cần: npm i -g firebase-tools, Java 21+)
 ```
@@ -29,6 +30,7 @@ npm run portal                                   # :3000
 npm run web                                      # :3001
 LAB_ID=ch01-orders-idor LAB_SECRET=<labSecret> PORT=4100 npx tsx apps/lab-shop/server.ts
 ```
+
 `labSecret` = `labSecret(MASTER_SECRET, labId)` trong `core/crypto.ts` (compose sẽ tự truyền).
 Dùng Firestore emulator: `npm run emulator`, rồi `STORE=firestore FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run portal`.
 
