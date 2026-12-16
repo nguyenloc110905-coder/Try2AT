@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
+import ErrorBoundary from '../../components/ErrorBoundary';
 import Logo from '../../components/Logo';
 import type { Me } from '../../lib/types';
 import { useApi } from '../../lib/use-api';
@@ -68,7 +69,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ lại.
           </div>
         )}
-        {children}
+        <ErrorBoundary resetKey={path}>{children}</ErrorBoundary>
       </main>
     </>
   );
