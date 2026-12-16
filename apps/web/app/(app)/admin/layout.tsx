@@ -9,6 +9,7 @@ const TABS = [
   { href: '/admin', label: 'Tổng quan' },
   { href: '/admin/users', label: 'Người học' },
   { href: '/admin/stats', label: 'Độ khó lab' },
+  { href: '/admin/lab-checks', label: 'Trạng thái bộ kiểm' },
 ];
 
 /** Bố cục khu giảng viên và điều hướng nội bộ (/admin/*). */
@@ -16,7 +17,12 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { data: me, loading } = useApi<Me>('/me');
 
-  if (loading) return <p className="muted" role="status">Đang tải…</p>;
+  if (loading)
+    return (
+      <p className="muted" role="status">
+        Đang tải…
+      </p>
+    );
   if (me?.role !== 'staff') {
     return (
       <div className="notice err" role="alert">
