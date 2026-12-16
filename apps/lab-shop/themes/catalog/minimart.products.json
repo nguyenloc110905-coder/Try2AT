@@ -1,0 +1,487 @@
+{
+  "theme": "minimart",
+  "brand": "MiniMart",
+  "currency": "VND",
+  "products": [
+    {
+      "sku": "MM-001",
+      "name": "Gạo ST25 Sóc Trăng túi 5kg",
+      "category": "Gạo & Đồ khô",
+      "price": 175000,
+      "unit": "túi",
+      "stock": 42,
+      "description": "Gạo thơm hạt dài dẻo mềm, đóng gói hút chân không.",
+      "attributes": { "origin": "Sóc Trăng", "weight": "5kg", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-002",
+      "name": "Gạo Nàng Hoa túi 5kg",
+      "category": "Gạo & Đồ khô",
+      "price": 135000,
+      "unit": "túi",
+      "stock": 35,
+      "description": "Gạo trắng hạt nhỏ, cơm tơi mềm dễ ăn.",
+      "attributes": { "origin": "Long An", "weight": "5kg", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-003",
+      "name": "Mì tôm Hảo Hảo chua cay thùng 30 gói",
+      "category": "Mì & Thực phẩm ăn liền",
+      "price": 118000,
+      "unit": "thùng",
+      "stock": 60,
+      "description": "Hương vị tôm chua cay quen thuộc, tiện lợi.",
+      "attributes": { "origin": "Việt Nam", "weight": "30 x 75g", "shelfLife": "5 tháng" }
+    },
+    {
+      "sku": "MM-004",
+      "name": "Phở bò ăn liền Đệ Nhất gói 65g",
+      "category": "Mì & Thực phẩm ăn liền",
+      "price": 8500,
+      "unit": "gói",
+      "stock": 120,
+      "description": "Sợi phở mềm dai, nước dùng đậm vị bò hầm.",
+      "attributes": { "origin": "Việt Nam", "weight": "65g", "shelfLife": "6 tháng" }
+    },
+    {
+      "sku": "MM-005",
+      "name": "Miến dong Phú Hương gói 58g",
+      "category": "Mì & Thực phẩm ăn liền",
+      "price": 11000,
+      "unit": "gói",
+      "stock": 85,
+      "description": "Sợi miến dai trong, ít béo, dễ chế biến.",
+      "attributes": { "origin": "Việt Nam", "weight": "58g", "shelfLife": "6 tháng" }
+    },
+    {
+      "sku": "MM-006",
+      "name": "Cháo tươi thịt bằm Cây Thị gói 240g",
+      "category": "Mì & Thực phẩm ăn liền",
+      "price": 22000,
+      "unit": "gói",
+      "stock": 50,
+      "description": "Cháo nấu sẵn từ gạo tấm và thịt heo tươi, hâm nóng 2 phút.",
+      "attributes": { "origin": "Việt Nam", "weight": "240g", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-007",
+      "name": "Dầu ăn Neptune Light chai 1 lít",
+      "category": "Gia vị & Dầu ăn",
+      "price": 62000,
+      "unit": "chai",
+      "stock": 75,
+      "description": "Dầu thực vật tinh luyện, phù hợp chiên xào hằng ngày.",
+      "attributes": { "origin": "Việt Nam", "weight": "1L", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-008",
+      "name": "Dầu ăn Simply đậu nành chai 2 lít",
+      "category": "Gia vị & Dầu ăn",
+      "price": 128000,
+      "unit": "chai",
+      "stock": 40,
+      "description": "100% dầu đậu nành nguyên chất, không cholesterol.",
+      "attributes": { "origin": "Việt Nam", "weight": "2L", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-009",
+      "name": "Nước mắm Nam Ngư chai 750ml",
+      "category": "Gia vị & Dầu ăn",
+      "price": 46000,
+      "unit": "chai",
+      "stock": 90,
+      "description": "Nước mắm cá cơm thơm dịu, dễ nêm nếm và chấm.",
+      "attributes": { "origin": "Việt Nam", "weight": "750ml", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-010",
+      "name": "Nước mắm Phú Quốc Khải Hoàn 40 độ đạm 500ml",
+      "category": "Gia vị & Dầu ăn",
+      "price": 98000,
+      "unit": "chai",
+      "stock": 28,
+      "description": "Nước mắm truyền thống ủ chượp thùng gỗ tự nhiên.",
+      "attributes": { "origin": "Phú Quốc", "weight": "500ml", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-011",
+      "name": "Nước tương Maggi đậu nành chai 700ml",
+      "category": "Gia vị & Dầu ăn",
+      "price": 32000,
+      "unit": "chai",
+      "stock": 65,
+      "description": "Lên men tự nhiên từ đậu nành nguyên hạt.",
+      "attributes": { "origin": "Việt Nam", "weight": "700ml", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-012",
+      "name": "Tương ớt Chin-Su chai 250g",
+      "category": "Gia vị & Dầu ăn",
+      "price": 17500,
+      "unit": "chai",
+      "stock": 110,
+      "description": "Vị cay dịu, mịn thơm, hợp ăn kèm đồ chiên và phở.",
+      "attributes": { "origin": "Việt Nam", "weight": "250g", "shelfLife": "9 tháng" }
+    },
+    {
+      "sku": "MM-013",
+      "name": "Hạt nêm Knorr thịt thăn xương ống gói 400g",
+      "category": "Gia vị & Dầu ăn",
+      "price": 38000,
+      "unit": "gói",
+      "stock": 80,
+      "description": "Giúp món canh và món xào đậm vị ngọt tự nhiên.",
+      "attributes": { "origin": "Việt Nam", "weight": "400g", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-014",
+      "name": "Đường tinh luyện Biên Hòa túi 1kg",
+      "category": "Gia vị & Dầu ăn",
+      "price": 29500,
+      "unit": "túi",
+      "stock": 95,
+      "description": "Hạt đường trắng mịn, tan nhanh khi pha chế và nấu ăn.",
+      "attributes": { "origin": "Việt Nam", "weight": "1kg", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-015",
+      "name": "Muối i-ốt Bạc Liêu gói 500g",
+      "category": "Gia vị & Dầu ăn",
+      "price": 7000,
+      "unit": "gói",
+      "stock": 140,
+      "description": "Muối biển sạch bổ sung i-ốt thiết yếu.",
+      "attributes": { "origin": "Bạc Liêu", "weight": "500g", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-016",
+      "name": "Tiêu đen xay Phú Quốc hũ 50g",
+      "category": "Gia vị & Dầu ăn",
+      "price": 26000,
+      "unit": "hũ",
+      "stock": 48,
+      "description": "Tiêu đen chín cây xay mịn, thơm nồng.",
+      "attributes": { "origin": "Phú Quốc", "weight": "50g", "shelfLife": "18 tháng" }
+    },
+    {
+      "sku": "MM-017",
+      "name": "Sữa tươi Vinamilk 100% ít đường lốc 4 hộp 180ml",
+      "category": "Sữa & Chế phẩm từ sữa",
+      "price": 34000,
+      "unit": "lốc",
+      "stock": 110,
+      "description": "Sữa tươi tiệt trùng ít đường, bổ sung vitamin D3.",
+      "attributes": { "origin": "Việt Nam", "weight": "4 x 180ml", "shelfLife": "6 tháng" }
+    },
+    {
+      "sku": "MM-018",
+      "name": "Sữa tươi TH true MILK không đường hộp 1 lít",
+      "category": "Sữa & Chế phẩm từ sữa",
+      "price": 41000,
+      "unit": "hộp",
+      "stock": 70,
+      "description": "Sữa tươi sạch nguyên chất không đường.",
+      "attributes": { "origin": "Nghệ An", "weight": "1L", "shelfLife": "6 tháng" }
+    },
+    {
+      "sku": "MM-019",
+      "name": "Sữa đặc Ông Thọ nhãn đỏ lon 380g",
+      "category": "Sữa & Chế phẩm từ sữa",
+      "price": 25000,
+      "unit": "lon",
+      "stock": 95,
+      "description": "Sánh mịn, béo ngọt, chuyên pha cà phê sữa và làm bánh.",
+      "attributes": { "origin": "Việt Nam", "weight": "380g", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-020",
+      "name": "Sữa chua ăn Vinamilk có đường lốc 4 hộp 100g",
+      "category": "Sữa & Chế phẩm từ sữa",
+      "price": 27000,
+      "unit": "lốc",
+      "stock": 65,
+      "description": "Lên men tự nhiên hỗ trợ tiêu hoá.",
+      "attributes": { "origin": "Việt Nam", "weight": "4 x 100g", "shelfLife": "45 ngày" }
+    },
+    {
+      "sku": "MM-021",
+      "name": "Phô mai Con Bò Cười hộp 8 miếng 112g",
+      "category": "Sữa & Chế phẩm từ sữa",
+      "price": 39000,
+      "unit": "hộp",
+      "stock": 44,
+      "description": "Giàu canxi, mềm mịn, tiện ăn cùng bánh mì.",
+      "attributes": { "origin": "Việt Nam", "weight": "112g", "shelfLife": "6 tháng" }
+    },
+    {
+      "sku": "MM-022",
+      "name": "Sữa đậu nành Fami nguyên chất lốc 6 hộp 200ml",
+      "category": "Sữa & Chế phẩm từ sữa",
+      "price": 31000,
+      "unit": "lốc",
+      "stock": 80,
+      "description": "Làm từ 100% đậu nành chọn lọc không biến đổi gen.",
+      "attributes": { "origin": "Việt Nam", "weight": "6 x 200ml", "shelfLife": "6 tháng" }
+    },
+    {
+      "sku": "MM-023",
+      "name": "Nước khoáng LaVie thùng 24 chai 500ml",
+      "category": "Đồ uống",
+      "price": 108000,
+      "unit": "thùng",
+      "stock": 55,
+      "description": "Nước khoáng thiên nhiên chứa 6 khoáng chất thiết yếu.",
+      "attributes": { "origin": "Long An", "weight": "24 x 500ml", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-024",
+      "name": "Trà xanh Không Độ chai 455ml",
+      "category": "Đồ uống",
+      "price": 11500,
+      "unit": "chai",
+      "stock": 130,
+      "description": "Chiết xuất lá trà xanh Thái Nguyên thanh mát.",
+      "attributes": { "origin": "Việt Nam", "weight": "455ml", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-025",
+      "name": "Nước ngọt Coca-Cola lon 320ml lốc 6 lon",
+      "category": "Đồ uống",
+      "price": 56000,
+      "unit": "lốc",
+      "stock": 75,
+      "description": "Nước giải khát có gas vị nguyên bản.",
+      "attributes": { "origin": "Việt Nam", "weight": "6 x 320ml", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-026",
+      "name": "Nước tăng lực Red Bull lon 250ml lốc 6 lon",
+      "category": "Đồ uống",
+      "price": 72000,
+      "unit": "lốc",
+      "stock": 60,
+      "description": "Bổ sung vitamin nhóm B giúp tỉnh táo tức thì.",
+      "attributes": { "origin": "Việt Nam", "weight": "6 x 250ml", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-027",
+      "name": "Cà phê hòa tan G7 3in1 hộp 18 gói",
+      "category": "Đồ uống",
+      "price": 59000,
+      "unit": "hộp",
+      "stock": 68,
+      "description": "Đậm vị cà phê Buôn Ma Thuột, pha nhanh trong 1 phút.",
+      "attributes": { "origin": "Đắk Lắk", "weight": "288g", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-028",
+      "name": "Trà túi lọc Lipton nhãn vàng hộp 25 gói",
+      "category": "Đồ uống",
+      "price": 36000,
+      "unit": "hộp",
+      "stock": 52,
+      "description": "Trà đen tuyển chọn hương thơm dịu nhẹ.",
+      "attributes": { "origin": "Việt Nam", "weight": "50g", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-029",
+      "name": "Nước ép cam Twister chai 1 lít",
+      "category": "Đồ uống",
+      "price": 24000,
+      "unit": "chai",
+      "stock": 70,
+      "description": "Nước cam có tép tươi mát, giàu vitamin C.",
+      "attributes": { "origin": "Việt Nam", "weight": "1L", "shelfLife": "9 tháng" }
+    },
+    {
+      "sku": "MM-030",
+      "name": "Bánh quy bơ Danisa hộp thiếc 200g",
+      "category": "Bánh kẹo & Ăn vặt",
+      "price": 68000,
+      "unit": "hộp",
+      "stock": 40,
+      "description": "Bánh quy bơ công thức Đan Mạch giòn thơm.",
+      "attributes": { "origin": "Indonesia", "weight": "200g", "shelfLife": "15 tháng" }
+    },
+    {
+      "sku": "MM-031",
+      "name": "Bánh ChocoPie Orion hộp 12 cái",
+      "category": "Bánh kẹo & Ăn vặt",
+      "price": 58000,
+      "unit": "hộp",
+      "stock": 64,
+      "description": "Cốt bánh bông lan phủ sô-cô-la cùng nhân marshmallow.",
+      "attributes": { "origin": "Việt Nam", "weight": "396g", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-032",
+      "name": "Snack khoai tây Lay's vị tự nhiên gói 90g",
+      "category": "Bánh kẹo & Ăn vặt",
+      "price": 23000,
+      "unit": "gói",
+      "stock": 95,
+      "description": "Khoai tây tươi cắt lát mỏng chiên giòn.",
+      "attributes": { "origin": "Việt Nam", "weight": "90g", "shelfLife": "6 tháng" }
+    },
+    {
+      "sku": "MM-033",
+      "name": "Hạt điều rang muối Bình Phước hộp 250g",
+      "category": "Bánh kẹo & Ăn vặt",
+      "price": 95000,
+      "unit": "hộp",
+      "stock": 30,
+      "description": "Hạt điều vỏ lụa rang củi giòn béo, ít muối.",
+      "attributes": { "origin": "Bình Phước", "weight": "250g", "shelfLife": "12 tháng" }
+    },
+    {
+      "sku": "MM-034",
+      "name": "Kẹo dừa Bến Tre thanh truyền thống hộp 300g",
+      "category": "Bánh kẹo & Ăn vặt",
+      "price": 45000,
+      "unit": "hộp",
+      "stock": 38,
+      "description": "Nấu từ nước cốt dừa tươi và mạch nha, dẻo thơm.",
+      "attributes": { "origin": "Bến Tre", "weight": "300g", "shelfLife": "6 tháng" }
+    },
+    {
+      "sku": "MM-035",
+      "name": "Trứng gà tươi Ba Huân vỉ 10 quả",
+      "category": "Thực phẩm tươi sống",
+      "price": 35000,
+      "unit": "vỉ",
+      "stock": 50,
+      "description": "Trứng gà công nghiệp xử lý diệt khuẩn đạt chuẩn.",
+      "attributes": { "origin": "Việt Nam", "weight": "10 quả", "shelfLife": "14 ngày" }
+    },
+    {
+      "sku": "MM-036",
+      "name": "Xúc xích tiệt trùng Vissan gói 5 cây 175g",
+      "category": "Thực phẩm tươi sống",
+      "price": 29000,
+      "unit": "gói",
+      "stock": 72,
+      "description": "Xúc xích heo ăn liền hoặc chiên áp chảo tiện lợi.",
+      "attributes": { "origin": "Việt Nam", "weight": "175g", "shelfLife": "4 tháng" }
+    },
+    {
+      "sku": "MM-037",
+      "name": "Cá hộp 3 Cô Gái sốt cà chua hộp 155g",
+      "category": "Đồ hộp",
+      "price": 21500,
+      "unit": "hộp",
+      "stock": 88,
+      "description": "Cá nục mềm xương hòa quyện sốt cà chua đậm đà.",
+      "attributes": { "origin": "Thái Lan", "weight": "155g", "shelfLife": "36 tháng" }
+    },
+    {
+      "sku": "MM-038",
+      "name": "Pate gan heo Hạ Long hộp 170g",
+      "category": "Đồ hộp",
+      "price": 28000,
+      "unit": "hộp",
+      "stock": 62,
+      "description": "Thơm béo, tiện ăn kèm bánh mì buổi sáng.",
+      "attributes": { "origin": "Hải Phòng", "weight": "170g", "shelfLife": "36 tháng" }
+    },
+    {
+      "sku": "MM-039",
+      "name": "Nước rửa chén Sunlight chanh chai 750g",
+      "category": "Chăm sóc nhà cửa",
+      "price": 32000,
+      "unit": "chai",
+      "stock": 85,
+      "description": "Đánh bay dầu mỡ nhanh, chiết xuất chanh dịu nhẹ da tay.",
+      "attributes": { "origin": "Việt Nam", "weight": "750g", "shelfLife": "36 tháng" }
+    },
+    {
+      "sku": "MM-040",
+      "name": "Nước giặt OMO Matic cửa trên túi 3.6kg",
+      "category": "Chăm sóc nhà cửa",
+      "price": 179000,
+      "unit": "túi",
+      "stock": 34,
+      "description": "Sạch vết bẩn cứng đầu chỉ trong 1 lần giặt.",
+      "attributes": { "origin": "Việt Nam", "weight": "3.6kg", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-041",
+      "name": "Nước xả vải Comfort hương ban mai túi 3.2 lít",
+      "category": "Chăm sóc nhà cửa",
+      "price": 168000,
+      "unit": "túi",
+      "stock": 36,
+      "description": "Giúp quần áo mềm mại, lưu hương dài lâu.",
+      "attributes": { "origin": "Việt Nam", "weight": "3.2L", "shelfLife": "18 tháng" }
+    },
+    {
+      "sku": "MM-042",
+      "name": "Nước lau sàn Sunlight hương hoa diên vỹ chai 1kg",
+      "category": "Chăm sóc nhà cửa",
+      "price": 34000,
+      "unit": "chai",
+      "stock": 58,
+      "description": "Lau sạch bóng sàn gạch, khô nhanh không nhờn rít.",
+      "attributes": { "origin": "Việt Nam", "weight": "1kg", "shelfLife": "24 tháng" }
+    },
+    {
+      "sku": "MM-043",
+      "name": "Giấy vệ sinh Pulppy lốc 10 cuộn 2 lớp",
+      "category": "Chăm sóc nhà cửa",
+      "price": 78000,
+      "unit": "lốc",
+      "stock": 54,
+      "description": "100% bột giấy nguyên sinh mềm mịn, không bụi.",
+      "attributes": { "origin": "Việt Nam", "weight": "10 cuộn", "shelfLife": "60 tháng" }
+    },
+    {
+      "sku": "MM-044",
+      "name": "Khăn giấy rút Bless You hộp 180 tờ",
+      "category": "Chăm sóc nhà cửa",
+      "price": 24000,
+      "unit": "hộp",
+      "stock": 76,
+      "description": "Giấy mềm dai 2 lớp, dùng trên bàn ăn và bàn làm việc.",
+      "attributes": { "origin": "Việt Nam", "weight": "180 tờ", "shelfLife": "60 tháng" }
+    },
+    {
+      "sku": "MM-045",
+      "name": "Kem đánh răng P/S Bảo vệ 123 tuýp 230g",
+      "category": "Chăm sóc cá nhân",
+      "price": 36000,
+      "unit": "tuýp",
+      "stock": 70,
+      "description": "Ngừa sâu răng, trắng răng tự nhiên, hơi thở thơm mát.",
+      "attributes": { "origin": "Việt Nam", "weight": "230g", "shelfLife": "36 tháng" }
+    },
+    {
+      "sku": "MM-046",
+      "name": "Dầu gội Clear mát lạnh bạc hà chai 630g",
+      "category": "Chăm sóc cá nhân",
+      "price": 152000,
+      "unit": "chai",
+      "stock": 42,
+      "description": "Sạch gàu và mang lại cảm giác mát lạnh sảng khoái.",
+      "attributes": { "origin": "Việt Nam", "weight": "630g", "shelfLife": "36 tháng" }
+    },
+    {
+      "sku": "MM-047",
+      "name": "Sữa tắm Lifebuoy bảo vệ vượt trội chai 800g",
+      "category": "Chăm sóc cá nhân",
+      "price": 135000,
+      "unit": "chai",
+      "stock": 46,
+      "description": "Làm sạch sâu, bảo vệ da khỏi vi khuẩn hằng ngày.",
+      "attributes": { "origin": "Việt Nam", "weight": "800g", "shelfLife": "36 tháng" }
+    },
+    {
+      "sku": "MM-048",
+      "name": "Nước rửa tay Lifebuoy chai vòi 450g",
+      "category": "Chăm sóc cá nhân",
+      "price": 62000,
+      "unit": "chai",
+      "stock": 64,
+      "description": "Diệt khuẩn nhanh trong 10 giây, không làm khô tay.",
+      "attributes": { "origin": "Việt Nam", "weight": "450g", "shelfLife": "36 tháng" }
+    }
+  ]
+}
