@@ -8,7 +8,7 @@ Không push, không đụng `main`. Task cần người (PLN, V4, VIS, DSN-001, 
 
 ```bash
 git clone <repo> /srv/Try2AT && cd /srv/Try2AT
-npm i -g @anthropic-ai/claude-code @google/gemini-cli
+npm i -g @anthropic-ai/claude-code   # Gemini CLI không còn đăng nhập cá nhân được, bỏ
 claude        # đăng nhập bằng tài khoản Pro một lần
 gemini        # đăng nhập bằng tài khoản Google (Ultra) một lần
 tmux new -s autopilot 'autopilot/run.sh'          # cách nhanh

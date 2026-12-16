@@ -7,7 +7,7 @@ Type=simple
 User=CHANGE_ME
 WorkingDirectory=/srv/Try2AT
 Environment=AUTOPILOT_BASE=main
-Environment=AUTOPILOT_WORKERS=claude gemini
+Environment=AUTOPILOT_WORKERS=claude
 ExecStart=/srv/Try2AT/autopilot/run.sh
 Restart=always
 RestartSec=60
