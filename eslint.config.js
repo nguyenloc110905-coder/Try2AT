@@ -111,6 +111,9 @@ export default tseslint.config(
   {
     rules: {
       'no-empty': ['error', { allowEmptyCatch: true }],
+      // Ngưỡng thoải mái ban đầu (REP-020). Siết dần ở các task sau khi nợ kỹ thuật giảm.
+      complexity: ['warn', 30],
+      'max-lines-per-function': ['warn', { max: 250, skipBlankLines: true, skipComments: true }],
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-unused-vars': [
         'warn',
