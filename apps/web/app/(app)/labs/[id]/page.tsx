@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import Countdown from '@/components/Countdown';
 import Markdown from '@/components/Markdown';
 import { ApiError, api } from '@/lib/api';
 import type { Hints, LabDetail } from '@/lib/types';
@@ -118,13 +119,24 @@ function Launch({
 }) {
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [err, setErr] = useState('');
   async function go() {
     setBusy(true);
     setErr('');
     try {
-      const r = await api<{ url: string }>(`/labs/${id}/launch`, { method: 'POST', body: {} });
+      const r = await api<{ url: string; expiresAt?: string | number }>(`/labs/${id}/launch`, {
+        method: 'POST',
+        body: {},
+      });
       setUrl(r.url);
+      const exp =
+        typeof r.expiresAt === 'number'
+          ? r.expiresAt
+          : r.expiresAt
+            ? Date.parse(r.expiresAt)
+            : Date.now() + 45 * 60_000;
+      setExpiresAt(Number.isFinite(exp) ? exp : Date.now() + 45 * 60_000);
       window.open(r.url, '_blank', 'noopener');
       onLaunched();
     } catch (e) {
@@ -143,9 +155,12 @@ function Launch({
           <p className="muted">
             Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công portal.
           </p>
-          <button className="btn btn-primary" onClick={go} disabled={busy}>
-            {busy ? 'Đang mở…' : 'Mở lab'}
-          </button>
+          <div className="row">
+            <button className="btn btn-primary" onClick={go} disabled={busy}>
+              {busy ? 'Đang mở…' : 'Mở lab'}
+            </button>
+            {expiresAt && <Countdown targetMs={expiresAt} label="Phiên lab còn" />}
+          </div>
           {url && (
             <p className="small muted">
               Tab không tự mở?{' '}
