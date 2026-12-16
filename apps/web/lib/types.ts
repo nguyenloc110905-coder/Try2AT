@@ -1,12 +1,59 @@
-export interface Me { id: string; name: string; role: 'student' | 'staff' }
-export interface LabSummary { id: string; chapter: number; title: string; mode: 'guided' | 'capstone'; class: 'A' | 'B'; tags: string[]; solved: boolean; started: boolean }
+export type Difficulty = 'apprentice' | 'practitioner' | 'expert';
+
+export interface Me {
+  id: string;
+  name: string;
+  role: 'student' | 'staff';
+  handle?: string;
+  bio?: string;
+  showOnLeaderboard?: boolean;
+  preferredDifficulty?: Difficulty;
+  createdAt?: number;
+  lastLoginAt?: number;
+}
+
+export interface LabSummary {
+  id: string;
+  chapter: number;
+  title: string;
+  mode: 'guided' | 'capstone';
+  class: 'A' | 'B';
+  tags: string[];
+  solved: boolean;
+  started: boolean;
+  locked?: boolean;
+}
+
 export interface LabDetail extends LabSummary {
-  brief: string; launchable: boolean;
+  brief: string;
+  launchable: boolean;
   progress: { activeMinutes: number; wrongSubmits: number; solvedAt: number | null };
 }
-export interface HintLevel { level: number; title: string; unlocked: boolean; text?: string; condition?: { need: string; have: string } }
-export interface Hints { capstone: boolean; level: number; levels: HintLevel[] }
-export interface Review { uid: string; labId: string; value: string; ownerUid: string; ts: number; submitter: string; owner: string }
+
+export interface HintLevel {
+  level: number;
+  title: string;
+  unlocked: boolean;
+  text?: string;
+  condition?: { need: string; have: string };
+}
+
+export interface Hints {
+  capstone: boolean;
+  level: number;
+  levels: HintLevel[];
+}
+
+export interface Review {
+  uid: string;
+  labId: string;
+  value: string;
+  ownerUid: string;
+  ts: number;
+  submitter: string;
+  owner: string;
+}
+
 export interface Home {
   user: Me;
   stats: { solved: number; total: number; activeMinutes: number; wrongSubmits: number };
@@ -15,5 +62,113 @@ export interface Home {
   allSolved: boolean;
   pendingReviews: number | null;
 }
-export interface SubmissionRow { uid: string; user: string; labId: string; value: string; correct: boolean; ts: number }
-export interface EventRow { uid: string; user: string; type: 'login' | 'launch' | 'solve'; labId?: string; provider?: string; ts: number }
+
+export interface SubmissionRow {
+  uid: string;
+  user: string;
+  labId: string;
+  value: string;
+  correct: boolean;
+  ts: number;
+}
+
+export interface EventRow {
+  uid: string;
+  user: string;
+  type: 'login' | 'launch' | 'solve';
+  labId?: string;
+  provider?: string;
+  ts: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  uid: string;
+  name: string;
+  handle: string | null;
+  points: number;
+  solvedCount: number;
+  apprenticeSolved: number;
+  practitionerSolved: number;
+  expertSolved: number;
+  streak: number;
+  rankTier: string;
+  tierBadge: string;
+  lastSolvedAt: number | null;
+  isMe: boolean;
+}
+
+export interface LeaderboardResponse {
+  window: 'all' | '7d';
+  topic: string | null;
+  totalRanked: number;
+  entries: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+}
+
+export interface CertificateRecord {
+  id: string;
+  uid: string;
+  pathId: string;
+  pathTitle: string;
+  issuedAt: number;
+  solvedLabIds: string[];
+}
+
+export interface LearningPathProgress {
+  id: string;
+  title: string;
+  subtitle: string;
+  difficulty: Difficulty;
+  availableLabIds: string[];
+  solvedLabIds: string[];
+  totalCount: number;
+  solvedCount: number;
+  percent: number;
+  completed: boolean;
+  certificateId: string | null;
+}
+
+export interface BadgeProgress {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+  progress: string;
+}
+
+export interface AnalyticsResponse {
+  totalPoints: number;
+  rankTier: string;
+  tierBadge: string;
+  nextTier: string | null;
+  pointsToNext: number;
+  rankPosition: number | null;
+  totalRankedUsers: number;
+  solvedCount: number;
+  totalLiveLabs: number;
+  activeMinutes: number;
+  currentStreak: number;
+  longestStreak: number;
+  tierBreakdown: Record<Difficulty, { solved: number; total: number }>;
+  topicProgress: { slug: string; title: string; solved: number; total: number; points: number }[];
+  heatmap84Days: { date: string; count: number; level: 0 | 1 | 2 | 3 | 4 }[];
+  learningPaths: LearningPathProgress[];
+  badges: BadgeProgress[];
+  certificates: CertificateRecord[];
+  bookmarks: string[];
+  solveHistory: {
+    labId: string;
+    title: string;
+    topic: string;
+    difficulty: Difficulty;
+    points: number;
+    solvedAt: number;
+  }[];
+  dailyFeaturedLab: {
+    id: string;
+    title: string;
+    difficulty: Difficulty;
+    topic: string;
+  } | null;
+}

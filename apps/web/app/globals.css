@@ -1212,3 +1212,23 @@ h1 {
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== Admin & Commercial Grid Utilities ===== */
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+.grid-4 > a,
+.grid-4 > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.grid-4 strong {
+  font-size: 1.9rem;
+  line-height: 1.1;
+  color: var(--fg);
+}

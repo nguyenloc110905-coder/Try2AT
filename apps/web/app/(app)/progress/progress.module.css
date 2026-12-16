@@ -1,0 +1,208 @@
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+}
+
+.kpiCard {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1.15rem 1.25rem;
+}
+
+.kpiLabel {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.kpiValue {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin-top: 0.25rem;
+  line-height: 1.1;
+}
+
+.kpiSub {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin-top: 0.35rem;
+}
+
+.twoCol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.75rem;
+}
+
+.section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1.35rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.sectionTitle {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
+.heatmapGrid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 5px;
+  margin-top: 1rem;
+}
+
+.heatCell {
+  aspect-ratio: 1;
+  border-radius: 4px;
+  background: #1b2230;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+.heatL1 {
+  background: #134e4a;
+}
+.heatL2 {
+  background: #0f766e;
+}
+.heatL3 {
+  background: #14b8a6;
+}
+.heatL4 {
+  background: #5eead4;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 0.75rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.legendBox {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.tierRow {
+  margin-bottom: 1rem;
+}
+
+.tierHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  margin-bottom: 0.35rem;
+}
+
+.barTrack {
+  height: 9px;
+  border-radius: 999px;
+  background: #1b2230;
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.barApprentice {
+  background: #4ade80;
+}
+.barPractitioner {
+  background: #fbbf24;
+}
+.barExpert {
+  background: #f87171;
+}
+
+.pathGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.pathCard {
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.pathComplete {
+  border-color: rgba(94, 234, 212, 0.5);
+}
+
+.badgeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.badgeCard {
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1rem;
+  opacity: 0.62;
+}
+
+.badgeUnlocked {
+  opacity: 1;
+  border-color: rgba(94, 234, 212, 0.5);
+  background: linear-gradient(180deg, rgba(94, 234, 212, 0.08), var(--bg2));
+}
+
+.certCard {
+  background: linear-gradient(135deg, rgba(94, 234, 212, 0.14), rgba(19, 23, 32, 0.95));
+  border: 1px solid rgba(94, 234, 212, 0.45);
+  border-radius: 14px;
+  padding: 1.25rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.topicList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.topicItem {
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+}

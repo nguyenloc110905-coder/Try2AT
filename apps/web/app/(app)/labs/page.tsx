@@ -2,12 +2,13 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { api } from '@/lib/api';
 import { DIFFICULTY_LABEL, type Difficulty, mergeTopicsWithLiveLabs } from '@/lib/topics';
-import type { LabSummary } from '@/lib/types';
+import type { AnalyticsResponse, LabSummary } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import styles from './labs.module.css';
 
-type StatusFilter = 'all' | 'live' | 'unsolved' | 'solved';
+type StatusFilter = 'all' | 'live' | 'unsolved' | 'solved' | 'saved';
 
 const DIFF_CLASS: Record<Difficulty, string> = {
   apprentice: styles.diffApprentice,
@@ -18,11 +19,18 @@ const DIFF_CLASS: Record<Difficulty, string> = {
 export default function LabsPage() {
   const router = useRouter();
   const { data, error, loading, reload } = useApi<LabSummary[]>('/labs');
+  const analytics = useApi<AnalyticsResponse>('/me/analytics');
   const [query, setQuery] = useState('');
   const [difficulty, setDifficulty] = useState<'all' | Difficulty>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [localBookmarks, setLocalBookmarks] = useState<Set<string> | null>(null);
 
   const liveLabs = useMemo(() => data ?? [], [data]);
+  const bookmarkedSet = useMemo(() => {
+    if (localBookmarks) return localBookmarks;
+    return new Set(analytics.data?.bookmarks ?? []);
+  }, [analytics.data?.bookmarks, localBookmarks]);
+
   const allSections = useMemo(() => mergeTopicsWithLiveLabs(liveLabs), [liveLabs]);
 
   const filteredSections = useMemo(() => {
@@ -40,6 +48,7 @@ export default function LabsPage() {
           if (statusFilter === 'live' && !lab.live) return false;
           if (statusFilter === 'solved' && !lab.solved) return false;
           if (statusFilter === 'unsolved' && (!lab.live || lab.solved)) return false;
+          if (statusFilter === 'saved' && (!lab.live || !bookmarkedSet.has(lab.id))) return false;
           if (
             q &&
             !topicMatches &&
@@ -54,7 +63,23 @@ export default function LabsPage() {
         return { ...sec, labs };
       })
       .filter((sec) => sec.labs.length > 0);
-  }, [allSections, difficulty, query, statusFilter]);
+  }, [allSections, bookmarkedSet, difficulty, query, statusFilter]);
+
+  async function toggleBookmark(e: React.MouseEvent, labId: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    const next = new Set(bookmarkedSet);
+    const removing = next.has(labId);
+    if (removing) next.delete(labId);
+    else next.add(labId);
+    setLocalBookmarks(next);
+    try {
+      await api(`/labs/${labId}/bookmark`, { method: removing ? 'DELETE' : 'POST' });
+    } catch {
+      void analytics.reload();
+      setLocalBookmarks(null);
+    }
+  }
 
   function launchMysteryLab() {
     if (liveLabs.length === 0) return;
@@ -82,6 +107,7 @@ export default function LabsPage() {
 
   const solvedCount = liveLabs.filter((l) => l.solved).length;
   const totalCatalogLabs = allSections.reduce((sum, s) => sum + s.labs.length, 0);
+  const daily = analytics.data?.dailyFeaturedLab ?? null;
 
   return (
     <>
@@ -95,26 +121,46 @@ export default function LabsPage() {
         </div>
       </div>
 
-      <section className={styles.mysteryCard} aria-labelledby="mystery-title">
-        <div>
-          <p className={styles.mysteryEyebrow}>Recon &amp; Analysis</p>
-          <h2 id="mystery-title" className={styles.mysteryTitle}>
-            Mystery lab challenge
-          </h2>
-          <p className={styles.mysteryDesc}>
-            Solve a random live lab with its title, topic, and difficulty hidden until you submit
-            the flag. Ideal for practicing real-world recon without prior hints.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={launchMysteryLab}
-          disabled={liveLabs.length === 0}
-        >
-          Launch mystery lab
-        </button>
-      </section>
+      <div className={styles.featuredRow}>
+        <section className={styles.mysteryCard} aria-labelledby="mystery-title">
+          <div>
+            <p className={styles.mysteryEyebrow}>Recon &amp; Analysis</p>
+            <h2 id="mystery-title" className={styles.mysteryTitle}>
+              Mystery lab challenge
+            </h2>
+            <p className={styles.mysteryDesc}>
+              Solve a random live lab with its title, topic, and difficulty hidden until you submit
+              the flag. Ideal for practicing unguided recon.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={launchMysteryLab}
+            disabled={liveLabs.length === 0}
+          >
+            Launch mystery lab
+          </button>
+        </section>
+
+        {daily && (
+          <section className={styles.dailyCard} aria-labelledby="daily-title">
+            <div>
+              <p className={styles.mysteryEyebrow}>Daily Featured · {daily.difficulty}</p>
+              <h2 id="daily-title" className={styles.mysteryTitle}>
+                {daily.title}
+              </h2>
+              <p className={styles.mysteryDesc}>
+                Today&apos;s highlighted scenario in <strong>{daily.topic}</strong>. Complete it to
+                extend your daily research streak.
+              </p>
+            </div>
+            <Link href={`/labs/${daily.id}`} className="btn btn-ghost">
+              Open featured lab →
+            </Link>
+          </section>
+        )}
+      </div>
 
       <div className={styles.toolbar} role="search" aria-label="Filter labs">
         <input
@@ -146,6 +192,7 @@ export default function LabsPage() {
               ['live', 'Live now'],
               ['unsolved', 'Unsolved'],
               ['solved', 'Solved'],
+              ['saved', `Saved (${bookmarkedSet.size})`],
             ] as const
           ).map(([val, label]) => (
             <button
@@ -199,24 +246,36 @@ export default function LabsPage() {
               {sec.labs.map((lab) => {
                 const diffClass = DIFF_CLASS[lab.difficulty];
                 if (lab.live) {
+                  const saved = bookmarkedSet.has(lab.id);
                   return (
                     <li key={lab.id}>
-                      <Link href={`/labs/${lab.id}`} className={styles.labRow}>
-                        <span className={`${styles.diffPill} ${diffClass}`}>
-                          {DIFFICULTY_LABEL[lab.difficulty]}
-                        </span>
-                        <div className={styles.labBody}>
-                          <strong className={styles.labTitle}>Lab: {lab.title}</strong>
-                          <p className={styles.labDesc}>{lab.summary}</p>
-                        </div>
-                        <span
-                          className={`${styles.statusPill} ${
-                            lab.solved ? styles.statusSolved : styles.statusReady
-                          }`}
+                      <div className={styles.labRowWrap}>
+                        <Link href={`/labs/${lab.id}`} className={styles.labRow}>
+                          <span className={`${styles.diffPill} ${diffClass}`}>
+                            {DIFFICULTY_LABEL[lab.difficulty]}
+                          </span>
+                          <div className={styles.labBody}>
+                            <strong className={styles.labTitle}>Lab: {lab.title}</strong>
+                            <p className={styles.labDesc}>{lab.summary}</p>
+                          </div>
+                          <span
+                            className={`${styles.statusPill} ${
+                              lab.solved ? styles.statusSolved : styles.statusReady
+                            }`}
+                          >
+                            {lab.solved ? 'Solved' : lab.started ? 'In progress' : 'Access lab'}
+                          </span>
+                        </Link>
+                        <button
+                          type="button"
+                          className={`${styles.bookmarkBtn} ${saved ? styles.bookmarkSaved : ''}`}
+                          aria-label={saved ? 'Remove bookmark' : 'Bookmark lab'}
+                          title={saved ? 'Remove bookmark' : 'Save for later'}
+                          onClick={(e) => toggleBookmark(e, lab.id)}
                         >
-                          {lab.solved ? 'Solved' : lab.started ? 'In progress' : 'Access lab'}
-                        </span>
-                      </Link>
+                          {saved ? '★' : '☆'}
+                        </button>
+                      </div>
                     </li>
                   );
                 }

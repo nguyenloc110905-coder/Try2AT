@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { getTopicForLab } from '@/lib/topics';
-import type { Home } from '@/lib/types';
+import type { AnalyticsResponse, Home } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import { isWelcomeBannerVisible, markWelcomeDismissed } from '@/lib/welcome';
 
@@ -14,6 +14,7 @@ const fmtMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m`
 
 export default function HomePage() {
   const { data, error, loading, reload } = useApi<Home>('/home');
+  const analytics = useApi<AnalyticsResponse>('/me/analytics');
   const [showWelcomeBanner, setShowWelcomeBanner] = useState(false);
 
   useEffect(() => {
@@ -42,16 +43,19 @@ export default function HomePage() {
     );
   const { user, stats, next, allSolved } = data;
   const nextMeta = next ? getTopicForLab(next) : null;
+  const a = analytics.data;
 
   return (
     <>
       <header className="home-head">
-        <p className="eyebrow">{greeting()}</p>
+        <p className="eyebrow">
+          {greeting()} · {a?.rankTier ?? 'Apprentice'}
+        </p>
         <h1 className="h-page">{user.name}</h1>
         <p className="muted">
           {stats.solved === 0
-            ? 'No labs solved yet. Pick a topic or jump straight into your first lab.'
-            : `Solved ${stats.solved}/${stats.total} live labs.`}
+            ? 'No labs solved yet. Pick a topic or jump straight into your first live lab.'
+            : `Solved ${stats.solved}/${stats.total} live labs · ${a?.totalPoints ?? 0} points earned.`}
         </p>
       </header>
 
@@ -87,12 +91,20 @@ export default function HomePage() {
           </dd>
         </div>
         <div>
-          <dt>Active time</dt>
-          <dd>{fmtMinutes(stats.activeMinutes)}</dd>
+          <dt>Points</dt>
+          <dd>{(a?.totalPoints ?? 0).toLocaleString()}</dd>
         </div>
         <div>
-          <dt>Wrong submissions</dt>
-          <dd>{stats.wrongSubmits}</dd>
+          <dt>Global Rank</dt>
+          <dd>{a?.rankPosition ? `#${a.rankPosition}` : '—'}</dd>
+        </div>
+        <div>
+          <dt>Active Streak</dt>
+          <dd>{a?.currentStreak ?? 0}d</dd>
+        </div>
+        <div>
+          <dt>Active Time</dt>
+          <dd>{fmtMinutes(stats.activeMinutes)}</dd>
         </div>
       </dl>
 
@@ -122,10 +134,11 @@ export default function HomePage() {
                   You have solved every live lab
                 </h2>
                 <p className="muted next-d">
-                  Revisit any solution writeup or try Mystery Lab mode for unguided recon practice.
+                  Revisit any solution writeup, inspect your earned certificates, or try Mystery Lab
+                  mode for unguided recon practice.
                 </p>
-                <Link href="/labs" className="btn btn-ghost">
-                  Browse all 31 topics
+                <Link href="/progress" className="btn btn-primary">
+                  View certificates &amp; badges
                 </Link>
               </>
             ) : (
@@ -138,21 +151,62 @@ export default function HomePage() {
             )}
           </section>
 
+          {a?.dailyFeaturedLab && (
+            <section className="panel" aria-labelledby="daily-lab">
+              <p className="eyebrow">Daily Featured Lab · {a.dailyFeaturedLab.difficulty}</p>
+              <h2 id="daily-lab" className="h-panel">
+                {a.dailyFeaturedLab.title}
+              </h2>
+              <p className="muted small">
+                Topic: {a.dailyFeaturedLab.topic}. Rotates every 24 hours across all live runnable
+                labs.
+              </p>
+              <Link href={`/labs/${a.dailyFeaturedLab.id}`} className="link-arrow">
+                Launch today&apos;s featured lab →
+              </Link>
+            </section>
+          )}
+
           <section className="panel" aria-labelledby="topics-panel">
             <h2 id="topics-panel" className="h-panel">
               Practice by security topic
             </h2>
             <p className="muted small">
               Explore 31 vulnerability classes across OWASP Top 10, WSTG, API Security, and AI/LLM
-              &amp; MCP security — plus Mystery Lab challenges.
+              &amp; MCP security — plus structured Learning Paths and Mystery Lab challenges.
             </p>
-            <Link href="/labs" className="link-arrow">
-              Open all 31 security topics →
-            </Link>
+            <div className="row" style={{ gap: '1.25rem' }}>
+              <Link href="/labs" className="link-arrow">
+                Open all 31 security topics →
+              </Link>
+              <Link href="/progress" className="link-arrow">
+                Skill Matrix &amp; Paths →
+              </Link>
+            </div>
           </section>
         </div>
 
         <aside className="stack" aria-label="Quick reference">
+          <section className="panel" aria-labelledby="rank-quick">
+            <h2 id="rank-quick" className="h-panel">
+              Hall of Fame &amp; Badges
+            </h2>
+            <p className="muted small">
+              Current tier: <strong>{a?.rankTier ?? 'Apprentice'}</strong>
+              {a?.nextTier ? ` · ${a.pointsToNext} pts to ${a.nextTier}` : ''}
+            </p>
+            <p className="muted small">
+              Unlocked{' '}
+              <strong>
+                {a ? a.badges.filter((b) => b.unlocked).length : 0}/{a?.badges.length ?? 8}
+              </strong>{' '}
+              badges · <strong>{a?.certificates.length ?? 0}</strong> certificates.
+            </p>
+            <Link href="/leaderboard" className="link-arrow">
+              View Hall of Fame →
+            </Link>
+          </section>
+
           <section className="panel" aria-labelledby="rules-quick">
             <h2 id="rules-quick" className="h-panel">
               Quick rules

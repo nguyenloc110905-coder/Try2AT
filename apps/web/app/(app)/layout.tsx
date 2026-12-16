@@ -48,8 +48,18 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/labs" aria-current={cur('/labs')} className="navlink">
               All labs
             </Link>
-            <Link href="/profile" aria-current={cur('/profile')} className="navlink">
-              {me?.name ?? 'Profile'}
+            <Link href="/progress" aria-current={cur('/progress')} className="navlink">
+              Progress
+            </Link>
+            <Link href="/leaderboard" aria-current={cur('/leaderboard')} className="navlink">
+              Ranking
+            </Link>
+            <Link
+              href="/profile"
+              aria-current={cur('/profile') || cur('/account')}
+              className="navlink"
+            >
+              {me?.name ?? 'Account'}
             </Link>
             <button className="btn btn-ghost" onClick={logout}>
               Sign out
