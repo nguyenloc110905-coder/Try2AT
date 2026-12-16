@@ -340,6 +340,9 @@ function HintsPanel({
       <h2 id="gy" className="h-panel">
         Thang gợi ý
       </h2>
+      <p className="small muted">
+        Lượt mở gợi ý và ghi chú được ghi lại trong tiến độ để giảng viên thấy chỗ bạn cần hỗ trợ.
+      </p>
       <ol className="hints">
         {data.levels.map((h) => (
           <li key={h.level} className={h.unlocked ? 'hint open' : 'hint locked'}>
