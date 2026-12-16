@@ -39,11 +39,16 @@ export default function AdminUsersPage() {
       header: 'Người học',
       render: (u) => <Link href={`/admin/users/${u.id}`}>{u.name}</Link>,
     },
-    { key: 'id', header: 'ID', render: (u) => <code>{u.id}</code> },
+    { key: 'id', header: 'Mã tài khoản', render: (u) => <code>{u.id}</code> },
     {
       key: 'role',
       header: 'Vai trò',
-      render: (u) => <Badge label={u.role} tone={u.role === 'staff' ? 'warning' : 'neutral'} />,
+      render: (u) => (
+        <Badge
+          label={u.role === 'staff' ? 'Giảng viên' : 'Học viên'}
+          tone={u.role === 'staff' ? 'warning' : 'neutral'}
+        />
+      ),
     },
     { key: 'solved', header: 'Đã giải', render: (u) => u.solvedCount },
     {
@@ -62,7 +67,7 @@ export default function AdminUsersPage() {
         <TextInput
           id="user-search"
           label="Tìm kiếm"
-          placeholder="Tên hoặc ID…"
+          placeholder="Tên hoặc mã tài khoản…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -78,7 +83,12 @@ export default function AdminUsersPage() {
           ]}
         />
       </div>
-      <DataTable columns={columns} rows={filtered} keyOf={(u) => u.id} emptyTitle="Không có người học phù hợp" />
+      <DataTable
+        columns={columns}
+        rows={filtered}
+        keyOf={(u) => u.id}
+        emptyTitle="Không có người học phù hợp"
+      />
     </section>
   );
 }

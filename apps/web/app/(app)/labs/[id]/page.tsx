@@ -141,7 +141,8 @@ function Launch({
       {enabled ? (
         <>
           <p className="muted">
-            Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công portal.
+            Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công trang nền
+            tảng.
           </p>
           <button className="btn btn-primary" onClick={go} disabled={busy}>
             {busy ? 'Đang mở…' : 'Mở lab'}

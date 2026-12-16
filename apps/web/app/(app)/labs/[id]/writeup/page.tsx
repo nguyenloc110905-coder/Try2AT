@@ -22,7 +22,7 @@ export default function LabWriteupPage() {
     <section aria-labelledby="wu-title">
       <div className="page-head">
         <h1 id="wu-title" className="h-page">
-          Writeup: <code>{id}</code>
+          Lời giải chính thức: <code>{id}</code>
         </h1>
         <Link href={`/labs/${id}`} className="btn btn-secondary">
           Quay lại bài lab
@@ -34,8 +34,8 @@ export default function LabWriteupPage() {
         <InlineError
           message={
             l4?.condition?.need
-              ? `Writeup chưa mở khoá. Điều kiện: ${l4.condition.need}.`
-              : 'Writeup chưa mở khoá cho bài lab này.'
+              ? `Lời giải chính thức chưa mở khoá. Điều kiện: ${l4.condition.need}.`
+              : 'Lời giải chính thức chưa mở khoá cho bài lab này.'
           }
         />
       )}

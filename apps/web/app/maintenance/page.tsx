@@ -7,7 +7,7 @@ export default function MaintenancePage() {
           Hệ thống đang bảo trì
         </h1>
         <p className="muted">
-          Portal đang được nâng cấp định kỳ. Dữ liệu tiến độ và flag của bạn được giữ nguyên.
+          Nền tảng đang được nâng cấp định kỳ. Dữ liệu tiến độ và flag của bạn được giữ nguyên.
         </p>
         <p className="small muted">Dự kiến hoạt động trở lại sau khoảng 15 phút.</p>
       </section>
