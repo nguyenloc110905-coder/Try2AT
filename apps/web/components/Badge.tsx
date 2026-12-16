@@ -5,7 +5,21 @@ export interface BadgeProps {
   tone?: BadgeTone;
 }
 
-/** Component huy hiệu trạng thái (chưa làm, đang làm, đã giải, bị khoá). */
+const TONE_SYMBOL: Record<BadgeTone, string> = {
+  neutral: '○',
+  warning: '◐',
+  success: '✓',
+  danger: '✕',
+};
+
+/** Component huy hiệu trạng thái (chưa mở, đang làm, đã giải, đang hỏng), phân biệt được cả khi in đen trắng. */
 export default function Badge({ label, tone = 'neutral' }: BadgeProps) {
-  return <span className={`badge badge-${tone}`}>{label}</span>;
+  return (
+    <span className={`badge badge-${tone}`} data-tone={tone}>
+      <span className="badge-icon" aria-hidden="true">
+        {TONE_SYMBOL[tone]}
+      </span>
+      <span>{label}</span>
+    </span>
+  );
 }
