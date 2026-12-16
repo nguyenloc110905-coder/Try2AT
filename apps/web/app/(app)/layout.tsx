@@ -38,10 +38,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <header className="nav">
+      <header className="nav" role="banner">
         <div className="wrap nav-in">
           <Logo href="/home" />
-          <nav aria-label="Chính">
+          <nav aria-label="Điều hướng chính">
             <Link href="/home" aria-current={cur('/home')} className="navlink">
               Trang chủ
             </Link>
@@ -56,13 +56,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/profile" aria-current={cur('/profile')} className="navlink who">
               {me?.name ?? ''}
             </Link>
-            <button className="btn btn-ghost" onClick={logout}>
+            <button type="button" className="btn btn-ghost" onClick={logout}>
               Đăng xuất
             </button>
           </nav>
         </div>
       </header>
-      <main className="wrap app-main">
+      <main id="main" role="main" className="wrap app-main">
         {offline && (
           <div className="notice err" role="status">
             Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ lại.
@@ -70,6 +70,15 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         )}
         {children}
       </main>
+      <footer className="foot" role="contentinfo">
+        <div className="wrap foot-in">
+          <p className="muted small">Try2AT · Nền tảng thực hành bảo mật web.</p>
+          <nav aria-label="Điều hướng chân trang" className="foot-nav">
+            <Link href="/rules">Nội quy</Link>
+            <Link href="/privacy">Chính sách riêng tư</Link>
+          </nav>
+        </div>
+      </footer>
     </>
   );
 }
