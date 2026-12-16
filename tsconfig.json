@@ -4,6 +4,9 @@
     "core",
     "apps/portal",
     "apps/lab-shop",
+    "apps/bot",
+    "apps/hr-portal",
+    "apps/orchestrator",
     "cli",
     "labs",
     "packages"
