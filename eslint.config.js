@@ -109,6 +109,27 @@ export default tseslint.config(
     },
   },
   {
+    // REP-019: chuẩn bị cho topic 13 (SQL injection). Mọi truy vấn SQLite của
+    // app lab phải đi qua lớp repository apps/lab-shop/tenant.ts (Tenants),
+    // không mở Database() rải rác ở route hay module mới.
+    files: ['apps/lab-shop/**/*.ts'],
+    ignores: ['apps/lab-shop/tenant.ts', 'apps/lab-shop/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'better-sqlite3',
+              message:
+                'Mọi truy vấn SQLite phải đi qua lớp repository apps/lab-shop/tenant.ts (Tenants).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     rules: {
       'no-empty': ['error', { allowEmptyCatch: true }],
       '@typescript-eslint/no-explicit-any': 'warn',
