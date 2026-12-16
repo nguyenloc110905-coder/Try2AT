@@ -128,6 +128,9 @@ $(tail -n 40 "$STATE/$id.lastfail")"
     command -v "$w" >/dev/null 2>&1 || [[ "$w" == fake ]] || { log "$id: không có '$w', bỏ qua"; continue; }
     out="$LOGS/$id.$w.$(date +%H%M%S).log"
     run_worker "$w" "$wt" "$prompt" "$out"; rc=$?
+    if grep -qiE 'failed to authenticate|oauth session expired|not logged in' "$out" && [[ "$w" == claude ]]; then
+      log "$id: $w CHƯA ĐĂNG NHẬP (xem $out). Chạy 'claude' trong terminal, gõ /login, rồi chạy lại autopilot."; touch "$STATE/AUTH_NEEDED"; exit 3
+    fi
     if hit_limit "$out" && [[ $rc -ne 0 ]]; then log "$id: $w hết hạn mức, thử worker kế"; continue; fi
     ran="$w"; limited=0; break
   done
