@@ -188,7 +188,7 @@ function Submit({
     e.preventDefault();
     const cleaned = flag.trim();
     if (!cleaned) {
-      setMsg({ kind: 'err', text: 'Vui lòng nhập flag.' });
+      setMsg({ kind: 'err', text: 'Nhập flag trước khi nộp.' });
       return;
     }
     setFlag(cleaned);
@@ -201,7 +201,7 @@ function Submit({
       });
       setMsg(
         r.correct
-          ? { kind: 'ok', text: 'Chính xác! Bài này đã giải xong. Lời giải (L4) đã mở.' }
+          ? { kind: 'ok', text: 'Chính xác. Lab này đã giải xong và lời giải (L4) đã mở.' }
           : { kind: 'err', text: 'Chưa đúng. Kiểm tra lại chuỗi bạn lấy được.' },
       );
       if (r.correct) setFlag('');

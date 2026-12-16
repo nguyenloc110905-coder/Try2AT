@@ -41,7 +41,7 @@ export default function AdminOverviewPage() {
           <strong>{students.length}</strong>
         </Card>
         <Card href="/admin/stats">
-          <div className="muted">Số bài lab đang mở</div>
+          <div className="muted">Số lab đang mở</div>
           <strong>{labCount}</strong>
         </Card>
         <Card>

@@ -82,7 +82,7 @@ export default function ProfilePage() {
 
   const columns: DataColumn<MyLabRow>[] = [
     { key: 'chap', header: 'Chương', render: (l) => `C${l.chapter}` },
-    { key: 'title', header: 'Bài lab', render: (l) => l.title },
+    { key: 'title', header: 'Lab', render: (l) => l.title },
     {
       key: 'status',
       header: 'Trạng thái',
@@ -159,7 +159,7 @@ export default function ProfilePage() {
                 disabled={deleteBusy}
                 onClick={deleteAccount}
               >
-                {deleteBusy ? 'Đang xoá…' : 'Xác nhận xoá vĩnh viễn'}
+                {deleteBusy ? 'Đang xoá…' : 'Xoá tài khoản vĩnh viễn'}
               </button>
               <button
                 type="button"
@@ -167,7 +167,7 @@ export default function ProfilePage() {
                 disabled={deleteBusy}
                 onClick={() => setConfirmDelete(false)}
               >
-                Huỷ
+                Không xoá
               </button>
             </div>
           )}

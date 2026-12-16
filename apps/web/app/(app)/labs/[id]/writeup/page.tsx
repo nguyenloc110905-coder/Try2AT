@@ -25,7 +25,7 @@ export default function LabWriteupPage() {
           Writeup: <code>{id}</code>
         </h1>
         <Link href={`/labs/${id}`} className="btn btn-secondary">
-          Quay lại bài lab
+          Quay lại lab
         </Link>
       </div>
       {l4?.unlocked && l4.text ? (
@@ -35,7 +35,7 @@ export default function LabWriteupPage() {
           message={
             l4?.condition?.need
               ? `Writeup chưa mở khoá. Điều kiện: ${l4.condition.need}.`
-              : 'Writeup chưa mở khoá cho bài lab này.'
+              : 'Writeup chưa mở khoá cho lab này.'
           }
         />
       )}
