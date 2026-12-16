@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Markdown from '@/components/Markdown';
 import { ApiError, api } from '@/lib/api';
+import { clearLabFlagDraft, clearLabNoteDraft, loadLabDraft, saveLabDraft } from '@/lib/lab-drafts';
 import type { Hints, LabDetail } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
@@ -90,11 +91,18 @@ export default function LabPage() {
             )}
           </section>
           <Launch id={d.id} enabled={d.launchable} onLaunched={refresh} />
-          <Submit id={d.id} solved={d.solved} solvedAt={d.progress.solvedAt} onDone={refresh} />
+          <Submit
+            key={d.id}
+            id={d.id}
+            solved={d.solved}
+            solvedAt={d.progress.solvedAt}
+            onDone={refresh}
+          />
         </div>
         {!isCapstone && (
           <div className="stack">
             <HintsPanel
+              key={d.id}
               id={d.id}
               data={hints.data}
               error={hints.error?.message}
@@ -184,6 +192,15 @@ function Submit({
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    setFlag(loadLabDraft(id).flag);
+  }, [id]);
+
+  function updateFlag(next: string) {
+    setFlag(next);
+    saveLabDraft(id, { flag: next });
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const cleaned = flag.trim();
@@ -191,7 +208,7 @@ function Submit({
       setMsg({ kind: 'err', text: 'Vui lòng nhập flag.' });
       return;
     }
-    setFlag(cleaned);
+    updateFlag(cleaned);
     setBusy(true);
     setMsg(null);
     try {
@@ -204,7 +221,10 @@ function Submit({
           ? { kind: 'ok', text: 'Chính xác! Bài này đã giải xong. Lời giải (L4) đã mở.' }
           : { kind: 'err', text: 'Chưa đúng. Kiểm tra lại chuỗi bạn lấy được.' },
       );
-      if (r.correct) setFlag('');
+      if (r.correct) {
+        setFlag('');
+        clearLabFlagDraft(id);
+      }
       onDone();
     } catch (e) {
       setMsg({ kind: 'err', text: (e as ApiError).message });
@@ -233,12 +253,12 @@ function Submit({
               id="flag"
               className="input mono"
               value={flag}
-              onChange={(e) => setFlag(e.target.value)}
+              onChange={(e) => updateFlag(e.target.value)}
               onPaste={(e) => {
                 const pasted = e.clipboardData.getData('text');
                 if (pasted) {
                   e.preventDefault();
-                  setFlag(pasted.trim());
+                  updateFlag(pasted.trim());
                 }
               }}
               placeholder="FLAG{…}"
@@ -252,6 +272,7 @@ function Submit({
             </button>
           </form>
           <p className="small muted">Tối đa 10 lần mỗi 5 phút. Mỗi người có flag riêng.</p>
+          <p className="small muted">Bản nháp được giữ trên trình duyệt khi mất mạng.</p>
         </>
       )}
       <div aria-live="polite">
@@ -272,18 +293,18 @@ function HintsPanel({
   error?: string;
   onChange: () => void;
 }) {
-  const draftKey = `try2at:note:${id}`;
-  const [note, setNote] = useState(() =>
-    typeof window !== 'undefined' ? (localStorage.getItem(draftKey) ?? '') : '',
-  );
+  const [note, setNote] = useState('');
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (note) localStorage.setItem(draftKey, note);
-    else localStorage.removeItem(draftKey);
-  }, [draftKey, note]);
+    setNote(loadLabDraft(id).note);
+  }, [id]);
+
+  function updateNote(next: string) {
+    setNote(next);
+    saveLabDraft(id, { note: next });
+  }
 
   if (error)
     return (
@@ -326,7 +347,7 @@ function HintsPanel({
             },
       );
       setNote('');
-      localStorage.removeItem(draftKey);
+      clearLabNoteDraft(id);
       onChange();
     } catch (e) {
       setMsg({ kind: 'err', text: (e as ApiError).message });
@@ -373,7 +394,7 @@ function HintsPanel({
             className="input"
             rows={5}
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => updateNote(e.target.value)}
             maxLength={4000}
             placeholder={'Đã thử …\nKết quả …\nTôi nghĩ vì …'}
           />
@@ -383,6 +404,7 @@ function HintsPanel({
               Lưu ghi chú
             </button>
           </div>
+          <p className="small muted">Bản nháp được giữ trên trình duyệt khi mất mạng.</p>
         </form>
       )}
       <div aria-live="polite">
