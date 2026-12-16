@@ -13,3 +13,8 @@ next-env.d.ts
 .DS_Store
 .env.local
 .env*.local
+
+# autopilot
+autopilot/state/
+autopilot/logs/
+autopilot/STOP
