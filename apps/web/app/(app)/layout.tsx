@@ -38,6 +38,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <>
+      <a href="#main" className="skip">
+        Bỏ qua điều hướng
+      </a>
       <header className="nav">
         <div className="wrap nav-in">
           <Logo href="/home" />
@@ -62,7 +65,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           </nav>
         </div>
       </header>
-      <main className="wrap app-main">
+      <main id="main" tabIndex={-1} className="wrap app-main">
         {offline && (
           <div className="notice err" role="status">
             Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ lại.
