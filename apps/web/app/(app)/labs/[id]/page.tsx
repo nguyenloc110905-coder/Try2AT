@@ -2,7 +2,15 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import Button from '@/components/Button';
+import HintConfirmModal from '@/components/HintConfirmModal';
 import Markdown from '@/components/Markdown';
+import {
+  type ConfirmableHintLevel,
+  countValidNoteLines,
+  hasEnoughNoteLinesForL3,
+  isConfirmableHintLevel,
+} from '@/components/hint-confirm';
 import { ApiError, api } from '@/lib/api';
 import type { Hints, LabDetail } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
@@ -261,6 +269,11 @@ function Submit({
   );
 }
 
+type ConfirmTarget = {
+  level: ConfirmableHintLevel;
+  submitNoteForL3: boolean;
+} | null;
+
 function HintsPanel({
   id,
   data,
@@ -273,11 +286,34 @@ function HintsPanel({
   onChange: () => void;
 }) {
   const draftKey = `try2at:note:${id}`;
+  const revealKey = `try2at:hints-revealed:${id}`;
   const [note, setNote] = useState(() =>
     typeof window !== 'undefined' ? (localStorage.getItem(draftKey) ?? '') : '',
   );
+  const [revealed, setRevealed] = useState<number[]>(() => {
+    if (typeof window === 'undefined') return [0];
+    try {
+      const raw = window.sessionStorage.getItem(revealKey);
+      return raw ? (JSON.parse(raw) as number[]) : [0];
+    } catch {
+      return [0];
+    }
+  });
+  const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget>(null);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
+
+  function markRevealed(level: number) {
+    setRevealed((prev) => {
+      const next = prev.includes(level) ? prev : [...prev, level];
+      try {
+        window.sessionStorage.setItem(revealKey, JSON.stringify(next));
+      } catch {
+        // Bỏ qua khi sessionStorage bị chặn.
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -307,32 +343,56 @@ function HintsPanel({
       </section>
     );
 
-  const lines = note.split('\n').filter((l) => l.trim().length > 3).length;
-  async function saveNote(e: React.FormEvent) {
+  const lines = countValidNoteLines(note);
+  const readyForL3 = hasEnoughNoteLinesForL3(note);
+
+  function requestUnlockL3(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setMsg(null);
-    try {
-      const r = await api<{ valid: boolean }>(`/labs/${id}/notes`, {
-        method: 'POST',
-        body: { text: note },
+    if (!readyForL3) {
+      setMsg({
+        kind: 'info',
+        text: 'Cần ít nhất 3 dòng có nội dung trước khi mở gợi ý mức L3.',
       });
-      setMsg(
-        r.valid
-          ? { kind: 'ok', text: 'Đã lưu. Nếu đủ điều kiện, mức tiếp theo đã mở.' }
-          : {
-              kind: 'info',
-              text: 'Đã lưu, nhưng chưa đủ 3 dòng có nội dung nên chưa tính để mở gợi ý.',
-            },
-      );
-      setNote('');
-      localStorage.removeItem(draftKey);
-      onChange();
-    } catch (e) {
-      setMsg({ kind: 'err', text: (e as ApiError).message });
-    } finally {
-      setBusy(false);
+      return;
     }
+    setMsg(null);
+    setConfirmTarget({ level: 3, submitNoteForL3: true });
+  }
+
+  async function handleConfirmHint(level: ConfirmableHintLevel) {
+    if (confirmTarget?.submitNoteForL3 && level === 3) {
+      if (!hasEnoughNoteLinesForL3(note)) return;
+      setBusy(true);
+      setMsg(null);
+      try {
+        const r = await api<{ valid: boolean }>(`/labs/${id}/notes`, {
+          method: 'POST',
+          body: { text: note },
+        });
+        if (r.valid) {
+          markRevealed(3);
+          setMsg({ kind: 'ok', text: 'Đã lưu ghi chú và mở gợi ý mức L3.' });
+        } else {
+          setMsg({
+            kind: 'info',
+            text: 'Đã lưu, nhưng chưa đủ 3 dòng có nội dung nên chưa mở gợi ý mức L3.',
+          });
+        }
+        setNote('');
+        localStorage.removeItem(draftKey);
+        setConfirmTarget(null);
+        onChange();
+      } catch (e) {
+        setMsg({ kind: 'err', text: (e as ApiError).message });
+        setConfirmTarget(null);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    markRevealed(level);
+    setConfirmTarget(null);
   }
 
   return (
@@ -341,30 +401,44 @@ function HintsPanel({
         Thang gợi ý
       </h2>
       <ol className="hints">
-        {data.levels.map((h) => (
-          <li key={h.level} className={h.unlocked ? 'hint open' : 'hint locked'}>
-            <div className="hint-head">
-              <span className="lv">L{h.level}</span>
-              <strong>{h.title}</strong>
-              {!h.unlocked && (
-                <span className="lock" aria-label="đang khoá">
-                  🔒
-                </span>
+        {data.levels.map((h) => {
+          const confirmableLevel = isConfirmableHintLevel(h.level) ? h.level : null;
+          return (
+            <li key={h.level} className={h.unlocked ? 'hint open' : 'hint locked'}>
+              <div className="hint-head">
+                <span className="lv">L{h.level}</span>
+                <strong>{h.title}</strong>
+                {!h.unlocked && (
+                  <span className="lock" aria-label="đang khoá">
+                    🔒
+                  </span>
+                )}
+              </div>
+              {h.unlocked ? (
+                confirmableLevel !== null && !revealed.includes(confirmableLevel) ? (
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      setConfirmTarget({ level: confirmableLevel, submitNoteForL3: false })
+                    }
+                  >
+                    Mở gợi ý mức L{confirmableLevel}
+                  </Button>
+                ) : (
+                  <Markdown text={h.text ?? ''} />
+                )
+              ) : (
+                <p className="small muted">
+                  Mở khi: {h.condition?.need}.
+                  {h.condition?.have ? <> Hiện tại: {h.condition.have}.</> : null}
+                </p>
               )}
-            </div>
-            {h.unlocked ? (
-              <Markdown text={h.text ?? ''} />
-            ) : (
-              <p className="small muted">
-                Mở khi: {h.condition?.need}.
-                {h.condition?.have ? <> Hiện tại: {h.condition.have}.</> : null}
-              </p>
-            )}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
       {data.level >= 2 && data.level < 3 && (
-        <form onSubmit={saveNote} className="note">
+        <form onSubmit={requestUnlockL3} className="note">
           <label htmlFor="note">
             <strong>Để mở L3:</strong> viết ít nhất 3 dòng về những gì bạn đã thử và kết quả.
           </label>
@@ -379,9 +453,9 @@ function HintsPanel({
           />
           <div className="row between">
             <span className="small muted">{lines}/3 dòng</span>
-            <button className="btn btn-ghost" disabled={busy || !note.trim()}>
-              Lưu ghi chú
-            </button>
+            <Button type="submit" variant="ghost" disabled={busy || !readyForL3}>
+              Mở gợi ý mức L3
+            </Button>
           </div>
         </form>
       )}
@@ -396,6 +470,16 @@ function HintsPanel({
           </p>
         )}
       </div>
+      <HintConfirmModal
+        level={confirmTarget?.level ?? null}
+        note={confirmTarget?.submitNoteForL3 ? note : undefined}
+        hasValidSavedNote={confirmTarget ? !confirmTarget.submitNoteForL3 : false}
+        busy={busy}
+        onConfirm={(level) => {
+          void handleConfirmHint(level);
+        }}
+        onCancel={() => setConfirmTarget(null)}
+      />
     </section>
   );
 }
