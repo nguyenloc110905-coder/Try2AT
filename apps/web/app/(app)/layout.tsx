@@ -70,6 +70,16 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         )}
         {children}
       </main>
+      <footer className="foot">
+        <div className="wrap foot-in">
+          <span className="muted small">Chỉ kiểm thử trong phạm vi lab được cấp quyền.</span>
+          <nav aria-label="Hỗ trợ" className="foot-nav">
+            <Link href="/welcome" aria-current={cur('/welcome')} className="link small">
+              Xem lại hướng dẫn mở đầu
+            </Link>
+          </nav>
+        </div>
+      </footer>
     </>
   );
 }
