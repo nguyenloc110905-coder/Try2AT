@@ -1,0 +1,595 @@
+{
+  "theme": "fashion",
+  "brand": "Linen & Loom",
+  "currency": "VND",
+  "products": [
+    {
+      "sku": "FS-001",
+      "name": "Áo thun cotton cổ tròn dáng suông",
+      "category": "Áo thun",
+      "price": 249000,
+      "stock": 65,
+      "description": "Cotton 100% thấm hút mồ hôi tốt, giữ phom sau nhiều lần giặt.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Trắng", "Đen", "Xanh navy"],
+        "material": "100% Cotton 220gsm",
+        "fit": "Regular"
+      }
+    },
+    {
+      "sku": "FS-002",
+      "name": "Áo thun polo dệt pique phối cổ",
+      "category": "Áo thun",
+      "price": 359000,
+      "stock": 48,
+      "description": "Chất vải tổ ong thoáng khí, lịch sự cho công sở và dạo phố.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL", "XXL"],
+        "colors": ["Xanh rêu", "Trắng kem", "Than chì"],
+        "material": "Cotton Pique",
+        "fit": "Slim"
+      }
+    },
+    {
+      "sku": "FS-003",
+      "name": "Áo thun dài tay kẻ sọc ngang",
+      "category": "Áo thun",
+      "price": 299000,
+      "stock": 40,
+      "description": "Họa tiết kẻ ngang tối giản, cổ bo mềm không bai dão.",
+      "attributes": {
+        "sizes": ["S", "M", "L"],
+        "colors": ["Trắng sọc xanh", "Kem sọc nâu"],
+        "material": "Cotton pha Spandex",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-004",
+      "name": "Áo thun oversize in chữ tối giản",
+      "category": "Áo thun",
+      "price": 279000,
+      "stock": 54,
+      "description": "Phom rộng thoải mái, mực in lụa bền màu.",
+      "attributes": {
+        "sizes": ["M", "L", "XL"],
+        "colors": ["Đen", "Xám tiêu", "Be"],
+        "material": "Cotton 250gsm",
+        "fit": "Oversize"
+      }
+    },
+    {
+      "sku": "FS-005",
+      "name": "Áo sơ mi linen tay dài cổ trụ",
+      "category": "Áo sơ mi",
+      "price": 489000,
+      "stock": 36,
+      "description": "Vải đũi tự nhiên mát nhẹ, ít nhăn, phù hợp thời tiết nóng.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Trắng ngà", "Xanh nhạt", "Be cát"],
+        "material": "70% Linen, 30% Cotton",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-006",
+      "name": "Áo sơ mi oxford công sở dài tay",
+      "category": "Áo sơ mi",
+      "price": 459000,
+      "stock": 50,
+      "description": "Dệt oxford đứng phom, nút cài cổ chống xô lệch.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL", "XXL"],
+        "colors": ["Trắng", "Xanh dương nhạt", "Hồng phấn"],
+        "material": "100% Cotton Oxford",
+        "fit": "Regular"
+      }
+    },
+    {
+      "sku": "FS-007",
+      "name": "Áo sơ mi flannel caro tay dài",
+      "category": "Áo sơ mi",
+      "price": 429000,
+      "stock": 32,
+      "description": "Bề mặt chải bông mềm ấm, mặc đơn hoặc khoác ngoài đều đẹp.",
+      "attributes": {
+        "sizes": ["M", "L", "XL"],
+        "colors": ["Đỏ đô caro", "Xanh rêu caro", "Nâu đất caro"],
+        "material": "Cotton Flannel",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-008",
+      "name": "Áo sơ mi lụa ngắn tay cổ cuban",
+      "category": "Áo sơ mi",
+      "price": 399000,
+      "stock": 28,
+      "description": "Chất vải rũ nhẹ mát da, cổ mở phóng khoáng.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Đen", "Kem", "Xanh cổ vịt"],
+        "material": "Viscose pha Lụa",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-009",
+      "name": "Quần jeans ống đứng màu xanh cổ điển",
+      "category": "Quần jeans",
+      "price": 599000,
+      "stock": 44,
+      "description": "Denim dày dặn 12oz, ít co giãn giúp giữ dáng lâu.",
+      "attributes": {
+        "sizes": ["28", "29", "30", "31", "32", "34"],
+        "colors": ["Xanh indigo", "Xanh bạc"],
+        "material": "99% Cotton, 1% Elastane",
+        "fit": "Straight"
+      }
+    },
+    {
+      "sku": "FS-010",
+      "name": "Quần jeans slim-fit màu đen tuyền",
+      "category": "Quần jeans",
+      "price": 579000,
+      "stock": 52,
+      "description": "Đen nhuộm bền màu, co giãn nhẹ dễ vận động.",
+      "attributes": {
+        "sizes": ["28", "29", "30", "31", "32", "34"],
+        "colors": ["Đen", "Xám khói"],
+        "material": "98% Cotton, 2% Elastane",
+        "fit": "Slim"
+      }
+    },
+    {
+      "sku": "FS-011",
+      "name": "Quần jeans ống rộng lưng cao",
+      "category": "Quần jeans",
+      "price": 629000,
+      "stock": 38,
+      "description": "Lưng cao tôn dáng, ống rộng thoải mái cả ngày.",
+      "attributes": {
+        "sizes": ["26", "27", "28", "29", "30"],
+        "colors": ["Xanh nhạt", "Trắng kem"],
+        "material": "100% Cotton Denim",
+        "fit": "Wide"
+      }
+    },
+    {
+      "sku": "FS-012",
+      "name": "Quần tây ống suông xếp ly trước",
+      "category": "Quần tây & Kaki",
+      "price": 549000,
+      "stock": 46,
+      "description": "Vải tuýt-si ít nhăn, đường ly sắc nét, phù hợp môi trường công sở.",
+      "attributes": {
+        "sizes": ["28", "29", "30", "31", "32", "34"],
+        "colors": ["Đen", "Xám ghi", "Nâu tây"],
+        "material": "Polyester pha Rayon",
+        "fit": "Straight"
+      }
+    },
+    {
+      "sku": "FS-013",
+      "name": "Quần kaki chino dáng gọn",
+      "category": "Quần tây & Kaki",
+      "price": 479000,
+      "stock": 58,
+      "description": "Vải kaki mềm có độ co giãn nhẹ, túi sâu tiện dụng.",
+      "attributes": {
+        "sizes": ["29", "30", "31", "32", "33", "34"],
+        "colors": ["Be", "Xanh rêu", "Xanh navy"],
+        "material": "97% Cotton, 3% Spandex",
+        "fit": "Tapered"
+      }
+    },
+    {
+      "sku": "FS-014",
+      "name": "Quần short kaki túi hộp",
+      "category": "Quần tây & Kaki",
+      "price": 329000,
+      "stock": 60,
+      "description": "Chiều dài trên gối, 6 túi rộng cho hoạt động ngoài trời.",
+      "attributes": {
+        "sizes": ["M", "L", "XL"],
+        "colors": ["Rêu quân đội", "Be đậm", "Đen"],
+        "material": "Cotton Ripstop",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-015",
+      "name": "Quần jogger nỉ chân cua bo gấu",
+      "category": "Quần thể thao",
+      "price": 349000,
+      "stock": 45,
+      "description": "Lưng thun có dây rút, túi khóa kéo an toàn khi di chuyển.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Xám melange", "Đen", "Xanh navy"],
+        "material": "Cotton French Terry",
+        "fit": "Tapered"
+      }
+    },
+    {
+      "sku": "FS-016",
+      "name": "Quần short thể thao vải gió nhanh khô",
+      "category": "Quần thể thao",
+      "price": 239000,
+      "stock": 70,
+      "description": "Trọng lượng siêu nhẹ, thoát ẩm nhanh khi chạy bộ.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Đen", "Xám đậm", "Xanh coban"],
+        "material": "Polyester Microfiber",
+        "fit": "Athletic"
+      }
+    },
+    {
+      "sku": "FS-017",
+      "name": "Váy midi linen dáng chữ A",
+      "category": "Váy & Đầm",
+      "price": 649000,
+      "stock": 30,
+      "description": "Xẻ tà nhẹ phía sau, có túi hông tiện lợi và lớp lót cotton.",
+      "attributes": {
+        "sizes": ["XS", "S", "M", "L"],
+        "colors": ["Trắng kem", "Nâu cacao", "Xanh ô-liu"],
+        "material": "100% Linen",
+        "fit": "A-line"
+      }
+    },
+    {
+      "sku": "FS-018",
+      "name": "Đầm sơ mi thắt eo tay lỡ",
+      "category": "Váy & Đầm",
+      "price": 689000,
+      "stock": 26,
+      "description": "Kèm đai vải cùng màu điều chỉnh vòng eo linh hoạt.",
+      "attributes": {
+        "sizes": ["S", "M", "L"],
+        "colors": ["Xanh sọc nhỏ", "Be sáng", "Đen"],
+        "material": "Cotton Poplin",
+        "fit": "Regular"
+      }
+    },
+    {
+      "sku": "FS-019",
+      "name": "Chân váy xếp ly dáng dài",
+      "category": "Váy & Đầm",
+      "price": 469000,
+      "stock": 34,
+      "description": "Nếp ly nhỏ ép nhiệt bền dáng, cạp chun giấu tinh tế.",
+      "attributes": {
+        "sizes": ["S", "M", "L"],
+        "colors": ["Đen", "Kem sữa", "Xám khói"],
+        "material": "Chiffon có lót",
+        "fit": "Flowy"
+      }
+    },
+    {
+      "sku": "FS-020",
+      "name": "Đầm thun gân ôm nhẹ cổ vuông",
+      "category": "Váy & Đầm",
+      "price": 499000,
+      "stock": 32,
+      "description": "Vải gân co giãn 4 chiều mềm mịn, không lộ viền.",
+      "attributes": {
+        "sizes": ["XS", "S", "M", "L"],
+        "colors": ["Đen", "Nâu đất", "Đỏ rượu"],
+        "material": "Modal Rib",
+        "fit": "Slim"
+      }
+    },
+    {
+      "sku": "FS-021",
+      "name": "Áo khoác denim dáng trucker cổ điển",
+      "category": "Áo khoác",
+      "price": 799000,
+      "stock": 24,
+      "description": "Khuy kim loại chống gỉ, hai túi ngực và hai túi trong sâu.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Xanh wash trung bình", "Đen wash"],
+        "material": "100% Cotton Denim 13oz",
+        "fit": "Regular"
+      }
+    },
+    {
+      "sku": "FS-022",
+      "name": "Áo khoác gió chống nước nhẹ có mũ",
+      "category": "Áo khoác",
+      "price": 659000,
+      "stock": 40,
+      "description": "Bề mặt phủ trượt nước, gấp gọn vào túi đi kèm.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Đen", "Xanh rêu", "Vàng mù tạt"],
+        "material": "Nylon Ripstop",
+        "fit": "Regular"
+      }
+    },
+    {
+      "sku": "FS-023",
+      "name": "Áo blazer 2 khuy dáng suông",
+      "category": "Áo khoác",
+      "price": 1150000,
+      "stock": 20,
+      "description": "Đệm vai mỏng tự nhiên, lớp lót thoáng khí mặc được 4 mùa.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Đen", "Be cát", "Xanh navy"],
+        "material": "Wool blend",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-024",
+      "name": "Áo khoác cardigan len dệt kim",
+      "category": "Áo khoác",
+      "price": 529000,
+      "stock": 35,
+      "description": "Len cotton mềm không gây ngứa, cúc gỗ tự nhiên.",
+      "attributes": {
+        "sizes": ["S", "M", "L"],
+        "colors": ["Kem", "Nâu hạt dẻ", "Xám nhạt"],
+        "material": "80% Cotton, 20% Nylon",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-025",
+      "name": "Áo hoodie nỉ bông có túi kangaroo",
+      "category": "Áo nỉ & Len",
+      "price": 549000,
+      "stock": 42,
+      "description": "Lớp nỉ bông mịn giữ ấm tốt, mũ hai lớp đứng dáng.",
+      "attributes": {
+        "sizes": ["M", "L", "XL"],
+        "colors": ["Đen", "Xám tiêu", "Xanh rừng"],
+        "material": "Cotton Fleece 360gsm",
+        "fit": "Oversize"
+      }
+    },
+    {
+      "sku": "FS-026",
+      "name": "Áo sweatshirt cổ tròn nỉ chân cua",
+      "category": "Áo nỉ & Len",
+      "price": 449000,
+      "stock": 48,
+      "description": "Bo cổ và bo tay chắc chắn, dễ phối lớp cùng sơ mi.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Trắng sữa", "Xanh navy", "Đỏ đô"],
+        "material": "Cotton French Terry 320gsm",
+        "fit": "Regular"
+      }
+    },
+    {
+      "sku": "FS-027",
+      "name": "Áo len cổ lọ dệt gân mịn",
+      "category": "Áo nỉ & Len",
+      "price": 479000,
+      "stock": 30,
+      "description": "Giữ nhiệt tốt nhưng mỏng nhẹ, mặc trong blazer không cộm.",
+      "attributes": {
+        "sizes": ["S", "M", "L"],
+        "colors": ["Đen", "Kem", "Nâu sô-cô-la"],
+        "material": "Len Merino pha Viscose",
+        "fit": "Slim"
+      }
+    },
+    {
+      "sku": "FS-028",
+      "name": "Giày sneaker canvas cổ thấp",
+      "category": "Giày dép",
+      "price": 690000,
+      "stock": 38,
+      "description": "Đế cao su lưu hóa chống trượt, lót giày êm cho việc đi bộ nhiều.",
+      "attributes": {
+        "sizes": ["36", "37", "38", "39", "40", "41", "42", "43"],
+        "colors": ["Trắng ngà", "Đen", "Xanh navy"],
+        "material": "Vải Canvas & Cao su",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-029",
+      "name": "Giày loafer da bò đế mềm",
+      "category": "Giày dép",
+      "price": 1290000,
+      "stock": 22,
+      "description": "Da bò thật xử lý mềm, đường may thủ công chắc chắn.",
+      "attributes": {
+        "sizes": ["39", "40", "41", "42", "43"],
+        "colors": ["Đen", "Nâu bò"],
+        "material": "Da bò nguyên tấm",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-030",
+      "name": "Giày chạy bộ đế foam siêu nhẹ",
+      "category": "Giày dép",
+      "price": 980000,
+      "stock": 34,
+      "description": "Thân giày lưới thoáng khí, đế giữa đàn hồi giảm chấn.",
+      "attributes": {
+        "sizes": ["37", "38", "39", "40", "41", "42", "43"],
+        "colors": ["Trắng xám", "Đen trắng", "Xanh bạc hà"],
+        "material": "Lưới Mesh & EVA Foam",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-031",
+      "name": "Dép sandal quai dán đế trấu",
+      "category": "Giày dép",
+      "price": 420000,
+      "stock": 46,
+      "description": "Lòng dép ôm vòm bàn chân tự nhiên, quai điều chỉnh linh hoạt.",
+      "attributes": {
+        "sizes": ["36", "37", "38", "39", "40", "41", "42"],
+        "colors": ["Nâu da lộn", "Đen", "Be"],
+        "material": "Da lộn & Đế Cork",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-032",
+      "name": "Túi tote vải bố dày có khóa kéo",
+      "category": "Phụ kiện",
+      "price": 219000,
+      "stock": 80,
+      "description": "Vừa laptop 15 inch, có ngăn phụ bên trong đựng ví và chìa khóa.",
+      "attributes": {
+        "sizes": ["One Size"],
+        "colors": ["Trắng mộc", "Đen", "Xanh rêu"],
+        "material": "Canvas 16oz",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-033",
+      "name": "Balo tối giản chống sốc laptop 16 inch",
+      "category": "Phụ kiện",
+      "price": 750000,
+      "stock": 32,
+      "description": "Vải trượt nước, quai đeo đệm mút thoáng khí giảm đau vai.",
+      "attributes": {
+        "sizes": ["20L"],
+        "colors": ["Đen", "Xám ghi", "Xanh navy"],
+        "material": "Polyester 900D",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-034",
+      "name": "Thắt lưng da thật khóa kim cổ điển",
+      "category": "Phụ kiện",
+      "price": 390000,
+      "stock": 50,
+      "description": "Bản rộng 3.2cm phù hợp cả quần tây lẫn quần jeans.",
+      "attributes": {
+        "sizes": ["95cm", "105cm", "115cm"],
+        "colors": ["Đen", "Nâu đậm"],
+        "material": "Da bò nguyên miếng",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-035",
+      "name": "Mũ lưỡi trai cotton washed",
+      "category": "Phụ kiện",
+      "price": 189000,
+      "stock": 75,
+      "description": "Phom mềm vintage, khóa đồng điều chỉnh kích cỡ phía sau.",
+      "attributes": {
+        "sizes": ["Free Size"],
+        "colors": ["Be", "Xanh navy", "Đen", "Rêu"],
+        "material": "100% Cotton Twill",
+        "fit": "Adjustable"
+      }
+    },
+    {
+      "sku": "FS-036",
+      "name": "Bộ 3 đôi tất cổ trung cotton khử mùi",
+      "category": "Phụ kiện",
+      "price": 129000,
+      "stock": 95,
+      "description": "Đệm gót dày chống phồng rộp, co giãn ôm chân.",
+      "attributes": {
+        "sizes": ["36-40", "41-45"],
+        "colors": ["Trắng", "Đen", "Phối 3 màu"],
+        "material": "85% Cotton, 15% Spandex",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-037",
+      "name": "Khăn choàng len cashmere pha nhẹ",
+      "category": "Phụ kiện",
+      "price": 369000,
+      "stock": 40,
+      "description": "Bề mặt mịn ấm, kích thước rộng dùng làm khăn choàng vai.",
+      "attributes": {
+        "sizes": ["180x70cm"],
+        "colors": ["Be cát", "Xám nhạt", "Đỏ rượu"],
+        "material": "Len pha Cashmere",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-038",
+      "name": "Kính mát gọng acetate chống tia UV400",
+      "category": "Phụ kiện",
+      "price": 520000,
+      "stock": 35,
+      "description": "Tròng phân cực giảm chói khi lái xe, kèm hộp cứng.",
+      "attributes": {
+        "sizes": ["50-20-145"],
+        "colors": ["Đen bóng", "Đồi mồi nâu"],
+        "material": "Acetate & Tròng Polarized",
+        "fit": "Standard"
+      }
+    },
+    {
+      "sku": "FS-039",
+      "name": "Bộ đồ mặc nhà cotton thoáng mát",
+      "category": "Đồ mặc nhà",
+      "price": 359000,
+      "stock": 55,
+      "description": "Áo tay ngắn cổ tròn phối quần short cạp chun êm ái.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Xanh pastel", "Xám nhạt", "Hồng đất"],
+        "material": "100% Cotton Combed",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-040",
+      "name": "Bộ pyjama lụa satin dài tay",
+      "category": "Đồ mặc nhà",
+      "price": 549000,
+      "stock": 32,
+      "description": "Viền tương phản tinh tế, mềm mượt và ít tích điện.",
+      "attributes": {
+        "sizes": ["S", "M", "L"],
+        "colors": ["Xanh navy", "Kem ngọc trai", "Đỏ đô"],
+        "material": "Lụa Satin",
+        "fit": "Relaxed"
+      }
+    },
+    {
+      "sku": "FS-041",
+      "name": "Áo ba lỗ thể thao thấm hút mồ hôi",
+      "category": "Áo thun",
+      "price": 199000,
+      "stock": 62,
+      "description": "Đường may phẳng chống cọ xát khi tập luyện cường độ cao.",
+      "attributes": {
+        "sizes": ["S", "M", "L", "XL"],
+        "colors": ["Đen", "Trắng", "Xám tro"],
+        "material": "Polyester Dri-Fit",
+        "fit": "Athletic"
+      }
+    },
+    {
+      "sku": "FS-042",
+      "name": "Áo gile len cổ chữ V dệt thừng",
+      "category": "Áo nỉ & Len",
+      "price": 389000,
+      "stock": 28,
+      "description": "Họa tiết vặn thừng cổ điển, phối lớp đẹp cùng sơ mi trắng.",
+      "attributes": {
+        "sizes": ["S", "M", "L"],
+        "colors": ["Kem", "Xanh navy", "Nâu đất"],
+        "material": "100% Cotton Knit",
+        "fit": "Regular"
+      }
+    }
+  ]
+}
