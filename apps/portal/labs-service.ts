@@ -30,13 +30,35 @@ export class LabsService {
     return l;
   }
 
-  private summary(l: LabSpec, p: Progress) {
+  /** Tập lab đã giải của người dùng (chỉ tính lab đang hiển thị). */
+  private async solvedSet(uid: string, labs = this.visible()) {
+    const rows = await Promise.all(labs.map(async (l) => [l.id, (await this.store.getProgress(uid, l.id)).solvedAt] as const));
+    return new Set(rows.filter(([, t]) => t).map(([id]) => id));
+  }
+
+  /** Điều kiện tiên quyết chưa đạt. Id không tồn tại (lab bị ẩn hoặc gõ sai) không chặn người học. */
+  private unmet(l: LabSpec, solved: Set<string>, all: LabSpec[]) {
+    return l.prerequisites.filter((id) => !solved.has(id) && all.some((x) => x.id === id))
+      .map((id) => ({ id, title: all.find((x) => x.id === id)!.title }));
+  }
+
+  private summary(l: LabSpec, p: Progress, solved: Set<string>, all: LabSpec[]) {
+    const requires = this.unmet(l, solved, all);
     return { id: l.id, chapter: l.chapter, title: l.title, mode: l.mode, class: l.class,
-      tags: l.mode === 'capstone' ? [] : l.tags, solved: !!p.solvedAt, started: !!p.firstOpenAt };
+      tags: l.mode === 'capstone' ? [] : l.tags, difficulty: l.difficulty ?? null, minutes: l.minutes ?? null,
+      solved: !!p.solvedAt, started: !!p.firstOpenAt, locked: requires.length > 0, requires };
   }
 
   async list(uid: string) {
-    return Promise.all(this.visible().map(async (l) => this.summary(l, await this.store.getProgress(uid, l.id))));
+    const all = this.visible();
+    const solved = await this.solvedSet(uid, all);
+    return Promise.all(all.map(async (l) => this.summary(l, await this.store.getProgress(uid, l.id), solved, all)));
+  }
+
+  private async assertUnlocked(uid: string, l: LabSpec) {
+    const all = this.visible();
+    const requires = this.unmet(l, await this.solvedSet(uid, all), all);
+    if (requires.length) throw new HttpError(403, `Hãy giải trước: ${requires.map((r) => r.title).join(', ')}.`, 'locked');
   }
 
   /** Dữ liệu cho trang chủ sau đăng nhập: tiến độ tổng, tiến độ từng chương, bài nên làm tiếp. */
@@ -49,7 +71,8 @@ export class LabsService {
       solved: rows.filter((r) => r.l.chapter === c && r.p.solvedAt).length,
     }));
     // Ưu tiên bài đang làm dở gần nhất; không có thì bài chưa giải đầu tiên theo thứ tự chương.
-    const open = rows.filter((r) => !r.p.solvedAt);
+    const solvedIds = new Set(rows.filter((r) => r.p.solvedAt).map((r) => r.l.id));
+    const open = rows.filter((r) => !r.p.solvedAt && this.unmet(r.l, solvedIds, labs).length === 0);
     const started = open.filter((r) => r.p.firstOpenAt).sort((a, b) => (b.p.lastActivityAt ?? 0) - (a.p.lastActivityAt ?? 0));
     const pick = started[0] ?? open[0];
     return {
@@ -63,14 +86,17 @@ export class LabsService {
   async detail(uid: string, id: string) {
     const l = this.get(id);
     const p = await this.store.getProgress(uid, id);
-    const brief = l.brief ? readFileSync(join(l.dir, l.brief), 'utf8') : '';
-    return { ...this.summary(l, p), brief, launchable: l.class === 'A',
+    const all = this.visible();
+    const sum = this.summary(l, p, await this.solvedSet(uid, all), all);
+    const brief = !sum.locked && l.brief ? readFileSync(join(l.dir, l.brief), 'utf8') : '';
+    return { ...sum, brief, objectives: l.objectives, launchable: l.class === 'A' && !sum.locked,
       progress: { activeMinutes: Math.floor(p.activeMinutes), wrongSubmits: p.wrongSubmits, solvedAt: p.solvedAt ?? null } };
   }
 
   async launch(uid: string, id: string) {
     const l = this.get(id);
     if (l.class === 'B') throw new HttpError(501, 'lab Class B chưa được hỗ trợ', 'not_implemented');
+    await this.assertUnlocked(uid, l);
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
     await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
     const token = sign(labSecret(this.cfg.master, id), { uid, lab: id }, 120);
@@ -84,6 +110,7 @@ export class LabsService {
 
   async submit(uid: string, id: string, raw: string) {
     const l = this.get(id);
+    await this.assertUnlocked(uid, l);
     if (!(await this.store.rateHit(`submit_${uid}_${id}`, 10, 5 * 60_000)))
       throw new HttpError(429, 'Nộp quá nhanh. Thử lại sau vài phút.', 'rate_limited');
     const value = raw.trim();

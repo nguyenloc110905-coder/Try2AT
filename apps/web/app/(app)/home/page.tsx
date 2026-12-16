@@ -1,6 +1,9 @@
 'use client';
 import Link from 'next/link';
-import type { Home } from '../../../lib/types';
+import Markdown from '../../../components/Markdown';
+import { fmtDate } from '../../../lib';
+import type { Announcement, Home, Profile } from '../../../lib/types';
+import { PageSkeleton } from '../../../components/ui';
 import { useApi } from '../../../lib/use-api';
 
 function greeting() {
@@ -11,7 +14,9 @@ const fmtMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} giờ ${m % 
 
 export default function HomePage() {
   const { data, error, loading, reload } = useApi<Home>('/home');
-  if (loading) return <p className="muted" role="status">Đang tải…</p>;
+  const news = useApi<Announcement[]>('/announcements');
+  const prof = useApi<Profile>('/profile');
+  if (loading) return <PageSkeleton />;
   if (error || !data) return <div className="notice err" role="alert">{error?.message} <button className="link" onClick={reload}>Thử lại</button></div>;
   const { user, stats, chapters, next, allSolved, pendingReviews } = data;
 
@@ -27,7 +32,21 @@ export default function HomePage() {
         <div><dt>Đã giải</dt><dd>{stats.solved}<span className="of">/{stats.total}</span></dd></div>
         <div><dt>Thời gian hoạt động</dt><dd>{fmtMinutes(stats.activeMinutes)}</dd></div>
         <div><dt>Lần nộp sai</dt><dd>{stats.wrongSubmits}</dd></div>
+        {prof.data && <div><dt>Chuỗi ngày học</dt><dd>{prof.data.streak.current}<span className="of"> ngày</span></dd></div>}
       </dl>
+
+      {(news.data ?? []).length > 0 && (
+        <section className="news" aria-labelledby="tb">
+          <h2 id="tb" className="h-chap">Thông báo</h2>
+          {news.data!.slice(0, 3).map((a) => (
+            <article key={a.id} className="news-item">
+              <h3>{a.title}</h3>
+              <Markdown text={a.body} />
+              <p className="small muted">{a.createdBy} · {fmtDate(a.createdAt)}</p>
+            </article>
+          ))}
+        </section>
+      )}
 
       <div className="home-grid">
         <div className="stack">

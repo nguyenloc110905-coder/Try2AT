@@ -67,6 +67,73 @@ for (const [name, make] of impls) {
       assert.equal(ev.length, 2); assert.equal(ev[0].type, 'launch');
     });
 
+    it('lời mời: tạo, trùng băm thì false, thu hồi/khôi phục, liệt kê', async () => {
+      const rec = { hash: u('h1'), userId: u('uu'), name: 'N', role: 'student' as const, createdBy: 'staff', createdAt: Date.now(), revoked: false };
+      assert.equal(await s.createInvite(rec), true);
+      assert.equal(await s.createInvite({ ...rec, name: 'khac' }), false);
+      assert.equal((await s.getInvite(u('h1')))!.name, 'N');
+      await s.setInviteRevoked(u('h1'), true);
+      assert.equal((await s.getInvite(u('h1')))!.revoked, true);
+      await s.setInviteRevoked(u('h1'), false);
+      assert.equal((await s.getInvite(u('h1')))!.revoked, false);
+      assert.ok((await s.listInvites()).some((x) => x.hash === u('h1')));
+      assert.equal(await s.getInvite(u('khong-co')), null);
+    });
+
+    it('tạo lời mời song song cùng băm: chỉ một thành công', async () => {
+      const rs = await Promise.all(Array.from({ length: 8 }, () => s.createInvite({ hash: u('race'), userId: 'x', name: 'x', role: 'student', createdBy: 'x', createdAt: 1, revoked: false })));
+      assert.equal(rs.filter(Boolean).length, 1);
+    });
+
+    it('khoá tài khoản; liệt kê toàn bộ tiến độ có uid và labId', async () => {
+      await s.putUser({ id: u('dis'), name: 'D', role: 'student' });
+      await s.setUserDisabled(u('dis'), true);
+      assert.equal((await s.getUser(u('dis')))!.disabled, true);
+      await s.setUserDisabled(u('dis'), false);
+      assert.equal((await s.getUser(u('dis')))!.disabled, false);
+      await s.putProgress(u('dis'), 'ch01-x', { ...emptyProgress(), wrongSubmits: 3 });
+      const row = (await s.listAllProgress()).find((r) => r.uid === u('dis') && r.labId === 'ch01-x');
+      assert.equal(row?.progress.wrongSubmits, 3);
+    });
+
+    it('phản hồi độ khó: ghi đè theo (người, bài), liệt kê', async () => {
+      await s.putFeedback({ uid: u('f1'), labId: 'lab', difficulty: 3, ts: 1 });
+      await s.putFeedback({ uid: u('f1'), labId: 'lab', difficulty: 5, comment: 'khó', ts: 2 });
+      const f = (await s.getFeedback(u('f1'), 'lab'))!;
+      assert.equal(f.difficulty, 5); assert.equal(f.comment, 'khó');
+      assert.equal(await s.getFeedback(u('f1'), 'lab-khac'), null);
+      assert.equal((await s.listFeedback()).filter((x) => x.uid === u('f1')).length, 1);
+    });
+
+    it('thông báo: thêm, mới nhất trước, xoá', async () => {
+      const t = Date.now() + 50_000;
+      const a = await s.addAnnouncement({ title: u('A1'), body: 'b', createdBy: 'x', createdAt: t });
+      const b = await s.addAnnouncement({ title: u('A2'), body: 'b', createdBy: 'x', createdAt: t + 1 });
+      const mine = (await s.listAnnouncements(50)).filter((x) => x.title.startsWith(run));
+      assert.deepEqual(mine.map((x) => x.title), [u('A2'), u('A1')]);
+      await s.deleteAnnouncement(a); await s.deleteAnnouncement(b);
+      assert.equal((await s.listAnnouncements(50)).filter((x) => x.title.startsWith(run)).length, 0);
+    });
+
+    it('báo lỗi: tạo, lọc theo người, cập nhật trạng thái, id lạ thì false', async () => {
+      const t = Date.now();
+      const id = await s.addReport({ uid: u('rp'), title: 'T', body: 'B', status: 'new', createdAt: t, updatedAt: t });
+      await s.addReport({ uid: u('rp2'), title: 'T2', body: 'B', status: 'new', createdAt: t + 1, updatedAt: t + 1 });
+      assert.deepEqual((await s.listReports({ uid: u('rp') })).map((r) => r.title), ['T']);
+      assert.equal(await s.updateReport(id, { status: 'fixed', note: 'ok' }), true);
+      const r = (await s.listReports({ uid: u('rp') }))[0];
+      assert.equal(r.status, 'fixed'); assert.equal(r.note, 'ok'); assert.ok(r.updatedAt >= t);
+      assert.equal(await s.updateReport(u('khong-co'), { status: 'fixed' }), false);
+    });
+
+    it('sự kiện theo người: chỉ của người đó, mới nhất trước', async () => {
+      const t = Date.now() + 90_000;
+      await s.addEvent({ uid: u('ev'), type: 'login', ts: t }); await s.addEvent({ uid: u('ev'), type: 'launch', labId: 'x', ts: t + 1 }); await s.addEvent({ uid: u('ev2'), type: 'login', ts: t + 2 });
+      assert.deepEqual((await s.listEventsByUid(u('ev'))).map((e) => e.type), ['launch', 'login']);
+    });
+
+    it('ping không ném lỗi', async () => { await s.ping(); });
+
     it('danh tính: gắn rồi đọc lại; chưa gắn thì null', async () => {
       assert.equal(await s.getIdentity(u('g_none')), null);
       await s.linkIdentity(u('g_1'), 'user1');

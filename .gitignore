@@ -13,3 +13,12 @@ next-env.d.ts
 .DS_Store
 .env.local
 .env*.local
+.env.*
+!.env.example
+!apps/web/.env.example
+dist/
+*.pem
+*.key
+*service-account*.json
+*credentials*.json
+*secret*.json

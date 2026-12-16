@@ -1,0 +1,12 @@
+id: fx-cap
+chapter: 2
+class: A
+template: shop
+theme: minimart
+mode: capstone
+title: Bài tổng hợp
+prerequisites: [fx-a, khong-ton-tai]
+seed: seed.ts
+flag: hmac
+hints: hints.md
+verify: { intended: verify.intended.ts, negative: verify.negative.ts }

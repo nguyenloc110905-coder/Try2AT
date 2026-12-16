@@ -6,6 +6,13 @@ theme: minimart
 mode: guided                  # guided | capstone
 title: Đơn hàng của người khác
 tags: [idor]
+difficulty: easy          # easy | medium | hard (tuỳ chọn)
+minutes: 30                # thời lượng ước tính (tuỳ chọn)
+objectives:                # mục tiêu học (tuỳ chọn)
+  - Hiểu vì sao kiểm tra quyền ở tầng đối tượng là bắt buộc
+  - Tự liệt kê và khai thác tham chiếu đối tượng không an toàn
+  - Biết cách vá: kiểm chủ sở hữu ở mọi truy cập đối tượng
+prerequisites: []          # id các lab phải giải trước (tuỳ chọn)
 modules: []
 seed: seed.ts
 flag: hmac

@@ -6,7 +6,7 @@ import { listLabIds, loadLab } from '../core/spec.ts';
 
 if (!existsSync('.env')) { console.error('Chưa có .env. Chạy: npm run setup'); process.exit(1); }
 process.loadEnvFile('.env');
-const env = { ...process.env, ALLOW_UNVERIFIED: process.env.ALLOW_UNVERIFIED ?? '1' } as Record<string, string>;
+const env = { ...process.env, ALLOW_UNVERIFIED: process.env.ALLOW_UNVERIFIED ?? '1', LOG_REQUESTS: process.env.LOG_REQUESTS ?? '1' } as Record<string, string>;
 const master = env.MASTER_SECRET;
 if (!master || master.length < 32) { console.error('MASTER_SECRET thiếu hoặc quá ngắn'); process.exit(1); }
 

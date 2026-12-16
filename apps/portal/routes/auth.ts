@@ -1,21 +1,21 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createHash } from 'node:crypto';
 import { sign } from '../../../core/crypto.ts';
 import type { IdentityVerifier } from '../../../core/identity.ts';
 import type { PortalStore } from '../../../core/store.ts';
 import type { Config } from '../config.ts';
+import type { InviteService } from '../invites.ts';
 import { HttpError, SESSION_COOKIE, type Authed, parse, wrap } from '../http.ts';
 
 const Login = z.object({ code: z.string().min(1).max(100) });
 const Social = z.object({ idToken: z.string().min(20).max(4000), code: z.string().max(100).optional() });
-const hash = (c: string) => createHash('sha256').update(c).digest('hex');
 
-export function authRoutes(cfg: Config, store: PortalStore, auth: any, verifier?: IdentityVerifier) {
+export function authRoutes(cfg: Config, store: PortalStore, auth: any, invites: InviteService, verifier?: IdentityVerifier) {
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
 
   const startSession = async (res: any, user: { id: string; name: string; role: 'student' | 'staff' }, provider = 'code') => {
+    if ((await store.getUser(user.id))?.disabled) throw new HttpError(403, 'Tài khoản đã bị khoá. Liên hệ người phụ trách lớp.', 'account_disabled');
     await store.putUser({ ...user, lastLoginAt: Date.now() });
     await store.addEvent({ uid: user.id, type: 'login', provider, ts: Date.now() });
     res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id }, 86400)}; Max-Age=86400; ${cookieAttrs}`);
@@ -30,7 +30,7 @@ export function authRoutes(cfg: Config, store: PortalStore, auth: any, verifier?
     if (!(await store.rateHit(`login_${req.ip}`, 10, 5 * 60_000)))
       throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
     const { code } = parse(Login, req.body);
-    const inv = cfg.invites.get(code.trim());
+    const inv = await invites.resolve(code);
     if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
     const user = { id: inv.id, name: inv.name, role: inv.role };
     await store.putUser(user);
@@ -55,9 +55,9 @@ export function authRoutes(cfg: Config, store: PortalStore, auth: any, verifier?
       if (u) return startSession(res, u, ident.provider);
     }
     if (!code?.trim()) throw new HttpError(403, 'Tài khoản này chưa được gắn với lời mời. Nhập mã mời để tiếp tục.', 'invite_required');
-    const inv = cfg.invites.get(code.trim());
+    const inv = await invites.resolve(code);
     if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
-    if (!(await store.claimInvite(hash(inv.code), ident.key)))
+    if (!(await store.claimInvite(inv.hash, ident.key)))
       throw new HttpError(409, 'Mã mời này đã được dùng bởi một tài khoản khác.', 'invite_taken');
     const user = { id: inv.id, name: inv.name, role: inv.role };
     await store.putUser(user);

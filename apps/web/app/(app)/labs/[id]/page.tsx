@@ -4,7 +4,9 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Markdown from '../../../../components/Markdown';
 import { ApiError, api } from '../../../../lib/api';
+import { DIFFICULTY } from '../../../../lib';
 import type { Hints, LabDetail } from '../../../../lib/types';
+import { PageSkeleton, useToast } from '../../../../components/ui';
 import { useApi } from '../../../../lib/use-api';
 
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
@@ -22,7 +24,7 @@ export default function LabPage() {
     return () => clearInterval(t);
   }, [id, solved, lab.data]);
 
-  if (lab.loading) return <p className="muted" role="status">Đang tải…</p>;
+  if (lab.loading) return <PageSkeleton />;
   if (lab.error || !lab.data) return (
     <div className="notice err" role="alert">{lab.error?.status === 404 ? 'Không có bài này, hoặc bài đang tạm ẩn.' : lab.error?.message}{' '}
       <Link href="/labs">Về danh sách</Link></div>
@@ -35,8 +37,14 @@ export default function LabPage() {
       <p className="crumb"><Link href="/labs">Bài thực hành</Link> / Chương {d.chapter}</p>
       <div className="page-head">
         <h1 className="h-page">{d.title}</h1>
-        <span className={d.solved ? 'pill on' : 'pill'}>{d.solved ? 'Đã giải' : 'Chưa giải'}</span>
+        <span className={d.solved ? 'pill on' : 'pill'}>{d.solved ? 'Đã giải' : d.locked ? 'Đang khoá' : 'Chưa giải'}</span>
       </div>
+      <div className="tags meta-tags">
+        {d.difficulty && <span className={`tag d-${d.difficulty}`}>{DIFFICULTY[d.difficulty]}</span>}
+        {d.minutes && <span className="tag">~{d.minutes} phút</span>}
+        {d.tags.map((t) => <span className="tag" key={t}>{t}</span>)}
+      </div>
+      {d.locked && <div className="notice" role="status">🔒 Bài này đang khoá. Hãy giải trước: <strong>{d.requires.map((r) => r.title).join(', ')}</strong>.</div>}
       <dl className="stats">
         <div><dt>Thời gian hoạt động</dt><dd>{d.progress.activeMinutes} phút</dd></div>
         <div><dt>Lần nộp sai</dt><dd>{d.progress.wrongSubmits}</dd></div>
@@ -47,10 +55,17 @@ export default function LabPage() {
         <div className="stack">
           <section className="panel" aria-labelledby="de">
             <h2 id="de" className="h-panel">Đề bài</h2>
-            {d.brief ? <Markdown text={d.brief} /> : <p className="muted">Bài tổng hợp: không có đề. Hãy tự khám phá.</p>}
+            {d.locked ? <p className="muted">Đề bài sẽ hiện khi bạn mở khoá bài này.</p> : d.brief ? <Markdown text={d.brief} /> : <p className="muted">Bài tổng hợp: không có đề. Hãy tự khám phá.</p>}
           </section>
+          {d.objectives.length > 0 && (
+            <section className="panel" aria-labelledby="mt">
+              <h2 id="mt" className="h-panel">Bạn sẽ học được</h2>
+              <ul className="checks">{d.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
+            </section>
+          )}
           <Launch id={d.id} enabled={d.launchable} onLaunched={refresh} />
           <Submit id={d.id} solved={d.solved} onDone={refresh} />
+          {d.solved && <FeedbackCard id={d.id} />}
         </div>
         <div className="stack">
           <HintsPanel id={d.id} data={hints.data} error={hints.error?.message} onChange={refresh} />
@@ -157,6 +172,37 @@ function HintsPanel({ id, data, error, onChange }: { id: string; data: Hints | n
         </form>
       )}
       <div aria-live="polite">{msg && <p className={msg.kind === 'ok' ? 'form-ok' : msg.kind === 'err' ? 'form-err' : 'muted small'}>{msg.text}</p>}</div>
+    </section>
+  );
+}
+
+const SCALE = ['Rất dễ', 'Dễ', 'Vừa', 'Khó', 'Rất khó'];
+
+function FeedbackCard({ id }: { id: string }) {
+  const toast = useToast();
+  const mine = useApi<{ difficulty: number; comment?: string } | null>(`/labs/${id}/feedback`);
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const saved = mine.data;
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); if (!rating) return; setBusy(true);
+    try { await api(`/labs/${id}/feedback`, { method: 'POST', body: { difficulty: rating, ...(comment.trim() ? { comment } : {}) } }); toast('Cảm ơn bạn đã đánh giá!', 'ok'); void mine.reload(); }
+    catch (e) { toast((e as ApiError).message, 'err'); } finally { setBusy(false); }
+  }
+  if (mine.loading) return null;
+  if (saved) return <section className="panel"><h2 className="h-panel">Đánh giá của bạn</h2><p className="muted small">Bạn đã đánh giá bài này là <strong>{SCALE[saved.difficulty - 1]}</strong>. Cảm ơn bạn, ý kiến giúp chỉnh độ khó cho đúng.</p></section>;
+  return (
+    <section className="panel" aria-labelledby="dg">
+      <h2 id="dg" className="h-panel">Bài này khó cỡ nào với bạn?</h2>
+      <form onSubmit={save}>
+        <div className="scale" role="radiogroup" aria-labelledby="dg">
+          {SCALE.map((label, i) => <button type="button" key={label} role="radio" aria-checked={rating === i + 1} className={rating === i + 1 ? 'chip on' : 'chip'} onClick={() => setRating(i + 1)}>{label}</button>)}
+        </div>
+        <label htmlFor="cm" className="sr-only">Nhận xét</label>
+        <textarea id="cm" className="input" rows={3} maxLength={1000} placeholder="Chỗ nào làm bạn vướng, đề có chỗ nào chưa rõ? (tuỳ chọn)" value={comment} onChange={(e) => setComment(e.target.value)} />
+        <div className="row between"><span className="small muted">Người đứng lớp đọc được, dùng để chỉnh độ khó.</span><button className="btn btn-ghost" disabled={busy || !rating}>Gửi đánh giá</button></div>
+      </form>
     </section>
   );
 }

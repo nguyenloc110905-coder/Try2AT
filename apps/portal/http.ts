@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError, type ZodTypeAny, type z } from 'zod';
+import { randomUUID } from 'node:crypto';
 import { verify } from '../../core/crypto.ts';
 import type { User } from '../../core/store.ts';
 import type { Config } from './config.ts';
@@ -53,6 +54,7 @@ export function requireAuth(cfg: Config, getUser: (id: string) => Promise<User |
     const s = verify<{ uid: string }>(cfg.master, cookies(req.headers.cookie)[SESSION_COOKIE]);
     const u = s && (await getUser(s.uid));
     if (!u) throw new HttpError(401, 'chưa đăng nhập', 'unauthenticated');
+    if (u.disabled) throw new HttpError(403, 'Tài khoản đã bị khoá. Liên hệ người phụ trách lớp.', 'account_disabled');
     (req as Authed).user = u;
     next();
   });
@@ -70,3 +72,29 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   console.error(err);
   res.status(500).json({ error: 'lỗi máy chủ', code: 'internal' });
 };
+
+/** Gắn request-id và (tuỳ chọn) ghi một dòng JSON mỗi yêu cầu. Không ghi nội dung, cookie hay token. */
+export function requestLog(cfg: Config): RequestHandler {
+  return (req, res, next) => {
+    const id = randomUUID().slice(0, 8);
+    const t0 = Date.now();
+    res.setHeader('X-Request-Id', id);
+    if (cfg.logRequests && !/^\/(healthz|readyz)/.test(req.path)) {
+      res.on('finish', () => console.log(JSON.stringify({ t: new Date().toISOString(), id, m: req.method, p: req.originalUrl.split('?')[0], s: res.statusCode, ms: Date.now() - t0, ip: req.ip })));
+    }
+    next();
+  };
+}
+
+/** Giới hạn chung theo IP, trong bộ nhớ (một tiến trình). Chặn quét/spam rẻ trước khi chạm Firestore. */
+export function ipLimiter(perMin: number): RequestHandler {
+  const hits = new Map<string, { start: number; n: number }>();
+  setInterval(() => { const cut = Date.now() - 120_000; for (const [k, v] of hits) if (v.start < cut) hits.delete(k); }, 60_000).unref();
+  return (req, res, next) => {
+    const now = Date.now(), k = req.ip ?? 'unknown';
+    const h = hits.get(k);
+    if (!h || now - h.start >= 60_000) { hits.set(k, { start: now, n: 1 }); return next(); }
+    if (++h.n > perMin) { res.setHeader('Retry-After', '30'); return next(new HttpError(429, 'Quá nhiều yêu cầu. Chậm lại một chút.', 'rate_limited')); }
+    next();
+  };
+}

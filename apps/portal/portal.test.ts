@@ -235,3 +235,103 @@ describe('log và nhật ký cho staff', () => {
     assert.equal(solves.length, 1);
   });
 });
+
+describe('quản lý lời mời', () => {
+  before(() => { store.d.rate = {}; });
+  const asStaff = () => login('t');
+  let code = '', hash = '', userId = '';
+
+  it('học viên không được tạo / xem / thu hồi', async () => {
+    store.d.rate = {};
+    const a = await login('a');
+    assert.equal((await a.post('/api/staff/invites', { name: 'X' })).status, 403);
+    assert.equal((await a.get('/api/staff/invites')).status, 403);
+    assert.equal((await a.get('/api/staff/students')).status, 403);
+  });
+  it('staff tạo lời mời: trả mã đúng một lần, dữ liệu sai thì 400', async () => {
+    const t = await asStaff();
+    assert.equal((await t.post('/api/staff/invites', { name: '' })).status, 400);
+    assert.equal((await t.post('/api/staff/invites', { name: 'X', role: 'admin' })).status, 400);
+    const r = await t.post('/api/staff/invites', { name: 'Học viên mới', label: 'lớp A' });
+    assert.equal(r.status, 201);
+    ({ code, hash, userId } = r.json());
+    assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    const list = (await t.get('/api/staff/invites')).json();
+    const me = list.find((i: any) => i.hash === hash);
+    assert.equal(me.name, 'Học viên mới'); assert.equal(me.used, false); assert.equal(me.revoked, false);
+    assert.ok(!JSON.stringify(list).includes(code), 'danh sách không được lộ mã');
+    assert.ok(!JSON.stringify(store.d.invites).includes(code), 'kho dữ liệu chỉ lưu băm, không lưu mã');
+  });
+  it('mã mới đăng nhập được, không phân biệt hoa thường và dấu gạch', async () => {
+    store.d.rate = {};
+    const c = new Client(base);
+    const r = await c.post('/api/login', { code: code.toLowerCase().replaceAll('-', ' ') });
+    assert.equal(r.status, 200); assert.equal(r.json().id, userId); assert.equal(r.json().role, 'student');
+    const t = await asStaff();
+    assert.equal((await t.get('/api/staff/invites')).json().find((i: any) => i.hash === hash).used, true);
+  });
+  it('mã mới cũng dùng được cho Google/Facebook và gắn một danh tính', async () => {
+    store.d.rate = {};
+    const ok = await new Client(base).post('/api/auth/social', { idToken: tok('google.com', 'inv1'), code });
+    assert.equal(ok.status, 200); assert.equal(ok.json().id, userId);
+    const taken = await new Client(base).post('/api/auth/social', { idToken: tok('facebook.com', 'inv2'), code });
+    assert.equal(taken.status, 409);
+  });
+  it('thu hồi: không đăng nhập mới được, phiên cũ bị khoá, khôi phục thì vào lại', async () => {
+    store.d.rate = {};
+    const live = new Client(base); await live.post('/api/login', { code });
+    assert.equal((await live.get('/api/me')).status, 200);
+    const t = await asStaff();
+    assert.equal((await t.post(`/api/staff/invites/${hash}/revoke`, { revoked: true })).status, 200);
+    const again = await new Client(base).post('/api/login', { code });
+    assert.equal(again.status, 403); assert.equal(again.json().code, 'invite_revoked');
+    const me = await live.get('/api/me');
+    assert.equal(me.status, 403); assert.equal(me.json().code, 'account_disabled');
+    assert.equal((await new Client(base).post('/api/auth/social', { idToken: tok('google.com', 'inv1') })).status, 403);
+    await t.post(`/api/staff/invites/${hash}/revoke`, { revoked: false });
+    assert.equal((await new Client(base).post('/api/login', { code })).status, 200);
+  });
+  it('không thu hồi được lời mời của chính mình hoặc lời mời không tồn tại', async () => {
+    const t = await asStaff();
+    assert.equal((await t.post('/api/staff/invites/khong-co/revoke', { revoked: true })).status, 404);
+    const mine = await t.post('/api/staff/invites', { name: 'Tự', role: 'staff' });
+    const me2 = new Client(base); await me2.post('/api/login', { code: mine.json().code });
+    assert.equal((await me2.post(`/api/staff/invites/${mine.json().hash}/revoke`, { revoked: true })).status, 400);
+  });
+  it('mã sai vẫn 401', async () => assert.equal((await new Client(base).post('/api/login', { code: 'AAAA-BBBB-CCCC' })).status, 401));
+});
+
+describe('tổng quan học viên', () => {
+  before(() => { store.d.rate = {}; });
+  it('liệt kê người dùng kèm tiến độ từng lab', async () => {
+    const t = await login('t');
+    const r = (await t.get('/api/staff/students')).json();
+    assert.ok(r.labs.find((l: any) => l.id === LAB));
+    const b = r.students.find((s: any) => s.id === 'u_b');
+    assert.equal(b.progress[LAB].solved, true);
+    assert.ok(r.students.every((s: any) => 'disabled' in s && 'lastLoginAt' in s));
+  });
+});
+
+describe('vận hành', () => {
+  it('/healthz và /readyz', async () => {
+    assert.equal((await fetch(`${base}/healthz`)).status, 200);
+    assert.equal((await fetch(`${base}/readyz`)).status, 200);
+  });
+  it('mọi phản hồi có X-Request-Id và header bảo mật', async () => {
+    const r = await fetch(`${base}/api/labs`);
+    assert.match(r.headers.get('x-request-id') ?? '', /^[0-9a-f-]{8}$/);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  });
+  it('giới hạn chung theo IP: vượt hạn mức thì 429 kèm Retry-After', async () => {
+    const s = createApp(loadConfig({ ...env, API_RATE_PER_MIN: '5' }), new MemoryStore(), fakeVerifier).listen(0);
+    const b = `http://127.0.0.1:${(s.address() as any).port}`;
+    try {
+      let last = 0, retry: string | null = null;
+      for (let i = 0; i < 8; i++) { const r = await fetch(`${b}/api/labs`); last = r.status; retry = r.headers.get('retry-after'); }
+      assert.equal(last, 429); assert.equal(retry, '30');
+      assert.equal((await fetch(`${b}/healthz`)).status, 200, 'healthz không bị giới hạn');
+    } finally { s.close(); }
+  });
+});

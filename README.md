@@ -37,3 +37,13 @@ Dùng Firestore emulator: `npm run emulator`, rồi `STORE=firestore FIRESTORE_E
 3. Project settings → Service accounts → tạo khoá. Gán vai trò **Cloud Datastore User** (không cần Owner). Lưu `deploy/firebase.json`, không commit.
 4. `.env`: `STORE=firestore`, `FIREBASE_PROJECT_ID=<id>`. Chỉ service portal được mount khoá này, không bao giờ vào container lab.
 5. Đặt ngân sách cảnh báo trên Google Cloud để phòng chi phí bất ngờ.
+
+## Vận hành
+- `GET /healthz` (sống), `GET /readyz` (kiểm Firestore). Đặt `LOG_REQUESTS=1` để ghi mỗi yêu cầu một dòng JSON (có `X-Request-Id`; không ghi nội dung, cookie, token). Tự bật khi `NODE_ENV=production`.
+- Giới hạn chung theo IP trong bộ nhớ: `API_RATE_PER_MIN` (mặc định 600). Đặt `TRUST_PROXY=1` khi sau Caddy.
+- Tắt êm khi nhận SIGTERM/SIGINT.
+- Người đứng lớp quản lý lời mời và xem tổng quan học viên ngay trong giao diện (xem `docs/DATA-MODEL.md`).
+
+## Việc còn lại
+- **CSP cho web** chưa bật: đăng nhập Google/Facebook qua popup cần danh sách nguồn chính xác, phải thử với nhà cung cấp thật.
+- Upload `firestore.rules` bị từ chối trên database Enterprise (không ảnh hưởng: client bị chặn sẵn).

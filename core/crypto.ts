@@ -32,3 +32,14 @@ export function verify<T extends Record<string, unknown>>(secret: string, token:
     return typeof p.exp === 'number' && p.exp > Date.now() / 1000 ? p : null;
   } catch { return null; }
 }
+
+/** Chữ ký không hết hạn và ổn định (cùng nội dung ra cùng chuỗi). Dùng cho mã xác thực chứng chỉ. */
+export function signStable(secret: string, payload: Record<string, unknown>) {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return `${body}.${hmac(secret, `stable:${body}`).slice(0, 24)}`;
+}
+export function verifyStable<T extends Record<string, unknown>>(secret: string, token: string): T | null {
+  const [body, sig] = token.split('.');
+  if (!body || !sig || !safeEqual(sig, hmac(secret, `stable:${body}`).slice(0, 24))) return null;
+  try { return JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
+}
