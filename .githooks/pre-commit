@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
-# Pre-commit: chặn commit khi file đang staged chưa đạt định dạng Prettier.
-# Chỉ kiểm tra file staged (không chặn vì file cũ trong repo chưa format).
+# Pre-commit: chặn commit khi file đang staged chưa đạt định dạng Prettier
+# hoặc có lỗi ESLint. Chỉ kiểm tra file staged (không chặn vì file cũ trong
+# repo chưa format/chưa sạch lint).
 # Kích hoạt qua: npm run prepare  (đặt core.hooksPath=.githooks).
 
 set -e
@@ -17,3 +18,13 @@ echo "pre-commit: kiểm tra định dạng file staged…"
 echo "$files" | xargs npx prettier --check
 
 echo "pre-commit: định dạng OK."
+
+lint_files=$(echo "$files" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs)$' || true)
+
+if [ -n "$lint_files" ]; then
+  echo "pre-commit: kiểm tra lint file staged…"
+  # shellcheck disable=SC2086
+  echo "$lint_files" | xargs npx eslint
+
+  echo "pre-commit: lint OK."
+fi
