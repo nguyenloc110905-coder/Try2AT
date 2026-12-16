@@ -2,8 +2,11 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import Countdown from '@/components/Countdown';
+import ExpiryWarningBanner from '@/components/ExpiryWarningBanner';
 import Markdown from '@/components/Markdown';
 import { ApiError, api } from '@/lib/api';
+import { resolveSessionExpiryMs } from '@/lib/expiry-warning';
 import type { Hints, LabDetail } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
@@ -15,6 +18,16 @@ export default function LabPage() {
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
   const solved = lab.data?.solved;
+  const [launchBusy, setLaunchBusy] = useState(false);
+  const [launchUrl, setLaunchUrl] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [launchErr, setLaunchErr] = useState('');
+
+  useEffect(() => {
+    setLaunchUrl(null);
+    setExpiresAt(null);
+    setLaunchErr('');
+  }, [id]);
 
   // Báo hoạt động để tính thời gian làm bài (mở L2). Chỉ khi tab đang hiển thị.
   useEffect(() => {
@@ -44,6 +57,25 @@ export default function LabPage() {
     void lab.reload();
     if (!isCapstone) void hints.reload();
   };
+
+  async function launchLab() {
+    setLaunchBusy(true);
+    setLaunchErr('');
+    try {
+      const r = await api<{ url: string; expiresAt?: string | number }>(`/labs/${d.id}/launch`, {
+        method: 'POST',
+        body: {},
+      });
+      setLaunchUrl(r.url);
+      setExpiresAt(resolveSessionExpiryMs(r.expiresAt));
+      window.open(r.url, '_blank', 'noopener');
+      refresh();
+    } catch (e) {
+      setLaunchErr((e as ApiError).message);
+    } finally {
+      setLaunchBusy(false);
+    }
+  }
 
   return (
     <>
@@ -77,6 +109,12 @@ export default function LabPage() {
         )}
       </dl>
 
+      <ExpiryWarningBanner
+        expiresAt={expiresAt}
+        onReopen={d.launchable ? launchLab : undefined}
+        reopening={launchBusy}
+      />
+
       <div className="lab-grid">
         <div className="stack">
           <section className="panel" aria-labelledby="de">
@@ -89,7 +127,14 @@ export default function LabPage() {
               <p className="muted">Bài tổng hợp: không có đề. Hãy tự khám phá.</p>
             )}
           </section>
-          <Launch id={d.id} enabled={d.launchable} onLaunched={refresh} />
+          <Launch
+            enabled={d.launchable}
+            busy={launchBusy}
+            url={launchUrl}
+            expiresAt={expiresAt}
+            err={launchErr}
+            onLaunch={launchLab}
+          />
           <Submit id={d.id} solved={d.solved} solvedAt={d.progress.solvedAt} onDone={refresh} />
         </div>
         {!isCapstone && (
@@ -108,31 +153,20 @@ export default function LabPage() {
 }
 
 function Launch({
-  id,
   enabled,
-  onLaunched,
+  busy,
+  url,
+  expiresAt,
+  err,
+  onLaunch,
 }: {
-  id: string;
   enabled: boolean;
-  onLaunched: () => void;
+  busy: boolean;
+  url: string | null;
+  expiresAt: number | null;
+  err: string;
+  onLaunch: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [url, setUrl] = useState<string | null>(null);
-  const [err, setErr] = useState('');
-  async function go() {
-    setBusy(true);
-    setErr('');
-    try {
-      const r = await api<{ url: string }>(`/labs/${id}/launch`, { method: 'POST', body: {} });
-      setUrl(r.url);
-      window.open(r.url, '_blank', 'noopener');
-      onLaunched();
-    } catch (e) {
-      setErr((e as ApiError).message);
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <section className="panel" aria-labelledby="mo">
       <h2 id="mo" className="h-panel">
@@ -143,9 +177,12 @@ function Launch({
           <p className="muted">
             Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công portal.
           </p>
-          <button className="btn btn-primary" onClick={go} disabled={busy}>
-            {busy ? 'Đang mở…' : 'Mở lab'}
-          </button>
+          <div className="row">
+            <button className="btn btn-primary" onClick={onLaunch} disabled={busy}>
+              {busy ? 'Đang mở…' : 'Mở lab'}
+            </button>
+            {expiresAt !== null && <Countdown targetMs={expiresAt} label="Phiên lab còn" />}
+          </div>
           {url && (
             <p className="small muted">
               Tab không tự mở?{' '}
