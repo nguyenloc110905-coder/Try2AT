@@ -74,6 +74,18 @@ chưa hỗ trợ `eslint@10`; lockfile được tạo lại để khớp workspa
 
 ---
 
+## QĐ-14 · Chuyển sang mô hình tự học theo Topic kiểu PortSwigger, gỡ role Giảng viên khỏi luồng chính và mở đăng ký tự do
+
+- **Ngày:** 2026-12-17 · **Trạng thái:** còn hiệu lực (thay thế định hướng chỉ-mời / lớp học ở QĐ cũ)
+
+Tổ chức danh mục `/labs` theo chủ đề lỗ hổng (SQL injection, XSS, Access control, CSRF, Authentication, JWT, OAuth, SSRF, SSTI, OS command injection, Path traversal, File upload, CORS, Prototype pollution, Web cache, GraphQL & API…) kèm bộ lọc độ khó (`Cơ bản` / `Trung cấp` / `Nâng cao`) và trang chi tiết `/labs/[id]` gọn dạng accordion (Nguyên lý L0, Thang gợi ý L1–L3, Lời giải L4 chỉ mở sau khi giải xong). Gỡ mục **Người đứng lớp** khỏi thanh điều hướng chính (chỉ giữ `/admin` ẩn cho vận hành nội bộ) và bật đăng ký tự do qua `POST /api/register`.
+
+_Vì sao:_ trải nghiệm tự học theo từng chủ đề thực dụng, dễ tìm đúng lỗ hổng cần luyện tập và giảm ma sát tiếp cận; vai trò giảng viên trong luồng chính không cần thiết cho nền tảng tự luyện mở.
+
+_Đánh đổi:_ cần bảo vệ thêm tốc độ đăng ký tự do (rate limit theo IP) và đồng bộ dần danh sách lab thực tế với 20 chủ đề trong lộ trình.
+
+---
+
 ## ORC-042 · Trang báo instance đã hết hạn (`/instance-expired` và fallback tĩnh cho proxy)
 
 - **Ngày:** 2026-12-17

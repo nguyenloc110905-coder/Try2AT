@@ -46,7 +46,7 @@ export default function HomePage() {
         </button>
       </div>
     );
-  const { user, stats, chapters, next, allSolved, pendingReviews } = data;
+  const { user, stats, next, allSolved } = data;
 
   return (
     <>
@@ -135,11 +135,11 @@ export default function HomePage() {
                   Bạn đã giải hết các bài đang mở
                 </h2>
                 <p className="muted next-d">
-                  Chương mới chỉ mở sau khi dạy thử và có người ngoài giải được bài cuối. Hãy hỏi
-                  người đứng lớp.
+                  Các chủ đề và bài lab mới đang tiếp tục được bổ sung theo lộ trình. Bạn có thể xem
+                  lại lời giải và tài liệu nguyên lý bất cứ lúc nào.
                 </p>
                 <Link href="/labs" className="btn btn-ghost">
-                  Xem lại các bài
+                  Xem tất cả bài lab theo chủ đề
                 </Link>
               </>
             ) : (
@@ -154,60 +154,28 @@ export default function HomePage() {
 
           <section className="panel" aria-labelledby="tien-do">
             <h2 id="tien-do" className="h-panel">
-              Tiến độ theo chương
+              Luyện tập theo chủ đề
             </h2>
-            {chapters.length === 0 ? (
-              <p className="muted">Chưa có chương nào.</p>
-            ) : (
-              <ul className="chap-list">
-                {chapters.map((c) => (
-                  <li key={c.chapter}>
-                    <div className="chap-row">
-                      <span>Chương {c.chapter}</span>
-                      <span className="muted">
-                        {c.solved}/{c.total} bài
-                      </span>
-                    </div>
-                    <div
-                      className="bar"
-                      role="progressbar"
-                      aria-valuemin={0}
-                      aria-valuemax={c.total}
-                      aria-valuenow={c.solved}
-                      aria-label={`Chương ${c.chapter}`}
-                    >
-                      <span style={{ width: `${c.total ? (c.solved / c.total) * 100 : 0}%` }} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <p className="muted small">
+              Chọn trực tiếp lỗ hổng bạn muốn thực hành: Kiểm soát truy cập, SQL injection, XSS,
+              CSRF, Xác thực, JWT, OAuth, SSRF, SSTI, Path traversal, GraphQL…
+            </p>
             <Link href="/labs" className="link-arrow">
-              Xem tất cả bài thực hành →
+              Mở toàn bộ danh mục 20 chủ đề →
             </Link>
           </section>
         </div>
 
         <aside className="stack" aria-label="Thông tin thêm">
-          {pendingReviews !== null && (
-            <section className="panel staff-card">
-              <h2 className="h-panel">Dành cho người đứng lớp</h2>
-              <p className="big-n">{pendingReviews}</p>
-              <p className="muted small">mục đang chờ xem xét (flag của người khác bị nộp lên).</p>
-              <Link href="/staff" className="link-arrow">
-                Mở hàng chờ →
-              </Link>
-            </section>
-          )}
           <section className="panel" aria-labelledby="nt">
             <h2 id="nt" className="h-panel">
               Nguyên tắc nhanh
             </h2>
             <ul className="checks">
               <li>Chỉ tấn công ứng dụng trong tab lab, không tấn công portal.</li>
-              <li>Mỗi người có flag riêng. Đưa nhau flag không có tác dụng.</li>
+              <li>Mỗi người có flag riêng. Dùng flag của người khác không có tác dụng.</li>
               <li>Bế tắc thì mở thang gợi ý. Viết ra bạn đã thử gì sẽ mở mức L3.</li>
-              <li>Thấy lỗi ở portal? Hãy báo cho người đứng lớp, bạn sẽ được ghi nhận.</li>
+              <li>Lời giải đầy đủ (L4) mở tự động ngay sau khi bạn nộp đúng flag.</li>
             </ul>
             <p className="welcome-note">
               <Link href="/welcome" className="link-arrow">

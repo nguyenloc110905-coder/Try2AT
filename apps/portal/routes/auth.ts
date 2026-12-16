@@ -8,6 +8,10 @@ import type { Config } from '../config.ts';
 import { HttpError, SESSION_COOKIE, type Authed, parse, wrap } from '../http.ts';
 
 const Login = z.object({ code: z.string().min(1).max(100) });
+const Register = z.object({
+  name: z.string().trim().min(1, 'Hãy nhập tên hiển thị.').max(80, 'Tên hiển thị tối đa 80 ký tự.'),
+  email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
+});
 const RenameMe = z.object({
   name: z
     .string()
@@ -46,6 +50,28 @@ export function authRoutes(
 
   r.get('/auth/config', (_req, res) =>
     res.json({ social: !!verifier && cfg.socialLogin, codeLogin: cfg.codeLogin }),
+  );
+
+  /** QĐ-14: Đăng ký / vào học tự do không cần mã mời. */
+  r.post(
+    '/register',
+    wrap(async (req, res) => {
+      if (!(await store.rateHit(`register_${req.ip}`, 20, 5 * 60_000)))
+        throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
+      const { name, email } = parse(Register, req.body);
+      const normEmail = email.toLowerCase();
+      const uid = `u_${hash(normEmail).slice(0, 12)}`;
+      const existing = await store.getUser(uid);
+      if (existing?.disabled)
+        throw new HttpError(403, 'Tài khoản này đã bị tạm khoá.', 'account_disabled');
+      const user = {
+        id: uid,
+        name: existing?.name || name,
+        role: (existing?.role ?? 'student') as 'student' | 'staff',
+      };
+      await store.putUser(user);
+      await startSession(res, user, 'open');
+    }),
   );
 
   r.post(

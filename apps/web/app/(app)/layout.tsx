@@ -46,15 +46,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               Trang chủ
             </Link>
             <Link href="/labs" aria-current={cur('/labs')} className="navlink">
-              Bài thực hành
+              Tất cả bài lab
             </Link>
-            {me?.role === 'staff' && (
-              <Link href="/staff" aria-current={cur('/staff')} className="navlink">
-                Người đứng lớp
-              </Link>
-            )}
             <Link href="/profile" aria-current={cur('/profile')} className="navlink who">
-              {me?.name ?? ''}
+              {me?.name ?? 'Hồ sơ'}
             </Link>
             <button className="btn btn-ghost" onClick={logout}>
               Đăng xuất
