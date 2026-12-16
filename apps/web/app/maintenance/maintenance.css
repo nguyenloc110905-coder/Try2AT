@@ -1,0 +1,71 @@
+/* Trang bảo trì (DSN-039 / UXP-038) */
+.maint-wrap {
+  max-width: 760px;
+}
+
+.maint-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.maint-card {
+  display: grid;
+  gap: 20px;
+  padding: 28px;
+}
+
+.maint-card .eyebrow {
+  margin-bottom: 0;
+}
+
+.maint-reason {
+  color: var(--muted);
+  font-size: 1.02rem;
+  margin: 0;
+}
+
+.maint-schedule {
+  padding: 18px 20px;
+  border: 1px solid rgba(94, 234, 212, 0.3);
+  border-radius: 12px;
+  background: rgba(94, 234, 212, 0.06);
+  display: grid;
+  gap: 8px;
+}
+
+.maint-schedule p {
+  margin: 0;
+}
+
+.maint-time {
+  font: 700 clamp(1.2rem, 2.5vw, 1.55rem) / 1.25 var(--mono);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.maint-section {
+  display: grid;
+  gap: 10px;
+}
+
+.maint-actions {
+  padding-top: 4px;
+}
+
+.maint-status {
+  margin: 0;
+}
+
+.maint-contact {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+.maint-contact .h-panel {
+  margin-bottom: 0;
+}
