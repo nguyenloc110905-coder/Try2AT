@@ -17,7 +17,7 @@
     "lab": "tsx cli/lab.ts",
     "verify": "tsx cli/lab.ts verify --all",
     "e2e": "tsx cli/e2e-portal.ts",
-    "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts",
+    "test": "tsx --test apps/portal/portal.test.ts core/store.test.ts cli/secret-scan.test.ts",
     "test:coverage": "tsx --test --experimental-test-coverage apps/portal/*.test.ts core/*.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
     "lint": "eslint .",

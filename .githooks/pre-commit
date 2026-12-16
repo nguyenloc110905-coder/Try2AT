@@ -1,9 +1,12 @@
 #!/usr/bin/env sh
-# Pre-commit: chặn commit khi file đang staged chưa đạt định dạng Prettier.
+# Pre-commit: chặn commit khi file staged chứa secret (REP-035) hoặc chưa đạt định dạng Prettier.
 # Chỉ kiểm tra file staged (không chặn vì file cũ trong repo chưa format).
 # Kích hoạt qua: npm run prepare  (đặt core.hooksPath=.githooks).
 
 set -e
+
+echo "pre-commit: quét secret trong file staged…"
+npx tsx cli/secret-scan.ts
 
 files=$(git diff --cached --name-only --diff-filter=ACM \
   | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|json|md|css|ya?ml)$' || true)
