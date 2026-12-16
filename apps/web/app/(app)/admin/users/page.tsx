@@ -8,6 +8,7 @@ import Select from '../../../../components/Select';
 import Skeleton from '../../../../components/Skeleton';
 import TextInput from '../../../../components/TextInput';
 import { useApi } from '../../../../lib/use-api';
+import { formatRoleLabel } from '../../../../lib/ux-copy';
 
 interface AdminUser {
   id: string;
@@ -19,12 +20,13 @@ interface AdminUser {
 
 /** ADM-007/008/009: Danh sách người học kèm tìm kiếm và lọc vai trò. */
 export default function AdminUsersPage() {
-  const { data, loading, error } = useApi<AdminUser[]>('/admin/users');
+  const { data, loading, error, reload } = useApi<AdminUser[]>('/admin/users');
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<'all' | 'student' | 'staff'>('all');
 
   if (loading) return <Skeleton lines={5} />;
-  if (error) return <InlineError message={error.message} />;
+  if (error)
+    return <InlineError message={error.message} onRetry={reload} retryLabel="Tải lại danh sách" />;
 
   const q = query.trim().toLowerCase();
   const filtered = (data ?? []).filter((u) => {
@@ -43,7 +45,9 @@ export default function AdminUsersPage() {
     {
       key: 'role',
       header: 'Vai trò',
-      render: (u) => <Badge label={u.role} tone={u.role === 'staff' ? 'warning' : 'neutral'} />,
+      render: (u) => (
+        <Badge label={formatRoleLabel(u.role)} tone={u.role === 'staff' ? 'warning' : 'neutral'} />
+      ),
     },
     { key: 'solved', header: 'Đã giải', render: (u) => u.solvedCount },
     {
@@ -73,12 +77,18 @@ export default function AdminUsersPage() {
           onChange={(e) => setRole(e.target.value as 'all' | 'student' | 'staff')}
           options={[
             { value: 'all', label: 'Tất cả' },
-            { value: 'student', label: 'Học viên' },
+            { value: 'student', label: 'Người học' },
             { value: 'staff', label: 'Giảng viên' },
           ]}
         />
       </div>
-      <DataTable columns={columns} rows={filtered} keyOf={(u) => u.id} emptyTitle="Không có người học phù hợp" />
+      <DataTable
+        columns={columns}
+        rows={filtered}
+        keyOf={(u) => u.id}
+        emptyTitle="Không có người học phù hợp"
+        emptyDescription="Thử đổi từ khoá tìm kiếm hoặc chọn bộ lọc vai trò khác."
+      />
     </section>
   );
 }

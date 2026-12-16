@@ -22,7 +22,17 @@ export default function AdminOverviewPage() {
 
   if (users.loading || stats.loading || susp.loading) return <Skeleton lines={4} />;
   if (users.error || stats.error || susp.error) {
-    return <InlineError message={(users.error ?? stats.error ?? susp.error)!.message} />;
+    return (
+      <InlineError
+        message={(users.error ?? stats.error ?? susp.error)!.message}
+        onRetry={() => {
+          void users.reload();
+          void stats.reload();
+          void susp.reload();
+        }}
+        retryLabel="Tải lại tổng quan"
+      />
+    );
   }
 
   const students = (users.data ?? []).filter((u) => u.role === 'student');
@@ -41,7 +51,7 @@ export default function AdminOverviewPage() {
           <strong>{students.length}</strong>
         </Card>
         <Card href="/admin/stats">
-          <div className="muted">Số bài lab đang mở</div>
+          <div className="muted">Số lab đang mở</div>
           <strong>{labCount}</strong>
         </Card>
         <Card>

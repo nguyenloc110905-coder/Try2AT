@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import Logo from '../../components/Logo';
 import type { Me } from '../../lib/types';
 import { useApi } from '../../lib/use-api';
+import { UI_LABELS, UI_MESSAGES } from '../../lib/ux-copy';
 
 export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -38,10 +39,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <>
+      <a href="#main-content" className="skip">
+        {UI_LABELS.skipToContent}
+      </a>
       <header className="nav">
         <div className="wrap nav-in">
           <Logo href="/home" />
-          <nav aria-label="Chính">
+          <nav aria-label={UI_LABELS.primaryNav}>
             <Link href="/home" aria-current={cur('/home')} className="navlink">
               Trang chủ
             </Link>
@@ -53,19 +57,24 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 Người đứng lớp
               </Link>
             )}
-            <Link href="/profile" aria-current={cur('/profile')} className="navlink who">
-              {me?.name ?? ''}
+            <Link
+              href="/profile"
+              aria-current={cur('/profile')}
+              aria-label={me?.name ? `Hồ sơ của ${me.name}` : UI_LABELS.profileAriaFallback}
+              className="navlink who"
+            >
+              {me?.name || UI_LABELS.profileFallback}
             </Link>
-            <button className="btn btn-ghost" onClick={logout}>
-              Đăng xuất
+            <button type="button" className="btn btn-ghost" onClick={logout}>
+              {UI_LABELS.logout}
             </button>
           </nav>
         </div>
       </header>
-      <main className="wrap app-main">
+      <main id="main-content" tabIndex={-1} className="wrap app-main">
         {offline && (
-          <div className="notice err" role="status">
-            Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ lại.
+          <div className="notice err" role="status" aria-live="polite">
+            {UI_MESSAGES.offlineNotice}
           </div>
         )}
         {children}

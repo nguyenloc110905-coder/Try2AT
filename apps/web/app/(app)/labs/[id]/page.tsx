@@ -6,6 +6,7 @@ import Markdown from '@/components/Markdown';
 import { ApiError, api } from '@/lib/api';
 import type { Hints, LabDetail } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { UI_LABELS, UI_MESSAGES } from '@/lib/ux-copy';
 
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
 
@@ -28,15 +29,19 @@ export default function LabPage() {
 
   if (lab.loading)
     return (
-      <p className="muted" role="status">
-        Đang tải…
+      <p className="muted" role="status" aria-live="polite" aria-busy="true">
+        {UI_MESSAGES.loadingLabDetail}
       </p>
     );
   if (lab.error || !lab.data)
     return (
       <div className="notice err" role="alert">
-        {lab.error?.status === 404 ? 'Không có bài này, hoặc bài đang tạm ẩn.' : lab.error?.message}{' '}
-        <Link href="/labs">Về danh sách</Link>
+        {lab.error?.status === 404
+          ? UI_MESSAGES.errorLabNotFound
+          : (lab.error?.message ?? UI_MESSAGES.errorGenericFallback)}{' '}
+        <Link href="/labs" className="link">
+          {UI_LABELS.viewLabsList}
+        </Link>
       </div>
     );
   const d = lab.data;
@@ -47,14 +52,14 @@ export default function LabPage() {
 
   return (
     <>
-      <p className="crumb">
+      <nav aria-label={UI_LABELS.breadcrumbNav} className="crumb">
         <Link href="/labs">Bài thực hành</Link> / Chương {d.chapter}
-      </p>
+      </nav>
       <div className="page-head">
         <h1 className="h-page">{d.title}</h1>
         <span className={d.solved ? 'pill on' : 'pill'}>{d.solved ? 'Đã giải' : 'Chưa giải'}</span>
       </div>
-      <dl className="stats">
+      <dl className="stats" aria-label={UI_LABELS.labStats}>
         <div>
           <dt>Thời gian hoạt động</dt>
           <dd>{d.progress.activeMinutes} phút</dd>
@@ -66,7 +71,9 @@ export default function LabPage() {
         {isCapstone && (
           <div>
             <dt>Chế độ</dt>
-            <dd>Tổng hợp · {d.solved ? 'Đã hoàn thành' : 'Đang tự khám phá'}</dd>
+            <dd>
+              {UI_LABELS.capstoneLabel} · {d.solved ? 'Đã hoàn thành' : 'Đang tự khám phá'}
+            </dd>
           </div>
         )}
         {!isCapstone && (
@@ -86,7 +93,9 @@ export default function LabPage() {
             {d.brief ? (
               <Markdown text={d.brief} />
             ) : (
-              <p className="muted">Bài tổng hợp: không có đề. Hãy tự khám phá.</p>
+              <p className="muted">
+                {UI_LABELS.capstoneLabel}: không có đề hướng dẫn. Hãy tự khảo sát và tìm lỗ hổng.
+              </p>
             )}
           </section>
           <Launch id={d.id} enabled={d.launchable} onLaunched={refresh} />
@@ -143,14 +152,14 @@ function Launch({
           <p className="muted">
             Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công portal.
           </p>
-          <button className="btn btn-primary" onClick={go} disabled={busy}>
-            {busy ? 'Đang mở…' : 'Mở lab'}
+          <button type="button" className="btn btn-primary" onClick={go} disabled={busy}>
+            {busy ? UI_LABELS.openingLab : UI_LABELS.openLab}
           </button>
           {url && (
             <p className="small muted">
               Tab không tự mở?{' '}
-              <a href={url} target="_blank" rel="noopener noreferrer">
-                Bấm vào đây
+              <a href={url} target="_blank" rel="noopener noreferrer" className="link">
+                {UI_LABELS.openLabNewTab}
               </a>{' '}
               (liên kết dùng được trong 2 phút).
             </p>
@@ -188,7 +197,7 @@ function Submit({
     e.preventDefault();
     const cleaned = flag.trim();
     if (!cleaned) {
-      setMsg({ kind: 'err', text: 'Vui lòng nhập flag.' });
+      setMsg({ kind: 'err', text: UI_MESSAGES.flagEmptyError });
       return;
     }
     setFlag(cleaned);
@@ -201,8 +210,8 @@ function Submit({
       });
       setMsg(
         r.correct
-          ? { kind: 'ok', text: 'Chính xác! Bài này đã giải xong. Lời giải (L4) đã mở.' }
-          : { kind: 'err', text: 'Chưa đúng. Kiểm tra lại chuỗi bạn lấy được.' },
+          ? { kind: 'ok', text: UI_MESSAGES.flagCorrect }
+          : { kind: 'err', text: UI_MESSAGES.flagIncorrect },
       );
       if (r.correct) setFlag('');
       onDone();
@@ -242,13 +251,14 @@ function Submit({
                 }
               }}
               placeholder="FLAG{…}"
+              aria-invalid={msg?.kind === 'err' ? true : undefined}
               autoComplete="off"
               spellCheck={false}
               required
               maxLength={200}
             />
-            <button className="btn btn-primary" disabled={busy}>
-              {busy ? 'Đang kiểm tra…' : 'Nộp'}
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? UI_LABELS.checkingFlag : UI_LABELS.submitFlag}
             </button>
           </form>
           <p className="small muted">Tối đa 10 lần mỗi 5 phút. Mỗi người có flag riêng.</p>
@@ -287,22 +297,38 @@ function HintsPanel({
 
   if (error)
     return (
-      <section className="panel">
-        <p className="form-err">{error}</p>
+      <section className="panel" aria-labelledby="gy-err">
+        <h2 id="gy-err" className="h-panel">
+          Thang gợi ý
+        </h2>
+        <p className="form-err" role="alert">
+          {error}{' '}
+          <button type="button" className="link" onClick={onChange}>
+            {UI_LABELS.reloadHints}
+          </button>
+        </p>
       </section>
     );
   if (!data)
     return (
-      <section className="panel">
-        <p className="muted">Đang tải gợi ý…</p>
+      <section className="panel" aria-labelledby="gy-loading">
+        <h2 id="gy-loading" className="h-panel">
+          Thang gợi ý
+        </h2>
+        <p className="muted" role="status" aria-live="polite" aria-busy="true">
+          {UI_MESSAGES.loadingHints}
+        </p>
       </section>
     );
   if (data.capstone)
     return (
-      <section className="panel">
-        <h2 className="h-panel">Gợi ý</h2>
+      <section className="panel" aria-labelledby="gy-cap">
+        <h2 id="gy-cap" className="h-panel">
+          Gợi ý
+        </h2>
         <p className="muted">
-          Bài tổng hợp không có gợi ý nội dung. Hãy dựa vào những gì bạn đã học ở các bài trước.
+          {UI_LABELS.capstoneLabel} không có gợi ý nội dung. Hãy dựa vào những gì bạn đã học ở các
+          lab trước.
         </p>
       </section>
     );
@@ -347,7 +373,7 @@ function HintsPanel({
               <span className="lv">L{h.level}</span>
               <strong>{h.title}</strong>
               {!h.unlocked && (
-                <span className="lock" aria-label="đang khoá">
+                <span className="lock" aria-label="Đang khoá">
                   🔒
                 </span>
               )}
@@ -368,6 +394,7 @@ function HintsPanel({
           <label htmlFor="note">
             <strong>Để mở L3:</strong> viết ít nhất 3 dòng về những gì bạn đã thử và kết quả.
           </label>
+          <p className="small muted">{UI_MESSAGES.notePurposeHint}</p>
           <textarea
             id="note"
             className="input"
@@ -378,9 +405,11 @@ function HintsPanel({
             placeholder={'Đã thử …\nKết quả …\nTôi nghĩ vì …'}
           />
           <div className="row between">
-            <span className="small muted">{lines}/3 dòng</span>
-            <button className="btn btn-ghost" disabled={busy || !note.trim()}>
-              Lưu ghi chú
+            <span className="small muted">
+              {lines}/3 dòng · {note.length}/4000 ký tự
+            </span>
+            <button type="submit" className="btn btn-ghost" disabled={busy || !note.trim()}>
+              {busy ? UI_LABELS.savingNote : UI_LABELS.saveNote}
             </button>
           </div>
         </form>

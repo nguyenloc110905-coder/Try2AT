@@ -1,3 +1,5 @@
+import { UI_MESSAGES } from './ux-copy';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -25,9 +27,10 @@ export async function api<T>(
       cache: 'no-store',
     });
   } catch {
-    throw new ApiError(0, 'Không kết nối được tới máy chủ.');
+    throw new ApiError(0, UI_MESSAGES.errorNetwork);
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? 'Có lỗi xảy ra.', data.code);
+  if (!res.ok)
+    throw new ApiError(res.status, data.error ?? UI_MESSAGES.errorGenericFallback, data.code);
   return data as T;
 }

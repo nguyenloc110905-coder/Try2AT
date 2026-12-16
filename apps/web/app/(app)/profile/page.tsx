@@ -9,6 +9,7 @@ import Skeleton from '../../../components/Skeleton';
 import { ApiError, api } from '../../../lib/api';
 import type { Me } from '../../../lib/types';
 import { useApi } from '../../../lib/use-api';
+import { formatRoleLabel, UI_LABELS } from '../../../lib/ux-copy';
 
 interface MyLabRow {
   id: string;
@@ -41,7 +42,18 @@ export default function ProfilePage() {
   }, [me.data?.name]);
 
   if (me.loading || prog.loading) return <Skeleton lines={5} />;
-  if (me.error || prog.error) return <InlineError message={(me.error ?? prog.error)!.message} />;
+  if (me.error || prog.error) {
+    return (
+      <InlineError
+        message={(me.error ?? prog.error)!.message}
+        onRetry={() => {
+          void me.reload();
+          void prog.reload();
+        }}
+        retryLabel="Tải lại hồ sơ"
+      />
+    );
+  }
   if (!me.data) return null;
 
   async function saveName(e: React.FormEvent) {
@@ -82,7 +94,7 @@ export default function ProfilePage() {
 
   const columns: DataColumn<MyLabRow>[] = [
     { key: 'chap', header: 'Chương', render: (l) => `C${l.chapter}` },
-    { key: 'title', header: 'Bài lab', render: (l) => l.title },
+    { key: 'title', header: 'Lab', render: (l) => l.title },
     {
       key: 'status',
       header: 'Trạng thái',
@@ -103,12 +115,13 @@ export default function ProfilePage() {
         Hồ sơ cá nhân
       </h1>
       <p className="muted">
-        {me.data.name} (<code>{me.data.id}</code>) · Vai trò: <Badge label={me.data.role} />
+        {me.data.name} (<code>{me.data.id}</code>) · Vai trò:{' '}
+        <Badge label={formatRoleLabel(me.data.role)} />
       </p>
       <ProgressBar
         value={solvedCount}
         max={labs.length || 1}
-        label={`Hoàn thành ${solvedCount}/${labs.length} bài`}
+        label={`Hoàn thành ${solvedCount}/${labs.length} lab`}
       />
       <section className="panel" aria-labelledby="rename-title">
         <h2 id="rename-title" className="h-panel">
@@ -126,8 +139,8 @@ export default function ProfilePage() {
             maxLength={80}
             required
           />
-          <button className="btn btn-primary" disabled={renameBusy}>
-            {renameBusy ? 'Đang lưu…' : 'Lưu tên'}
+          <button type="submit" className="btn btn-primary" disabled={renameBusy}>
+            {renameBusy ? UI_LABELS.savingDisplayName : UI_LABELS.saveDisplayName}
           </button>
         </form>
         <div aria-live="polite">
@@ -137,7 +150,13 @@ export default function ProfilePage() {
         </div>
       </section>
 
-      <DataTable columns={columns} rows={labs} keyOf={(l) => l.id} />
+      <DataTable
+        columns={columns}
+        rows={labs}
+        keyOf={(l) => l.id}
+        emptyTitle="Chưa có lab nào đang mở"
+        emptyDescription="Tiến độ từng lab sẽ hiện tại đây ngay khi lớp mở lab mới."
+      />
 
       <section className="panel" aria-labelledby="privacy-title">
         <h2 id="privacy-title" className="h-panel">
@@ -149,17 +168,17 @@ export default function ProfilePage() {
           </a>
           {!confirmDelete ? (
             <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(true)}>
-              Xoá tài khoản
+              {UI_LABELS.deleteAccount}
             </button>
           ) : (
             <div className="row">
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-danger"
                 disabled={deleteBusy}
                 onClick={deleteAccount}
               >
-                {deleteBusy ? 'Đang xoá…' : 'Xác nhận xoá vĩnh viễn'}
+                {deleteBusy ? UI_LABELS.deletingAccount : UI_LABELS.confirmDeleteAccount}
               </button>
               <button
                 type="button"
@@ -167,7 +186,7 @@ export default function ProfilePage() {
                 disabled={deleteBusy}
                 onClick={() => setConfirmDelete(false)}
               >
-                Huỷ
+                {UI_LABELS.keepAccount}
               </button>
             </div>
           )}
