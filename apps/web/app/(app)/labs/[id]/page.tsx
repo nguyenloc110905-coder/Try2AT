@@ -3,14 +3,17 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Markdown from '@/components/Markdown';
+import RulesConsentModal from '@/components/RulesConsentModal';
 import { ApiError, api } from '@/lib/api';
-import type { Hints, LabDetail } from '@/lib/types';
+import { hasAcceptedRules, recordRulesAcceptance } from '@/lib/rules-consent';
+import type { Hints, LabDetail, Me } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
 
 export default function LabPage() {
   const { id } = useParams<{ id: string }>();
+  const me = useApi<Me>('/me');
   const lab = useApi<LabDetail>(`/labs/${id}`);
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
@@ -89,7 +92,13 @@ export default function LabPage() {
               <p className="muted">Bài tổng hợp: không có đề. Hãy tự khám phá.</p>
             )}
           </section>
-          <Launch id={d.id} enabled={d.launchable} onLaunched={refresh} />
+          <Launch
+            id={d.id}
+            enabled={d.launchable}
+            userId={me.data?.id}
+            serverRulesAcceptedAt={me.data?.rulesAcceptedAt}
+            onLaunched={refresh}
+          />
           <Submit id={d.id} solved={d.solved} solvedAt={d.progress.solvedAt} onDone={refresh} />
         </div>
         {!isCapstone && (
@@ -110,16 +119,27 @@ export default function LabPage() {
 function Launch({
   id,
   enabled,
+  userId,
+  serverRulesAcceptedAt,
   onLaunched,
 }: {
   id: string;
   enabled: boolean;
+  userId?: string;
+  serverRulesAcceptedAt?: string | null;
   onLaunched: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState('');
-  async function go() {
+  const [accepted, setAccepted] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
+
+  useEffect(() => {
+    setAccepted(hasAcceptedRules(userId, serverRulesAcceptedAt));
+  }, [userId, serverRulesAcceptedAt]);
+
+  async function doLaunch() {
     setBusy(true);
     setErr('');
     try {
@@ -128,11 +148,35 @@ function Launch({
       window.open(r.url, '_blank', 'noopener');
       onLaunched();
     } catch (e) {
-      setErr((e as ApiError).message);
+      const ae = e as ApiError;
+      if (ae.code === 'RULES_NOT_ACCEPTED') {
+        setAccepted(false);
+        setConsentOpen(true);
+      } else {
+        setErr(ae.message);
+      }
     } finally {
       setBusy(false);
     }
   }
+
+  function handleLaunchClick() {
+    if (!accepted) {
+      setConsentOpen(true);
+      return;
+    }
+    void doLaunch();
+  }
+
+  function handleAcceptRules() {
+    if (userId) {
+      recordRulesAcceptance(userId);
+    }
+    setAccepted(true);
+    setConsentOpen(false);
+    void doLaunch();
+  }
+
   return (
     <section className="panel" aria-labelledby="mo">
       <h2 id="mo" className="h-panel">
@@ -143,9 +187,22 @@ function Launch({
           <p className="muted">
             Lab mở ở một tab riêng. Chỉ tấn công ứng dụng trong tab đó, không tấn công portal.
           </p>
-          <button className="btn btn-primary" onClick={go} disabled={busy}>
+          <button
+            className="btn btn-primary"
+            onClick={handleLaunchClick}
+            disabled={busy || !userId}
+          >
             {busy ? 'Đang mở…' : 'Mở lab'}
           </button>
+          {!accepted && userId && (
+            <p className="small muted">
+              Lần đầu mở lab cần xác nhận đồng ý{' '}
+              <Link href="/rules" target="_blank" rel="noopener noreferrer">
+                nội quy thực hành
+              </Link>
+              .
+            </p>
+          )}
           {url && (
             <p className="small muted">
               Tab không tự mở?{' '}
@@ -165,6 +222,11 @@ function Launch({
           {err}
         </p>
       )}
+      <RulesConsentModal
+        open={consentOpen}
+        onClose={() => setConsentOpen(false)}
+        onAccept={handleAcceptRules}
+      />
     </section>
   );
 }
