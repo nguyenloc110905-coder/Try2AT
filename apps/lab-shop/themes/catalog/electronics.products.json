@@ -1,0 +1,727 @@
+{
+  "theme": "electronics",
+  "brand": "VoltTech",
+  "currency": "VND",
+  "products": [
+    {
+      "sku": "EL-001",
+      "name": "Laptop VoltBook 14 Pro i5-1340P 16GB/512GB",
+      "category": "Laptop",
+      "price": 17990000,
+      "stock": 14,
+      "description": "Mỏng nhẹ 1.35kg, vỏ nhôm nguyên khối, phù hợp lập trình và văn phòng.",
+      "attributes": {
+        "brand": "VoltBook",
+        "warrantyMonths": 24,
+        "specs": {
+          "cpu": "Intel Core i5-1340P",
+          "ram": "16GB LPDDR5",
+          "storage": "512GB NVMe Gen4",
+          "screen": "14 inch 2.2K IPS 100% sRGB"
+        }
+      }
+    },
+    {
+      "sku": "EL-002",
+      "name": "Laptop VoltBook 16 Studio Ryzen 7 32GB/1TB",
+      "category": "Laptop",
+      "price": 26490000,
+      "stock": 9,
+      "description": "Hiệu năng cao cho biên dịch mã nguồn, chạy máy ảo và dựng đồ họa.",
+      "attributes": {
+        "brand": "VoltBook",
+        "warrantyMonths": 24,
+        "specs": {
+          "cpu": "AMD Ryzen 7 7840HS",
+          "ram": "32GB DDR5",
+          "storage": "1TB NVMe Gen4",
+          "screen": "16 inch QHD+ 120Hz"
+        }
+      }
+    },
+    {
+      "sku": "EL-003",
+      "name": "Laptop AirSlim 13 M-Series 16GB/256GB",
+      "category": "Laptop",
+      "price": 23990000,
+      "stock": 12,
+      "description": "Không quạt tản nhiệt, thời lượng pin thực tế lên tới 15 giờ.",
+      "attributes": {
+        "brand": "AirSlim",
+        "warrantyMonths": 12,
+        "specs": {
+          "cpu": "8-core ARM",
+          "ram": "16GB Unified",
+          "storage": "256GB SSD",
+          "screen": "13.6 inch Liquid IPS"
+        }
+      }
+    },
+    {
+      "sku": "EL-004",
+      "name": "Laptop ThinkWork 14 Gen 4 i7-1355U 16GB/512GB",
+      "category": "Laptop",
+      "price": 21500000,
+      "stock": 10,
+      "description": "Bàn phím hành trình sâu, đạt chuẩn độ bền MIL-STD-810H.",
+      "attributes": {
+        "brand": "ThinkWork",
+        "warrantyMonths": 36,
+        "specs": {
+          "cpu": "Intel Core i7-1355U",
+          "ram": "16GB DDR4",
+          "storage": "512GB NVMe",
+          "screen": "14 inch FHD Anti-glare"
+        }
+      }
+    },
+    {
+      "sku": "EL-005",
+      "name": "Màn hình 27 inch 4K USB-C 65W UltraClear",
+      "category": "Màn hình",
+      "price": 8490000,
+      "stock": 18,
+      "description": "Cấp nguồn và truyền hình ảnh chỉ qua một dây USB-C duy nhất.",
+      "attributes": {
+        "brand": "UltraClear",
+        "warrantyMonths": 36,
+        "specs": {
+          "size": "27 inch",
+          "resolution": "3840x2160 (4K)",
+          "panel": "IPS 99% sRGB",
+          "ports": "USB-C 65W, HDMI 2.0, DP 1.4"
+        }
+      }
+    },
+    {
+      "sku": "EL-006",
+      "name": "Màn hình 24 inch FHD 100Hz IPS viền mỏng",
+      "category": "Màn hình",
+      "price": 2890000,
+      "stock": 30,
+      "description": "Tần số quét 100Hz mượt mắt, tích hợp lọc ánh sáng xanh phần cứng.",
+      "attributes": {
+        "brand": "UltraClear",
+        "warrantyMonths": 24,
+        "specs": {
+          "size": "23.8 inch",
+          "resolution": "1920x1080",
+          "panel": "IPS 100Hz",
+          "ports": "HDMI, DisplayPort"
+        }
+      }
+    },
+    {
+      "sku": "EL-007",
+      "name": "Màn hình cong 34 inch UWQHD 144Hz",
+      "category": "Màn hình",
+      "price": 10990000,
+      "stock": 8,
+      "description": "Tỉ lệ 21:9 chia đôi cửa sổ làm việc thoải mái như hai màn hình.",
+      "attributes": {
+        "brand": "ViewArc",
+        "warrantyMonths": 36,
+        "specs": {
+          "size": "34 inch 1500R",
+          "resolution": "3440x1440",
+          "panel": "VA 144Hz",
+          "ports": "2x HDMI 2.0, 2x DP 1.4"
+        }
+      }
+    },
+    {
+      "sku": "EL-008",
+      "name": "Màn hình di động 15.6 inch FHD USB-C",
+      "category": "Màn hình",
+      "price": 3290000,
+      "stock": 22,
+      "description": "Trọng lượng 720g kèm bao da gập làm chân đế.",
+      "attributes": {
+        "brand": "ViewArc",
+        "warrantyMonths": 12,
+        "specs": {
+          "size": "15.6 inch",
+          "resolution": "1920x1080",
+          "panel": "IPS 60Hz",
+          "ports": "2x USB-C, Mini HDMI"
+        }
+      }
+    },
+    {
+      "sku": "EL-009",
+      "name": "Bàn phím cơ không dây 75% Hot-swap Brown Switch",
+      "category": "Bàn phím & Chuột",
+      "price": 1890000,
+      "stock": 35,
+      "description": "3 chế độ kết nối Bluetooth 5.1 / 2.4GHz / USB-C, keycap PBT double-shot.",
+      "attributes": {
+        "brand": "KeyCraft",
+        "warrantyMonths": 12,
+        "specs": {
+          "layout": "75% (84 phím)",
+          "switch": "Gateron Brown Hot-swap",
+          "battery": "4000mAh",
+          "connectivity": "USB-C / 2.4G / BT 5.1"
+        }
+      }
+    },
+    {
+      "sku": "EL-010",
+      "name": "Bàn phím cơ Low-Profile TKL nhôm CNC",
+      "category": "Bàn phím & Chuột",
+      "price": 2490000,
+      "stock": 20,
+      "description": "Hành trình phím ngắn gõ êm, tương thích macOS và Windows/Linux.",
+      "attributes": {
+        "brand": "KeyCraft",
+        "warrantyMonths": 12,
+        "specs": {
+          "layout": "TKL 87 phím",
+          "switch": "Low-Profile Red",
+          "battery": "2000mAh",
+          "connectivity": "USB-C / BT 5.0"
+        }
+      }
+    },
+    {
+      "sku": "EL-011",
+      "name": "Bàn phím văn phòng không dây siêu mỏng đa thiết bị",
+      "category": "Bàn phím & Chuột",
+      "price": 790000,
+      "stock": 50,
+      "description": "Chuyển nhanh giữa 3 thiết bị bằng phím chuyên dụng.",
+      "attributes": {
+        "brand": "LogiLine",
+        "warrantyMonths": 12,
+        "specs": {
+          "layout": "78 phím",
+          "switch": "Scissor êm",
+          "battery": "2x AAA (24 tháng)",
+          "connectivity": "Bluetooth 5.0"
+        }
+      }
+    },
+    {
+      "sku": "EL-012",
+      "name": "Chuột công thái học không dây con lăn từ tính",
+      "category": "Bàn phím & Chuột",
+      "price": 2190000,
+      "stock": 28,
+      "description": "Cuộn 1000 dòng/giây, nút bấm yên tĩnh giảm 90% tiếng click.",
+      "attributes": {
+        "brand": "LogiLine",
+        "warrantyMonths": 12,
+        "specs": {
+          "sensor": "8000 DPI Darkfield",
+          "buttons": "7 nút lập trình",
+          "battery": "Sạc USB-C (70 ngày)",
+          "connectivity": "Bluetooth / Bolt 2.4G"
+        }
+      }
+    },
+    {
+      "sku": "EL-013",
+      "name": "Chuột đứng công thái học chống mỏi cổ tay",
+      "category": "Bàn phím & Chuột",
+      "price": 1290000,
+      "stock": 24,
+      "description": "Góc nghiêng 57 độ tự nhiên giúp giảm áp lực ống cổ tay.",
+      "attributes": {
+        "brand": "LogiLine",
+        "warrantyMonths": 12,
+        "specs": {
+          "sensor": "4000 DPI",
+          "angle": "57 độ",
+          "battery": "1x AA (18 tháng)",
+          "connectivity": "Bluetooth / 2.4G"
+        }
+      }
+    },
+    {
+      "sku": "EL-014",
+      "name": "Chuột gaming siêu nhẹ 59g không dây",
+      "category": "Bàn phím & Chuột",
+      "price": 1450000,
+      "stock": 30,
+      "description": "Cảm biến quang học chính xác cao, feet PTFE trượt mượt.",
+      "attributes": {
+        "brand": "PulseGear",
+        "warrantyMonths": 24,
+        "specs": {
+          "sensor": "26000 DPI PAW3395",
+          "weight": "59g",
+          "pollingRate": "1000Hz",
+          "connectivity": "2.4GHz / USB-C"
+        }
+      }
+    },
+    {
+      "sku": "EL-015",
+      "name": "Tai nghe chụp tai chống ồn chủ động ANC Pro",
+      "category": "Âm thanh",
+      "price": 3490000,
+      "stock": 25,
+      "description": "Chống ồn thích ứng 42dB, đệm tai memory foam đeo lâu không đau.",
+      "attributes": {
+        "brand": "SoundPeak",
+        "warrantyMonths": 18,
+        "specs": {
+          "driver": "40mm Dynamic",
+          "anc": "Hybrid ANC 42dB",
+          "battery": "45 giờ (ANC bật)",
+          "codec": "LDAC, AAC, SBC"
+        }
+      }
+    },
+    {
+      "sku": "EL-016",
+      "name": "Tai nghe True Wireless chống ồn có sạc không dây",
+      "category": "Âm thanh",
+      "price": 1690000,
+      "stock": 45,
+      "description": "Chống nước IPX5, 6 micro lọc gió khi gọi ngoài trời.",
+      "attributes": {
+        "brand": "SoundPeak",
+        "warrantyMonths": 12,
+        "specs": {
+          "driver": "11mm",
+          "anc": "ANC 38dB",
+          "battery": "8h + 24h hộp sạc",
+          "waterproof": "IPX5"
+        }
+      }
+    },
+    {
+      "sku": "EL-017",
+      "name": "Micro USB condenser thu âm giọng nói & họp trực tuyến",
+      "category": "Âm thanh",
+      "price": 1590000,
+      "stock": 26,
+      "description": "Hướng thu Cardioid lọc tạp âm xung quanh, nút tắt tiếng cảm ứng.",
+      "attributes": {
+        "brand": "CastWave",
+        "warrantyMonths": 12,
+        "specs": {
+          "pattern": "Cardioid",
+          "sampleRate": "24-bit / 96kHz",
+          "interface": "USB-C Plug & Play",
+          "monitor": "Jack 3.5mm không trễ"
+        }
+      }
+    },
+    {
+      "sku": "EL-018",
+      "name": "Loa Bluetooth di động chống nước IP67 công suất 20W",
+      "category": "Âm thanh",
+      "price": 1190000,
+      "stock": 38,
+      "description": "Âm trầm chắc gọn, ghép đôi 2 loa tạo âm thanh nổi Stereo.",
+      "attributes": {
+        "brand": "SoundPeak",
+        "warrantyMonths": 12,
+        "specs": {
+          "power": "20W RMS",
+          "battery": "14 giờ",
+          "waterproof": "IP67",
+          "bluetooth": "5.3"
+        }
+      }
+    },
+    {
+      "sku": "EL-019",
+      "name": "Ổ cứng SSD NVMe Gen4 1TB tốc độ 7000MB/s",
+      "category": "Lưu trữ",
+      "price": 2190000,
+      "stock": 40,
+      "description": "Tương thích PC, laptop và máy chơi game, độ bền ghi 600 TBW.",
+      "attributes": {
+        "brand": "DataCore",
+        "warrantyMonths": 60,
+        "specs": {
+          "capacity": "1TB",
+          "interface": "PCIe 4.0 x4 M.2 2280",
+          "readSpeed": "7000 MB/s",
+          "writeSpeed": "6000 MB/s"
+        }
+      }
+    },
+    {
+      "sku": "EL-020",
+      "name": "Ổ cứng SSD NVMe Gen4 2TB kèm tản nhiệt nhôm",
+      "category": "Lưu trữ",
+      "price": 3890000,
+      "stock": 22,
+      "description": "Giữ nhiệt độ ổn định khi sao lưu tập tin dung lượng lớn.",
+      "attributes": {
+        "brand": "DataCore",
+        "warrantyMonths": 60,
+        "specs": {
+          "capacity": "2TB",
+          "interface": "PCIe 4.0 x4 M.2 2280",
+          "readSpeed": "7300 MB/s",
+          "writeSpeed": "6600 MB/s"
+        }
+      }
+    },
+    {
+      "sku": "EL-021",
+      "name": "Ổ cứng SSD di động 1TB chống sốc USB 3.2 Gen 2",
+      "category": "Lưu trữ",
+      "price": 2390000,
+      "stock": 32,
+      "description": "Vỏ bọc silicone chống rơi 2 mét, tốc độ truyền 1050MB/s.",
+      "attributes": {
+        "brand": "DataCore",
+        "warrantyMonths": 36,
+        "specs": {
+          "capacity": "1TB",
+          "interface": "USB-C 10Gbps",
+          "readSpeed": "1050 MB/s",
+          "protection": "IP65 chống bụi nước"
+        }
+      }
+    },
+    {
+      "sku": "EL-022",
+      "name": "USB 3.2 2 đầu Type-C & Type-A 128GB",
+      "category": "Lưu trữ",
+      "price": 289000,
+      "stock": 90,
+      "description": "Chuyển tập tin nhanh giữa điện thoại và máy tính không cần cáp.",
+      "attributes": {
+        "brand": "DataCore",
+        "warrantyMonths": 60,
+        "specs": {
+          "capacity": "128GB",
+          "interface": "USB-C & USB-A 3.2",
+          "readSpeed": "400 MB/s",
+          "casing": "Kim loại xoay"
+        }
+      }
+    },
+    {
+      "sku": "EL-023",
+      "name": "Thẻ nhớ microSDXC 256GB V30 A2 cho camera & máy ảnh",
+      "category": "Lưu trữ",
+      "price": 520000,
+      "stock": 65,
+      "description": "Quay video 4K UHD ổn định, chống nước và tia X.",
+      "attributes": {
+        "brand": "DataCore",
+        "warrantyMonths": 60,
+        "specs": {
+          "capacity": "256GB",
+          "speedClass": "U3 / V30 / A2",
+          "readSpeed": "160 MB/s",
+          "writeSpeed": "90 MB/s"
+        }
+      }
+    },
+    {
+      "sku": "EL-024",
+      "name": "Router Wi-Fi 6 băng tần kép AX3000 4 ăng-ten",
+      "category": "Thiết bị mạng",
+      "price": 1290000,
+      "stock": 34,
+      "description": "Phủ sóng ổn định cho căn hộ 100m², hỗ trợ WPA3 và OFDMA.",
+      "attributes": {
+        "brand": "NetLink",
+        "warrantyMonths": 24,
+        "specs": {
+          "standard": "Wi-Fi 6 (802.11ax)",
+          "speed": "AX3000 (2402 + 574 Mbps)",
+          "ports": "1x WAN + 4x LAN Gigabit",
+          "security": "WPA3, tường lửa SPI"
+        }
+      }
+    },
+    {
+      "sku": "EL-025",
+      "name": "Bộ Mesh Wi-Fi 6 AX3000 (2 thiết bị)",
+      "category": "Thiết bị mạng",
+      "price": 2790000,
+      "stock": 18,
+      "description": "Chuyển vùng liền mạch một tên Wi-Fi duy nhất cho nhà nhiều tầng.",
+      "attributes": {
+        "brand": "NetLink",
+        "warrantyMonths": 24,
+        "specs": {
+          "standard": "Wi-Fi 6 Mesh",
+          "coverage": "Lên tới 350m²",
+          "maxDevices": "150 thiết bị",
+          "ports": "3x Gigabit / node"
+        }
+      }
+    },
+    {
+      "sku": "EL-026",
+      "name": "Switch mạng Gigabit 8 cổng vỏ kim loại",
+      "category": "Thiết bị mạng",
+      "price": 490000,
+      "stock": 42,
+      "description": "Cắm là chạy không cần cấu hình, tản nhiệt thụ động không ồn.",
+      "attributes": {
+        "brand": "NetLink",
+        "warrantyMonths": 36,
+        "specs": {
+          "ports": "8x RJ45 10/100/1000Mbps",
+          "capacity": "16 Gbps",
+          "casing": "Thép sơn tĩnh điện",
+          "mounting": "Để bàn / Treo tường"
+        }
+      }
+    },
+    {
+      "sku": "EL-027",
+      "name": "Cáp mạng Cat6 bấm sẵn dài 5m bọc chống nhiễu",
+      "category": "Thiết bị mạng",
+      "price": 95000,
+      "stock": 120,
+      "description": "Lõi đồng nguyên chất 24AWG, đầu RJ45 mạ vàng.",
+      "attributes": {
+        "brand": "NetLink",
+        "warrantyMonths": 12,
+        "specs": {
+          "category": "Cat6 UTP",
+          "length": "5m",
+          "bandwidth": "250MHz / 1Gbps",
+          "jacket": "PVC dẻo"
+        }
+      }
+    },
+    {
+      "sku": "EL-028",
+      "name": "Củ sạc nhanh GaN 65W 3 cổng (2C + 1A)",
+      "category": "Sạc & Nguồn",
+      "price": 690000,
+      "stock": 60,
+      "description": "Sạc đồng thời laptop, điện thoại và tai nghe với kích thước bỏ túi.",
+      "attributes": {
+        "brand": "VoltCharge",
+        "warrantyMonths": 18,
+        "specs": {
+          "power": "65W PD 3.0 / PPS",
+          "ports": "2x USB-C, 1x USB-A",
+          "tech": "GaN III",
+          "safety": "Chống quá áp, quá nhiệt"
+        }
+      }
+    },
+    {
+      "sku": "EL-029",
+      "name": "Củ sạc nhanh GaN 100W 4 cổng để bàn",
+      "category": "Sạc & Nguồn",
+      "price": 1150000,
+      "stock": 35,
+      "description": "Đủ công suất cấp nguồn cho MacBook Pro 16 inch hoặc 2 laptop mỏng nhẹ.",
+      "attributes": {
+        "brand": "VoltCharge",
+        "warrantyMonths": 18,
+        "specs": {
+          "power": "100W PD 3.0",
+          "ports": "3x USB-C, 1x USB-A",
+          "tech": "GaN III",
+          "plug": "Chân gập gọn"
+        }
+      }
+    },
+    {
+      "sku": "EL-030",
+      "name": "Pin sạc dự phòng 20000mAh PD 65W sạc được laptop",
+      "category": "Sạc & Nguồn",
+      "price": 1290000,
+      "stock": 40,
+      "description": "Màn hình LED hiển thị chính xác phần trăm pin và công suất ra.",
+      "attributes": {
+        "brand": "VoltCharge",
+        "warrantyMonths": 18,
+        "specs": {
+          "capacity": "20000mAh / 74Wh",
+          "output": "USB-C 65W + USB-A 22.5W",
+          "input": "USB-C 65W (sạc đầy 2h)",
+          "flightSafe": "Đạt chuẩn mang lên máy bay"
+        }
+      }
+    },
+    {
+      "sku": "EL-031",
+      "name": "Cáp sạc USB-C to USB-C 100W bọc dù dài 2m",
+      "category": "Sạc & Nguồn",
+      "price": 185000,
+      "stock": 110,
+      "description": "Tích hợp chip E-Marker điều dòng an toàn, chịu gập 20.000 lần.",
+      "attributes": {
+        "brand": "VoltCharge",
+        "warrantyMonths": 18,
+        "specs": {
+          "power": "100W (20V/5A)",
+          "length": "2m",
+          "dataRate": "480Mbps",
+          "sheath": "Dây dù chống rối"
+        }
+      }
+    },
+    {
+      "sku": "EL-032",
+      "name": "Ổ cắm điện chống sét 6 lỗ kèm 3 cổng USB",
+      "category": "Sạc & Nguồn",
+      "price": 390000,
+      "stock": 55,
+      "description": "Công tắc tổng tự ngắt khi quá tải, vỏ nhựa chống cháy 750°C.",
+      "attributes": {
+        "brand": "VoltCharge",
+        "warrantyMonths": 24,
+        "specs": {
+          "outlets": "6 ổ đa năng + 2A + 1C",
+          "maxLoad": "2500W / 10A",
+          "cableLength": "2m",
+          "protection": "Chống sét lan truyền"
+        }
+      }
+    },
+    {
+      "sku": "EL-033",
+      "name": "Hub chuyển đổi USB-C 8-in-1 HDMI 4K & LAN Gigabit",
+      "category": "Phụ kiện máy tính",
+      "price": 990000,
+      "stock": 45,
+      "description": "Vỏ hợp kim nhôm tản nhiệt tốt, sạc xuyên qua PD 100W.",
+      "attributes": {
+        "brand": "LinkDock",
+        "warrantyMonths": 18,
+        "specs": {
+          "video": "HDMI 4K@60Hz",
+          "network": "RJ45 1000Mbps",
+          "usb": "3x USB-A 5Gbps, khe SD/TF",
+          "powerDelivery": "PD 100W Pass-through"
+        }
+      }
+    },
+    {
+      "sku": "EL-034",
+      "name": "Webcam Full HD 1080p 60fps kèm nắp che ống kính",
+      "category": "Phụ kiện máy tính",
+      "price": 1250000,
+      "stock": 30,
+      "description": "Tự cân bằng ánh sáng yếu, có nắp trượt vật lý bảo vệ riêng tư.",
+      "attributes": {
+        "brand": "CastWave",
+        "warrantyMonths": 24,
+        "specs": {
+          "resolution": "1080p @ 60fps",
+          "fov": "78 độ",
+          "mic": "Micro kép khử nhiễu",
+          "mount": "Kẹp màn hình & ren 1/4 inch"
+        }
+      }
+    },
+    {
+      "sku": "EL-035",
+      "name": "Giá đỡ laptop hợp kim nhôm nâng góc công thái học",
+      "category": "Phụ kiện máy tính",
+      "price": 450000,
+      "stock": 60,
+      "description": "Chịu tải 6kg, đệm silicone chống trầy và tạo khe thoáng tản nhiệt.",
+      "attributes": {
+        "brand": "DeskForm",
+        "warrantyMonths": 12,
+        "specs": {
+          "material": "Hợp kim nhôm 4mm",
+          "compatibility": "Laptop 11 - 17 inch",
+          "adjustable": "Gấp gọn 6 nấc",
+          "weight": "580g"
+        }
+      }
+    },
+    {
+      "sku": "EL-036",
+      "name": "Tay nâng màn hình khí nén hỗ trợ 17–32 inch",
+      "category": "Phụ kiện máy tính",
+      "price": 890000,
+      "stock": 32,
+      "description": "Xoay dọc màn hình 90 độ dễ dàng, kẹp bàn không cần khoan.",
+      "attributes": {
+        "brand": "DeskForm",
+        "warrantyMonths": 24,
+        "specs": {
+          "vesa": "75x75 & 100x100mm",
+          "loadCapacity": "2 - 9kg",
+          "screenSize": "17 - 32 inch",
+          "rotation": "360 độ"
+        }
+      }
+    },
+    {
+      "sku": "EL-037",
+      "name": "Đèn treo màn hình chống chói không chiếm diện tích bàn",
+      "category": "Phụ kiện máy tính",
+      "price": 690000,
+      "stock": 40,
+      "description": "Chiếu sáng bất đối xứng không phản chiếu lên màn hình, CRI >95.",
+      "attributes": {
+        "brand": "DeskForm",
+        "warrantyMonths": 12,
+        "specs": {
+          "cri": "Ra > 95",
+          "colorTemp": "2700K - 6500K",
+          "power": "USB 5V/1A",
+          "length": "45cm"
+        }
+      }
+    },
+    {
+      "sku": "EL-038",
+      "name": "RAM Laptop DDR5 16GB Bus 5600MHz SO-DIMM",
+      "category": "Linh kiện",
+      "price": 1290000,
+      "stock": 35,
+      "description": "Nâng cấp đa nhiệm mượt mà cho laptop thế hệ mới.",
+      "attributes": {
+        "brand": "DataCore",
+        "warrantyMonths": 36,
+        "specs": {
+          "capacity": "16GB (1x16GB)",
+          "type": "DDR5 SO-DIMM",
+          "speed": "5600 MT/s",
+          "voltage": "1.1V"
+        }
+      }
+    },
+    {
+      "sku": "EL-039",
+      "name": "Khóa bảo mật phần cứng FIDO2 USB-C",
+      "category": "Bảo mật",
+      "price": 1490000,
+      "stock": 25,
+      "description": "Xác thực hai lớp chống lừa đảo phishing chuẩn FIDO2/WebAuthn.",
+      "attributes": {
+        "brand": "KeyShield",
+        "warrantyMonths": 24,
+        "specs": {
+          "interface": "USB-C & NFC",
+          "protocols": "FIDO2, U2F, TOTP, OpenPGP",
+          "waterproof": "IP68",
+          "origin": "Thụy Điển"
+        }
+      }
+    },
+    {
+      "sku": "EL-040",
+      "name": "Bộ lưu điện UPS Offline 650VA cho PC và Router",
+      "category": "Sạc & Nguồn",
+      "price": 1350000,
+      "stock": 20,
+      "description": "Giữ nguồn 15–25 phút khi mất điện đột ngột để lưu dữ liệu an toàn.",
+      "attributes": {
+        "brand": "VoltCharge",
+        "warrantyMonths": 24,
+        "specs": {
+          "capacity": "650VA / 390W",
+          "outlets": "4 ổ cắm dự phòng",
+          "transferTime": "< 6ms",
+          "avr": "Ổn áp tự động AVR"
+        }
+      }
+    }
+  ]
+}
