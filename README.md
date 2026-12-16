@@ -29,6 +29,7 @@ npm run portal                                   # :3000
 npm run web                                      # :3001
 LAB_ID=ch01-orders-idor LAB_SECRET=<labSecret> PORT=4100 npx tsx apps/lab-shop/server.ts
 ```
+
 `labSecret` = `labSecret(MASTER_SECRET, labId)` trong `core/crypto.ts` (compose sẽ tự truyền).
 Dùng Firestore emulator: `npm run emulator`, rồi `STORE=firestore FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run portal`.
 
@@ -39,3 +40,7 @@ Dùng Firestore emulator: `npm run emulator`, rồi `STORE=firestore FIRESTORE_E
 3. Project settings → Service accounts → tạo khoá. Gán vai trò **Cloud Datastore User** (không cần Owner). Lưu `deploy/firebase.json`, không commit.
 4. `.env`: `STORE=firestore`, `FIREBASE_PROJECT_ID=<id>`. Chỉ service portal được mount khoá này, không bao giờ vào container lab.
 5. Đặt ngân sách cảnh báo trên Google Cloud để phòng chi phí bất ngờ.
+
+## Liên hệ
+
+Vướng mắc khi cài đặt, lỗi phát hiện được, hay PR chạm `TEN`, `ISO`, `FLG` hoặc security rules: mở issue trên GitHub repo này, hoặc nhắn `@nguyenloc110905-coder` (Security Lead, người giữ topic kiến trúc — xem [docs/04-DECISIONS.md](docs/04-DECISIONS.md)).
