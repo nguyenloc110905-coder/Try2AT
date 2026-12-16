@@ -1,5 +1,6 @@
 'use client';
 import Card from '../../../components/Card';
+import FailingLabsList from '../../../components/FailingLabsList';
 import InlineError from '../../../components/InlineError';
 import Skeleton from '../../../components/Skeleton';
 import { useApi } from '../../../lib/use-api';
@@ -31,7 +32,7 @@ export default function AdminOverviewPage() {
   const suspiciousCount = (susp.data ?? []).length;
 
   return (
-    <section aria-labelledby="adm-title">
+    <section aria-labelledby="adm-title" className="stack">
       <h1 id="adm-title" className="h-page">
         Tổng quan giảng viên
       </h1>
@@ -53,6 +54,7 @@ export default function AdminOverviewPage() {
           <strong>{suspiciousCount}</strong>
         </Card>
       </div>
+      <FailingLabsList />
     </section>
   );
 }
