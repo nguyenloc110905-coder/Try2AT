@@ -1,0 +1,148 @@
+/* DSN-010: Toàn bộ token thiết kế (màu, chữ, khoảng cách, bo góc, đổ bóng). */
+
+:root {
+  /* Màu nền và bề mặt (chế độ tối mặc định) */
+  --bg: #0a0c10;
+  --bg2: #0f1218;
+  --card: #131720;
+  --term-bg: #0c0f14;
+  --term-dot: #2a3140;
+  --nav-bg: rgba(10, 12, 16, 0.82);
+  --code-bg: rgba(0, 0, 0, 0.2);
+
+  /* Đường viền */
+  --line: #232a37;
+  --line-hover: #3a4457;
+  --line-card-hover: #34405a;
+  --line-row-hover: #3a4a66;
+
+  /* Chữ */
+  --fg: #e8eaf0;
+  --muted: #a3acbd;
+  --placeholder: #6b7587;
+
+  /* Nhấn và trạng thái */
+  --accent: #5eead4;
+  --accent-hover: #7ef0dd;
+  --accent-ink: #04201b;
+  --accent-soft: rgba(94, 234, 212, 0.1);
+  --accent-soft-2: rgba(94, 234, 212, 0.08);
+  --accent-soft-3: rgba(94, 234, 212, 0.12);
+  --accent-soft-notice: rgba(94, 234, 212, 0.07);
+  --accent-line: rgba(94, 234, 212, 0.4);
+  --accent-line-soft: rgba(94, 234, 212, 0.35);
+  --accent-line-panel: rgba(94, 234, 212, 0.3);
+  --accent-glow: rgba(94, 234, 212, 0.35);
+  --accent-ring: rgba(94, 234, 212, 0.04);
+  --accent-grad-mid: #a7f3d0;
+  --accent-grad-end: #fde68a;
+
+  --success: #5eead4;
+  --success-bg: rgba(94, 234, 212, 0.12);
+  --success-line: rgba(94, 234, 212, 0.4);
+
+  --warn: #fbbf24;
+  --warn-bg: rgba(251, 191, 36, 0.14);
+  --warn-line: rgba(251, 191, 36, 0.4);
+
+  --danger: #fca5a5;
+  --danger-bg: rgba(252, 165, 165, 0.12);
+  --danger-line: rgba(252, 165, 165, 0.4);
+  --danger-ink: #2a0606;
+
+  /* Nút đăng nhập mạng xã hội */
+  --social-bg: #ffffff;
+  --social-fg: #1f2430;
+  --social-hover: #f1f3f7;
+
+  /* Font chữ */
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Thang cỡ chữ (6 mức) */
+  --text-xs: 0.75rem;
+  --text-sm: 0.88rem;
+  --text-base: 1rem;
+  --text-lg: 1.15rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2.2rem;
+
+  /* Thang khoảng cách (bội số 4px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+
+  /* Thang bo góc (3 mức + pill) */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  /* Thang đổ bóng (3 mức) */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 30px 80px -20px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--accent-ring);
+}
+
+[data-theme='light'] {
+  --bg: #f8fafc;
+  --bg2: #f1f5f9;
+  --card: #ffffff;
+  --term-bg: #0f172a;
+  --term-dot: #334155;
+  --nav-bg: rgba(248, 250, 252, 0.86);
+  --code-bg: rgba(15, 23, 42, 0.06);
+
+  --line: #cbd5e1;
+  --line-hover: #94a3b8;
+  --line-card-hover: #64748b;
+  --line-row-hover: #64748b;
+
+  --fg: #0f172a;
+  --muted: #475569;
+  --placeholder: #64748b;
+
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(15, 118, 110, 0.1);
+  --accent-soft-2: rgba(15, 118, 110, 0.08);
+  --accent-soft-3: rgba(15, 118, 110, 0.12);
+  --accent-soft-notice: rgba(15, 118, 110, 0.07);
+  --accent-line: rgba(15, 118, 110, 0.4);
+  --accent-line-soft: rgba(15, 118, 110, 0.35);
+  --accent-line-panel: rgba(15, 118, 110, 0.3);
+  --accent-glow: rgba(15, 118, 110, 0.25);
+  --accent-ring: rgba(15, 118, 110, 0.08);
+  --accent-grad-mid: #0d9488;
+  --accent-grad-end: #d97706;
+
+  --success: #0f766e;
+  --success-bg: rgba(15, 118, 110, 0.12);
+  --success-line: rgba(15, 118, 110, 0.4);
+
+  --warn: #b45309;
+  --warn-bg: rgba(217, 119, 6, 0.12);
+  --warn-line: rgba(217, 119, 6, 0.4);
+
+  --danger: #b91c1c;
+  --danger-bg: rgba(185, 28, 28, 0.1);
+  --danger-line: rgba(185, 28, 28, 0.35);
+  --danger-ink: #ffffff;
+
+  --social-bg: #ffffff;
+  --social-fg: #0f172a;
+  --social-hover: #f1f5f9;
+
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.12);
+  --shadow-lg: 0 24px 60px -20px rgba(15, 23, 42, 0.22), 0 0 0 1px var(--accent-ring);
+}
