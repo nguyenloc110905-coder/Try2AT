@@ -683,8 +683,10 @@ export interface ExamTierOverview {
 
 export interface ExamStageView {
   stageIndex: number;
+  stageToken: string;
   label: string;
-  labId: string;
+  labId?: string;
+  labTitle?: string;
   launched: boolean;
   solved: boolean;
   solvedAt: number | null;
@@ -741,8 +743,9 @@ export interface ExamOverviewResponse {
 export interface ExamLaunchStageResponse {
   ok: true;
   stageIndex: number;
+  stageToken: string;
   label: string;
-  labId: string;
+  labId?: string;
   url: string;
   runtime: 'hub' | 'sandbox' | 'orchestrator';
   class?: 'A' | 'B';

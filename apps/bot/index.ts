@@ -43,6 +43,18 @@ import {
   type MockPageSimulation,
 } from './runner.ts';
 import {
+  PlaywrightBotDriver,
+  PlaywrightBrowserRunner,
+  PlaywrightUnavailableError,
+  type PlaywrightBotDriverOptions,
+  type PlaywrightBrowserLike,
+  type PlaywrightContextLike,
+  type PlaywrightModuleLike,
+  type PlaywrightPageLike,
+  type PlaywrightRequestLike,
+  type PlaywrightRouteLike,
+} from './playwright-driver.ts';
+import {
   BotScenarioSchema,
   buildDefaultAdminScenario,
   parseLabBotScenario,
@@ -72,6 +84,9 @@ export {
   BoundedVisitQueue,
   BrowserProcessTracker,
   MockBotRunner,
+  PlaywrightBotDriver,
+  PlaywrightBrowserRunner,
+  PlaywrightUnavailableError,
   buildDefaultAdminScenario,
   createPlaywrightLaunchPolicy,
   isCloudMetadataHost,
@@ -94,6 +109,13 @@ export type {
   BotScopedCookie,
   BotScenario,
   MockPageSimulation,
+  PlaywrightBotDriverOptions,
+  PlaywrightBrowserLike,
+  PlaywrightContextLike,
+  PlaywrightModuleLike,
+  PlaywrightPageLike,
+  PlaywrightRequestLike,
+  PlaywrightRouteLike,
   UrlValidationResult,
 };
 

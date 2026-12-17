@@ -436,9 +436,27 @@ export default function ExamCommandRoomPage() {
               </div>
 
               <p className={styles.stageDesc}>
-                Live tenant-isolated target application. Discover the vulnerability, exploit it to
-                obtain your personal flag, and verify it below. Vulnerability tags and hints are
-                suppressed.
+                {!isActive && (stage.labTitle || stage.labId) ? (
+                  <>
+                    Assigned target: <strong>{stage.labTitle ?? stage.labId}</strong>
+                    {stage.labId && (
+                      <>
+                        {' '}
+                        (
+                        <Link
+                          href={`/labs/${encodeURIComponent(stage.labId)}`}
+                          className="link mono"
+                        >
+                          {stage.labId}
+                        </Link>
+                        )
+                      </>
+                    )}
+                    .
+                  </>
+                ) : (
+                  'Live tenant-isolated target application. Discover the vulnerability, exploit it to obtain your personal flag, and verify it below. Vulnerability tags and hints are suppressed.'
+                )}
               </p>
 
               {isActive && (
@@ -452,7 +470,11 @@ export default function ExamCommandRoomPage() {
                     {isLaunching ? 'Launching Target…' : 'Launch Target App ↗'}
                   </button>
                   <Link
-                    href={`${stage.workspaceUrl}${stage.workspaceUrl.includes('?') ? '&' : '?'}examAttempt=${encodeURIComponent(attempt.id)}&stage=${stage.stageIndex}`}
+                    href={
+                      stage.workspaceUrl.includes('examAttempt=')
+                        ? stage.workspaceUrl
+                        : `${stage.workspaceUrl}${stage.workspaceUrl.includes('?') ? '&' : '?'}examAttempt=${encodeURIComponent(attempt.id)}&stage=${stage.stageIndex}`
+                    }
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-ghost"

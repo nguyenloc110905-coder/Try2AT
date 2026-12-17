@@ -1,7 +1,7 @@
 /**
  * BOT-002 / BOT-003: Standalone Sandboxed Admin Visit Bot server entrypoint.
  */
-import { BotService, createBotApp } from './index.ts';
+import { BotService, MockBotRunner, PlaywrightBotDriver, createBotApp } from './index.ts';
 
 const port = Number(process.env.PORT || 4300);
 const allowedOrigins = (process.env.BOT_ALLOWED_ORIGINS || 'http://127.0.0.1:4100')
@@ -17,7 +17,9 @@ const allowedLocalTestHosts = (process.env.BOT_ALLOWED_LOCAL_HOSTS || '')
   .map((s) => s.trim())
   .filter(Boolean);
 
+const usePlaywright = process.env.BOT_DRIVER?.toLowerCase() === 'playwright';
 const svc = new BotService({
+  runner: usePlaywright ? new PlaywrightBotDriver() : new MockBotRunner(),
   guardrails: {
     allowedOrigins,
     portalOrigins,

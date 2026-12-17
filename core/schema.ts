@@ -139,6 +139,10 @@ export interface SeasonRecord {
   startsAt: TimestampMs;
   endsAt: TimestampMs;
   active: boolean;
+  number?: number;
+  shortName?: string;
+  theme?: string;
+  highlights?: string;
 }
 
 export interface AppliedMigration {

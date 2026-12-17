@@ -13,7 +13,7 @@ import type {
 } from '../../core/store.ts';
 import type { Config } from './config.ts';
 import { HttpError, checkRateLimit } from './http.ts';
-import type { LabsService } from './labs-service.ts';
+import type { LabProxyRequestInput, LabsService } from './labs-service.ts';
 import { type Difficulty, difficultyForLab } from './ranking.ts';
 
 export type { ExamAttemptRecord, ExamStageRecord, ExamStatus, ExamTierId };
@@ -102,8 +102,10 @@ export function getExamTier(tierId: string): ExamTierDef | undefined {
 
 export interface ExamStageView {
   stageIndex: number;
+  stageToken: string;
   label: string;
-  labId: string;
+  labId?: string;
+  labTitle?: string;
   launched: boolean;
   solved: boolean;
   solvedAt: number | null;
@@ -286,15 +288,33 @@ export class ExamService {
     return attempt;
   }
 
+  private stageTokenFor(attempt: ExamAttemptRecord, stage: ExamStageRecord): string {
+    if (stage.stageToken && /^stg_[0-9a-f]{16}$/i.test(stage.stageToken)) {
+      return stage.stageToken;
+    }
+    return `stg_${createHash('sha256')
+      .update(`${attempt.id}:${stage.stageIndex}`)
+      .digest('hex')
+      .slice(0, 16)}`;
+  }
+
+  private labTitleSafe(labId: string): string | undefined {
+    try {
+      return this.labs.get(labId).title;
+    } catch {
+      return undefined;
+    }
+  }
+
   private toView(attempt: ExamAttemptRecord): ExamAttemptView {
     const now = this.now();
     const solvedCount = attempt.stages.filter((s) => s.solved).length;
     const totalStages = attempt.stages.length;
     const scorePct = totalStages ? Math.round((solvedCount / totalStages) * 100) : 0;
-    const remainingSeconds =
-      attempt.status === 'in_progress'
-        ? Math.max(0, Math.ceil((attempt.expiresAt - now) / 1000))
-        : 0;
+    const isActive = attempt.status === 'in_progress';
+    const remainingSeconds = isActive
+      ? Math.max(0, Math.ceil((attempt.expiresAt - now) / 1000))
+      : 0;
     const certId = attempt.certificateId;
     return {
       id: attempt.id,
@@ -314,17 +334,36 @@ export class ExamService {
       certificateId: certId,
       pdfUrl: certId ? `/api/certificates/${encodeURIComponent(certId)}/pdf` : null,
       verifyUrl: certId ? `/verify/${encodeURIComponent(certId)}` : null,
-      // Strictly anonymized stages: zero hints, zero vuln tags, zero lab title spoilers.
-      stages: attempt.stages.map((s) => ({
-        stageIndex: s.stageIndex,
-        label: s.label,
-        labId: s.labId,
-        launched: s.launched,
-        solved: s.solved,
-        solvedAt: s.solvedAt,
-        attempts: s.attempts,
-        workspaceUrl: `/labs/${encodeURIComponent(s.labId)}/workspace?exam=1`,
-      })),
+      // Strictly anonymized while active: OMIT labId & titles, expose only opaque stageToken (`stg_<16-hex>`).
+      // Reveal labId & solved lab titles only after the exam finishes/passes/expires.
+      stages: attempt.stages.map((s) => {
+        const stageToken = this.stageTokenFor(attempt, s);
+        if (isActive) {
+          return {
+            stageIndex: s.stageIndex,
+            stageToken,
+            label: s.label,
+            launched: s.launched,
+            solved: s.solved,
+            solvedAt: s.solvedAt,
+            attempts: s.attempts,
+            workspaceUrl: `/labs/${encodeURIComponent(stageToken)}/workspace?exam=1&examAttempt=${encodeURIComponent(attempt.id)}&stage=${s.stageIndex}`,
+          };
+        }
+        const labTitle = this.labTitleSafe(s.labId);
+        return {
+          stageIndex: s.stageIndex,
+          stageToken,
+          label: s.label,
+          labId: s.labId,
+          ...(labTitle ? { labTitle } : {}),
+          launched: s.launched,
+          solved: s.solved,
+          solvedAt: s.solvedAt,
+          attempts: s.attempts,
+          workspaceUrl: `/labs/${encodeURIComponent(s.labId)}/workspace`,
+        };
+      }),
     };
   }
 
@@ -351,6 +390,33 @@ export class ExamService {
       pdfUrl: certId ? `/api/certificates/${encodeURIComponent(certId)}/pdf` : null,
       verifyUrl: certId ? `/verify/${encodeURIComponent(certId)}` : null,
     };
+  }
+
+  /**
+   * Resolve an opaque `stg_<16-hex>` token back to the learner's active exam stage & underlying `labId`.
+   * Returns `null` if the exam is expired, closed, or belongs to a different learner.
+   */
+  async resolveStageToken(
+    uid: string,
+    token: string,
+  ): Promise<{ attemptId: string; stageIndex: number; labId: string } | null> {
+    if (!token.startsWith('stg_')) return null;
+    const attempts = await this.store.listExamAttempts(uid);
+    for (const attempt of attempts) {
+      if (attempt.status !== 'in_progress') continue;
+      await this.syncExpiration(attempt);
+      if (attempt.status !== 'in_progress') continue;
+      for (const stage of attempt.stages) {
+        if (this.stageTokenFor(attempt, stage) === token) {
+          return {
+            attemptId: attempt.id,
+            stageIndex: stage.stageIndex,
+            labId: stage.labId,
+          };
+        }
+      }
+    }
+    return null;
   }
 
   /**
@@ -478,6 +544,7 @@ export class ExamService {
       certificateId: null,
       stages: pickedLabs.map((lab, idx) => ({
         stageIndex: idx,
+        stageToken: `stg_${randomBytes(8).toString('hex')}`,
         label: `Stage ${idx + 1} — Live Target`,
         labId: lab.id,
         launched: false,
@@ -540,18 +607,77 @@ export class ExamService {
 
     const launched = await this.labs.launchForExam(uid, stage.labId, res);
     stage.launched = true;
+    const stageToken = this.stageTokenFor(attempt, stage);
+    stage.stageToken = stageToken;
     await this.store.saveExamAttempt(attempt);
 
     return {
       ok: true,
       stageIndex: stage.stageIndex,
+      stageToken,
       label: stage.label,
-      labId: stage.labId,
       url: launched.url,
       runtime: launched.runtime,
       class: launched.class,
-      workspaceUrl: `/labs/${encodeURIComponent(stage.labId)}/workspace?exam=1`,
+      workspaceUrl: `/labs/${encodeURIComponent(stageToken)}/workspace?exam=1&examAttempt=${encodeURIComponent(attempt.id)}&stage=${stage.stageIndex}`,
     };
+  }
+
+  private async resolveActiveStage(
+    uid: string,
+    attemptId: string,
+    stageIndex: number,
+  ): Promise<{ attempt: ExamAttemptRecord; stage: ExamStageRecord; stageToken: string }> {
+    const attempt = await this.store.getExamAttempt(attemptId);
+    if (!attempt || attempt.uid !== uid) {
+      throw new HttpError(404, 'Exam attempt not found.', 'not_found');
+    }
+    await this.syncExpiration(attempt);
+    if (attempt.status === 'expired') {
+      throw new HttpError(
+        410,
+        'This certification exam has expired. Targets are no longer accessible.',
+        'exam_expired',
+      );
+    }
+    if (attempt.status !== 'in_progress') {
+      throw new HttpError(409, 'This exam attempt is already closed.', 'exam_not_active');
+    }
+    const stage = attempt.stages[stageIndex];
+    if (!stage) {
+      throw new HttpError(400, 'Invalid exam stage index.', 'invalid_stage');
+    }
+    return { attempt, stage, stageToken: this.stageTokenFor(attempt, stage) };
+  }
+
+  /** Opaque Repeater proxy scoped to an active exam stage (zero labId exposure). */
+  async proxyStage(
+    uid: string,
+    attemptId: string,
+    stageIndex: number,
+    input: LabProxyRequestInput,
+    res?: Response,
+  ) {
+    const { stage } = await this.resolveActiveStage(uid, attemptId, stageIndex);
+    return this.labs.proxyRequest(uid, stage.labId, input, res, { bypassUnlock: true });
+  }
+
+  /** Opaque live traffic capture scoped to an active exam stage (returns stageToken as labId). */
+  async getStageTraffic(uid: string, attemptId: string, stageIndex: number, after = 0) {
+    const { stage, stageToken } = await this.resolveActiveStage(uid, attemptId, stageIndex);
+    return this.labs.getLabTraffic(uid, stage.labId, after, {
+      bypassUnlock: true,
+      displayLabId: stageToken,
+    });
+  }
+
+  /** Clear captured HTTP traffic for an active exam stage (returns stageToken as labId). */
+  async clearStageTraffic(uid: string, attemptId: string, stageIndex: number) {
+    const { stage, stageToken } = await this.resolveActiveStage(uid, attemptId, stageIndex);
+    return this.labs.clearLabTraffic(uid, stage.labId, {
+      bypassUnlock: true,
+      displayLabId: stageToken,
+    });
   }
 
   async submitFlag(
@@ -592,7 +718,10 @@ export class ExamService {
     );
 
     const now = this.now();
-    const normalized = normalizeFlag(rawFlag);
+    const normalized = normalizeFlag(typeof rawFlag === 'string' ? rawFlag : '');
+    if (!normalized) {
+      throw new HttpError(400, 'Flag cannot be empty.', 'empty_flag');
+    }
     const keyVersion = this.cfg.labKeyVersions?.[stage.labId];
     const correct = verifyFlag(this.cfg.master, stage.labId, uid, normalized, {
       keyVersion,

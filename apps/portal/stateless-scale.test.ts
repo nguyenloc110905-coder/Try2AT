@@ -164,7 +164,10 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
         });
         assert.equal(startExam.status, 201);
         examAttemptId = startExam.json.id;
-        examStage0LabId = startExam.json.stages[0].labId;
+        assert.equal(startExam.json.stages[0].labId, undefined);
+        const storedExam = await store1.getExamAttempt(examAttemptId);
+        assert.ok(storedExam);
+        examStage0LabId = storedExam.stages[0].labId;
 
         // 4. Unified community writeups: publish via hub + upvote seeded writeup + submit via lab route & approve
         const longBody =

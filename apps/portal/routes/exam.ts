@@ -9,8 +9,41 @@ const StartExamBody = z.object({
 
 const SubmitExamFlagBody = z.object({
   stageIndex: z.number().int().min(0).max(20),
-  flag: z.string().min(1).max(200),
+  flag: z.string().trim().min(1, 'Flag cannot be empty.').max(200),
 });
+
+const ExamStageProxyBody = z
+  .object({
+    method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']).optional(),
+    path: z.string().min(1).max(2048).optional(),
+    headers: z
+      .record(
+        z
+          .string()
+          .regex(/^[A-Za-z0-9-]+$/)
+          .max(64),
+        z.string().max(4096),
+      )
+      .refine((h) => Object.keys(h).length <= 40, {
+        message: 'Maximum 40 request headers allowed.',
+      })
+      .optional(),
+    body: z.string().max(65_536).optional(),
+    rawRequest: z.string().min(1).max(73_728).optional(),
+    resetCookies: z.boolean().optional(),
+  })
+  .refine((v) => Boolean(v.rawRequest) || Boolean(v.path), {
+    message: 'Either path or rawRequest is required.',
+    path: ['path'],
+  });
+
+function parseStageIndex(raw: unknown): number {
+  const s = String(raw ?? '').trim();
+  if (!/^\d+$/.test(s)) {
+    throw new HttpError(400, 'Exam stage index must be a non-negative integer.', 'invalid_stage');
+  }
+  return Number.parseInt(s, 10);
+}
 
 export function examRoutes(exams: ExamService, auth: RequestHandler) {
   const r = Router();
@@ -47,16 +80,42 @@ export function examRoutes(exams: ExamService, auth: RequestHandler) {
   r.post(
     '/:attemptId/launch/:stageIndex',
     wrap(async (req, res) => {
-      const rawIdx = String(req.params.stageIndex ?? '').trim();
-      if (!/^\d+$/.test(rawIdx)) {
-        throw new HttpError(
-          400,
-          'Exam stage index must be a non-negative integer.',
-          'invalid_stage',
-        );
-      }
-      const stageIndex = Number.parseInt(rawIdx, 10);
+      const stageIndex = parseStageIndex(req.params.stageIndex);
       res.json(await exams.launchStage(uid(req), String(req.params.attemptId), stageIndex, res));
+    }),
+  );
+
+  /** POST /api/exams/:attemptId/stage/:stageIndex/proxy — Opaque zero-spoiler HTTP Repeater proxy for an active exam stage */
+  r.post(
+    '/:attemptId/stage/:stageIndex/proxy',
+    wrap(async (req, res) => {
+      const stageIndex = parseStageIndex(req.params.stageIndex);
+      const body = parse(ExamStageProxyBody, req.body);
+      res.json(
+        await exams.proxyStage(uid(req), String(req.params.attemptId), stageIndex, body, res),
+      );
+    }),
+  );
+
+  /** GET /api/exams/:attemptId/stage/:stageIndex/traffic — Opaque live HTTP traffic stream for an active exam stage */
+  r.get(
+    '/:attemptId/stage/:stageIndex/traffic',
+    wrap(async (req, res) => {
+      const stageIndex = parseStageIndex(req.params.stageIndex);
+      const rawAfter = String(req.query.after ?? '0').trim();
+      const after = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
+      res.json(
+        await exams.getStageTraffic(uid(req), String(req.params.attemptId), stageIndex, after),
+      );
+    }),
+  );
+
+  /** POST /api/exams/:attemptId/stage/:stageIndex/traffic/clear — Clear captured HTTP traffic for an active exam stage */
+  r.post(
+    '/:attemptId/stage/:stageIndex/traffic/clear',
+    wrap(async (req, res) => {
+      const stageIndex = parseStageIndex(req.params.stageIndex);
+      res.json(await exams.clearStageTraffic(uid(req), String(req.params.attemptId), stageIndex));
     }),
   );
 

@@ -211,13 +211,19 @@ export class MissionsService {
     }
 
     // 2. daily-solve & 3. daily-precision
+    const wrongSubmissionLabs = new Set<string>();
+    for (const sub of submissions) {
+      if (sub.uid === uid && sub.correct === false) {
+        wrongSubmissionLabs.add(sub.labId);
+      }
+    }
     const solvedTodayLabs = new Set<string>();
     const precisionTodayLabs = new Set<string>();
     for (const { labId, progress } of userProgress) {
       if (!visibleMap.has(labId)) continue;
       if (progress.solvedAt && progress.solvedAt >= dayStart && progress.solvedAt < dayEnd) {
         solvedTodayLabs.add(labId);
-        if ((progress.wrongSubmits ?? 0) === 0) {
+        if ((progress.wrongSubmits ?? 0) === 0 && !wrongSubmissionLabs.has(labId)) {
           precisionTodayLabs.add(labId);
         }
       }

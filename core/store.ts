@@ -10,6 +10,7 @@ import {
   progressDocId,
   type ActivityEvent,
   type AuditLogEntry,
+  type SeasonRecord,
 } from './schema.ts';
 import { type Progress, emptyProgress } from './hints.ts';
 import {
@@ -27,6 +28,7 @@ import {
   PlatformStateSchema,
   ProgressSchema,
   ReviewSchema,
+  SeasonSchema,
   SubmissionSchema,
   TopicProgressRecordSchema,
   UserSchema,
@@ -213,6 +215,7 @@ export type ExamStatus = 'in_progress' | 'passed' | 'failed' | 'expired';
 
 export interface ExamStageRecord {
   stageIndex: number;
+  stageToken?: string;
   label: string;
   labId: string;
   launched: boolean;
@@ -437,6 +440,9 @@ export interface PortalStore {
   setPlatformState<T = unknown>(key: string, value: T): Promise<void>;
   /** Optional synchronous snapshot for MemoryStore cold-start hydration. */
   getPlatformStateSync?<T = unknown>(key: string): T | null;
+  /** Competitive leaderboard seasons (stored in `seasons/{seasonId}`). */
+  listSeasons(): Promise<SeasonRecord[]>;
+  saveSeason(season: SeasonRecord): Promise<void>;
   /** Schema v5: Non-reversible keyed HMAC flag-hash index for O(1) cross-user anti-cheat detection. */
   putFlagHash(hash: string, uid: string, labId: string): Promise<void>;
   lookupFlagHash(hash: string): Promise<{ uid: string; labId: string } | null>;
@@ -491,6 +497,7 @@ interface Data {
   certificates?: Record<string, Certificate>;
   apiTokens?: Record<string, ApiTokenRecord>;
   sessions?: Record<string, UserSession>;
+  seasons?: Record<string, SeasonRecord>;
 }
 
 /** Dev/test: bộ nhớ, tuỳ chọn lưu JSON. Một process duy nhất nên không cần khoá. */
@@ -514,6 +521,7 @@ export class MemoryStore implements PortalStore {
     events: [],
     apiTokens: {},
     sessions: {},
+    seasons: {},
   };
   constructor(private file?: string) {
     if (file && existsSync(file))
@@ -523,6 +531,7 @@ export class MemoryStore implements PortalStore {
         events: [],
         apiTokens: {},
         sessions: {},
+        seasons: {},
         communityWriteups: [],
         examAttempts: {},
         missionClaims: {},
@@ -1072,6 +1081,16 @@ export class MemoryStore implements PortalStore {
       value: JSON.parse(JSON.stringify(value)),
       updatedAt: Date.now(),
     };
+    this.save();
+  }
+  async listSeasons(): Promise<SeasonRecord[]> {
+    return Object.values(this.d.seasons ?? {})
+      .sort((a, b) => b.startsAt - a.startsAt)
+      .map((s) => ({ ...s }));
+  }
+  async saveSeason(season: SeasonRecord): Promise<void> {
+    const validated = SeasonSchema.parse(season);
+    (this.d.seasons ??= {})[validated.id] = { ...validated };
     this.save();
   }
   async putFlagHash(hash: string, uid: string, labId: string): Promise<void> {
@@ -2081,6 +2100,19 @@ export async function firestoreStore(): Promise<PortalStore> {
         updatedAt: Date.now(),
       };
       await db.doc(docPath.platformState(key)).set(serializeDoc(PlatformStateSchema, record));
+    },
+    async listSeasons() {
+      const snap = await db.collection(C.seasons).orderBy('startsAt', 'desc').get();
+      return parseDocList(
+        SeasonSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.seasons,
+      );
+    },
+    async saveSeason(season) {
+      await db
+        .doc(docPath.season(season.id))
+        .set(serializeDoc(SeasonSchema, season), { merge: true });
     },
     async putFlagHash(hash, uid, labId) {
       const entry = FlagIndexSchema.parse({ hash, uid, labId, createdAt: Date.now() });

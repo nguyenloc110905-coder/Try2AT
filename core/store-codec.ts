@@ -225,10 +225,15 @@ export const SeasonSchema: z.ZodType<SeasonRecord> = z.object({
   startsAt: EpochMs,
   endsAt: EpochMs,
   active: z.boolean(),
+  number: z.number().int().nonnegative().optional(),
+  shortName: z.string().min(1).max(64).optional(),
+  theme: z.string().min(1).max(120).optional(),
+  highlights: z.string().max(400).optional(),
 });
 
 export const ExamStageSchema = z.object({
   stageIndex: z.number().int().min(0).max(20),
+  stageToken: z.string().min(1).max(64).optional(),
   label: z.string().min(1).max(120),
   labId: z.string().min(1).max(128),
   launched: z.boolean(),

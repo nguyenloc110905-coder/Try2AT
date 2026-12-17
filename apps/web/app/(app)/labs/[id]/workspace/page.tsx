@@ -445,7 +445,7 @@ export default function LabWorkspacePage() {
     const onMessage = (ev: MessageEvent) => {
       const data = ev.data as { type?: string; labId?: string; path?: string } | null;
       if (!data || data.type !== 'try2at:lab-activity') return;
-      if (data.labId && data.labId !== id) return;
+      if (!isExamMode && data.labId && data.labId !== id) return;
       if (typeof data.path === 'string' && data.path.startsWith('/')) {
         setIframePathLabel(data.path);
       }
@@ -456,7 +456,7 @@ export default function LabWorkspacePage() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [id, capturePaused, pollTraffic]);
+  }, [id, isExamMode, capturePaused, pollTraffic]);
 
   // Launch target lab automatically into iframe
   const initializeLabFrame = useCallback(async () => {

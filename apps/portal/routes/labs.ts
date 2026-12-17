@@ -6,7 +6,7 @@ import { type Authed, HttpError, parse, requireInternalKey, wrap } from '../http
 import type { LabsService } from '../labs-service.ts';
 import { paginateItems } from '../pagination.ts';
 
-const Submit = z.object({ flag: z.string().min(1).max(200) });
+const Submit = z.object({ flag: z.string().trim().min(1, 'Flag cannot be empty.').max(200) });
 const Note = z.object({ text: z.string().min(1).max(16_384) });
 const CommunityWriteupBody = z.object({
   title: z.string().trim().min(3).max(160),

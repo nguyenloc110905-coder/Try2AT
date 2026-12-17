@@ -9,16 +9,14 @@
 import { pathToFileURL } from 'node:url';
 import { isPrivateOrLoopbackIp } from '../../core/internal-contract.ts';
 import {
-  ContainerSpecRuntimeAdapter,
   Orchestrator,
-  ServerlessRuntimeAdapter,
   createOrchestratorApp,
+  createRuntimeAdapterFromEnv,
   logStructured,
 } from './index.ts';
 
 const host = process.env.ORCHESTRATOR_HOST ?? '127.0.0.1';
 const port = Number(process.env.ORCHESTRATOR_PORT ?? process.env.PORT ?? 4010);
-const mode = process.env.ORCHESTRATOR_MODE === 'container' ? 'container' : 'serverless';
 const internalApiKey = process.env.INTERNAL_API_KEY ?? '';
 const previousInternalApiKeys = (process.env.PREVIOUS_INTERNAL_API_KEYS ?? '')
   .split(',')
@@ -29,8 +27,8 @@ const labDomain = process.env.LAB_DOMAIN ?? 'labs.try2at.local';
 const portalInternalUrl = process.env.PORTAL_INTERNAL_URL;
 const stateFilePath = process.env.ORCHESTRATOR_STATE_FILE;
 
-const adapter =
-  mode === 'container' ? new ContainerSpecRuntimeAdapter() : new ServerlessRuntimeAdapter();
+const adapter = createRuntimeAdapterFromEnv(process.env);
+const mode = adapter.mode;
 
 export const orchestrator = new Orchestrator({
   adapter,

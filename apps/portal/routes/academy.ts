@@ -20,6 +20,7 @@ import {
   SEASONS,
   activeSeasonMeta,
   buildActivityDayCounts,
+  buildRollingQuarterlySeasons,
   buildSeasonMeta,
   computeEloRating,
   computeFirstBloodMap,
@@ -31,11 +32,14 @@ import {
   leagueForPoints,
   normalizeLeagueParam,
   normalizeWindowParam,
+  resolveSeasons,
   scoreSolve,
+  seasonDefinitionToRecord,
   tierForPoints,
   topicForLab,
   type Difficulty,
   type RankTier,
+  type SeasonDefinition,
 } from '../ranking.ts';
 
 export {
@@ -208,6 +212,21 @@ const PutTopicProgressBodySchema = z.object({
     .refine((obj) => Object.keys(obj).length <= 100, 'Too many topic progress entries.'),
 });
 
+async function loadOrSeedSeasons(
+  store: PortalStore,
+  nowMs = Date.now(),
+): Promise<SeasonDefinition[]> {
+  const stored = await store.listSeasons();
+  if (stored.length > 0) {
+    return resolveSeasons(stored, nowMs);
+  }
+  const rolling = buildRollingQuarterlySeasons(nowMs);
+  await Promise.all(
+    rolling.map((def) => store.saveSeason(seasonDefinitionToRecord(def)).catch(() => undefined)),
+  );
+  return rolling;
+}
+
 export function academyRoutes(
   store: PortalStore,
   labs: LabsService,
@@ -285,14 +304,16 @@ export function academyRoutes(
       const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
       const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, rawLimit) : 25;
 
+      const nowMs = Date.now();
       const visible = labs.visible();
-      const [users, allProgress, allEvents, allSubmissions, missionBonusXpByUser] =
+      const [users, allProgress, allEvents, allSubmissions, missionBonusXpByUser, seasons] =
         await Promise.all([
           store.listUsers(),
           store.listAllProgress(),
           store.listEvents(500),
           store.listSubmissions({ limit: 500 }),
           missions.getAllBonusXp(),
+          loadOrSeedSeasons(store, nowMs),
         ]);
 
       const result = computeLeaderboard({
@@ -306,9 +327,11 @@ export function academyRoutes(
         q: searchQ,
         page,
         limit,
+        nowMs,
         missionBonusXpByUser,
         allEvents,
         allSubmissions,
+        seasons,
       });
 
       res.json(result);
@@ -323,10 +346,14 @@ export function academyRoutes(
       const nowMs = Date.now();
       const visible = labs.visible();
       const visibleIds = new Set(visible.map((l) => l.id));
-      const [users, allProgress] = await Promise.all([store.listUsers(), store.listAllProgress()]);
+      const [users, allProgress, seasonDefs] = await Promise.all([
+        store.listUsers(),
+        store.listAllProgress(),
+        loadOrSeedSeasons(store, nowMs),
+      ]);
       const rankedIds = new Set(users.filter((u) => isUserRanked(u)).map((u) => u.id));
 
-      const seasons = SEASONS.map((def) => {
+      const seasons = seasonDefs.map((def) => {
         const meta = buildSeasonMeta(def, nowMs);
         const participants = new Set<string>();
         let totalSolves = 0;
@@ -345,7 +372,8 @@ export function academyRoutes(
         };
       });
 
-      const active = seasons.find((s) => s.status === 'active') ?? activeSeasonMeta(nowMs);
+      const active =
+        seasons.find((s) => s.status === 'active') ?? activeSeasonMeta(nowMs, seasonDefs);
       res.json({
         active,
         seasons,

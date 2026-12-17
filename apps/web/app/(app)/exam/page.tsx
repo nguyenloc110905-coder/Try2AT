@@ -1,6 +1,5 @@
 'use client';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InlineError from '@/components/InlineError';
@@ -52,7 +51,6 @@ function toneClass(tone: ExamTierOverview['badgeTone']): string {
 }
 
 export default function ExamHallPage() {
-  const router = useRouter();
   const overview = useApi<ExamOverviewResponse>('/exams');
   const [confirmTier, setConfirmTier] = useState<ExamTierOverview | null>(null);
   const [starting, setStarting] = useState(false);
@@ -86,7 +84,7 @@ export default function ExamHallPage() {
     try {
       const attempt = await startExamAttempt(confirmTier.id);
       setConfirmTier(null);
-      router.push(`/exam/${encodeURIComponent(attempt.id)}`);
+      window.location.assign(`/exam/${encodeURIComponent(attempt.id)}`);
     } catch (err) {
       if (err instanceof ApiError) {
         setStartError(err.message);
@@ -94,9 +92,8 @@ export default function ExamHallPage() {
         setStartError('Could not launch the practical certification exam. Please try again.');
       }
       setConfirmTier(null);
-      void overview.reload();
-    } finally {
       setStarting(false);
+      void overview.reload();
     }
   }
 

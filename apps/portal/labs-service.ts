@@ -633,6 +633,14 @@ export class LabsService {
   private healthFileCache: { mtimeMs: number | null; data: Record<string, any> } | null = null;
   /** Zero-Hint Exam Guard callback injected by Portal app wiring. */
   private activeExamLabCheck?: (uid: string, labId: string) => boolean | Promise<boolean>;
+  /** Opaque Exam Stage Token (`stg_<16-hex>`) resolver injected by Portal app wiring. */
+  private examStageTokenResolver?: (
+    uid: string,
+    token: string,
+  ) =>
+    | { attemptId: string; stageIndex: number; labId: string }
+    | null
+    | Promise<{ attemptId: string; stageIndex: number; labId: string } | null>;
   /** Memoized one-time async hydration promise for Schema v5 `platform_state`. */
   private platformStateLoaded: Promise<void> | null = null;
 
@@ -749,6 +757,34 @@ export class LabsService {
 
   setActiveExamLabCheck(fn: (uid: string, labId: string) => boolean | Promise<boolean>): void {
     this.activeExamLabCheck = fn;
+  }
+
+  setExamStageTokenResolver(
+    fn: (
+      uid: string,
+      token: string,
+    ) =>
+      | { attemptId: string; stageIndex: number; labId: string }
+      | null
+      | Promise<{ attemptId: string; stageIndex: number; labId: string } | null>,
+  ): void {
+    this.examStageTokenResolver = fn;
+  }
+
+  private async resolveLabIdForUser(
+    uid: string,
+    idOrToken: string,
+  ): Promise<{ labId: string; opaqueToken: string | null }> {
+    if (idOrToken.startsWith('stg_')) {
+      const resolved = this.examStageTokenResolver
+        ? await this.examStageTokenResolver(uid, idOrToken)
+        : null;
+      if (!resolved) {
+        throw new HttpError(404, 'Active exam stage not found or expired.', 'not_found');
+      }
+      return { labId: resolved.labId, opaqueToken: idOrToken };
+    }
+    return { labId: idOrToken, opaqueToken: null };
   }
 
   async isLabInActiveExam(uid: string, labId: string): Promise<boolean> {
@@ -1267,9 +1303,17 @@ export class LabsService {
    * Fetch live per-tenant captured HTTP traffic from the user's assigned lab instance.
    * Resolves target strictly from `cfg.labUrlTemplate` + validated `labId` (zero SSRF).
    */
-  async getLabTraffic(uid: string, id: string, afterId = 0): Promise<LabTrafficResponse> {
+  async getLabTraffic(
+    uid: string,
+    idOrToken: string,
+    afterId = 0,
+    opts?: { bypassUnlock?: boolean; displayLabId?: string },
+  ): Promise<LabTrafficResponse> {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
@@ -1310,7 +1354,7 @@ export class LabsService {
         : [];
       return {
         ok: true,
-        labId: id,
+        labId: opts?.displayLabId ?? opaqueToken ?? id,
         entries: sanitizedEntries,
         latestId: typeof data.latestId === 'number' ? data.latestId : safeAfter,
       };
@@ -1332,10 +1376,14 @@ export class LabsService {
   /** Clear the authenticated learner's captured HTTP traffic buffer in the live lab server. */
   async clearLabTraffic(
     uid: string,
-    id: string,
+    idOrToken: string,
+    opts?: { bypassUnlock?: boolean; displayLabId?: string },
   ): Promise<{ ok: true; labId: string; cleared: true; latestId: number }> {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
@@ -1361,7 +1409,7 @@ export class LabsService {
       const data = (await upstream.json().catch(() => ({}))) as { latestId?: number };
       return {
         ok: true,
-        labId: id,
+        labId: opts?.displayLabId ?? opaqueToken ?? id,
         cleared: true,
         latestId: typeof data.latestId === 'number' ? data.latestId : 0,
       };
@@ -1388,10 +1436,12 @@ export class LabsService {
    */
   async proxyRequest(
     uid: string,
-    id: string,
+    idOrToken: string,
     input: LabProxyRequestInput,
     res?: Response,
+    opts?: { bypassUnlock?: boolean },
   ): Promise<LabProxyResponseResult> {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (this.cfg.requireRulesAcceptance) {
       const user = await this.store.getUser(uid);
@@ -1403,7 +1453,9 @@ export class LabsService {
         );
       }
     }
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
     await checkRateLimit(
       this.store,
       res,
@@ -1630,10 +1682,13 @@ export class LabsService {
     };
   }
 
-  async detail(uid: string, id: string) {
+  async detail(uid: string, idOrToken: string) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
-    const inExam = await this.isLabInActiveExam(uid, id);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
+    const inExam = Boolean(opaqueToken) || (await this.isLabInActiveExam(uid, id));
     const [caller, p, notesList] = await Promise.all([
       this.store.getUser(uid),
       this.store.getProgress(uid, id),
@@ -1651,6 +1706,7 @@ export class LabsService {
     if (inExam) {
       return {
         ...baseSummary,
+        id: opaqueToken ?? baseSummary.id,
         title: 'Active Exam Target',
         tags: [],
         class: undefined,
@@ -1711,7 +1767,11 @@ export class LabsService {
     return { url, runtime, class: l.class, ttlMinutes };
   }
 
-  async launch(uid: string, id: string, res?: Response) {
+  async launch(uid: string, idOrToken: string, res?: Response) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
+    if (opaqueToken) {
+      return this.launchForExam(uid, id, res);
+    }
     const l = this.get(id);
     const user = await this.store.getUser(uid);
     if (this.cfg.requireRulesAcceptance) {
@@ -1792,9 +1852,12 @@ export class LabsService {
     };
   }
 
-  async heartbeat(uid: string, id: string) {
+  async heartbeat(uid: string, idOrToken: string) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     this.trackActiveLabUid(id, uid);
     await this.indexUserLabFlag(uid, id);
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
@@ -2132,10 +2195,13 @@ export class LabsService {
     };
   }
 
-  async reset(uid: string, id: string, res?: Response) {
+  async reset(uid: string, idOrToken: string, res?: Response) {
     await this.ensurePlatformStateLoaded();
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     await checkRateLimit(
       this.store,
       res,
@@ -2178,7 +2244,8 @@ export class LabsService {
     return { ok: true, runtimeReset, solvedPreserved: Boolean(prev.solvedAt) };
   }
 
-  async submit(uid: string, id: string, raw: string, res?: Response) {
+  async submit(uid: string, idOrToken: string, raw: string, res?: Response) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const lockKey = `${uid}_${id}`;
     const distLockKey = `lock:submit:${uid}:${id}`;
     const prev = this.submitLocks.get(lockKey) ?? Promise.resolve();
@@ -2186,7 +2253,7 @@ export class LabsService {
       .catch(() => undefined)
       .then(() =>
         withDistributedLock(this.cache, distLockKey, 15_000, () =>
-          this.submitSerialized(uid, id, raw, res),
+          this.submitSerialized(uid, id, raw, res, Boolean(opaqueToken)),
         ),
       );
     this.submitLocks.set(lockKey, run);
@@ -2199,9 +2266,21 @@ export class LabsService {
     }
   }
 
-  private async submitSerialized(uid: string, id: string, raw: string, res?: Response) {
+  private async submitSerialized(
+    uid: string,
+    id: string,
+    raw: string,
+    res?: Response,
+    bypassUnlock = false,
+  ) {
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
+    const value = normalizeFlag(typeof raw === 'string' ? raw : '');
+    if (!value) {
+      throw new HttpError(400, 'Flag cannot be empty.', 'empty_flag');
+    }
     await checkRateLimit(
       this.store,
       res,
@@ -2212,7 +2291,6 @@ export class LabsService {
     );
     this.trackActiveLabUid(id, uid);
     await this.indexUserLabFlag(uid, id);
-    const value = normalizeFlag(raw);
     const keyVersion = this.cfg.labKeyVersions?.[id];
     const secret = labSecret(this.cfg.master, id, keyVersion);
     const correct = verifyFlag(this.cfg.master, id, uid, value, {
@@ -2381,7 +2459,8 @@ export class LabsService {
     return { correct, solved: !!p.solvedAt };
   }
 
-  async hints(uid: string, id: string) {
+  async hints(uid: string, idOrToken: string) {
+    const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
@@ -2418,7 +2497,8 @@ export class LabsService {
   }
 
   /** API-046 / API-047 / API-048 / HNT-023..025 / HNT-032..033: Server-enforced single hint level unlock with audit log. */
-  async unlockHint(uid: string, id: string, level: number) {
+  async unlockHint(uid: string, idOrToken: string, level: number) {
+    const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
@@ -2487,7 +2567,8 @@ export class LabsService {
   }
 
   /** API-051 / HNT-038..040 / CHT-027..028: Return full writeup ONLY when eligible. */
-  async writeup(uid: string, id: string) {
+  async writeup(uid: string, idOrToken: string) {
+    const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Official writeups');
     await this.assertLabUnlocked(uid, l);
@@ -2516,9 +2597,12 @@ export class LabsService {
   }
 
   /** HNT-026..029 / CHT-011: Rate-limited, anti-spam validated learner reflection note with timestamp & revision history. */
-  async addNote(uid: string, id: string, text: string, res?: Response) {
+  async addNote(uid: string, idOrToken: string, text: string, res?: Response) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     await checkRateLimit(
       this.store,
       res,
@@ -2553,9 +2637,12 @@ export class LabsService {
   }
 
   /** HNT-030: Allow editing a previously saved reflection note while preserving full revision history. */
-  async updateNote(uid: string, id: string, noteId: string, text: string, res?: Response) {
+  async updateNote(uid: string, idOrToken: string, noteId: string, text: string, res?: Response) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     await checkRateLimit(
       this.store,
       res,
@@ -2590,9 +2677,12 @@ export class LabsService {
     };
   }
 
-  async notes(uid: string, id: string) {
+  async notes(uid: string, idOrToken: string) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     if (this.store.listNoteEntries) {
       return (await this.store.listNoteEntries(uid, id)).map((entry) => {
         const validation = validateNote(entry.text);

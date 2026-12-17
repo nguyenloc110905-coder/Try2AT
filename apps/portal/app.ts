@@ -79,7 +79,11 @@ export function createApp(
     ) {
       return json16kb(req, res, next);
     }
-    if (req.method === 'POST' && /^\/api\/labs\/[^/]+\/proxy\/?$/.test(req.path)) {
+    if (
+      req.method === 'POST' &&
+      (/^\/api\/labs\/[^/]+\/proxy\/?$/.test(req.path) ||
+        /^\/api\/exams\/[^/]+\/stage\/\d+\/proxy\/?$/.test(req.path))
+    ) {
       return json72kb(req, res, next);
     }
     return json32kb(req, res, next);
@@ -161,6 +165,7 @@ export function createApp(
   });
   const missions = new MissionsService(store, labs, { now: opts?.missionsNow });
   labs.setActiveExamLabCheck((uid, labId) => exams.hasActiveExamForLab(uid, labId));
+  labs.setExamStageTokenResolver((uid, token) => exams.resolveStageToken(uid, token));
   const storeMode =
     store.constructor?.name === 'FirestoreStore' || process.env.STORE === 'firestore'
       ? 'firestore'

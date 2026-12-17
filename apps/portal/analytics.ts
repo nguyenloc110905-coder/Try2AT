@@ -284,6 +284,12 @@ export function computeEfficiencyTelemetry(
   submissions: Submission[],
 ): EfficiencyTelemetry {
   const solvedPairs = pairs.filter((x) => Boolean(x.progress.solvedAt));
+  const wrongSubmissionLabs = new Set<string>();
+  for (const sub of submissions) {
+    if (sub.correct === false) {
+      wrongSubmissionLabs.add(sub.labId);
+    }
+  }
   const durations: number[] = [];
   let zeroWrongSolves = 0;
   let totalActive = 0;
@@ -298,7 +304,9 @@ export function computeEfficiencyTelemetry(
 
     const mins = solveDurationMinutes(progress);
     durations.push(mins);
-    if ((progress.wrongSubmits ?? 0) === 0) zeroWrongSolves += 1;
+    if ((progress.wrongSubmits ?? 0) === 0 && !wrongSubmissionLabs.has(lab.id)) {
+      zeroWrongSolves += 1;
+    }
 
     if (
       !fastestSolve ||
@@ -621,7 +629,8 @@ export function computeProcessingAnalytics(
 ): ProcessingAnalyticsResult {
   const nowMs = input.nowMs ?? Date.now();
   const uid = input.user?.id;
-  const efficiency = computeEfficiencyTelemetry(input.pairs, input.submissions);
+  const userSubmissions = uid ? input.submissions.filter((s) => s.uid === uid) : input.submissions;
+  const efficiency = computeEfficiencyTelemetry(input.pairs, userSubmissions);
   const weeklyVelocity = computeWeeklyVelocity(input.pairs, uid, input.firstBloodMap, nowMs);
   const skillRadar = computeSkillRadar(input.pairs, uid, input.firstBloodMap);
   const studyPlan = computeAdaptiveStudyPlan(

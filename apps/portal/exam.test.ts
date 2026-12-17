@@ -152,11 +152,16 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       assert.equal(attempt.stages.length, 2);
       assert.equal(attempt.stages[0].label, 'Stage 1 — Live Target');
       assert.equal(attempt.stages[1].label, 'Stage 2 — Live Target');
-      assert.notEqual(attempt.stages[0].labId, attempt.stages[1].labId);
-      // Zero spoilers in stage payload
+      assert.match(attempt.stages[0].stageToken, /^stg_[0-9a-f]{16}$/);
+      assert.match(attempt.stages[1].stageToken, /^stg_[0-9a-f]{16}$/);
+      assert.notEqual(attempt.stages[0].stageToken, attempt.stages[1].stageToken);
+      // Zero spoilers in active exam stage payload: labId MUST be omitted while in_progress
+      assert.equal(attempt.stages[0].labId, undefined);
+      assert.equal(attempt.stages[1].labId, undefined);
       assert.equal(attempt.stages[0].tags, undefined);
       assert.equal(attempt.stages[0].hints, undefined);
       assert.equal(attempt.stages[0].title, undefined);
+      assert.equal(attempt.stages[0].labTitle, undefined);
 
       // 3. Reject concurrent duplicate active exam with 409
       const dup = await alice.post('/api/exams/start', { tierId: 'tcwp' });
@@ -167,8 +172,17 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       const bobPeek = await bob.get(`/api/exams/${attempt.id}`);
       assert.equal(bobPeek.status, 404);
 
-      const stage0LabId: string = attempt.stages[0].labId;
-      const stage1LabId: string = attempt.stages[1].labId;
+      const storedAttempt = await store.getExamAttempt(attempt.id);
+      assert.ok(storedAttempt);
+      const stage0LabId: string = storedAttempt.stages[0].labId;
+      const stage1LabId: string = storedAttempt.stages[1].labId;
+      const stage0Token: string = attempt.stages[0].stageToken;
+      assert.notEqual(stage0LabId, stage1LabId);
+      assert.ok(!attempt.stages[0].workspaceUrl.includes(stage0LabId));
+      assert.equal(
+        attempt.stages[0].workspaceUrl,
+        `/labs/${stage0Token}/workspace?exam=1&examAttempt=${attempt.id}&stage=0`,
+      );
 
       // 5. Strict Zero-Hint Exam Guard while attempt is in_progress
       const hintsRes = await alice.get(`/api/labs/${stage0LabId}/hints`);
@@ -198,12 +212,17 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       const bobHints = await bob.get(`/api/labs/${stage0LabId}/hints`);
       assert.equal(bobHints.status, 200);
 
-      // 6. Launch stage target
+      // 6. Launch stage target (returns opaque stageToken & anonymized workspaceUrl)
       const launchRes = await alice.post(`/api/exams/${attempt.id}/launch/0`, {});
       assert.equal(launchRes.status, 200);
       assert.equal(launchRes.json.ok, true);
+      assert.equal(launchRes.json.labId, undefined);
+      assert.equal(launchRes.json.stageToken, stage0Token);
       assert.match(launchRes.json.url, /^http:\/\/127\.0\.0\.1:4100\/lab\/.+\/enter\?token=/);
-      assert.equal(launchRes.json.workspaceUrl, `/labs/${stage0LabId}/workspace?exam=1`);
+      assert.equal(
+        launchRes.json.workspaceUrl,
+        `/labs/${stage0Token}/workspace?exam=1&examAttempt=${attempt.id}&stage=0`,
+      );
 
       // 7. Submit wrong flag & another tenant's flag -> rejected
       const wrongRes = await alice.post(`/api/exams/${attempt.id}/submit`, {
@@ -255,6 +274,9 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       assert.equal(passedAttempt.status, 'passed');
       assert.equal(passedAttempt.scorePct, 100);
       assert.equal(passedAttempt.durationSeconds, 12 * 60);
+      assert.equal(passedAttempt.stages[0].labId, stage0LabId);
+      assert.equal(passedAttempt.stages[1].labId, stage1LabId);
+      assert.ok(passedAttempt.stages[0].labTitle, 'Post-exam transcript should reveal lab title');
       assert.ok(passedAttempt.certificateId, 'Expected auto-issued Official Certificate ID');
       assert.match(passedAttempt.certificateId, /^T2A-TCWA-[A-F0-9]{8}$/);
       assert.equal(
@@ -349,7 +371,10 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       const start1 = await charlie.post('/api/exams/start', { tierId: 'tcwa' });
       assert.equal(start1.status, 201);
       const attempt1 = start1.json;
-      const stage0Lab = attempt1.stages[0].labId;
+      assert.equal(attempt1.stages[0].labId, undefined);
+      const storedAttempt1 = await store.getExamAttempt(attempt1.id);
+      assert.ok(storedAttempt1);
+      const stage0Lab = storedAttempt1.stages[0].labId;
 
       nowMs += 46 * 60_000;
 
