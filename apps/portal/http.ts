@@ -18,77 +18,81 @@ import {
  * API-007: Canonical error code catalog for client localization & contract enforcement.
  */
 export const API_ERROR_CODES = {
-  bad_request: { status: 400, message: 'Dữ liệu đầu vào không hợp lệ.' },
-  bad_input: { status: 400, message: 'Thiếu dữ liệu cần thiết.' },
-  invalid_cursor: { status: 400, message: 'Cursor phân trang không hợp lệ.' },
-  invalid_limit: { status: 400, message: 'Tham số giới hạn trang không hợp lệ.' },
+  bad_request: { status: 400, message: 'Invalid request payload.' },
+  bad_input: { status: 400, message: 'Missing required fields.' },
+  invalid_cursor: { status: 400, message: 'Invalid pagination cursor.' },
+  invalid_limit: { status: 400, message: 'Invalid page size limit.' },
   cannot_disable_self: {
     status: 400,
-    message: 'Không thể tự vô hiệu hoá tài khoản của chính mình.',
+    message: 'You cannot disable your own account.',
   },
   self_role_change_forbidden: {
     status: 400,
-    message: 'Không thể tự thay đổi vai trò của chính mình.',
+    message: 'You cannot change your own role.',
   },
-  self_delete_forbidden: { status: 400, message: 'Không thể tự xoá tài khoản quản trị tại đây.' },
+  self_delete_forbidden: { status: 400, message: 'You cannot delete your own staff account here.' },
   token_limit_reached: {
     status: 400,
-    message: 'Đã đạt giới hạn số lượng API token đang hoạt động.',
+    message: 'Maximum number of active API tokens reached.',
   },
   invalid_reset_token: {
     status: 400,
-    message: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.',
+    message: 'Password reset link is invalid or has expired.',
   },
   weak_password: {
     status: 400,
-    message: 'Mật khẩu chưa đạt yêu cầu bảo mật tối thiểu.',
+    message: 'Password does not meet minimum security requirements.',
   },
   mfa_not_initialized: {
     status: 400,
-    message: 'Bạn cần khởi tạo thiết lập MFA trước khi kích hoạt.',
+    message: 'Initialize MFA setup before enabling it.',
   },
   mfa_not_enabled: {
     status: 400,
-    message: 'Xác thực hai lớp (MFA) hiện chưa được bật.',
+    message: 'Two-factor authentication (MFA) is not enabled.',
   },
-  unauthenticated: { status: 401, message: 'Bạn cần đăng nhập để tiếp tục.' },
-  invalid_invite: { status: 401, message: 'Mã mời không hợp lệ.' },
-  invalid_identity: { status: 401, message: 'Không xác minh được danh tính đăng nhập.' },
-  invalid_token: { status: 401, message: 'API token không hợp lệ hoặc đã bị thu hồi.' },
-  invalid_mfa_code: { status: 401, message: 'Mã xác thực MFA hoặc mã dự phòng không hợp lệ.' },
-  session_revoked: { status: 401, message: 'Phiên đăng nhập đã bị thu hồi.' },
-  missing_internal_key: { status: 401, message: 'Thiếu khoá xác thực nội bộ.' },
-  forbidden: { status: 403, message: 'Bạn không có quyền thực hiện thao tác này.' },
-  csrf: { status: 403, message: 'Yêu cầu không hợp lệ (kiểm tra CSRF thất bại).' },
-  account_disabled: { status: 403, message: 'Tài khoản đã bị vô hiệu hoá.' },
+  unauthenticated: { status: 401, message: 'Authentication required. Please sign in.' },
+  invalid_invite: { status: 401, message: 'Invalid invite code.' },
+  invalid_identity: { status: 401, message: 'Unable to verify sign-in identity.' },
+  invalid_token: { status: 401, message: 'API token is invalid or revoked.' },
+  invalid_mfa_code: { status: 401, message: 'Invalid MFA or backup recovery code.' },
+  session_revoked: { status: 401, message: 'Session has been revoked.' },
+  missing_internal_key: { status: 401, message: 'Missing internal service authentication key.' },
+  forbidden: { status: 403, message: 'You do not have permission to perform this action.' },
+  csrf: { status: 403, message: 'Invalid request (CSRF validation failed).' },
+  account_disabled: { status: 403, message: 'This account has been disabled.' },
   registration_disabled: {
     status: 403,
-    message: 'Đăng ký trực tiếp không xác thực đã bị tắt.',
+    message: 'Direct unauthenticated registration is disabled.',
   },
-  code_login_disabled: { status: 403, message: 'Đăng nhập bằng mã đã tắt.' },
-  invite_required: { status: 403, message: 'Tài khoản chưa liên kết với mã mời.' },
+  code_login_disabled: { status: 403, message: 'Access code sign-in is disabled.' },
+  invite_required: { status: 403, message: 'Account is not linked to an invite code.' },
   lab_locked: {
     status: 403,
-    message: 'Lab đang bị khoá. Hoàn thành capstone chương trước để mở khoá.',
+    message:
+      'This lab is locked. Complete the prerequisite labs or previous chapter capstone first.',
   },
-  hint_locked: { status: 403, message: 'Chưa đủ điều kiện để mở mức gợi ý này.' },
-  capstone_no_hints: { status: 403, message: 'Bài capstone không hỗ trợ gợi ý.' },
-  writeup_locked: { status: 403, message: 'Chưa đủ điều kiện xem bài giải chi tiết.' },
-  invalid_internal_key: { status: 403, message: 'Khoá xác thực nội bộ không hợp lệ.' },
+  hint_locked: {
+    status: 403,
+    message: 'You have not met the requirements to unlock this hint level yet.',
+  },
+  capstone_no_hints: { status: 403, message: 'Capstone assessments do not provide guided hints.' },
+  writeup_locked: { status: 403, message: 'Official writeup is not unlocked yet.' },
+  invalid_internal_key: { status: 403, message: 'Invalid internal service authentication key.' },
   internal_network_only: {
     status: 403,
-    message: 'Endpoint nội bộ chỉ chấp nhận kết nối từ mạng nội bộ.',
+    message: 'Internal endpoints accept connections from private networks only.',
   },
-  not_found: { status: 404, message: 'Không tìm thấy tài nguyên yêu cầu.' },
-  not_enabled: { status: 404, message: 'Tính năng này chưa được bật.' },
-  invite_taken: { status: 409, message: 'Mã mời đã được sử dụng bởi tài khoản khác.' },
-  account_exists: { status: 409, message: 'Tài khoản với email này đã tồn tại.' },
-  HANDLE_TAKEN: { status: 409, message: 'Tên handle này đã được sử dụng.' },
-  payload_too_large: { status: 413, message: 'Kích thước dữ liệu vượt quá giới hạn cho phép.' },
-  rate_limited: { status: 429, message: 'Thao tác quá nhanh. Vui lòng thử lại sau.' },
-  invite_limit: { status: 429, message: 'Đã đạt giới hạn lời mời đang hoạt động.' },
-  internal: { status: 500, message: 'Lỗi máy chủ nội bộ.' },
-  runtime_unavailable: { status: 503, message: 'Môi trường chạy lab tạm thời chưa sẵn sàng.' },
+  not_found: { status: 404, message: 'Requested resource not found.' },
+  not_enabled: { status: 404, message: 'This feature is not enabled.' },
+  invite_taken: { status: 409, message: 'This invite code has already been claimed.' },
+  account_exists: { status: 409, message: 'An account with this email already exists.' },
+  HANDLE_TAKEN: { status: 409, message: 'This handle is already taken.' },
+  payload_too_large: { status: 413, message: 'Payload exceeds the maximum allowed size.' },
+  rate_limited: { status: 429, message: 'Too many requests. Please try again shortly.' },
+  invite_limit: { status: 429, message: 'Maximum number of active invite codes reached.' },
+  internal: { status: 500, message: 'Internal server error.' },
+  runtime_unavailable: { status: 503, message: 'Lab runtime is temporarily unavailable.' },
 } as const;
 
 export type ApiErrorCode = keyof typeof API_ERROR_CODES;
@@ -130,7 +134,7 @@ export interface StructuredRequestLog {
 
 export const wrap =
   (
-    fn: (req: any, res: Response, next: NextFunction) => Promise<unknown> | unknown,
+    fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown> | unknown,
   ): RequestHandler =>
   (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
@@ -140,7 +144,7 @@ export const parse = <T extends ZodTypeAny>(schema: T, data: unknown): z.infer<T
   const r = schema.safeParse(data);
   if (!r.success) {
     const firstMsg = r.error.issues[0]?.message;
-    throw new HttpError(400, firstMsg || 'dữ liệu không hợp lệ', 'bad_request');
+    throw new HttpError(400, firstMsg || 'Invalid request data.', 'bad_request');
   }
   return r.data;
 };
@@ -215,7 +219,7 @@ export async function checkRateLimit(
   key: string,
   limit: number,
   windowMs: number,
-  message = 'Thao tác quá nhanh. Vui lòng thử lại sau vài phút.',
+  message = 'Too many requests. Please wait a few minutes and try again.',
 ): Promise<RateLimitResult> {
   let info: RateLimitResult;
   if (store.rateHitInfo) {
@@ -269,19 +273,19 @@ export function csrf(cfg: Config): RequestHandler {
       return next();
     }
     if (req.headers['x-requested-with'] !== 'fetch')
-      return next(new HttpError(403, 'thiếu header yêu cầu', 'csrf'));
+      return next(new HttpError(403, 'Missing required CSRF request header.', 'csrf'));
     const o = req.headers.origin;
     if (o !== undefined) {
-      if (o !== cfg.webOrigin) return next(new HttpError(403, 'origin không được phép', 'csrf'));
+      if (o !== cfg.webOrigin) return next(new HttpError(403, 'Origin is not allowed.', 'csrf'));
     } else if (typeof req.headers.referer === 'string' && req.headers.referer.trim()) {
       let refOrigin = '';
       try {
         refOrigin = new URL(req.headers.referer).origin;
       } catch {
-        return next(new HttpError(403, 'referer không hợp lệ', 'csrf'));
+        return next(new HttpError(403, 'Invalid Referer header.', 'csrf'));
       }
       if (refOrigin !== cfg.webOrigin)
-        return next(new HttpError(403, 'origin không được phép', 'csrf'));
+        return next(new HttpError(403, 'Origin is not allowed.', 'csrf'));
     }
     next();
   };
@@ -303,7 +307,7 @@ export function requireInternalKey(cfg: Config): RequestHandler {
         return next(
           new HttpError(
             403,
-            'Endpoint nội bộ chỉ chấp nhận kết nối từ mạng nội bộ.',
+            'Internal endpoints accept connections from private networks only.',
             'internal_network_only',
           ),
         );
@@ -313,14 +317,18 @@ export function requireInternalKey(cfg: Config): RequestHandler {
     const rawHeader = req.headers[INTERNAL_KEY_HEADER];
     const provided = typeof rawHeader === 'string' ? rawHeader.trim() : '';
     if (!provided) {
-      return next(new HttpError(401, 'Thiếu khoá xác thực nội bộ.', 'missing_internal_key'));
+      return next(
+        new HttpError(401, 'Missing internal service authentication key.', 'missing_internal_key'),
+      );
     }
 
     const validKeys = [cfg.internalApiKey, ...(cfg.previousInternalApiKeys ?? [])].filter(
       (k): k is string => typeof k === 'string' && k.length > 0,
     );
     if (validKeys.length === 0) {
-      return next(new HttpError(403, 'Khoá xác thực nội bộ không hợp lệ.', 'invalid_internal_key'));
+      return next(
+        new HttpError(403, 'Invalid internal service authentication key.', 'invalid_internal_key'),
+      );
     }
 
     // Check every candidate key without early exit to avoid leaking key-rotation count/position.
@@ -331,7 +339,9 @@ export function requireInternalKey(cfg: Config): RequestHandler {
       }
     }
     if (!matched) {
-      return next(new HttpError(403, 'Khoá xác thực nội bộ không hợp lệ.', 'invalid_internal_key'));
+      return next(
+        new HttpError(403, 'Invalid internal service authentication key.', 'invalid_internal_key'),
+      );
     }
     next();
   };
@@ -366,8 +376,9 @@ export function requireAuth(
           throw new HttpError(401, 'Invalid or revoked API token.', 'invalid_token');
         }
         const u = await getUser(record.uid);
-        if (!u) throw new HttpError(401, 'chưa đăng nhập', 'unauthenticated');
-        if (u.disabled) throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+        if (!u) throw new HttpError(401, 'Authentication required.', 'unauthenticated');
+        if (u.disabled)
+          throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
         await store.touchApiToken?.(record.id, now);
         (req as Authed).user = u;
         (req as Authed).authMethod = 'token';
@@ -384,8 +395,8 @@ export function requireAuth(
       parseCookies(req.headers.cookie)[SESSION_COOKIE],
     );
     const u = s && (await getUser(s.uid));
-    if (!u) throw new HttpError(401, 'chưa đăng nhập', 'unauthenticated');
-    if (u.disabled) throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+    if (!u) throw new HttpError(401, 'Authentication required.', 'unauthenticated');
+    if (u.disabled) throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
 
     if (s.sid && store) {
       // P0-5A / T2: Fail-closed O(1) distributed-cached session verification (30s TTL + instant invalidation).
@@ -418,9 +429,9 @@ export function requireRole(...allowedRoles: AnyRole[]): RequestHandler {
   const allowed = new Set(allowedRoles.map(normalizePortalRole));
   return (req, _res, next) => {
     const user = (req as Partial<Authed>).user;
-    if (!user) return next(new HttpError(401, 'chưa đăng nhập', 'unauthenticated'));
+    if (!user) return next(new HttpError(401, 'Authentication required.', 'unauthenticated'));
     if (!allowed.has(user.role))
-      return next(new HttpError(403, 'chỉ dành cho người đứng lớp', 'forbidden'));
+      return next(new HttpError(403, 'Instructor or staff role required.', 'forbidden'));
     next();
   };
 }
@@ -447,7 +458,7 @@ export function requireStaffOrInternalKey(cfg: Config, auth: RequestHandler): Re
 }
 
 export const notFound: RequestHandler = (_q, _r, next) =>
-  next(new HttpError(404, 'không tìm thấy', 'not_found'));
+  next(new HttpError(404, 'Resource not found.', 'not_found'));
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof HttpError) {
@@ -459,26 +470,26 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   }
   if (err instanceof ZodError) {
     return void res.status(400).json({
-      error: 'dữ liệu không hợp lệ',
+      error: 'Invalid request data.',
       code: 'bad_request',
     });
   }
   if (err?.type === 'entity.too.large' || err?.status === 413) {
     return void res.status(413).json({
-      error: 'Kích thước dữ liệu vượt quá giới hạn cho phép.',
+      error: 'Payload exceeds the maximum allowed size.',
       code: 'payload_too_large',
     });
   }
   if (err?.type === 'entity.parse.failed') {
     return void res.status(400).json({
-      error: 'JSON không hợp lệ',
+      error: 'Malformed JSON payload.',
       code: 'bad_request',
     });
   }
   // API-008 / API-009 / API-016: Never leak stack traces, DB/collection internals, flags, or secrets.
   console.error(redactSecrets(err instanceof Error ? `${err.name}: ${err.message}` : String(err)));
   res.status(500).json({
-    error: 'lỗi máy chủ',
+    error: 'Internal server error.',
     code: 'internal',
   });
 };

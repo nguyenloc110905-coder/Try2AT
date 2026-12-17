@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import type { ReactNode } from 'react';
+import ThemeSync from '../components/ThemeSync';
 import { BRAND, DESCRIPTION, TAGLINE } from '../lib';
 import './globals.css';
 
@@ -17,6 +18,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? 'https://academy.try2at.dev'),
   title: { default: `${BRAND} — ${TAGLINE}`, template: `%s · ${BRAND}` },
   description: DESCRIPTION,
   applicationName: BRAND,
@@ -46,6 +48,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" data-theme="dark" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body>
+        <ThemeSync />
         <a href="#main-content" className="skip">
           Skip to main content
         </a>

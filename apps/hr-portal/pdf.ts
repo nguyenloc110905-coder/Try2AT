@@ -50,9 +50,15 @@ export function renderReportTemplate(
     const val = data[key];
     if (val === undefined || val === null) return '';
     // Strip control chars and prevent nested template directives from being re-evaluated
-    return String(val)
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-      .slice(0, 4000);
+    const raw = String(val);
+    let sanitized = '';
+    for (let i = 0; i < raw.length && sanitized.length < 4000; i++) {
+      const code = raw.charCodeAt(i);
+      const isAllowed =
+        code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f);
+      if (isAllowed) sanitized += raw[i];
+    }
+    return sanitized;
   });
 }
 

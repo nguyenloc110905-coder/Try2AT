@@ -97,6 +97,8 @@ export interface Certificate {
   pathTitle: string;
   issuedAt: number;
   solvedLabIds: string[];
+  revokedAt?: number;
+  revokedReason?: string;
 }
 
 export interface ProgressEntry {
@@ -1310,10 +1312,10 @@ export async function firestoreStore(): Promise<PortalStore> {
     const ref = db.doc(docPath.rate(key));
     try {
       return await db.runTransaction(
-        async (tx: any) => {
+        async (tx) => {
           const s = await tx.get(ref);
           const now = Date.now();
-          const r = s.exists ? s.data() : null;
+          const r = s.exists ? (s.data() as { start: number; n: number } | undefined) : null;
           if (!r || now - r.start >= windowMs) {
             tx.set(ref, { start: now, n: 1, expireAt: new Date(now + windowMs + 3600_000) });
             return {
@@ -1346,8 +1348,9 @@ export async function firestoreStore(): Promise<PortalStore> {
         },
         { maxAttempts: 10 },
       );
-    } catch (e: any) {
-      if (e?.code === 10 || e?.code === 'aborted') {
+    } catch (e: unknown) {
+      const code = (e as { code?: unknown } | null)?.code;
+      if (code === 10 || code === 'aborted') {
         const resetAt = Date.now() + windowMs;
         return {
           allowed: false,
@@ -1383,11 +1386,14 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async putUser(u) {
       const ref = db.doc(docPath.user(u.id));
-      await db.runTransaction(async (tx: any) => {
+      await db.runTransaction(async (tx) => {
         const x = await tx.get(ref);
         // createdAt chỉ đặt lần đầu; các lần sau giữ nguyên, merge để không mất trường khác.
+        const existingData = x.exists
+          ? (x.data() as { createdAt?: unknown } | undefined)
+          : undefined;
         const existingCreatedAt =
-          x.exists && typeof x.data()?.createdAt === 'number' ? x.data().createdAt : undefined;
+          typeof existingData?.createdAt === 'number' ? existingData.createdAt : undefined;
         const normalized: User = {
           ...u,
           createdAt: existingCreatedAt ?? u.createdAt ?? Date.now(),
@@ -1411,7 +1417,7 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listUsers() {
       return parseDocList(
         UserSchema,
-        (await db.collection(C.users).get()).docs.map((d: any) => d.data()),
+        (await db.collection(C.users).get()).docs.map((d) => d.data()),
         C.users,
       );
     },
@@ -1451,7 +1457,7 @@ export async function firestoreStore(): Promise<PortalStore> {
         db.collection(C.users).get(),
         db.collection(C.progress).get(),
       ]);
-      const userIds = usersSnap.docs.map((d: any) => d.id as string);
+      const userIds = usersSnap.docs.map((d) => d.id);
       const out: ProgressEntry[] = [];
       for (const doc of progSnap.docs) {
         const raw = doc.data();
@@ -1476,7 +1482,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.bookmarks).where('uid', '==', uid).get();
       return parseDocList(
         BookmarkSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.bookmarks,
       ).sort((a, b) => b.createdAt - a.createdAt);
     },
@@ -1498,7 +1504,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.certificates).where('uid', '==', uid).get();
       return parseDocList(
         CertificateSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.certificates,
       ).sort((a, b) => b.issuedAt - a.issuedAt);
     },
@@ -1520,7 +1526,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.apiTokens).where('uid', '==', uid).get();
       return parseDocList(
         ApiTokenSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.apiTokens,
       ).sort((a, b) => b.createdAt - a.createdAt);
     },
@@ -1554,7 +1560,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.sessions).where('uid', '==', uid).get();
       return parseDocList(
         UserSessionSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.sessions,
       ).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     },
@@ -1592,7 +1598,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       return parseDocList(
         AuditLogSchema,
         (await db.collection(C.auditLogs).orderBy('createdAt', 'desc').limit(limit).get()).docs.map(
-          (d: any) => d.data(),
+          (d) => d.data(),
         ),
         C.auditLogs,
       );
@@ -1611,7 +1617,7 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listNotes(u, l) {
       return parseDocList(
         NoteRecordSchema,
-        (await db.collection(C.notes(pid(u, l))).get()).docs.map((d: any) => d.data()),
+        (await db.collection(C.notes(pid(u, l))).get()).docs.map((d) => d.data()),
         docPath.notes(u, l),
       ).map((n) => n.text);
     },
@@ -1627,7 +1633,7 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async upsertReview(r) {
       const snap = await db.collection(C.reviewQueue).where('uid', '==', r.uid).get();
-      const existingDoc = snap.docs.find((d: any) => {
+      const existingDoc = snap.docs.find((d) => {
         const data = d.data();
         return data.labId === r.labId && (!data.status || data.status === 'pending');
       });
@@ -1690,27 +1696,30 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async listUserIdentities(uid) {
       return (await db.collection(C.identities).where('userId', '==', uid).get()).docs.map(
-        (d: any) => d.id as string,
+        (d) => d.id,
       );
     },
     async claimInvite(h, k) {
       const ref = db.doc(docPath.inviteClaim(h));
-      return db.runTransaction(async (tx: any) => {
+      return db.runTransaction(async (tx) => {
         const x = await tx.get(ref);
-        if (x.exists && x.data().identity !== k) return false;
+        if (x.exists && (x.data() as { identity?: unknown } | undefined)?.identity !== k)
+          return false;
         if (!x.exists) tx.set(ref, { identity: k, ts: Date.now() });
         return true;
       });
     },
     async listSubmissions(f) {
       // Lọc một trường + sắp xếp trong bộ nhớ: tránh phải tạo composite index.
-      let q: any = db.collection(C.submissions);
-      if (f.uid) q = q.where('uid', '==', f.uid);
-      else if (f.labId) q = q.where('labId', '==', f.labId);
-      else q = q.orderBy('ts', 'desc');
+      const col = db.collection(C.submissions);
+      const q = f.uid
+        ? col.where('uid', '==', f.uid)
+        : f.labId
+          ? col.where('labId', '==', f.labId)
+          : col.orderBy('ts', 'desc');
       const rows = parseDocList(
         SubmissionSchema,
-        (await q.limit(500).get()).docs.map((d: any) => d.data()),
+        (await q.limit(500).get()).docs.map((d) => d.data()),
         C.submissions,
       );
       return rows
@@ -1724,8 +1733,8 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listEvents(limit = 100) {
       return parseDocList(
         ActivityEventSchema,
-        (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map(
-          (d: any) => d.data(),
+        (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map((d) =>
+          d.data(),
         ),
         C.events,
       );
@@ -1733,8 +1742,8 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listReviews() {
       return parseDocList(
         ReviewSchema,
-        (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map(
-          (d: any) => d.data(),
+        (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map((d) =>
+          d.data(),
         ),
         C.reviewQueue,
       );
@@ -1766,77 +1775,69 @@ export async function firestoreStore(): Promise<PortalStore> {
         const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
         if (parsed) progress[labId] = parsed;
         const noteDocs = (await db.collection(C.notes(doc.id)).get()).docs;
-        if (noteDocs.length) notes[labId] = noteDocs.map((n: any) => String(n.data().text ?? ''));
+        if (noteDocs.length) notes[labId] = noteDocs.map((n) => String(n.data().text ?? ''));
       }
       const submissions = parseDocList(
         SubmissionSchema,
-        (await db.collection(C.submissions).where('uid', '==', uid).get()).docs.map((d: any) =>
+        (await db.collection(C.submissions).where('uid', '==', uid).get()).docs.map((d) =>
           d.data(),
         ),
         C.submissions,
       );
       const reviews = parseDocList(
         ReviewSchema,
-        (await db.collection(C.reviewQueue).where('uid', '==', uid).get()).docs.map((d: any) =>
+        (await db.collection(C.reviewQueue).where('uid', '==', uid).get()).docs.map((d) =>
           d.data(),
         ),
         C.reviewQueue,
       );
       const events = parseDocList(
         ActivityEventSchema,
-        (await db.collection(C.events).where('uid', '==', uid).get()).docs.map((d: any) =>
-          d.data(),
-        ),
+        (await db.collection(C.events).where('uid', '==', uid).get()).docs.map((d) => d.data()),
         C.events,
       );
       const identities = (
         await db.collection(C.identities).where('userId', '==', uid).get()
-      ).docs.map((d: any) => d.id);
+      ).docs.map((d) => d.id);
       const bookmarks = parseDocList(
         BookmarkSchema,
-        (await db.collection(C.bookmarks).where('uid', '==', uid).get()).docs.map((d: any) =>
-          d.data(),
-        ),
+        (await db.collection(C.bookmarks).where('uid', '==', uid).get()).docs.map((d) => d.data()),
         C.bookmarks,
       );
       const certificates = parseDocList(
         CertificateSchema,
-        (await db.collection(C.certificates).where('uid', '==', uid).get()).docs.map((d: any) =>
+        (await db.collection(C.certificates).where('uid', '==', uid).get()).docs.map((d) =>
           d.data(),
         ),
         C.certificates,
       );
       const apiTokens = parseDocList(
         ApiTokenSchema,
-        (await db.collection(C.apiTokens).where('uid', '==', uid).get()).docs.map((d: any) =>
-          d.data(),
-        ),
+        (await db.collection(C.apiTokens).where('uid', '==', uid).get()).docs.map((d) => d.data()),
         C.apiTokens,
       ).map(({ tokenHash: _hash, ...rest }) => rest);
       const sessions = parseDocList(
         UserSessionSchema,
-        (await db.collection(C.sessions).where('uid', '==', uid).get()).docs.map((d: any) =>
-          d.data(),
-        ),
+        (await db.collection(C.sessions).where('uid', '==', uid).get()).docs.map((d) => d.data()),
         C.sessions,
       );
       const communityWriteups = parseDocList(
         CommunityWriteupSchema,
-        (await db.collection(C.communityWriteups).where('uid', '==', uid).get()).docs.map(
-          (d: any) => d.data(),
+        (await db.collection(C.communityWriteups).where('uid', '==', uid).get()).docs.map((d) =>
+          d.data(),
         ),
         C.communityWriteups,
       );
       const examAttempts = parseDocList(
         ExamAttemptSchema,
-        (await db.collection(C.examAttempts).where('uid', '==', uid).get()).docs.map((d: any) =>
+        (await db.collection(C.examAttempts).where('uid', '==', uid).get()).docs.map((d) =>
           d.data(),
         ),
         C.examAttempts,
       );
       const missionClaims = parseDocList(
         MissionClaimSchema,
-        (await db.collection(C.missionClaims).where('uid', '==', uid).get()).docs.map((d: any) =>
+        (await db.collection(C.missionClaims).where('uid', '==', uid).get()).docs.map((d) =>
           d.data(),
         ),
         C.missionClaims,
@@ -1866,7 +1867,10 @@ export async function firestoreStore(): Promise<PortalStore> {
       };
     },
     async deleteUserData(uid) {
-      const refs: any[] = [db.doc(docPath.user(uid)), db.doc(docPath.topicProgress(uid))];
+      const refs: Array<ReturnType<typeof db.doc>> = [
+        db.doc(docPath.user(uid)),
+        db.doc(docPath.topicProgress(uid)),
+      ];
       const revokedSessionIds: string[] = [];
       // Indexed query by uid — eliminates full-collection scan on progress.
       const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
@@ -1908,7 +1912,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.invites).orderBy('createdAt', 'desc').get();
       return parseDocList(
         InviteRecordSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.invites,
       );
     },
@@ -1940,36 +1944,38 @@ export async function firestoreStore(): Promise<PortalStore> {
       return normalized;
     },
     async listAllCommunityWriteups(filter) {
-      let q: any = db.collection(C.communityWriteups);
-      if (filter?.labId && filter?.status) {
-        q = q.where('labId', '==', filter.labId).where('status', '==', filter.status);
-      } else if (filter?.labId) {
-        q = q.where('labId', '==', filter.labId);
-      } else if (filter?.status) {
-        q = q.where('status', '==', filter.status);
-      }
+      const col = db.collection(C.communityWriteups);
+      const q =
+        filter?.labId && filter?.status
+          ? col.where('labId', '==', filter.labId).where('status', '==', filter.status)
+          : filter?.labId
+            ? col.where('labId', '==', filter.labId)
+            : filter?.status
+              ? col.where('status', '==', filter.status)
+              : col;
       const snap = await q.get();
       return parseDocList(
         CommunityWriteupSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.communityWriteups,
       )
         .map((w) => ({ ...w, upvoterUids: w.upvoterUids ? [...w.upvoterUids] : [w.uid] }))
         .sort((a, b) => b.createdAt - a.createdAt);
     },
     async listCommunityWriteups(filter) {
-      let q: any = db.collection(C.communityWriteups);
-      if (filter?.labId && filter?.status) {
-        q = q.where('labId', '==', filter.labId).where('status', '==', filter.status);
-      } else if (filter?.labId) {
-        q = q.where('labId', '==', filter.labId);
-      } else if (filter?.status) {
-        q = q.where('status', '==', filter.status);
-      }
+      const col = db.collection(C.communityWriteups);
+      const q =
+        filter?.labId && filter?.status
+          ? col.where('labId', '==', filter.labId).where('status', '==', filter.status)
+          : filter?.labId
+            ? col.where('labId', '==', filter.labId)
+            : filter?.status
+              ? col.where('status', '==', filter.status)
+              : col;
       const snap = await q.get();
       return parseDocList(
         CommunityWriteupSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.communityWriteups,
       )
         .map((w) => ({ ...w, upvoterUids: w.upvoterUids ? [...w.upvoterUids] : [w.uid] }))
@@ -1977,7 +1983,7 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async toggleWriteupUpvote(id, uid) {
       const ref = db.doc(docPath.communityWriteup(id));
-      return db.runTransaction(async (tx: any) => {
+      return db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         if (!snap.exists) return null;
         const parsed = parseDoc(CommunityWriteupSchema, snap.data(), docPath.communityWriteup(id));
@@ -2029,7 +2035,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await q.get();
       return parseDocList(
         ExamAttemptSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.examAttempts,
       ).sort((a, b) => b.startedAt - a.startedAt);
     },
@@ -2037,7 +2043,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const id = missionClaimDocId(claim.uid, claim.periodKey, claim.missionId);
       const ref = db.doc(docPath.missionClaim(claim.uid, claim.periodKey, claim.missionId));
       const record: MissionClaimRecord = { ...claim, id };
-      return db.runTransaction(async (tx: any) => {
+      return db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         if (snap.exists) {
           const existing = parseDoc(MissionClaimSchema, snap.data(), `${C.missionClaims}/${id}`);
@@ -2051,7 +2057,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.missionClaims).where('uid', '==', uid).get();
       return parseDocList(
         MissionClaimSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.missionClaims,
       ).sort((a, b) => b.claimedAt - a.claimedAt);
     },
@@ -2059,7 +2065,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.missionClaims).where('uid', '==', uid).get();
       const claims = parseDocList(
         MissionClaimSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.missionClaims,
       );
       return claims.reduce((sum, c) => sum + c.rewardXp, 0);
@@ -2068,7 +2074,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.missionClaims).get();
       return parseDocList(
         MissionClaimSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.missionClaims,
       ).sort((a, b) => b.claimedAt - a.claimedAt);
     },
@@ -2105,7 +2111,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.seasons).orderBy('startsAt', 'desc').get();
       return parseDocList(
         SeasonSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.seasons,
       );
     },
@@ -2128,7 +2134,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const cutoff = Date.now() - maxAgeMs;
       const snap = await db.collection(C.submissions).where('ts', '<', cutoff).get();
       if (opts?.dryRun) return snap.size;
-      await Promise.all(snap.docs.map((d: any) => d.ref.delete()));
+      await Promise.all(snap.docs.map((d) => d.ref.delete()));
       return snap.size;
     },
   };

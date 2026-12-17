@@ -166,7 +166,7 @@ export function registerShopRoutes(router: Router, ctx: LabContext): void {
           <form class="search-bar" method="get" action="${escHtml(basePath)}/" style="margin-top:0.65rem">
             ${category ? `<input type="hidden" name="category" value="${escHtml(category)}" />` : ''}
             <input type="search" name="q" value="${escHtml(q)}" placeholder="${escHtml(theme.copy?.searchPlaceholder ?? 'Search catalog...')}" aria-label="Search catalog" />
-            <select name="sort" aria-label="Sort products" style="padding:0.5rem;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)">
+            <select name="sort" aria-label="Sort products">
               ${sortOptions.map(([v, lbl]) => `<option value="${v}"${sort === v ? ' selected' : ''}>${lbl}</option>`).join('')}
             </select>
             <button class="btn" type="submit">Search</button>

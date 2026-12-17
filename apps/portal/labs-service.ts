@@ -427,6 +427,14 @@ function applySetCookiesToJar(jar: Map<string, string>, setCookies: string[]): v
   }
 }
 
+function hasControlOrBackslash(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x5c) return true;
+  }
+  return false;
+}
+
 export function validateAndBuildLabTargetUrl(
   labBaseUrl: string,
   rawPath: string,
@@ -434,7 +442,7 @@ export function validateAndBuildLabTargetUrl(
   if (typeof rawPath !== 'string' || rawPath.length === 0 || rawPath.length > 2048) {
     throw new HttpError(400, 'Invalid proxy path length.', 'invalid_proxy_path');
   }
-  if (/[\x00-\x1f\x7f\\]/.test(rawPath)) {
+  if (hasControlOrBackslash(rawPath)) {
     throw new HttpError(
       400,
       'Proxy path contains forbidden control characters or backslashes.',
@@ -666,7 +674,20 @@ export class LabsService {
   /** Short-lived in-memory cache of parsed LabSpec manifests to avoid blocking disk/YAML I/O per HTTP request. */
   private catalogCache: { specs: LabSpec[]; expiresAt: number } | null = null;
   /** Cached parsed health.json keyed by file mtime so edits on disk reflect immediately without repeated disk reads. */
-  private healthFileCache: { mtimeMs: number | null; data: Record<string, any> } | null = null;
+  private healthFileCache: {
+    mtimeMs: number | null;
+    data: Record<
+      string,
+      {
+        ok?: boolean;
+        at?: string;
+        err?: string | null;
+        failedStep?: string | null;
+        durationMs?: number;
+        steps?: { intended?: string; negative?: string };
+      }
+    >;
+  } | null = null;
   /** Zero-Hint Exam Guard callback injected by Portal app wiring. */
   private activeExamLabCheck?: (uid: string, labId: string) => boolean | Promise<boolean>;
   /** Opaque Exam Stage Token (`stg_<16-hex>`) resolver injected by Portal app wiring. */
@@ -839,7 +860,17 @@ export class LabsService {
   }
 
   /** Read health.json once per mtime change rather than re-reading disk on every lab check. */
-  private readHealthFileMap(): Record<string, any> {
+  private readHealthFileMap(): Record<
+    string,
+    {
+      ok?: boolean;
+      at?: string;
+      err?: string | null;
+      failedStep?: string | null;
+      durationMs?: number;
+      steps?: { intended?: string; negative?: string };
+    }
+  > {
     if (!existsSync(this.cfg.healthFile)) {
       this.healthFileCache = { mtimeMs: null, data: {} };
       return this.healthFileCache.data;
@@ -849,7 +880,17 @@ export class LabsService {
       if (this.healthFileCache && this.healthFileCache.mtimeMs === mtimeMs) {
         return this.healthFileCache.data;
       }
-      const data = JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'));
+      const data = JSON.parse(readFileSync(this.cfg.healthFile, 'utf8')) as Record<
+        string,
+        {
+          ok?: boolean;
+          at?: string;
+          err?: string | null;
+          failedStep?: string | null;
+          durationMs?: number;
+          steps?: { intended?: string; negative?: string };
+        }
+      >;
       this.healthFileCache = { mtimeMs, data };
       return data;
     } catch {
@@ -858,7 +899,20 @@ export class LabsService {
   }
 
   /** Lab fail trong CI (hoặc chưa verify) thì ẩn; tôn trọng override của giảng viên (ADM-030). */
-  private healthy(id: string, healthMap?: Record<string, any>) {
+  private healthy(
+    id: string,
+    healthMap?: Record<
+      string,
+      {
+        ok?: boolean;
+        at?: string;
+        err?: string | null;
+        failedStep?: string | null;
+        durationMs?: number;
+        steps?: { intended?: string; negative?: string };
+      }
+    >,
+  ) {
     if (this.publishOverrides.has(id)) {
       return Boolean(this.publishOverrides.get(id));
     }
@@ -881,7 +935,17 @@ export class LabsService {
     }
   > {
     const fileMap = this.readHealthFileMap();
-    const merged: Record<string, any> = { ...fileMap };
+    const merged: Record<
+      string,
+      {
+        ok?: boolean;
+        at?: string;
+        err?: string | null;
+        failedStep?: string | null;
+        durationMs?: number;
+        steps?: { intended?: string; negative?: string };
+      }
+    > = { ...fileMap };
     for (const [id, rec] of this.liveHealthChecks.entries()) {
       merged[id] = rec;
     }
@@ -969,7 +1033,7 @@ export class LabsService {
   /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
   get(id: string): LabSpec {
     const l = this.visible().find((x) => x.id === id);
-    if (!l) throw new HttpError(404, 'không có lab này', 'not_found');
+    if (!l) throw new HttpError(404, 'Lab not found.', 'not_found');
     return l;
   }
 
@@ -1819,7 +1883,7 @@ export class LabsService {
       `launch_${uid}_${id}`,
       30,
       5 * 60_000,
-      'Mở lab quá nhanh. Thử lại sau vài phút.',
+      'Too many lab launch requests. Please wait a few minutes and try again.',
     );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
@@ -1865,7 +1929,7 @@ export class LabsService {
       `launch_${uid}_${id}`,
       30,
       5 * 60_000,
-      'Mở lab quá nhanh. Thử lại sau vài phút.',
+      'Too many lab launch requests. Please wait a few minutes and try again.',
     );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
@@ -1894,7 +1958,7 @@ export class LabsService {
       `launch_${uid}_${id}`,
       30,
       5 * 60_000,
-      'Mở lab quá nhanh. Thử lại sau vài phút.',
+      'Too many lab launch requests. Please wait a few minutes and try again.',
     );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
@@ -2158,7 +2222,7 @@ export class LabsService {
   ): Promise<ActivityPingResponse> {
     this.get(labId);
     const user = await this.store.getUser(uid);
-    if (!user) throw new HttpError(404, 'Không tìm thấy người học.', 'not_found');
+    if (!user) throw new HttpError(404, 'Learner account not found.', 'not_found');
 
     const key = `${uid}_${labId}`;
     const lastPing = this.activityPingLastAt.get(key);
@@ -2218,7 +2282,7 @@ export class LabsService {
     await this.ensurePlatformStateLoaded();
     this.get(labId);
     const user = await this.store.getUser(uid);
-    if (!user) throw new HttpError(404, 'Không tìm thấy người học.', 'not_found');
+    if (!user) throw new HttpError(404, 'Learner account not found.', 'not_found');
 
     const key = `${uid}_${labId}`;
     let entry = this.capstoneSteps.get(key);
@@ -2282,7 +2346,7 @@ export class LabsService {
       `reset_${uid}_${id}`,
       5,
       5 * 60_000,
-      'Reset quá nhanh. Thử lại sau vài phút.',
+      'Too many lab reset requests. Please wait a few minutes and try again.',
     );
     await this.cache.del(repeaterCookieJarKey(uid, id));
     if (this.capstoneSteps.delete(`${uid}_${id}`)) {
@@ -2361,7 +2425,7 @@ export class LabsService {
       `submit_${uid}_${id}`,
       10,
       5 * 60_000,
-      'Nộp quá nhanh. Thử lại sau vài phút.',
+      'Too many flag submission attempts. Please wait a few minutes and try again.',
     );
     this.trackActiveLabUid(id, uid);
     await this.indexUserLabFlag(uid, id);
@@ -2577,7 +2641,7 @@ export class LabsService {
     await this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
     if (!Number.isInteger(level) || level < 0 || level > 4) {
-      throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
+      throw new HttpError(400, 'Hint level must be an integer between 0 and 4.', 'bad_request');
     }
     const thresholds = this.hintThresholds();
     const now = Date.now();
@@ -2585,12 +2649,16 @@ export class LabsService {
     if (l.mode === 'capstone') {
       // HNT-023 / CAP-028: Capstone only allows L4 writeup after solve; L0..L3 are strictly forbidden.
       if (level !== 4) {
-        throw new HttpError(403, 'Bài capstone không hỗ trợ gợi ý.', 'capstone_no_hints');
+        throw new HttpError(
+          403,
+          'Capstone assessments do not provide guided hints.',
+          'capstone_no_hints',
+        );
       }
       if (!p.solvedAt) {
         throw new HttpError(
           403,
-          'Bài giải capstone chỉ mở sau khi bạn hoàn thành thử thách.',
+          'Capstone solutions unlock only after you complete the challenge.',
           'writeup_locked',
         );
       }
@@ -2617,10 +2685,15 @@ export class LabsService {
         string,
         { need: string; have: string }
       >;
-      throw new HttpError(403, 'Chưa đủ điều kiện mở mức gợi ý này.', 'hint_locked', {
-        level,
-        condition: cond[`L${level}`],
-      });
+      throw new HttpError(
+        403,
+        'You have not met the requirements to unlock this hint level yet.',
+        'hint_locked',
+        {
+          level,
+          condition: cond[`L${level}`],
+        },
+      );
     }
     const reason = unlockReason(p, valid, now, thresholds);
     this.recordHintUnlockOnce(uid, id, level, reason, now);
@@ -2657,8 +2730,8 @@ export class LabsService {
       throw new HttpError(
         403,
         l.mode === 'capstone'
-          ? 'Bài giải capstone chỉ mở sau khi giải xong.'
-          : `Chưa đủ điều kiện xem bài giải chi tiết (cần giải xong lab hoặc sau ${thresholds.l4WriteupDays} ngày kể từ lần mở đầu).`,
+          ? 'Capstone solutions unlock only after you solve the challenge.'
+          : `Official writeup is locked until you solve the lab or ${thresholds.l4WriteupDays} days have elapsed since first opening it.`,
         'writeup_locked',
       );
     }
@@ -2683,10 +2756,10 @@ export class LabsService {
       `note_${uid}_${id}`,
       20,
       5 * 60_000,
-      'Gửi ghi chú quá nhanh. Thử lại sau vài phút.',
+      'Too many note submissions. Please wait a few minutes and try again.',
     );
     if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
-      throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
+      throw new HttpError(413, 'Reflection note exceeds the 16 KB limit.', 'payload_too_large');
     }
     const validation = validateNote(text);
     const now = Date.now();
@@ -2723,21 +2796,21 @@ export class LabsService {
       `note_${uid}_${id}`,
       20,
       5 * 60_000,
-      'Cập nhật ghi chú quá nhanh. Thử lại sau vài phút.',
+      'Too many note updates. Please wait a few minutes and try again.',
     );
     if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
-      throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
+      throw new HttpError(413, 'Reflection note exceeds the 16 KB limit.', 'payload_too_large');
     }
     if (!this.store.updateNoteEntry) {
       throw new HttpError(
         501,
-        'Chỉnh sửa ghi chú chưa khả dụng trên kho dữ liệu này.',
+        'Editing notes is not supported by the current storage backend.',
         'not_implemented',
       );
     }
     const updated = await this.store.updateNoteEntry(uid, id, noteId, text, Date.now());
     if (!updated) {
-      throw new HttpError(404, 'Không tìm thấy ghi chú này.', 'not_found');
+      throw new HttpError(404, 'Reflection note not found.', 'not_found');
     }
     const validation = validateNote(text);
     return {
@@ -2785,12 +2858,12 @@ export class LabsService {
     if (!p.solvedAt) {
       throw new HttpError(
         403,
-        'Bạn cần giải xong bài lab trước khi gửi writeup của mình.',
+        'You must solve this lab before submitting a community writeup.',
         'solve_required',
       );
     }
     if (Buffer.byteLength(content, 'utf8') > 32 * 1024) {
-      throw new HttpError(413, 'Writeup vượt quá giới hạn 32 KB.', 'payload_too_large');
+      throw new HttpError(413, 'Writeup exceeds the 32 KB limit.', 'payload_too_large');
     }
     const cleanTitle = scrubFlagTokens(title.trim()).text;
     const cleanContent = scrubFlagTokens(content.trim()).text;
@@ -2821,7 +2894,7 @@ export class LabsService {
     if (l.mode === 'capstone' && role !== 'staff' && !p.solvedAt) {
       throw new HttpError(
         403,
-        'Writeup cộng đồng của bài capstone chỉ hiển thị sau khi bạn giải xong.',
+        'Community writeups for capstone assessments unlock only after you solve the challenge.',
         'writeup_locked',
       );
     }
@@ -2880,7 +2953,7 @@ export class LabsService {
     await this.ensurePlatformStateLoaded();
     const spec = this.allCatalogSpecs().find((l) => l.id === labId);
     if (!spec) {
-      throw new HttpError(404, 'Không tìm thấy bài lab này.', 'not_found');
+      throw new HttpError(404, 'Lab not found.', 'not_found');
     }
     this.publishOverrides.set(labId, published);
     await this.store.setPlatformState(
@@ -2908,7 +2981,7 @@ export class LabsService {
   async runLabHealthCheck(labId: string, actorUid: string) {
     const spec = this.allCatalogSpecs().find((l) => l.id === labId);
     if (!spec) {
-      throw new HttpError(404, 'Không tìm thấy bài lab này.', 'not_found');
+      throw new HttpError(404, 'Lab not found.', 'not_found');
     }
     const started = performance.now();
     const checks: { name: string; ok: boolean; err?: string }[] = [];
@@ -3146,7 +3219,7 @@ export class LabsService {
       }
     }
     if (!target || !targetKey) {
-      throw new HttpError(404, 'Không tìm thấy instance này.', 'not_found');
+      throw new HttpError(404, 'Lab instance not found.', 'not_found');
     }
     const stopped: StoredInstanceState = {
       ...target,
@@ -3179,7 +3252,7 @@ export class LabsService {
       }
     }
     if (!target || !targetKey || (target.state !== 'running' && target.state !== 'starting')) {
-      throw new HttpError(404, 'Không tìm thấy instance đang chạy này.', 'not_found');
+      throw new HttpError(404, 'Running lab instance not found.', 'not_found');
     }
     const maxExpiresAt = now + 120 * 60_000;
     const baseExpiresAt = Math.max(now, target.expiresAt ?? now + 30 * 60_000);

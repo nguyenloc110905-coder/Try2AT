@@ -9,10 +9,11 @@ import {
   computeProcessingAnalytics,
   normalizeActivityFilter,
 } from '../analytics.ts';
+import type { Config } from '../config.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import { MissionsService } from '../missions.ts';
-import { generateCertificatePdf } from '../pdf-cert.ts';
+import { computeCertificateSignature, generateCertificatePdf } from '../pdf-cert.ts';
 import {
   DIFFICULTY_POINTS,
   LEAGUES,
@@ -232,9 +233,17 @@ export function academyRoutes(
   labs: LabsService,
   auth: RequestHandler,
   missionsService?: MissionsService,
+  cfg?: Config,
 ) {
   const r = Router();
   const missions = missionsService ?? new MissionsService(store, labs);
+  const publicBaseUrl = (
+    cfg?.webOrigin ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    'https://academy.try2at.dev'
+  ).replace(/\/+$/, '');
+  const certSigningSecret =
+    cfg?.master || process.env.MASTER_SECRET || 'try2at-cert-attestation-fallback';
 
   /** GET /api/me/topic-progress — Durable curriculum reading, quiz & checklist progress */
   r.get(
@@ -1028,8 +1037,20 @@ export function academyRoutes(
       const found = await store.findCertificateById(certId);
       if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
       const user = await store.getUser(found.uid);
+      const revoked = Boolean(found.revokedAt);
+      const signatureDigest = computeCertificateSignature({
+        secret: certSigningSecret,
+        certId: found.id,
+        uid: found.uid,
+        pathId: found.pathId,
+        issuedAt: found.issuedAt,
+      });
       res.json({
-        valid: true,
+        valid: !revoked,
+        revoked,
+        revokedAt: found.revokedAt ?? null,
+        revokedReason: found.revokedReason ?? null,
+        signatureDigest,
         certId: found.id,
         recipientName: user?.name ?? 'Try2AT Learner',
         recipientHandle: user?.handle ?? null,
@@ -1044,7 +1065,7 @@ export function academyRoutes(
     }),
   );
 
-  /** Downloadable PDF 1.4 certificate endpoint */
+  /** Downloadable PDF 1.4 certificate endpoint with vector QR code & HMAC-SHA256 digest */
   r.get(
     '/certificates/:certId/pdf',
     wrap(async (req, res) => {
@@ -1054,6 +1075,13 @@ export function academyRoutes(
       if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
       const user = await store.getUser(found.uid);
       const safeFileCertId = found.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const signatureDigest = computeCertificateSignature({
+        secret: certSigningSecret,
+        certId: found.id,
+        uid: found.uid,
+        pathId: found.pathId,
+        issuedAt: found.issuedAt,
+      });
       const pdf = generateCertificatePdf({
         certId: found.id,
         recipientName: user?.name ?? 'Try2AT Learner',
@@ -1061,7 +1089,8 @@ export function academyRoutes(
         pathTitle: found.pathTitle,
         issuedAt: found.issuedAt,
         solvedCount: found.solvedLabIds.length,
-        verificationUrl: `/verify/${found.id}`,
+        verificationUrl: `${publicBaseUrl}/verify/${encodeURIComponent(found.id)}`,
+        signatureDigest,
       });
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(

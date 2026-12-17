@@ -841,7 +841,12 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   // Default commercial storefront routes (skipped where template/custom routes already matched)
   registerShopRoutes(router, ctx);
 
-  for (const mod of enabledModules) mod.registerRoutes(router as any, { needTenant, needActor });
+  for (const mod of enabledModules) {
+    mod.registerRoutes(router as unknown as Parameters<typeof mod.registerRoutes>[0], {
+      needTenant,
+      needActor,
+    });
+  }
 
   // SHP-006: Clean 404 handler (structured JSON for APIs, themed HTML for browser routes)
   router.use((req, res) => {

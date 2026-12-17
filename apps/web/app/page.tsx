@@ -58,9 +58,6 @@ const topicHighlights = [
 export default function LandingPage() {
   return (
     <>
-      <a href="#main" className="skip">
-        Skip to content
-      </a>
       <header className="nav">
         <div className="wrap nav-in">
           <Logo href="#" />
@@ -75,7 +72,7 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <main id="main">
+      <main id="main-content" tabIndex={-1}>
         <section className="hero">
           <div className="wrap hero-in">
             <div>

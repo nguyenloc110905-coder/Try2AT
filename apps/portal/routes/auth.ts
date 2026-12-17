@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
 import { parseCookies } from '@try2at/shared';
@@ -50,8 +50,12 @@ const optionalHttpsUrl = z
 
 const Login = z.object({ code: z.string().min(1).max(100) });
 const Register = z.object({
-  name: z.string().trim().min(1, 'Hãy nhập tên hiển thị.').max(80, 'Tên hiển thị tối đa 80 ký tự.'),
-  email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Display name is required.')
+    .max(80, 'Display name must be at most 80 characters.'),
+  email: z.string().trim().email('Please enter a valid email address.').max(120),
 });
 const UpdateProfile = z.object({
   name: z
@@ -135,16 +139,16 @@ const AcceptRules = z.object({
 });
 
 const PasswordResetRequest = z.object({
-  email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
+  email: z.string().trim().email('Please enter a valid email address.').max(120),
 });
 
 const PasswordResetConfirm = z.object({
-  token: z.string().trim().min(10, 'Liên kết đặt lại mật khẩu không hợp lệ.').max(2048),
-  newPassword: z.string().min(1, 'Mật khẩu mới là bắt buộc.').max(256),
+  token: z.string().trim().min(10, 'Invalid password reset link.').max(2048),
+  newPassword: z.string().min(1, 'New password is required.').max(256),
 });
 
 const MfaCodeInput = z.object({
-  code: z.string().trim().min(6, 'Mã xác thực không hợp lệ.').max(32),
+  code: z.string().trim().min(6, 'Invalid verification code.').max(32),
 });
 
 const hash = (c: string) => createHash('sha256').update(c).digest('hex');
@@ -225,7 +229,7 @@ function providerFromIdentityKey(key: string): string {
 export function authRoutes(
   cfg: Config,
   store: PortalStore,
-  auth: any,
+  auth: RequestHandler,
   verifier?: IdentityVerifier,
   sessionCache?: SessionCache,
 ) {
@@ -240,7 +244,7 @@ export function authRoutes(
     }
   };
 
-  const startSession = async (req: Request, res: any, user: User, provider = 'code') => {
+  const startSession = async (req: Request, res: Response, user: User, provider = 'code') => {
     const now = Date.now();
     const sid = `sess_${randomBytes(12).toString('hex')}`;
     const rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
@@ -331,7 +335,7 @@ export function authRoutes(
         `register_${req.ip}`,
         20,
         5 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many attempts. Please wait a few minutes and try again.',
       );
       const { name, email } = parse(Register, req.body);
       const normEmail = email.toLowerCase();
@@ -369,27 +373,27 @@ export function authRoutes(
       if (!cfg.codeLogin)
         throw new HttpError(
           403,
-          'Đăng nhập bằng mã đã tắt. Hãy dùng Google hoặc Facebook.',
+          'Access code sign-in is disabled. Please sign in with a connected identity provider.',
           'code_login_disabled',
         );
-      // Chống dò mã mời: giới hạn theo IP.
+      // Anti-bruteforce rate limit per IP.
       await checkRateLimit(
         store,
         res,
         `login_${req.ip}`,
         10,
         5 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many sign-in attempts. Please wait a few minutes and try again.',
       );
       const { code } = parse(Login, req.body);
       const rawCode = code.trim();
       const inv = await resolveInvite(cfg, store, rawCode);
       // Constant non-leaking 401 response for missing, expired, revoked, or consumed codes (AUT-011).
-      if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+      if (!inv) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
       if (inv.dynamic?.singleUse) {
         const claimToken = `single_${randomBytes(8).toString('hex')}`;
         const claimed = await store.claimInvite(hash(rawCode), claimToken);
-        if (!claimed) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+        if (!claimed) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
         await store.createInvite({
           ...inv.dynamic,
           usedAt: Date.now(),
@@ -398,7 +402,7 @@ export function authRoutes(
       }
       const existing = await store.getUser(inv.id);
       if (existing?.disabled)
-        throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+        throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
       const user: User = {
         ...existing,
         id: inv.id,
@@ -425,7 +429,7 @@ export function authRoutes(
         `pwreset_${req.ip}`,
         5,
         15 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many password reset requests. Please wait a few minutes and try again.',
       );
       const { email } = parse(PasswordResetRequest, req.body);
       const normEmail = email.toLowerCase();
@@ -436,7 +440,7 @@ export function authRoutes(
         emailKey,
         3,
         15 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many password reset requests. Please wait a few minutes and try again.',
       );
 
       const jti = `pwr_${randomBytes(12).toString('hex')}`;
@@ -451,7 +455,7 @@ export function authRoutes(
 
       res.json({
         ok: true,
-        message: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được gửi.',
+        message: 'If an account matches this email, a password reset link has been sent.',
       });
     }),
   );
@@ -466,7 +470,7 @@ export function authRoutes(
         `pwreset_confirm_${req.ip}`,
         10,
         15 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many attempts. Please wait a few minutes and try again.',
       );
       const { token, newPassword } = parse(PasswordResetConfirm, req.body);
       const payload = verify<{ purpose?: string; email?: string; jti?: string }>(cfg.master, token);
@@ -484,14 +488,18 @@ export function authRoutes(
       ) {
         throw new HttpError(
           400,
-          'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã được sử dụng.',
+          'Password reset link is invalid or has already been used.',
           'invalid_reset_token',
         );
       }
 
       const policy = validatePasswordPolicy(newPassword);
       if (!policy.valid) {
-        throw new HttpError(400, policy.reason ?? 'Mật khẩu không đủ mạnh.', 'weak_password');
+        throw new HttpError(
+          400,
+          policy.reason ?? 'Password does not meet security requirements.',
+          'weak_password',
+        );
       }
 
       // Mark single-use token as consumed immediately before mutating account state.
@@ -534,21 +542,21 @@ export function authRoutes(
     '/auth/social',
     wrap(async (req, res) => {
       if (!verifier || !cfg.socialLogin)
-        throw new HttpError(404, 'Đăng nhập xã hội chưa bật.', 'not_enabled');
+        throw new HttpError(404, 'Social sign-in is not enabled.', 'not_enabled');
       await checkRateLimit(
         store,
         res,
         `social_${req.ip}`,
         20,
         5 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many sign-in attempts. Please wait a few minutes and try again.',
       );
       const { idToken, code } = parse(Social, req.body);
       const ident = await verifier.verify(idToken);
       if (!ident)
         throw new HttpError(
           401,
-          'Không xác minh được tài khoản. Thử đăng nhập lại.',
+          'Unable to verify your identity token. Please sign in again.',
           'invalid_identity',
         );
 
@@ -557,7 +565,7 @@ export function authRoutes(
         const u = await store.getUser(linked);
         if (u) {
           if (u.disabled)
-            throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+            throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
           const nextUser = ident.email && !u.email ? { ...u, email: ident.email.toLowerCase() } : u;
           return startSession(req, res, nextUser, ident.provider);
         }
@@ -596,9 +604,13 @@ export function authRoutes(
       }
       const rawCode = code.trim();
       const inv = await resolveInvite(cfg, store, rawCode);
-      if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+      if (!inv) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
       if (!(await store.claimInvite(hash(inv.code), ident.key)))
-        throw new HttpError(409, 'Mã mời này đã được dùng bởi một tài khoản khác.', 'invite_taken');
+        throw new HttpError(
+          409,
+          'This invite code has already been claimed by another account.',
+          'invite_taken',
+        );
       if (inv.dynamic) {
         await store.createInvite({
           ...inv.dynamic,
@@ -608,7 +620,7 @@ export function authRoutes(
       }
       const existing = await store.getUser(inv.id);
       if (existing?.disabled)
-        throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+        throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
       const user: User = {
         ...existing,
         id: inv.id,

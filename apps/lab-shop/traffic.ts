@@ -587,20 +587,28 @@ export function createTrafficCaptureMiddleware(opts: {
       }
     };
 
-    const origWrite = res.write.bind(res);
-    const origEnd = res.end.bind(res);
+    const origWrite = res.write.bind(res) as unknown as (
+      chunk: unknown,
+      encodingOrCb?: unknown,
+      cb?: unknown,
+    ) => boolean;
+    const origEnd = res.end.bind(res) as unknown as (
+      chunk?: unknown,
+      encodingOrCb?: unknown,
+      cb?: unknown,
+    ) => typeof res;
 
-    res.write = ((chunk: any, encodingOrCb?: any, cb?: any) => {
+    res.write = ((chunk: unknown, encodingOrCb?: unknown, cb?: unknown) => {
       appendChunk(chunk, typeof encodingOrCb === 'string' ? encodingOrCb : undefined);
       return origWrite(chunk, encodingOrCb, cb);
-    }) as typeof res.write;
+    }) as unknown as typeof res.write;
 
-    res.end = ((chunk?: any, encodingOrCb?: any, cb?: any) => {
+    res.end = ((chunk?: unknown, encodingOrCb?: unknown, cb?: unknown) => {
       if (chunk !== undefined && typeof chunk !== 'function') {
         appendChunk(chunk, typeof encodingOrCb === 'string' ? encodingOrCb : undefined);
       }
       return origEnd(chunk, encodingOrCb, cb);
-    }) as typeof res.end;
+    }) as unknown as typeof res.end;
 
     res.once('finish', () => {
       const tenantId = opts.resolveTenantId(req);
@@ -610,7 +618,9 @@ export function createTrafficCaptureMiddleware(opts: {
       const { body: requestBody, truncated: requestTruncated } = reconstructRequestBody(
         req as TrafficAugmentedReq,
       );
-      const responseHeaders = normalizeHeadersRecord(res.getHeaders() as Record<string, any>);
+      const responseHeaders = normalizeHeadersRecord(
+        res.getHeaders() as Record<string, string | string[] | number | undefined>,
+      );
       const contentType = responseHeaders['content-type'] ?? '';
       const status = res.statusCode;
       const statusText = res.statusMessage || STATUS_CODES[status] || '';

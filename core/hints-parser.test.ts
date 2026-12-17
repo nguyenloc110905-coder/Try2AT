@@ -34,6 +34,6 @@ test('QAT-012: unlockedLevel và noteIsValid đúng cho mọi ngưỡng L1..L4',
   assert.equal(unlockedLevel({ ...emptyProgress(), solvedAt: t0 }, 0, t0), 4);
 
   const cond = conditions(byWrongs, 1);
-  assert.match(cond.L2.have, /5 lần sai/);
-  assert.match(cond.L3.have, /1 ghi chú/);
+  assert.match(cond.L2.have, /5 wrong submits/);
+  assert.match(cond.L3.have, /1 valid note/);
 });

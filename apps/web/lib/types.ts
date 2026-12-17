@@ -466,6 +466,8 @@ export interface CertificateRecord {
   pathTitle: string;
   issuedAt: number;
   solvedLabIds: string[];
+  revokedAt?: number | null;
+  revokedReason?: string | null;
 }
 
 export interface LearningPathProgress {
@@ -605,6 +607,10 @@ export interface LearningPathsResponse {
 
 export interface PublicCertificateResponse {
   valid: boolean;
+  revoked?: boolean;
+  revokedAt?: number | null;
+  revokedReason?: string | null;
+  signatureDigest?: string;
   certId: string;
   recipientName: string;
   recipientHandle: string | null;

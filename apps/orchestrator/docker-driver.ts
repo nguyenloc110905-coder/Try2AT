@@ -463,19 +463,27 @@ export class DockerEngineDriver implements ContainerEngineDriver {
     this.assertOk(nRes, 'listManagedResources(networks)');
 
     const rawContainers = Array.isArray(cRes.json) ? cRes.json : [];
-    const containers = rawContainers.map((c: any) => ({
-      instanceId: String(c?.Labels?.['try2at.instance_id'] ?? ''),
-      name: String(
-        Array.isArray(c?.Names) && c.Names[0]
-          ? String(c.Names[0]).replace(/^\//, '')
-          : (c?.Id ?? ''),
-      ),
-    }));
+    const containers = rawContainers.map((item) => {
+      const c = item as {
+        Id?: unknown;
+        Names?: unknown[];
+        Labels?: Record<string, unknown>;
+      };
+      return {
+        instanceId: String(c?.Labels?.['try2at.instance_id'] ?? ''),
+        name: String(
+          Array.isArray(c?.Names) && c.Names[0]
+            ? String(c.Names[0]).replace(/^\//, '')
+            : (c?.Id ?? ''),
+        ),
+      };
+    });
 
     const rawNetworks = Array.isArray(nRes.json) ? nRes.json : [];
     const networks = rawNetworks
-      .filter((n: any) => n?.Name !== this.isolatedNetworkName)
-      .map((n: any) => ({
+      .map((item) => item as { Name?: unknown; Labels?: Record<string, unknown> })
+      .filter((n) => n?.Name !== this.isolatedNetworkName)
+      .map((n) => ({
         instanceId: String(n?.Labels?.['try2at.instance_id'] ?? ''),
         name: String(n?.Name ?? ''),
       }));

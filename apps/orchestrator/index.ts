@@ -76,7 +76,7 @@ export { InstanceReaper } from './reaper.ts';
 export { QuotaQueueManager } from './quota.ts';
 export { getExpiredPageHeaders, renderExpiredInstancePage } from './expired-page.ts';
 
-export interface ContainerResources extends ProvisionResources {}
+export type ContainerResources = ProvisionResources;
 
 export interface RawLabResourcesInput {
   cpus?: number;

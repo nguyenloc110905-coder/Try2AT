@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-// eslint-disable-next-line no-restricted-imports -- Node test-only file reading labs/*/lab.yaml for metadata parity
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';

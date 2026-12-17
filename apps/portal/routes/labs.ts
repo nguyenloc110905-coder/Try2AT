@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { PortalStore } from '@core/store.ts';
 import { sanitizeRawHttpMessage, sanitizeTrafficHeaders } from '../../lab-shop/traffic.ts';
@@ -54,7 +54,7 @@ const StepBody = z
     path: ['stepIndex'],
   });
 
-export function homeRoute(svc: LabsService, store: PortalStore, auth: any) {
+export function homeRoute(svc: LabsService, store: PortalStore, auth: RequestHandler) {
   const r = Router();
   r.get(
     '/',
@@ -78,7 +78,7 @@ export function homeRoute(svc: LabsService, store: PortalStore, auth: any) {
   return r;
 }
 
-export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
+export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) {
   const r = Router();
 
   // API-054: POST /api/labs/:id/steps — internal-key ONLY endpoint for capstone step reporting.
@@ -194,10 +194,15 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
       res.setHeader('X-Accel-Buffering', 'no');
       res.flushHeaders?.();
 
-      const sanitizeEntry = (entry: Record<string, any>) => ({
+      const sanitizeEntry = (entry: Record<string, unknown>) => ({
         ...entry,
-        requestHeaders: sanitizeTrafficHeaders(entry.requestHeaders ?? {}, { stripInternal: true }),
-        responseHeaders: sanitizeTrafficHeaders(entry.responseHeaders ?? {}),
+        requestHeaders: sanitizeTrafficHeaders(
+          (entry.requestHeaders as Record<string, string> | undefined) ?? {},
+          { stripInternal: true },
+        ),
+        responseHeaders: sanitizeTrafficHeaders(
+          (entry.responseHeaders as Record<string, string> | undefined) ?? {},
+        ),
         rawRequest: sanitizeRawHttpMessage(String(entry.rawRequest ?? '')),
         rawResponse: sanitizeRawHttpMessage(String(entry.rawResponse ?? '')),
       });
@@ -207,15 +212,17 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
         const jsonPart = line.slice(5).trim();
         if (!jsonPart) return line;
         try {
-          const parsed = JSON.parse(jsonPart) as Record<string, any>;
+          const parsed = JSON.parse(jsonPart) as Record<string, unknown>;
           if (typeof parsed.labId === 'string') {
             parsed.labId = target.displayLabId;
           }
           if (Array.isArray(parsed.entries)) {
-            parsed.entries = parsed.entries.map((e: Record<string, any>) => sanitizeEntry(e));
+            parsed.entries = parsed.entries.map((e) =>
+              sanitizeEntry((e ?? {}) as Record<string, unknown>),
+            );
           }
           if (parsed.entry && typeof parsed.entry === 'object') {
-            parsed.entry = sanitizeEntry(parsed.entry as Record<string, any>);
+            parsed.entry = sanitizeEntry(parsed.entry as Record<string, unknown>);
           }
           return `data: ${JSON.stringify(parsed)}`;
         } catch {
@@ -295,7 +302,7 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
     wrap(async (req, res) => {
       const rawLevel = String(req.params.level ?? '').trim();
       if (!/^\d+$/.test(rawLevel)) {
-        throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
+        throw new HttpError(400, 'Hint level must be an integer between 0 and 4.', 'bad_request');
       }
       res.json(await svc.unlockHint(uid(req), req.params.id, Number.parseInt(rawLevel, 10)));
     }),
@@ -306,7 +313,7 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
     wrap(async (req, res) => {
       const rawLevel = String(req.params.level ?? '').trim();
       if (!/^\d+$/.test(rawLevel)) {
-        throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
+        throw new HttpError(400, 'Hint level must be an integer between 0 and 4.', 'bad_request');
       }
       res.json(await svc.unlockHint(uid(req), req.params.id, Number.parseInt(rawLevel, 10)));
     }),

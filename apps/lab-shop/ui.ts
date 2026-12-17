@@ -528,17 +528,19 @@ html.try2at-embedded .container {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  flex: 1;
-  min-width: 240px;
+  min-width: 0;
+  width: 100%;
 }
 .hero-visual {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  max-width: 240px;
 }
 .hero-visual svg {
-  max-width: 100%;
+  width: 100%;
+  max-width: 240px;
   height: auto;
   border-radius: var(--rd-md);
   display: block;
@@ -617,14 +619,22 @@ html.try2at-embedded .container {
   border-radius: var(--rd-lg);
   padding: var(--sp-lg) calc(var(--sp-lg) * 1.25);
   margin-bottom: var(--sp-lg);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: var(--sp-lg);
-  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
+  .hero-visual {
+    justify-content: flex-start;
+  }
 }
 body[data-hero-layout='centered'] .hero {
-  flex-direction: column;
+  grid-template-columns: 1fr;
+  justify-items: center;
   text-align: center;
 }
 body[data-hero-layout='editorial'] .hero {
@@ -645,19 +655,36 @@ body[data-hero-layout='banner'] .hero {
 }
 .search-bar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
-  min-width: 280px;
-  flex: 1;
-  max-width: 420px;
+  width: 100%;
+  min-width: 0;
+  max-width: 560px;
 }
 .search-bar input {
-  flex: 1;
+  flex: 1 1 180px;
+  min-width: 0;
   padding: 0.58rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 0.92rem;
   background: var(--bg);
   color: var(--fg);
+}
+.search-bar select {
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding: 0.58rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  background: var(--bg);
+  color: var(--fg);
+}
+.search-bar .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .cats {
   display: flex;
@@ -950,7 +977,7 @@ export function renderPage(opts: LayoutOpts): string {
     { href: `${bp}/cart`, label: 'Cart', key: 'cart' },
     { href: `${bp}/orders`, label: 'Orders', key: 'orders' },
     ...(opts.extraNav ?? []),
-    { href: `${bp}/account`, label: opts.actor ? 'My Account' : 'Sign In', key: 'account' },
+    ...(opts.actor ? [{ href: `${bp}/account`, label: 'My Account', key: 'account' }] : []),
   ];
 
   const cartCount = typeof opts.cartCount === 'number' && opts.cartCount > 0 ? opts.cartCount : 0;

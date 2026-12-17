@@ -265,7 +265,7 @@ export function createApp(
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
   app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache));
-  app.use('/api', academyRoutes(store, labs, auth, missions));
+  app.use('/api', academyRoutes(store, labs, auth, missions, cfg));
   app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(
     '/api/me/progress',

@@ -87,6 +87,8 @@ export const CertificateSchema: z.ZodType<Certificate> = z.object({
   pathTitle: z.string().min(1).max(200),
   issuedAt: EpochMs,
   solvedLabIds: z.array(z.string().min(1).max(128)).max(200),
+  revokedAt: EpochMs.optional(),
+  revokedReason: z.string().max(400).optional(),
 });
 
 export const ProgressSchema: z.ZodType<Progress> = z.object({

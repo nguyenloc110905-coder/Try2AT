@@ -58,7 +58,7 @@ export interface PlaywrightPageLike {
   click(selector: string, opts?: { timeout?: number }): Promise<void>;
   fill(selector: string, value: string, opts?: { timeout?: number }): Promise<void>;
   waitForTimeout(ms: number): Promise<void>;
-  on?(event: string, listener: (...args: any[]) => void): void;
+  on?(event: string, listener: (...args: never[]) => void): void;
   close?(): Promise<void>;
 }
 

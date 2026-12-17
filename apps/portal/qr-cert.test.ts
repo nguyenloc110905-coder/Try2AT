@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, it } from 'node:test';
+import { MemoryStore } from '../../core/store.ts';
+import { createApp } from './app.ts';
+import { loadConfig } from './config.ts';
+import { computeCertificateSignature, generateCertificatePdf } from './pdf-cert.ts';
+import { encodeQrMatrix } from './qr.ts';
+
+describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
+  it('encodes Versions 1-4 verification URLs into valid ISO/IEC 18004 QR matrices', () => {
+    // Version 2 payload (18..32 bytes) -> 25x25
+    const v2 = encodeQrMatrix('https://t2a.dev/v/T2A-123456');
+    assert.equal(v2.length, 25);
+    assert.ok(v2.every((row) => row.length === 25));
+
+    // Version 3 payload (33..53 bytes) -> 29x29
+    const v3 = encodeQrMatrix('https://academy.try2at.dev/verify/T2A-OWASPC-8F3A19BC');
+    assert.equal(v3.length, 29);
+    assert.ok(v3.every((row) => row.length === 29));
+
+    // Version 4 payload (54..78 bytes) -> 33x33
+    const url = 'https://academy.try2at.dev/verify/T2A-AUTHBUSINESS-8F3A19BC01';
+    const m = encodeQrMatrix(url);
+    assert.equal(m.length, 33);
+    assert.ok(m.every((row) => row.length === 33));
+
+    // Verify 7x7 finder pattern markers in all 3 corners
+    const checkFinder = (top: number, left: number) => {
+      for (let r = 0; r < 7; r++) {
+        for (let c = 0; c < 7; c++) {
+          const isOuter = r === 0 || r === 6 || c === 0 || c === 6;
+          const isCore = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+          assert.equal(
+            m[top + r]![left + c],
+            isOuter || isCore,
+            `Finder mismatch at (${top + r}, ${left + c})`,
+          );
+        }
+      }
+    };
+    checkFinder(0, 0);
+    checkFinder(0, 33 - 7);
+    checkFinder(33 - 7, 0);
+
+    // Verify dark module at (4 * version + 9, 8) = (25, 8) for Version 4
+    assert.equal(m[25]![8], true);
+
+    // Verify timing pattern alternation on row 6 and col 6 between finders
+    for (let i = 8; i < 33 - 8; i++) {
+      assert.equal(m[6]![i], i % 2 === 0);
+      assert.equal(m[i]![6], i % 2 === 0);
+    }
+
+    // Verify 5x5 alignment pattern centered at (26, 26) for Version 4
+    assert.equal(m[26]![26], true);
+    assert.equal(m[25]![26], false);
+    assert.equal(m[24]![24], true);
+  });
+
+  it('renders vector QR rectangles and HMAC-SHA256 attestation digest into PDF 1.4', () => {
+    const sig = computeCertificateSignature({
+      secret: 'unit-test-secret-0123456789abcdef',
+      certId: 'T2A-OWASPC-DEADBEEF',
+      uid: 'u_alice',
+      pathId: 'owasp-core',
+      issuedAt: 1_750_000_000_000,
+    });
+    assert.match(sig, /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+
+    const pdf = generateCertificatePdf({
+      certId: 'T2A-OWASPC-DEADBEEF',
+      recipientName: 'Alice Nguyen',
+      recipientHandle: 'alice_sec',
+      pathTitle: 'OWASP Web Security Core',
+      issuedAt: 1_750_000_000_000,
+      solvedCount: 3,
+      verificationUrl: 'https://academy.try2at.dev/verify/T2A-OWASPC-DEADBEEF',
+      signatureDigest: sig,
+    });
+
+    assert.equal(pdf.subarray(0, 8).toString('ascii'), '%PDF-1.4');
+    const text = pdf.toString('latin1');
+    assert.ok(text.trimEnd().endsWith('%%EOF'));
+    assert.ok(text.includes('SCAN TO VERIFY'));
+    assert.ok(text.includes(sig));
+    assert.ok(text.includes('https://academy.try2at.dev/verify/T2A-OWASPC-DEADBEEF'));
+    // Vector QR code emits dozens of filled dark rectangles (`re f`)
+    const rectCount = (text.match(/ re f\n/g) ?? []).length;
+    assert.ok(rectCount > 60, `Expected > 60 vector QR rectangles, got ${rectCount}`);
+  });
+
+  describe('Public certificate verification & revocation API', () => {
+    const store = new MemoryStore();
+    const cfg = loadConfig({
+      MASTER_SECRET: 'qr-cert-test-master-secret-0123456789abcdef',
+      WEB_ORIGIN: 'https://academy.try2at.dev',
+      LAB_URL_TEMPLATE: 'http://localhost:4100/{lab}',
+      ALLOW_UNVERIFIED: '1',
+      INTERNAL_API_KEY: 'internal-test-key-0123456789abcdef',
+    });
+    const app = createApp(cfg, store);
+    let srv: ReturnType<typeof app.listen>;
+    let base = '';
+
+    before(async () => {
+      await store.putUser({
+        id: 'u_cert',
+        name: 'Tran Minh',
+        handle: 'tminh',
+        role: 'student',
+      });
+      await store.putCertificate({
+        id: 'T2A-ACTIVE-11223344',
+        uid: 'u_cert',
+        pathId: 'owasp-core',
+        pathTitle: 'OWASP Web Security Core',
+        issuedAt: 1_750_000_000_000,
+        solvedLabIds: ['ch01-orders-idor', 'ch01-info-errors', 'ch01-admin-access'],
+      });
+      await store.putCertificate({
+        id: 'T2A-REVOKE-55667788',
+        uid: 'u_cert',
+        pathId: 'auth-business-logic',
+        pathTitle: 'Authentication & Business Logic',
+        issuedAt: 1_750_000_000_000,
+        solvedLabIds: ['ch01-checkout-workflow'],
+        revokedAt: 1_751_000_000_000,
+        revokedReason: 'Academic integrity review',
+      });
+      await new Promise<void>((resolve) => {
+        srv = app.listen(0, '127.0.0.1', () => {
+          const { port } = srv.address() as AddressInfo;
+          base = `http://127.0.0.1:${port}`;
+          resolve();
+        });
+      });
+    });
+
+    after(() => srv.close());
+
+    it('returns valid: true, revoked: false, and signatureDigest for active credentials', async () => {
+      const res = await fetch(`${base}/api/public/certificates/T2A-ACTIVE-11223344`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.valid, true);
+      assert.equal(body.revoked, false);
+      assert.equal(body.revokedAt, null);
+      assert.equal(body.revokedReason, null);
+      assert.match(
+        String(body.signatureDigest),
+        /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/,
+      );
+    });
+
+    it('returns valid: false, revoked: true, revokedAt, and revokedReason for revoked credentials', async () => {
+      const res = await fetch(`${base}/api/public/certificates/T2A-REVOKE-55667788`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.valid, false);
+      assert.equal(body.revoked, true);
+      assert.equal(body.revokedAt, 1_751_000_000_000);
+      assert.equal(body.revokedReason, 'Academic integrity review');
+    });
+
+    it('serves downloadable PDF containing full public verification URL and vector QR code', async () => {
+      const res = await fetch(`${base}/api/certificates/T2A-ACTIVE-11223344/pdf`);
+      assert.equal(res.status, 200);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const str = buf.toString('latin1');
+      assert.ok(str.includes('https://academy.try2at.dev/verify/T2A-ACTIVE-11223344'));
+      assert.ok(str.includes('SCAN TO VERIFY'));
+    });
+  });
+});

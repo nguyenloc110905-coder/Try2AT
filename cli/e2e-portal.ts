@@ -20,7 +20,10 @@ const env = {
   STORE: process.env.STORE ?? 'memory',
 };
 const sp = (f: string, e: Record<string, string | undefined>) =>
-  spawn(process.execPath, ['--import', 'tsx', f], { env: e as any, stdio: 'inherit' });
+  spawn(process.execPath, ['--import', 'tsx', f], {
+    env: e as NodeJS.ProcessEnv,
+    stdio: 'inherit',
+  });
 rmSync(STORE_FILE, { force: true });
 rmSync(LAB_DATA_DIR, { recursive: true, force: true });
 const portal = sp('apps/portal/server.ts', env);
@@ -57,7 +60,9 @@ try {
   assert((await p.post('/api/login', { code: 'c1' })).status === 200, 'login');
   const labs = (await p.get('/api/labs')).json();
   assert(
-    Array.isArray(labs) && labs.length >= 1 && labs.some((x: any) => x.id === 'ch01-orders-idor'),
+    Array.isArray(labs) &&
+      labs.length >= 1 &&
+      labs.some((x: { id?: string }) => x.id === 'ch01-orders-idor'),
     'thấy danh sách lab có ch01-orders-idor',
   );
   const { url } = (await p.post('/api/labs/ch01-orders-idor/launch', {})).json();
@@ -83,7 +88,10 @@ try {
     'sai',
   );
   let h = (await p.get('/api/labs/ch01-orders-idor/hints')).json();
-  assert(h.level === 1 && h.levels.filter((x: any) => x.unlocked).length === 2, 'mới chỉ mở L0-L1');
+  assert(
+    h.level === 1 && h.levels.filter((x: { unlocked?: boolean }) => x.unlocked).length === 2,
+    'mới chỉ mở L0-L1',
+  );
   assert(
     (await p.post('/api/labs/ch01-orders-idor/submit', { flag })).json().correct === true,
     'đúng',

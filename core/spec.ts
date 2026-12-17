@@ -12,7 +12,6 @@ import {
   type LabDifficulty,
   type LabFlag,
   type LabMode,
-  type LabResources,
   type LabSpec,
   type LabTemplate,
 } from '@try2at/lab-contract';
