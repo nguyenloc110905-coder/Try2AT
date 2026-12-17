@@ -138,11 +138,41 @@ export interface VerifierCheckRecord {
 export type ProxyHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
 export interface LabProxyRequestInput {
-  method: ProxyHttpMethod;
-  path: string;
+  method?: ProxyHttpMethod;
+  path?: string;
   headers?: Record<string, string>;
   body?: string;
+  rawRequest?: string;
   resetCookies?: boolean;
+}
+
+export interface LabTrafficEntry {
+  id: number;
+  ts: number;
+  method: string;
+  path: string;
+  httpVersion: string;
+  source: 'target' | 'repeater';
+  requestHeaders: Record<string, string>;
+  requestBody: string;
+  requestTruncated: boolean;
+  status: number;
+  statusText: string;
+  responseHeaders: Record<string, string>;
+  responseBody: string;
+  responseLength: number;
+  responseTruncated: boolean;
+  contentType: string;
+  durationMs: number;
+  rawRequest: string;
+  rawResponse: string;
+}
+
+export interface LabTrafficResponse {
+  ok: true;
+  labId: string;
+  entries: LabTrafficEntry[];
+  latestId: number;
 }
 
 export interface LabProxyResponseResult {
@@ -150,6 +180,9 @@ export interface LabProxyResponseResult {
   request: {
     method: ProxyHttpMethod;
     path: string;
+    headers: Record<string, string>;
+    body: string;
+    rawRequest: string;
   };
   response: {
     status: number;
@@ -159,14 +192,35 @@ export interface LabProxyResponseResult {
     setCookies: string[];
     body: string;
     sizeBytes: number;
+    responseLength: number;
     truncated: boolean;
     contentType: string;
+    rawResponse: string;
   };
+  rawRequest: string;
+  rawResponse: string;
+  requestHeaders: Record<string, string>;
+  responseHeaders: Record<string, string>;
+  status: number;
+  statusText: string;
+  body: string;
+  durationMs: number;
+  responseLength: number;
   cookies: Array<{ name: string; value: string }>;
 }
 
 const MAX_PROXY_BYTES = 64 * 1024;
 const PROXY_TIMEOUT_MS = 8_000;
+const TRAFFIC_TIMEOUT_MS = 4_000;
+const ALLOWED_PROXY_METHODS = new Set<ProxyHttpMethod>([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+]);
 const BLOCKED_PROXY_HEADERS = new Set([
   'host',
   'connection',
@@ -180,11 +234,114 @@ const BLOCKED_PROXY_HEADERS = new Set([
   'proxy-connection',
   'x-internal-key',
   'x-internal-service',
-  'x-forwarded-for',
-  'x-forwarded-host',
-  'x-forwarded-proto',
-  'x-real-ip',
+  'x-lab-auth',
+  'x-tenant-id',
+  'x-try2at-source',
 ]);
+
+function parseRawHttpRequestForProxy(raw: string): {
+  method: ProxyHttpMethod;
+  path: string;
+  headers: Record<string, string>;
+  body: string;
+} {
+  const normalized = raw.replace(/\r\n/g, '\n');
+  const trimmedStart = normalized.replace(/^\n+/, '');
+  if (!trimmedStart.trim()) {
+    throw new HttpError(400, 'Raw HTTP request cannot be empty.', 'invalid_raw_http');
+  }
+
+  const splitIdx = trimmedStart.indexOf('\n\n');
+  const headSection = splitIdx >= 0 ? trimmedStart.slice(0, splitIdx) : trimmedStart;
+  const body = splitIdx >= 0 ? trimmedStart.slice(splitIdx + 2) : '';
+
+  const lines = headSection.split('\n');
+  const requestLine = (lines[0] ?? '').trim();
+  const match = /^([A-Za-z]+)\s+(\S+)(?:\s+HTTP\/\d(?:\.\d)?)?$/i.exec(requestLine);
+  if (!match) {
+    throw new HttpError(
+      400,
+      'Invalid HTTP request line. Expected format: "GET /path HTTP/1.1".',
+      'invalid_raw_http',
+    );
+  }
+
+  const method = match[1].toUpperCase() as ProxyHttpMethod;
+  if (!ALLOWED_PROXY_METHODS.has(method)) {
+    throw new HttpError(
+      400,
+      `HTTP method "${match[1]}" is not supported by the Repeater proxy.`,
+      'invalid_raw_http',
+    );
+  }
+  const path = match[2];
+
+  const headers: Record<string, string> = {};
+  let headerCount = 0;
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    const colonIdx = line.indexOf(':');
+    if (colonIdx <= 0) {
+      throw new HttpError(
+        400,
+        `Malformed HTTP header line: "${line.slice(0, 80)}". Expected "Name: Value".`,
+        'invalid_raw_http',
+      );
+    }
+    const key = line.slice(0, colonIdx).trim();
+    const val = line.slice(colonIdx + 1).trim();
+    if (!/^[A-Za-z0-9-]+$/.test(key) || key.length > 64) {
+      throw new HttpError(400, `Invalid HTTP header name "${key}".`, 'invalid_proxy_header');
+    }
+    if (val.length > 4096) {
+      throw new HttpError(
+        400,
+        `HTTP header "${key}" exceeds 4096 characters.`,
+        'invalid_proxy_header',
+      );
+    }
+    headerCount += 1;
+    if (headerCount > 40) {
+      throw new HttpError(400, 'Maximum 40 request headers allowed.', 'invalid_proxy_header');
+    }
+    headers[key] = val;
+  }
+
+  return { method, path, headers, body };
+}
+
+function formatProxyRawRequest(
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  body: string,
+): string {
+  const lines = [`${method.toUpperCase()} ${path} HTTP/1.1`];
+  for (const [k, v] of Object.entries(headers)) {
+    lines.push(`${k}: ${v}`);
+  }
+  return `${lines.join('\r\n')}\r\n\r\n${body}`;
+}
+
+function formatProxyRawResponse(
+  status: number,
+  statusText: string,
+  headers: Record<string, string>,
+  setCookies: string[],
+  body: string,
+): string {
+  const statusLine = statusText ? `HTTP/1.1 ${status} ${statusText}` : `HTTP/1.1 ${status}`;
+  const lines = [statusLine];
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === 'set-cookie') continue;
+    lines.push(`${k}: ${v}`);
+  }
+  for (const sc of setCookies) {
+    lines.push(`set-cookie: ${sc}`);
+  }
+  return `${lines.join('\r\n')}\r\n\r\n${body}`;
+}
 
 function extractSetCookies(headers: Headers): string[] {
   if (typeof headers.getSetCookie === 'function') {
@@ -885,10 +1042,130 @@ export class LabsService {
     };
   }
 
+  private buildLabTrafficHeaders(uid: string, l: LabSpec): Record<string, string> {
+    const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
+    const token = sign(secret, { uid, lab: l.id, scope: 'traffic' }, 60);
+    const headers: Record<string, string> = {
+      'x-lab-auth': token,
+      'x-tenant-id': uid,
+    };
+    if (this.cfg.internalApiKey) {
+      headers['x-internal-key'] = this.cfg.internalApiKey;
+    }
+    return headers;
+  }
+
+  /**
+   * Fetch live per-tenant captured HTTP traffic from the user's assigned lab instance.
+   * Resolves target strictly from `cfg.labUrlTemplate` + validated `labId` (zero SSRF).
+   */
+  async getLabTraffic(uid: string, id: string, afterId = 0): Promise<LabTrafficResponse> {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+
+    const safeAfter = Number.isFinite(afterId) && afterId > 0 ? Math.floor(afterId) : 0;
+    const labBaseUrl = this.resolveLabBaseUrl(l);
+    const targetUrl = `${labBaseUrl}/api/traffic?after=${safeAfter}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TRAFFIC_TIMEOUT_MS);
+
+    try {
+      const upstream = await fetch(targetUrl, {
+        method: 'GET',
+        headers: this.buildLabTrafficHeaders(uid, l),
+        signal: controller.signal,
+      });
+      if (!upstream.ok) {
+        throw new HttpError(
+          upstream.status === 401 ? 401 : 502,
+          'Unable to fetch live traffic from the lab runtime.',
+          'traffic_upstream_error',
+        );
+      }
+      const data = (await upstream.json()) as {
+        entries?: LabTrafficEntry[];
+        latestId?: number;
+      };
+      return {
+        ok: true,
+        labId: id,
+        entries: Array.isArray(data.entries) ? data.entries : [],
+        latestId: typeof data.latestId === 'number' ? data.latestId : safeAfter,
+      };
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new HttpError(504, 'Lab traffic polling timed out.', 'traffic_timeout');
+      }
+      throw new HttpError(
+        502,
+        'Unable to connect to the lab server for live traffic capture.',
+        'traffic_upstream_error',
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Clear the authenticated learner's captured HTTP traffic buffer in the live lab server. */
+  async clearLabTraffic(
+    uid: string,
+    id: string,
+  ): Promise<{ ok: true; labId: string; cleared: true; latestId: number }> {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+
+    const labBaseUrl = this.resolveLabBaseUrl(l);
+    const targetUrl = `${labBaseUrl}/api/traffic/clear`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TRAFFIC_TIMEOUT_MS);
+
+    try {
+      const upstream = await fetch(targetUrl, {
+        method: 'POST',
+        headers: this.buildLabTrafficHeaders(uid, l),
+        signal: controller.signal,
+      });
+      if (!upstream.ok) {
+        throw new HttpError(
+          502,
+          'Unable to clear live traffic buffer on the lab runtime.',
+          'traffic_upstream_error',
+        );
+      }
+      const data = (await upstream.json().catch(() => ({}))) as { latestId?: number };
+      return {
+        ok: true,
+        labId: id,
+        cleared: true,
+        latestId: typeof data.latestId === 'number' ? data.latestId : 0,
+      };
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new HttpError(504, 'Lab traffic clear timed out.', 'traffic_timeout');
+      }
+      throw new HttpError(
+        502,
+        'Unable to connect to the lab server to clear traffic.',
+        'traffic_upstream_error',
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /**
    * Strict same-origin HTTP Repeater proxy for the Split-Screen Lab Workspace.
    * Resolves target exclusively from `cfg.labUrlTemplate` + `labId`, enforces strict 8s timeout,
    * 64 KB request/response caps, and per-(uid, labId) scoped lab cookie jars.
+   * Accepts both structured `{ method, path, headers, body }` and Burp-style `{ rawRequest }`.
    */
   async proxyRequest(
     uid: string,
@@ -920,7 +1197,16 @@ export class LabsService {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
 
-    const bodyStr = input.body ?? '';
+    const parsed = input.rawRequest
+      ? parseRawHttpRequestForProxy(input.rawRequest)
+      : {
+          method: (input.method ?? 'GET') as ProxyHttpMethod,
+          path: input.path ?? '/',
+          headers: input.headers ?? {},
+          body: input.body ?? '',
+        };
+
+    const bodyStr = parsed.body ?? '';
     if (Buffer.byteLength(bodyStr, 'utf8') > MAX_PROXY_BYTES) {
       throw new HttpError(
         413,
@@ -930,7 +1216,7 @@ export class LabsService {
     }
 
     const labBaseUrl = this.resolveLabBaseUrl(l);
-    const { targetUrl, normalizedPath } = validateAndBuildLabTargetUrl(labBaseUrl, input.path);
+    const { targetUrl, normalizedPath } = validateAndBuildLabTargetUrl(labBaseUrl, parsed.path);
 
     const jarKey = `${uid}_${id}`;
     if (input.resetCookies) {
@@ -942,8 +1228,43 @@ export class LabsService {
       this.proxyCookieJars.set(jarKey, jar);
     }
 
-    // Auto-bootstrap the tenant's isolated lab session cookie on first Repeater use.
-    const hasLabSessionCookie = [...jar.keys()].some((k) => k === 'sess' || k.startsWith('sess_'));
+    // Build sanitized headers + extract optional caller Cookie header
+    const outHeaders: Record<string, string> = {};
+    let callerCookieHeader = '';
+    for (const [rawKey, rawVal] of Object.entries(parsed.headers)) {
+      const key = rawKey.trim();
+      const lower = key.toLowerCase();
+      if (!key || BLOCKED_PROXY_HEADERS.has(lower)) continue;
+      if (/[\r\n\0]/.test(rawVal)) {
+        throw new HttpError(
+          400,
+          `Header "${key}" contains invalid control characters.`,
+          'invalid_proxy_header',
+        );
+      }
+      if (lower === 'cookie') {
+        callerCookieHeader = rawVal;
+        continue;
+      }
+      outHeaders[key] = rawVal;
+    }
+
+    const callerCookies = new Map<string, string>();
+    if (callerCookieHeader.trim()) {
+      for (const seg of callerCookieHeader.split(';')) {
+        const idx = seg.indexOf('=');
+        if (idx <= 0) continue;
+        const cName = seg.slice(0, idx).trim();
+        const cVal = seg.slice(idx + 1).trim();
+        if (!cName || cName.toLowerCase() === 'psess') continue;
+        callerCookies.set(cName, cVal);
+      }
+    }
+
+    // Auto-bootstrap the tenant's isolated lab session cookie only if neither jar nor caller supplies one.
+    const hasLabSessionCookie =
+      [...jar.keys()].some((k) => k === 'sess' || k.startsWith('sess_')) ||
+      [...callerCookies.keys()].some((k) => k === 'sess' || k.startsWith('sess_'));
     if (!hasLabSessionCookie) {
       const { url: enterUrl } = this.buildLaunchUrl(uid, l);
       const bootController = new AbortController();
@@ -974,43 +1295,32 @@ export class LabsService {
       }
     }
 
-    // Build sanitized headers + merged cookie jar (never forwarding Portal session cookies or internal headers).
-    const outHeaders: Record<string, string> = {};
-    let callerCookieHeader = '';
-    for (const [rawKey, rawVal] of Object.entries(input.headers ?? {})) {
-      const key = rawKey.trim();
-      const lower = key.toLowerCase();
-      if (!key || BLOCKED_PROXY_HEADERS.has(lower)) continue;
-      if (/[\r\n\0]/.test(rawVal)) {
-        throw new HttpError(
-          400,
-          `Header "${key}" contains invalid control characters.`,
-          'invalid_proxy_header',
-        );
-      }
-      if (lower === 'cookie') {
-        callerCookieHeader = rawVal;
-        continue;
-      }
-      outHeaders[key] = rawVal;
-    }
-
     const mergedCookies = new Map<string, string>(jar);
-    if (callerCookieHeader.trim()) {
-      for (const seg of callerCookieHeader.split(';')) {
-        const idx = seg.indexOf('=');
-        if (idx <= 0) continue;
-        const cName = seg.slice(0, idx).trim();
-        const cVal = seg.slice(idx + 1).trim();
-        if (!cName || cName.toLowerCase() === 'psess') continue;
-        mergedCookies.set(cName, cVal);
-      }
+    for (const [cName, cVal] of callerCookies.entries()) {
+      mergedCookies.set(cName, cVal);
     }
     if (mergedCookies.size > 0) {
       outHeaders.Cookie = [...mergedCookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
     }
 
-    const canHaveBody = input.method !== 'GET' && input.method !== 'HEAD';
+    const requestHeadersDisplay: Record<string, string> = {
+      Host: targetUrl.host,
+      ...outHeaders,
+    };
+    const canHaveBody = parsed.method !== 'GET' && parsed.method !== 'HEAD';
+    const effectiveBody = canHaveBody ? bodyStr : '';
+    const rawRequest = formatProxyRawRequest(
+      parsed.method,
+      normalizedPath,
+      requestHeadersDisplay,
+      effectiveBody,
+    );
+
+    const fetchHeaders: Record<string, string> = {
+      ...outHeaders,
+      'x-try2at-source': 'repeater',
+    };
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
     const startedAt = performance.now();
@@ -1019,8 +1329,8 @@ export class LabsService {
     let bodyResult: { body: string; sizeBytes: number; truncated: boolean };
     try {
       upstream = await fetch(targetUrl.toString(), {
-        method: input.method,
-        headers: outHeaders,
+        method: parsed.method,
+        headers: fetchHeaders,
         body: canHaveBody && bodyStr.length > 0 ? bodyStr : undefined,
         redirect: 'manual',
         signal: controller.signal,
@@ -1051,13 +1361,23 @@ export class LabsService {
     if (setCookies.length > 0) {
       responseHeaders['set-cookie'] = setCookies.join('\n');
     }
+    const rawResponse = formatProxyRawResponse(
+      upstream.status,
+      upstream.statusText,
+      responseHeaders,
+      setCookies,
+      bodyResult.body,
+    );
 
     this.trackActiveLabUid(id, uid);
     return {
       ok: true,
       request: {
-        method: input.method,
+        method: parsed.method,
         path: normalizedPath,
+        headers: requestHeadersDisplay,
+        body: effectiveBody,
+        rawRequest,
       },
       response: {
         status: upstream.status,
@@ -1067,9 +1387,20 @@ export class LabsService {
         setCookies,
         body: bodyResult.body,
         sizeBytes: bodyResult.sizeBytes,
+        responseLength: bodyResult.sizeBytes,
         truncated: bodyResult.truncated,
         contentType: upstream.headers.get('content-type') ?? '',
+        rawResponse,
       },
+      rawRequest,
+      rawResponse,
+      requestHeaders: requestHeadersDisplay,
+      responseHeaders,
+      status: upstream.status,
+      statusText: upstream.statusText,
+      body: bodyResult.body,
+      durationMs,
+      responseLength: bodyResult.sizeBytes,
       cookies: [...jar.entries()].map(([name, value]) => ({ name, value })),
     };
   }
@@ -1509,6 +1840,18 @@ export class LabsService {
       'Reset quá nhanh. Thử lại sau vài phút.',
     );
     this.proxyCookieJars.delete(`${uid}_${id}`);
+    if (this.isLaunchable(l)) {
+      const labBaseUrl = this.resolveLabBaseUrl(l);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      await fetch(`${labBaseUrl}/api/traffic/clear`, {
+        method: 'POST',
+        headers: this.buildLabTrafficHeaders(uid, l),
+        signal: controller.signal,
+      })
+        .catch(() => {})
+        .finally(() => clearTimeout(timer));
+    }
     await this.store.putProgress(uid, id, emptyProgress());
     return { ok: true };
   }

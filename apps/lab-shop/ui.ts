@@ -1343,6 +1343,57 @@ export function renderPage(opts: LayoutOpts): string {
           if (notesStatus) notesStatus.textContent = 'Cleared';
         });
       }
+
+      // Notify parent Split-Screen Workspace immediately on page load, form submit, and fetch activity
+      function toRelativeLabPath(rawUrl) {
+        var rel = '';
+        if (typeof rawUrl === 'string' && rawUrl) {
+          try {
+            var u = new URL(rawUrl, window.location.origin);
+            rel = u.pathname + u.search;
+          } catch (e) {
+            rel = rawUrl;
+          }
+        } else {
+          rel = window.location.pathname + window.location.search;
+        }
+        if (bp && rel.indexOf(bp) === 0) {
+          rel = rel.slice(bp.length) || '/';
+        }
+        return rel.charAt(0) === '/' ? rel : '/' + rel;
+      }
+
+      function notifyWorkspaceActivity(rawUrl) {
+        try {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(
+              { type: 'try2at:lab-activity', labId: labId, path: toRelativeLabPath(rawUrl) },
+              '*'
+            );
+          }
+        } catch (e) {}
+      }
+
+      notifyWorkspaceActivity();
+      document.addEventListener('submit', function(){
+        setTimeout(function(){ notifyWorkspaceActivity(); }, 60);
+      }, true);
+      if (typeof window.fetch === 'function') {
+        var origFetch = window.fetch;
+        window.fetch = function(input) {
+          var urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+          var isNoise =
+            urlStr.indexOf('/api/status') !== -1 || urlStr.indexOf('/api/traffic') !== -1;
+          var promise = origFetch.apply(this, arguments);
+          if (!isNoise && promise && typeof promise.then === 'function') {
+            promise.then(
+              function(r){ notifyWorkspaceActivity(urlStr); return r; },
+              function(err){ notifyWorkspaceActivity(urlStr); throw err; }
+            );
+          }
+          return promise;
+        };
+      }
     })();
   </script>
 </body>

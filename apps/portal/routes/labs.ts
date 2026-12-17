@@ -17,22 +17,30 @@ const LabFeedbackBody = z.object({
   rating: z.number().int().min(1).max(5).optional(),
   message: z.string().trim().min(5).max(2000),
 });
-const LabProxyBody = z.object({
-  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']).default('GET'),
-  path: z.string().min(1).max(2048),
-  headers: z
-    .record(
-      z
-        .string()
-        .regex(/^[A-Za-z0-9-]+$/)
-        .max(64),
-      z.string().max(4096),
-    )
-    .refine((h) => Object.keys(h).length <= 40, { message: 'Maximum 40 request headers allowed.' })
-    .optional(),
-  body: z.string().max(65_536).optional(),
-  resetCookies: z.boolean().optional(),
-});
+const LabProxyBody = z
+  .object({
+    method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']).optional(),
+    path: z.string().min(1).max(2048).optional(),
+    headers: z
+      .record(
+        z
+          .string()
+          .regex(/^[A-Za-z0-9-]+$/)
+          .max(64),
+        z.string().max(4096),
+      )
+      .refine((h) => Object.keys(h).length <= 40, {
+        message: 'Maximum 40 request headers allowed.',
+      })
+      .optional(),
+    body: z.string().max(65_536).optional(),
+    rawRequest: z.string().min(1).max(73_728).optional(),
+    resetCookies: z.boolean().optional(),
+  })
+  .refine((v) => Boolean(v.rawRequest) || Boolean(v.path), {
+    message: 'Either path or rawRequest is required.',
+    path: ['path'],
+  });
 const StepBody = z
   .object({
     uid: z.string().trim().min(1).max(64),
@@ -120,6 +128,21 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
     wrap(async (req, res) => {
       const body = parse(LabProxyBody, req.body);
       res.json(await svc.proxyRequest(uid(req), req.params.id, body, res));
+    }),
+  );
+  // Real-time per-tenant captured HTTP traffic endpoints (strictly scoped to user's own lab tenant).
+  r.get(
+    '/:id/traffic',
+    wrap(async (req, res) => {
+      const rawAfter = String(req.query.after ?? '0').trim();
+      const after = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
+      res.json(await svc.getLabTraffic(uid(req), req.params.id, after));
+    }),
+  );
+  r.post(
+    '/:id/traffic/clear',
+    wrap(async (req, res) => {
+      res.json(await svc.clearLabTraffic(uid(req), req.params.id));
     }),
   );
   r.post(

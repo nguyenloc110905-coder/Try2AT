@@ -7,12 +7,16 @@ import {
   decodeHex,
   decodeHtmlEntities,
   decodeUrl,
+  detectFlagInText,
   encodeBase64,
   encodeBase64Url,
   encodeHex,
   encodeHtmlEntities,
   encodeUrl,
+  formatRawHttpRequest,
+  formatRawHttpResponse,
   inspectJwt,
+  parseRawHttpRequest,
 } from './decoder.ts';
 
 function makeJwt(
@@ -116,5 +120,63 @@ describe('Workspace Client Decoder, JWT Inspector & Response Diff', () => {
     const emptyDiff = computeLineDiff('', 'line1');
     assert.equal(emptyDiff.addedCount, 1);
     assert.equal(emptyDiff.removedCount, 0);
+  });
+
+  it('round-trips Burp-style raw HTTP requests and formats raw HTTP responses accurately', () => {
+    const headers = {
+      'Content-Type': 'application/json',
+      Origin: 'https://evil.example',
+      'X-Custom-Header': 'try2at-probe',
+      Cookie: 'sess_demo=abc123; theme=dark',
+    };
+    const body = '{\n  "orderId": 1002,\n  "note": "line1\\nline2"\n}';
+
+    const raw = formatRawHttpRequest('POST', '/api/orders?expand=items', headers, body);
+    assert.ok(raw.startsWith('POST /api/orders?expand=items HTTP/1.1\r\n'));
+    assert.ok(raw.includes('Origin: https://evil.example\r\n'));
+    assert.ok(raw.includes('Cookie: sess_demo=abc123; theme=dark\r\n'));
+    assert.ok(raw.endsWith(`\r\n\r\n${body}`));
+
+    // Round-trip both CRLF and LF-normalized textarea content
+    for (const variant of [raw, raw.replace(/\r\n/g, '\n')]) {
+      const parsed = parseRawHttpRequest(variant);
+      assert.equal(parsed.error, undefined);
+      assert.equal(parsed.method, 'POST');
+      assert.equal(parsed.path, '/api/orders?expand=items');
+      assert.equal(parsed.httpVersion, 'HTTP/1.1');
+      assert.equal(parsed.headers['Content-Type'], 'application/json');
+      assert.equal(parsed.headers.Origin, 'https://evil.example');
+      assert.equal(parsed.headers['X-Custom-Header'], 'try2at-probe');
+      assert.equal(parsed.headers.Cookie, 'sess_demo=abc123; theme=dark');
+      assert.equal(parsed.body, body);
+    }
+
+    // Rejects invalid request lines, unsupported methods, absolute URLs, and malformed headers
+    assert.ok(parseRawHttpRequest('').error);
+    assert.ok(parseRawHttpRequest('NOT_A_VALID_LINE').error);
+    assert.ok(parseRawHttpRequest('TRACE /api/test HTTP/1.1\n\n').error);
+    assert.ok(parseRawHttpRequest('GET http://evil.com/ssrf HTTP/1.1\n\n').error);
+    assert.ok(parseRawHttpRequest('GET /ok HTTP/1.1\nBrokenHeaderWithoutColon\n\n').error);
+
+    // Formats raw HTTP response with multiple Set-Cookie lines
+    const rawResp = formatRawHttpResponse(
+      200,
+      'OK',
+      {
+        'content-type': 'application/json',
+        'set-cookie': 'a=1; Path=/\nb=2; HttpOnly',
+      },
+      '{"ok":true}',
+    );
+    assert.ok(rawResp.startsWith('HTTP/1.1 200 OK\r\n'));
+    assert.ok(rawResp.includes('Content-Type: application/json\r\n'));
+    assert.ok(rawResp.includes('Set-Cookie: a=1; Path=/\r\n'));
+    assert.ok(rawResp.includes('Set-Cookie: b=2; HttpOnly\r\n'));
+    assert.ok(rawResp.endsWith('\r\n\r\n{"ok":true}'));
+
+    // Extracts verification token pattern safely
+    const syntheticToken = `${'FL'}${'AG'}{demo_workspace_token_1234}`;
+    assert.equal(detectFlagInText(`Result: ${syntheticToken}!`), syntheticToken);
+    assert.equal(detectFlagInText('No token here'), null);
   });
 });

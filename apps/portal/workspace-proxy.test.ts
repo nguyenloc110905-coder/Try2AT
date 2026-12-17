@@ -274,4 +274,234 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       await labSrv.close();
     }
   });
+
+  it('captures live per-tenant target traffic with full headers/bodies, isolates tenants, and supports Raw HTTP & custom headers in Repeater proxy', async () => {
+    const spec = loadLab('ch01-orders-idor');
+    const secret = labSecret(MASTER, spec.id);
+
+    const { router: labRouter, tenants } = await createLabRouter({
+      spec,
+      secret,
+      basePath: `/lab/${spec.id}`,
+      dataDir: ':memory:',
+      portalOrigin: 'http://localhost:3001',
+      tenantOptions: { memory: true },
+    });
+
+    const labApp = express();
+    labApp.disable('x-powered-by');
+    labApp.use(`/lab/${spec.id}`, labRouter);
+    const labSrv = await startServer(labApp);
+
+    const store = new MemoryStore();
+    const cfg: Config = {
+      master: MASTER,
+      port: 0,
+      labUrlTemplate: `${labSrv.baseUrl}/lab/{lab}`,
+      webOrigin: 'http://localhost:3001',
+      allowUnverified: true,
+      secureCookies: false,
+      trustProxy: false,
+      healthFile: 'data/nonexistent-health-traffic-test.json',
+      codeLogin: true,
+      socialLogin: false,
+      invites: new Map([
+        [
+          'code-alice',
+          { code: 'code-alice', id: 'u_alice_traffic', name: 'Alice', role: 'student' },
+        ],
+        ['code-bob', { code: 'code-bob', id: 'u_bob_traffic', name: 'Bob', role: 'student' }],
+      ]),
+    };
+
+    const portalApp = createApp(cfg, store, undefined, {
+      catalogOverride: () => [spec],
+    });
+    const portalSrv = await startServer(portalApp);
+
+    async function launchAndGetCookie(
+      client: ReturnType<typeof makePortalClient>,
+    ): Promise<string> {
+      const launchRes = await client.post(`/api/labs/${spec.id}/launch`, {});
+      assert.equal(launchRes.status, 200);
+      const enterRes = await fetch(launchRes.json.url, { redirect: 'manual' });
+      assert.equal(enterRes.status, 302);
+      const setCookies =
+        typeof enterRes.headers.getSetCookie === 'function'
+          ? enterRes.headers.getSetCookie()
+          : [enterRes.headers.get('set-cookie')].filter((x): x is string => Boolean(x));
+      const cookiePair = (setCookies[0] ?? '').split(';')[0] ?? '';
+      assert.ok(cookiePair.startsWith('sess_'), `Expected lab session cookie, got: ${cookiePair}`);
+      return cookiePair;
+    }
+
+    try {
+      const alice = makePortalClient(portalSrv.baseUrl);
+      const bob = makePortalClient(portalSrv.baseUrl);
+
+      // 1. Unauthenticated traffic requests rejected with 401 (both Portal and direct Lab)
+      const unauthPortalTraffic = await alice.get(`/api/labs/${spec.id}/traffic`, {
+        withAuth: false,
+      });
+      assert.equal(unauthPortalTraffic.status, 401);
+      const unauthLabTraffic = await fetch(`${labSrv.baseUrl}/lab/${spec.id}/api/traffic`);
+      assert.equal(unauthLabTraffic.status, 401);
+
+      assert.equal((await alice.loginWithCode('code-alice')).status, 200);
+      assert.equal((await bob.loginWithCode('code-bob')).status, 200);
+
+      // 2. Simulate real browser Target App iframe requests for Alice and Bob
+      const aliceCookie = await launchAndGetCookie(alice);
+      const bobCookie = await launchAndGetCookie(bob);
+
+      const aliceLoginRes = await fetch(`${labSrv.baseUrl}/lab/${spec.id}/api/login`, {
+        method: 'POST',
+        headers: {
+          cookie: aliceCookie,
+          'content-type': 'application/json',
+          origin: 'http://localhost:3001',
+          'x-browser-probe': 'alice-iframe-post',
+        },
+        body: JSON.stringify({ username: 'alice', password: 'alice123' }),
+      });
+      assert.equal(aliceLoginRes.status, 200);
+
+      const bobHomeRes = await fetch(`${labSrv.baseUrl}/lab/${spec.id}/api/products?q=bob-only`, {
+        method: 'GET',
+        headers: {
+          cookie: bobCookie,
+          'x-browser-probe': 'bob-iframe-get',
+        },
+      });
+      assert.equal(bobHomeRes.status, 200);
+
+      // 3. Alice's live traffic contains full request headers, request body, response headers, response body & raw HTTP
+      const aliceTraffic = await alice.get(`/api/labs/${spec.id}/traffic?after=0`);
+      assert.equal(aliceTraffic.status, 200);
+      assert.equal(aliceTraffic.json.ok, true);
+      assert.ok(aliceTraffic.json.entries.length >= 1);
+
+      const alicePost = aliceTraffic.json.entries.find((e: any) => e.path === '/api/login');
+      assert.ok(alicePost, 'Expected Alice POST /api/login in live traffic capture');
+      assert.equal(alicePost.method, 'POST');
+      assert.equal(alicePost.source, 'target');
+      assert.equal(alicePost.status, 200);
+      assert.equal(alicePost.requestHeaders['x-browser-probe'], 'alice-iframe-post');
+      assert.equal(alicePost.requestHeaders.origin, 'http://localhost:3001');
+      assert.ok(alicePost.requestHeaders.cookie.includes('sess_'));
+      assert.ok(alicePost.requestBody.includes('"username":"alice"'));
+      assert.ok(alicePost.responseBody.includes('alice'));
+      assert.ok(alicePost.rawRequest.startsWith('POST /api/login HTTP/1.1\r\n'));
+      assert.ok(alicePost.rawResponse.startsWith('HTTP/1.1 200 OK\r\n'));
+
+      // 4. Strict tenant isolation: Alice NEVER sees Bob's traffic and Bob NEVER sees Alice's traffic
+      assert.ok(
+        !aliceTraffic.json.entries.some((e: any) => e.path.includes('bob-only')),
+        'Alice traffic must NEVER contain Bob requests',
+      );
+      const bobTraffic = await bob.get(`/api/labs/${spec.id}/traffic?after=0`);
+      assert.equal(bobTraffic.status, 200);
+      assert.ok(bobTraffic.json.entries.some((e: any) => e.path === '/api/products?q=bob-only'));
+      assert.ok(
+        !bobTraffic.json.entries.some((e: any) => e.path === '/api/login'),
+        'Bob traffic must NEVER contain Alice requests',
+      );
+
+      // Incremental ?after=<latestId> returns empty when no new requests occurred
+      const afterPoll = await alice.get(
+        `/api/labs/${spec.id}/traffic?after=${aliceTraffic.json.latestId}`,
+      );
+      assert.equal(afterPoll.status, 200);
+      assert.equal(afterPoll.json.entries.length, 0);
+
+      // 5. Repeater proxy supports Burp-style rawRequest + custom headers (Origin, Authorization, X-Custom-Header, Cookie)
+      const rawReq = [
+        'PATCH /api/profile HTTP/1.1',
+        'Content-Type: application/json',
+        'Origin: https://attacker.example',
+        'Authorization: Bearer test-jwt-header',
+        'X-Custom-Header: custom-repeater-val',
+        'X-Forwarded-For: 127.0.0.1',
+        `Cookie: ${aliceCookie}`,
+        '',
+        JSON.stringify({ display: 'Alice Raw Repeater' }),
+      ].join('\r\n');
+
+      // Note: use fresh actor session cookie obtained from aliceLoginRes Set-Cookie so PATCH /api/profile is authenticated!
+      const aliceAuthedCookie = (
+        (typeof aliceLoginRes.headers.getSetCookie === 'function'
+          ? aliceLoginRes.headers.getSetCookie()[0]
+          : aliceLoginRes.headers.get('set-cookie')) ?? aliceCookie
+      ).split(';')[0];
+
+      const rawReqAuthed = rawReq.replace(`Cookie: ${aliceCookie}`, `Cookie: ${aliceAuthedCookie}`);
+      const proxyRawRes = await alice.post(`/api/labs/${spec.id}/proxy`, {
+        rawRequest: rawReqAuthed,
+      });
+      assert.equal(proxyRawRes.status, 200);
+      assert.equal(proxyRawRes.json.ok, true);
+      assert.equal(proxyRawRes.json.status, 200);
+      assert.ok(proxyRawRes.json.body.includes('Alice Raw Repeater'));
+      assert.ok(proxyRawRes.json.rawRequest.startsWith('PATCH /api/profile HTTP/1.1\r\n'));
+      assert.ok(proxyRawRes.json.rawResponse.startsWith('HTTP/1.1 200 OK\r\n'));
+      assert.equal(proxyRawRes.json.requestHeaders.Origin, 'https://attacker.example');
+      assert.equal(proxyRawRes.json.requestHeaders.Authorization, 'Bearer test-jwt-header');
+      assert.equal(proxyRawRes.json.requestHeaders['X-Custom-Header'], 'custom-repeater-val');
+      assert.equal(proxyRawRes.json.requestHeaders['X-Forwarded-For'], '127.0.0.1');
+      assert.equal(typeof proxyRawRes.json.durationMs, 'number');
+      assert.ok(proxyRawRes.json.responseLength > 0);
+
+      // Confirm the lab actually received all custom headers and tagged source='repeater'
+      const afterRepeaterTraffic = await alice.get(
+        `/api/labs/${spec.id}/traffic?after=${aliceTraffic.json.latestId}`,
+      );
+      assert.equal(afterRepeaterTraffic.status, 200);
+      const repEntry = afterRepeaterTraffic.json.entries.find(
+        (e: any) => e.method === 'PATCH' && e.path === '/api/profile',
+      );
+      assert.ok(repEntry, 'Expected Repeater PATCH /api/profile in live traffic');
+      assert.equal(repEntry.source, 'repeater');
+      assert.equal(repEntry.requestHeaders.origin, 'https://attacker.example');
+      assert.equal(repEntry.requestHeaders.authorization, 'Bearer test-jwt-header');
+      assert.equal(repEntry.requestHeaders['x-custom-header'], 'custom-repeater-val');
+      assert.equal(repEntry.requestHeaders['x-forwarded-for'], '127.0.0.1');
+      assert.ok(repEntry.requestBody.includes('Alice Raw Repeater'));
+
+      // 6. SSRF & traversal still strictly blocked in rawRequest mode!
+      const ssrfRaw = await alice.post(`/api/labs/${spec.id}/proxy`, {
+        rawRequest: 'GET http://169.254.169.254/latest/meta-data/ HTTP/1.1\r\n\r\n',
+      });
+      assert.equal(ssrfRaw.status, 400);
+
+      const traversalRaw = await alice.post(`/api/labs/${spec.id}/proxy`, {
+        rawRequest: 'GET /../../etc/passwd HTTP/1.1\r\n\r\n',
+      });
+      assert.equal(traversalRaw.status, 400);
+
+      const internalRaw = await alice.post(`/api/labs/${spec.id}/proxy`, {
+        rawRequest: 'GET /api/internal/tenants/stats HTTP/1.1\r\n\r\n',
+      });
+      assert.equal(internalRaw.status, 403);
+
+      // 7. Clearing Alice's traffic clears ONLY Alice's buffer, keeping Bob's intact
+      const clearRes = await alice.post(`/api/labs/${spec.id}/traffic/clear`, {});
+      assert.equal(clearRes.status, 200);
+      assert.equal(clearRes.json.cleared, true);
+
+      const aliceAfterClear = await alice.get(`/api/labs/${spec.id}/traffic?after=0`);
+      assert.equal(aliceAfterClear.status, 200);
+      assert.equal(aliceAfterClear.json.entries.length, 0);
+
+      const bobAfterAliceClear = await bob.get(`/api/labs/${spec.id}/traffic?after=0`);
+      assert.equal(bobAfterAliceClear.status, 200);
+      assert.ok(
+        bobAfterAliceClear.json.entries.length >= 1,
+        'Clearing Alice traffic must NOT clear Bob traffic',
+      );
+    } finally {
+      tenants.closeAll();
+      await portalSrv.close();
+      await labSrv.close();
+    }
+  });
 });

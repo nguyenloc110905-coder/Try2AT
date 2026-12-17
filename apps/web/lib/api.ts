@@ -19,6 +19,7 @@ import type {
   LabNoteItem,
   LabProxyRequest,
   LabProxyResponse,
+  LabTrafficResponse,
   LeaderboardResponse,
   LeaderboardWindow,
   LeagueName,
@@ -248,6 +249,23 @@ export function sendLabProxyRequest(
     method: 'POST',
     body: payload,
   });
+}
+
+export function fetchLabTraffic(labId: string, after = 0): Promise<LabTrafficResponse> {
+  const qs = after > 0 ? `?after=${Math.floor(after)}` : '';
+  return api<LabTrafficResponse>(`/labs/${encodeURIComponent(labId)}/traffic${qs}`);
+}
+
+export function clearLabTraffic(
+  labId: string,
+): Promise<{ ok: true; labId: string; cleared: true; latestId: number }> {
+  return api<{ ok: true; labId: string; cleared: true; latestId: number }>(
+    `/labs/${encodeURIComponent(labId)}/traffic/clear`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
 }
 
 export function fetchCapstoneSteps(labId: string): Promise<CapstoneStepsResponse> {
