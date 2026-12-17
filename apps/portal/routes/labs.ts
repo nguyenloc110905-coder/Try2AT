@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PortalStore } from '@core/store.ts';
+import { sanitizeRawHttpMessage, sanitizeTrafficHeaders } from '../../lab-shop/traffic.ts';
 import type { Config } from '../config.ts';
 import { type Authed, HttpError, parse, requireInternalKey, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
@@ -137,6 +138,128 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
       const rawAfter = String(req.query.after ?? '0').trim();
       const after = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
       res.json(await svc.getLabTraffic(uid(req), req.params.id, after));
+    }),
+  );
+  r.get(
+    '/:id/traffic/stream',
+    wrap(async (req, res) => {
+      const rawAfter = String(req.query.after ?? '0').trim();
+      const after = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
+      const target = await svc.resolveLabTrafficStreamTarget(uid(req), req.params.id, after);
+
+      const controller = new AbortController();
+      let closed = false;
+      const onClientClose = () => {
+        if (closed) return;
+        closed = true;
+        controller.abort();
+      };
+      req.on('close', onClientClose);
+      res.on('close', onClientClose);
+
+      let upstream: globalThis.Response;
+      try {
+        upstream = await fetch(target.targetUrl, {
+          method: 'GET',
+          headers: target.headers,
+          signal: controller.signal,
+        });
+      } catch (err) {
+        req.off('close', onClientClose);
+        res.off('close', onClientClose);
+        if (closed) return;
+        throw new HttpError(
+          502,
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Lab traffic stream aborted.'
+            : 'Unable to connect to the lab server for SSE traffic streaming.',
+          'traffic_upstream_error',
+        );
+      }
+
+      if (!upstream.ok || !upstream.body) {
+        req.off('close', onClientClose);
+        res.off('close', onClientClose);
+        throw new HttpError(
+          upstream.status === 401 ? 401 : 502,
+          'Unable to stream live traffic from the lab runtime.',
+          'traffic_upstream_error',
+        );
+      }
+
+      res.status(200);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const sanitizeEntry = (entry: Record<string, any>) => ({
+        ...entry,
+        requestHeaders: sanitizeTrafficHeaders(entry.requestHeaders ?? {}, { stripInternal: true }),
+        responseHeaders: sanitizeTrafficHeaders(entry.responseHeaders ?? {}),
+        rawRequest: sanitizeRawHttpMessage(String(entry.rawRequest ?? '')),
+        rawResponse: sanitizeRawHttpMessage(String(entry.rawResponse ?? '')),
+      });
+
+      const rewriteSseLine = (line: string): string => {
+        if (!line.startsWith('data:')) return line;
+        const jsonPart = line.slice(5).trim();
+        if (!jsonPart) return line;
+        try {
+          const parsed = JSON.parse(jsonPart) as Record<string, any>;
+          if (typeof parsed.labId === 'string') {
+            parsed.labId = target.displayLabId;
+          }
+          if (Array.isArray(parsed.entries)) {
+            parsed.entries = parsed.entries.map((e: Record<string, any>) => sanitizeEntry(e));
+          }
+          if (parsed.entry && typeof parsed.entry === 'object') {
+            parsed.entry = sanitizeEntry(parsed.entry as Record<string, any>);
+          }
+          return `data: ${JSON.stringify(parsed)}`;
+        } catch {
+          return line;
+        }
+      };
+
+      const heartbeat = setInterval(() => {
+        if (closed || res.writableEnded || res.destroyed) return;
+        res.write(': heartbeat\n\n');
+      }, 20_000);
+      heartbeat.unref?.();
+
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let lineBuf = '';
+
+      try {
+        while (!closed && !res.writableEnded && !res.destroyed) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          lineBuf += decoder.decode(value, { stream: true });
+          const lines = lineBuf.split('\n');
+          lineBuf = lines.pop() ?? '';
+          if (lines.length > 0 && !closed && !res.writableEnded && !res.destroyed) {
+            const out = lines.map((raw) => rewriteSseLine(raw.replace(/\r$/, ''))).join('\n');
+            res.write(`${out}\n`);
+          }
+        }
+        if (lineBuf && !closed && !res.writableEnded && !res.destroyed) {
+          res.write(`${rewriteSseLine(lineBuf.replace(/\r$/, ''))}\n`);
+        }
+      } catch {
+        // Upstream aborted cleanly on client disconnect
+      } finally {
+        clearInterval(heartbeat);
+        req.off('close', onClientClose);
+        res.off('close', onClientClose);
+        void reader.cancel().catch(() => {});
+        if (!res.writableEnded && !res.destroyed) {
+          res.end();
+        }
+      }
     }),
   );
   r.post(

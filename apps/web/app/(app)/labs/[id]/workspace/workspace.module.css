@@ -25,7 +25,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   height: 46px;
   min-height: 46px;
   padding: 0 10px;
@@ -33,17 +33,17 @@
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
   flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: hidden;
 }
 
 .toolbarLeft {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  flex: 1 1 180px;
+  flex: 1 1 0;
   flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .backLink {
@@ -72,14 +72,14 @@
 
 .labTitle {
   margin: 0;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 700;
   letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  flex: 0 1 240px;
+  flex: 0 1 auto;
 }
 
 .badge {
@@ -178,8 +178,8 @@
   align-items: center;
   justify-content: flex-end;
   gap: 5px;
-  flex: 0 1 255px;
-  min-width: 185px;
+  flex: 0 1 240px;
+  min-width: 170px;
   flex-shrink: 0;
 }
 
@@ -800,7 +800,7 @@
 .historyTableScroll {
   max-height: 205px;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
 }
 
 .splitRootBottom .historyTableScroll {
@@ -809,17 +809,18 @@
 
 .historyTable {
   width: 100%;
+  min-width: 440px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.75rem;
 }
 
 .colSeq {
-  width: 32px;
+  width: 36px;
 }
 
 .colMethod {
-  width: 56px;
+  width: 68px;
 }
 
 .colPath {
@@ -827,25 +828,25 @@
 }
 
 .colStatus {
-  width: 52px;
-}
-
-.colSize {
   width: 62px;
 }
 
+.colSize {
+  width: 66px;
+}
+
 .colTime {
-  width: 52px;
+  width: 58px;
 }
 
 .colAct {
-  width: 34px;
+  width: 36px;
 }
 
 .historyTable th,
 .historyTable td {
   text-align: left;
-  padding: 5px 5px;
+  padding: 5px 6px;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
   overflow: hidden;
@@ -856,11 +857,14 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  font-size: 0.67rem;
+  font-size: 0.68rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   color: var(--muted);
   background: var(--bg2);
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .historyRow {
@@ -1287,6 +1291,28 @@
 }
 
 /* Brief / Hints / Notes */
+.briefContent {
+  padding: 12px 14px;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.briefSectionBox {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.briefSectionBox .sectionHead {
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+}
+
 .hintCard {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1306,20 +1332,224 @@
   font-weight: 600;
 }
 
-@media (max-width: 960px) {
+/* Intruder-Lite Range Runner */
+.rangePanel {
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  border-radius: 9px;
+  background: var(--card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.rangeControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.76rem;
+}
+
+.rangeTableWrap {
+  max-height: 210px;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+
+.rangeTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+}
+
+.rangeTable th,
+.rangeTable td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.rangeTable thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg2);
+  color: var(--muted);
+  font-size: 0.67rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* Mobile Segmented Single-Pane Workspace (< 768px, e.g. 390x844) */
+.mobileNavBar {
+  display: none;
+}
+
+.mobileSubBar {
+  display: none;
+}
+
+.mobileFlagCard {
+  border: 1px solid rgba(94, 234, 212, 0.4);
+  border-radius: 9px;
+  background: var(--bg2);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mobileFlagCard .flagForm {
+  width: 100%;
+}
+
+.mobileFlagCard .flagInput {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  font-size: 0.82rem;
+}
+
+.mobileFlagCard .toolBtn {
+  height: 36px;
+  padding: 0 12px;
+}
+
+.statusBtnPill {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+@media (max-width: 1180px) and (min-width: 768px) {
+  .toolbar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .layoutBtn {
+    padding: 0 6px;
+    font-size: 0.7rem;
+  }
+  .flagInput {
+    width: 130px;
+    min-width: 96px;
+  }
+  .toolbarRight {
+    min-width: 150px;
+    flex-basis: 195px;
+  }
+}
+
+@media (max-width: 767px) {
+  .shell {
+    width: 100%;
+    max-width: 100vw;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .toolbar {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .toolbarLeft {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .toolbarCenter,
+  .toolbarRight {
+    display: none;
+  }
+  .mobileNavBar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 5px 8px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .mobileNavBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 34px;
+    padding: 0 6px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobileNavBtnActive {
+    background: rgba(94, 234, 212, 0.16);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .mobileSubBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+    overflow-x: auto;
+  }
   .splitRoot,
   .splitRootBottom {
+    flex: 1;
+    min-height: 0;
+    display: flex;
     flex-direction: column;
-    overflow-y: auto;
+    overflow: hidden;
   }
   .leftPane,
   .rightPane {
     width: 100% !important;
-    height: auto !important;
-    flex: 1 0 auto !important;
-    min-height: 48vh;
+    height: 100% !important;
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden;
   }
   .divider {
+    display: none !important;
+  }
+  .desktopTabBar {
+    display: none !important;
+  }
+  .historyToolbar {
+    flex-wrap: wrap;
+  }
+  .inspectorTopHead {
+    flex-wrap: wrap;
+  }
+  .browserBar {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .browserSwitchBtn {
+    padding: 0 6px;
+    font-size: 0.69rem;
+  }
+  .addressChip {
     display: none;
   }
   .decoderGrid,

@@ -26,6 +26,10 @@ import type {
   LearningPathDetail,
   LearningPathsResponse,
   Me,
+  MfaDisableResponse,
+  MfaEnableResponse,
+  MfaSetupResponse,
+  MfaStatusResponse,
   MissionsResponse,
   PublicCertificateResponse,
   PublicProfileResponse,
@@ -219,6 +223,31 @@ export function revokeOtherSessions(): Promise<{ ok: boolean; revokedCount: numb
 
 export function fetchSecurityOverview(): Promise<SecurityOverviewResponse> {
   return api<SecurityOverviewResponse>('/me/security');
+}
+
+export function fetchMfaStatus(): Promise<MfaStatusResponse> {
+  return api<MfaStatusResponse>('/me/mfa/status');
+}
+
+export function setupMfa(): Promise<MfaSetupResponse> {
+  return api<MfaSetupResponse>('/me/mfa/setup', {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function enableMfa(code: string): Promise<MfaEnableResponse> {
+  return api<MfaEnableResponse>('/me/mfa/enable', {
+    method: 'POST',
+    body: { code },
+  });
+}
+
+export function disableMfa(code: string): Promise<MfaDisableResponse> {
+  return api<MfaDisableResponse>('/me/mfa/disable', {
+    method: 'POST',
+    body: { code },
+  });
 }
 
 export function acceptRules(

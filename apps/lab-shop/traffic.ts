@@ -42,6 +42,7 @@ export interface TrafficAugmentedReq extends express.Request {
 const IGNORED_EXACT_PATHS = new Set([
   '/api/status',
   '/api/traffic',
+  '/api/traffic/stream',
   '/api/traffic/clear',
   '/healthz',
   '/favicon.ico',
@@ -351,6 +352,60 @@ function isBinaryContentType(contentType: string): boolean {
   );
 }
 
+export type TrafficListener = (entry: CapturedTrafficEntry) => void;
+
+const globalTrafficSubscribers = new Map<string, Set<TrafficListener>>();
+
+/** Build a canonical per-(labId, tenantId) pub/sub key for SSE traffic streaming. */
+export function trafficTenantKey(labId: string, tenantId: string): string {
+  return `${labId}:${assertValidTenantId(tenantId)}`;
+}
+
+/**
+ * Subscribe to real-time captured HTTP traffic for a specific `(labId, tenantId)` key.
+ * Returns an idempotent unsubscribe callback that cleans up empty subscriber sets.
+ */
+export function subscribeTraffic(tenantKey: string, listener: TrafficListener): () => void {
+  let set = globalTrafficSubscribers.get(tenantKey);
+  if (!set) {
+    set = new Set<TrafficListener>();
+    globalTrafficSubscribers.set(tenantKey, set);
+  }
+  set.add(listener);
+  return () => {
+    const current = globalTrafficSubscribers.get(tenantKey);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) {
+      globalTrafficSubscribers.delete(tenantKey);
+    }
+  };
+}
+
+function sanitizeCapturedEntry(entry: CapturedTrafficEntry): CapturedTrafficEntry {
+  return {
+    ...entry,
+    requestHeaders: sanitizeTrafficHeaders(entry.requestHeaders, { stripInternal: true }),
+    responseHeaders: sanitizeTrafficHeaders(entry.responseHeaders),
+    rawRequest: sanitizeRawHttpMessage(entry.rawRequest),
+    rawResponse: sanitizeRawHttpMessage(entry.rawResponse),
+  };
+}
+
+/** Notify all active subscribers for a specific `(labId, tenantId)` key with a sanitized entry. */
+export function emitTraffic(tenantKey: string, entry: CapturedTrafficEntry): void {
+  const set = globalTrafficSubscribers.get(tenantKey);
+  if (!set || set.size === 0) return;
+  const safe = sanitizeCapturedEntry(entry);
+  for (const listener of [...set]) {
+    try {
+      listener(safe);
+    } catch {
+      // Isolate broken stream listeners so other subscribers stay unaffected
+    }
+  }
+}
+
 interface TenantTrafficBucket {
   nextId: number;
   entries: CapturedTrafficEntry[];
@@ -358,8 +413,12 @@ interface TenantTrafficBucket {
 
 export class TrafficStore {
   private buckets = new Map<string, TenantTrafficBucket>();
+  private listeners = new Map<string, Set<TrafficListener>>();
 
-  constructor(private readonly maxEntries = MAX_TRAFFIC_ENTRIES) {}
+  constructor(
+    private readonly maxEntries = MAX_TRAFFIC_ENTRIES,
+    private readonly labId?: string,
+  ) {}
 
   private ensureBucket(tenantId: string): TenantTrafficBucket {
     const valid = assertValidTenantId(tenantId);
@@ -371,11 +430,30 @@ export class TrafficStore {
     return bucket;
   }
 
+  subscribe(tenantId: string, listener: TrafficListener): () => void {
+    const valid = assertValidTenantId(tenantId);
+    let set = this.listeners.get(valid);
+    if (!set) {
+      set = new Set<TrafficListener>();
+      this.listeners.set(valid, set);
+    }
+    set.add(listener);
+    return () => {
+      const current = this.listeners.get(valid);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) {
+        this.listeners.delete(valid);
+      }
+    };
+  }
+
   record(
     tenantId: string,
     input: Omit<CapturedTrafficEntry, 'id' | 'rawRequest' | 'rawResponse'>,
   ): CapturedTrafficEntry {
-    const bucket = this.ensureBucket(tenantId);
+    const valid = assertValidTenantId(tenantId);
+    const bucket = this.ensureBucket(valid);
     const id = ++bucket.nextId;
     const safeRequestHeaders = sanitizeTrafficHeaders(input.requestHeaders, {
       stripInternal: true,
@@ -411,6 +489,22 @@ export class TrafficStore {
     if (bucket.entries.length > this.maxEntries) {
       bucket.entries.splice(0, bucket.entries.length - this.maxEntries);
     }
+
+    const safeEntry = sanitizeCapturedEntry(entry);
+    const tenantListeners = this.listeners.get(valid);
+    if (tenantListeners && tenantListeners.size > 0) {
+      for (const listener of [...tenantListeners]) {
+        try {
+          listener(safeEntry);
+        } catch {
+          // Isolate subscriber errors
+        }
+      }
+    }
+    if (this.labId) {
+      emitTraffic(trafficTenantKey(this.labId, valid), safeEntry);
+    }
+
     return entry;
   }
 
@@ -427,13 +521,7 @@ export class TrafficStore {
       effectiveAfter > 0
         ? bucket.entries.filter((e) => e.id > effectiveAfter)
         : [...bucket.entries];
-    const entries = rawEntries.map((e) => ({
-      ...e,
-      requestHeaders: sanitizeTrafficHeaders(e.requestHeaders, { stripInternal: true }),
-      responseHeaders: sanitizeTrafficHeaders(e.responseHeaders),
-      rawRequest: sanitizeRawHttpMessage(e.rawRequest),
-      rawResponse: sanitizeRawHttpMessage(e.rawResponse),
-    }));
+    const entries = rawEntries.map((e) => sanitizeCapturedEntry(e));
     return { entries, latestId: bucket.nextId };
   }
 

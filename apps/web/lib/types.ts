@@ -824,3 +824,30 @@ export interface CommunityUpvoteResponse {
   upvoted: boolean;
   upvoteCount: number;
 }
+
+export interface MfaStatusResponse {
+  enabled: boolean;
+  pendingSetup: boolean;
+  backupCodesRemaining: number;
+  enabledAt: number | null;
+}
+
+export interface MfaSetupResponse {
+  secret: string;
+  otpauthUri: string;
+  issuer: string;
+  digits: number;
+  period: number;
+}
+
+export interface MfaEnableResponse {
+  ok: boolean;
+  enabled: boolean;
+  backupCodes: string[];
+  enabledAt: number;
+}
+
+export interface MfaDisableResponse {
+  ok: boolean;
+  enabled: boolean;
+}

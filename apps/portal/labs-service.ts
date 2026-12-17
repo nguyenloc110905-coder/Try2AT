@@ -1340,6 +1340,40 @@ export class LabsService {
   }
 
   /**
+   * Resolve an authenticated SSE stream target URL and signed runtime headers for a learner's lab
+   * (supports both normal labId and opaque exam stageToken, strictly derived from cfg.labUrlTemplate).
+   */
+  async resolveLabTrafficStreamTarget(
+    uid: string,
+    idOrToken: string,
+    afterId = 0,
+    opts?: { bypassUnlock?: boolean; displayLabId?: string },
+  ): Promise<{
+    targetUrl: string;
+    headers: Record<string, string>;
+    displayLabId: string;
+  }> {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
+    const l = this.get(id);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+    const safeAfter = Number.isFinite(afterId) && afterId > 0 ? Math.floor(afterId) : 0;
+    const labBaseUrl = this.resolveLabBaseUrl(l);
+    return {
+      targetUrl: `${labBaseUrl}/api/traffic/stream?after=${safeAfter}`,
+      headers: {
+        ...this.buildLabTrafficHeaders(uid, l),
+        accept: 'text/event-stream',
+      },
+      displayLabId: opts?.displayLabId ?? opaqueToken ?? id,
+    };
+  }
+
+  /**
    * Fetch live per-tenant captured HTTP traffic from the user's assigned lab instance.
    * Resolves target strictly from `cfg.labUrlTemplate` + validated `labId` (zero SSRF).
    */
