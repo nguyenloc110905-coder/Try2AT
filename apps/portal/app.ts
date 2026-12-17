@@ -30,7 +30,7 @@ export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVe
   app.use(express.json({ limit: '16kb' }));
   app.use('/api', csrf(cfg));
 
-  const auth = requireAuth(cfg, (id) => store.getUser(id));
+  const auth = requireAuth(cfg, store);
   const metrics = new PortalMetrics();
   app.use((_req, res, next) => {
     const start = performance.now();

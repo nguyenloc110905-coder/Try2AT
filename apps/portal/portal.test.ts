@@ -178,6 +178,14 @@ describe('đăng nhập Google/Facebook', () => {
     assert.deepEqual((await new Client(base).get('/api/auth/config')).json(), {
       social: true,
       codeLogin: true,
+      openSignup: false,
+      providers: {
+        google: true,
+        github: true,
+        facebook: true,
+        emailPassword: true,
+        inviteCode: true,
+      },
     }));
   it('chưa có mã mời thì 403 invite_required, chưa có phiên', async () => {
     const c = new Client(base);

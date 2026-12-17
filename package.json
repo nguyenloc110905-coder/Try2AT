@@ -17,7 +17,7 @@
     "lab": "tsx cli/lab.ts",
     "verify": "tsx cli/lab.ts verify --all",
     "e2e": "tsx cli/e2e-portal.ts",
-    "test": "tsx --test apps/portal/portal.test.ts apps/portal/academy.test.ts apps/portal/ranking.test.ts apps/portal/analytics.test.ts core/store.test.ts core/firebase-config.test.ts apps/lab-shop/tools/tools.test.ts apps/lab-shop/serverless.test.ts",
+    "test": "tsx --test apps/portal/portal.test.ts apps/portal/academy.test.ts apps/portal/account.test.ts apps/portal/ranking.test.ts apps/portal/analytics.test.ts core/store.test.ts core/firebase-config.test.ts apps/lab-shop/tools/tools.test.ts apps/lab-shop/serverless.test.ts",
     "test:coverage": "tsx --test --experimental-test-coverage apps/portal/*.test.ts core/*.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p apps/web",
     "lint": "eslint .",

@@ -1,6 +1,8 @@
 import type {
   ActivityFilterType,
   ActivityTimelineResponse,
+  ApiTokenItem,
+  CreatedApiTokenResponse,
   FirstBloodsResponse,
   LeaderboardResponse,
   LeaderboardWindow,
@@ -9,7 +11,10 @@ import type {
   LearningPathsResponse,
   Me,
   PublicCertificateResponse,
+  PublicProfileResponse,
   SeasonsResponse,
+  SecurityOverviewResponse,
+  SessionItem,
 } from './types';
 
 export class ApiError extends Error {
@@ -122,4 +127,49 @@ export function updateWeeklyGoal(weeklyGoalLabs: number): Promise<Me> {
     method: 'PATCH',
     body: { preferences: { weeklyGoalLabs } },
   });
+}
+
+export function fetchPublicProfile(handle: string): Promise<PublicProfileResponse> {
+  return api<PublicProfileResponse>(`/public/users/${encodeURIComponent(handle)}`);
+}
+
+export function fetchApiTokens(): Promise<{ tokens: ApiTokenItem[] }> {
+  return api<{ tokens: ApiTokenItem[] }>('/me/tokens');
+}
+
+export function createApiToken(payload: {
+  name: string;
+  scopes?: string[];
+  expiresInDays?: number;
+}): Promise<CreatedApiTokenResponse> {
+  return api<CreatedApiTokenResponse>('/me/tokens', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function revokeApiToken(tokenId: string): Promise<{ ok: boolean; id: string }> {
+  return api<{ ok: boolean; id: string }>(`/me/tokens/${encodeURIComponent(tokenId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function fetchSessions(): Promise<{ sessions: SessionItem[] }> {
+  return api<{ sessions: SessionItem[] }>('/me/sessions');
+}
+
+export function revokeSession(sessionId: string): Promise<{ ok: boolean; id: string }> {
+  return api<{ ok: boolean; id: string }>(`/me/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function revokeOtherSessions(): Promise<{ ok: boolean; revokedCount: number }> {
+  return api<{ ok: boolean; revokedCount: number }>('/me/sessions/revoke-others', {
+    method: 'POST',
+  });
+}
+
+export function fetchSecurityOverview(): Promise<SecurityOverviewResponse> {
+  return api<SecurityOverviewResponse>('/me/security');
 }

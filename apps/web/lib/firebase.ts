@@ -7,6 +7,7 @@ import {
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   getAuth,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -68,6 +69,11 @@ export async function emailSignUpIdToken(
   return cred.user.getIdToken(true);
 }
 
+export async function emailPasswordReset(email: string): Promise<void> {
+  const a = getAuthClient();
+  await sendPasswordResetEmail(a, email.trim());
+}
+
 export const clientSignOut = () => (auth ? signOut(auth).catch(() => {}) : Promise.resolve());
 
 export function friendlyAuthError(e: unknown): string | null {
@@ -79,9 +85,17 @@ export function friendlyAuthError(e: unknown): string | null {
     return 'This email is already linked to another sign-in provider. Sign in with your original provider.';
   if (code === 'auth/email-already-in-use')
     return 'An account with this email already exists. Try signing in instead.';
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password')
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  )
     return 'Invalid email or password. Check your credentials and try again.';
+  if (code === 'auth/invalid-email' || code === 'auth/missing-email')
+    return 'Enter a valid email address.';
   if (code === 'auth/weak-password') return 'Password is too weak. Use at least 6 characters.';
+  if (code === 'auth/too-many-requests')
+    return 'Too many attempts. Please wait a few minutes and try again.';
   if (code === 'auth/operation-not-allowed')
     return 'This sign-in provider is not enabled in Firebase Authentication yet.';
   if (code === 'auth/unauthorized-domain')

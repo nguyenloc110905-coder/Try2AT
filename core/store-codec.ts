@@ -23,7 +23,7 @@ export const UserPreferencesSchema: z.ZodType<UserPreferences> = z.object({
   theme: z.enum(['light', 'dark', 'system']).optional(),
   defaultLabTtlMinutes: z.number().int().min(10).max(480).optional(),
   mysteryMode: z.boolean().optional(),
-  emailDigest: z.boolean().optional(),
+  emailDigest: z.union([z.boolean(), z.enum(['off', 'daily', 'weekly'])]).optional(),
   weeklyGoalLabs: z.number().int().min(1).max(100).optional(),
 });
 

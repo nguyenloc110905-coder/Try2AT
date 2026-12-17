@@ -17,12 +17,14 @@ import {
   SEASONS,
   activeSeasonMeta,
   buildSeasonMeta,
+  computeEloRating,
   computeFirstBloodMap,
   computeLeaderboard,
   computeStreaks,
   dayKeyUtc,
   difficultyForLab,
   isUserRanked,
+  leagueForPoints,
   normalizeLeagueParam,
   normalizeWindowParam,
   scoreSolve,
@@ -119,6 +121,74 @@ function certCode(uid: string, pathId: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 6)}-${digest.slice(0, 8).toUpperCase()}`;
+}
+
+function buildAchievementBadges(params: {
+  solvedCount: number;
+  tierCounts: Record<Difficulty, number>;
+  uniqueTopicsSolved: number;
+  longestStreak: number;
+  certificateCount: number;
+}) {
+  const { solvedCount, tierCounts, uniqueTopicsSolved, longestStreak, certificateCount } = params;
+  return [
+    {
+      id: 'first-blood',
+      title: 'First Exploit',
+      description: 'Solve your first live security lab.',
+      unlocked: solvedCount >= 1,
+      progress: `${Math.min(solvedCount, 1)}/1`,
+    },
+    {
+      id: 'apprentice-grad',
+      title: 'Apprentice Graduate',
+      description: 'Solve 5 Apprentice-tier labs.',
+      unlocked: tierCounts.apprentice >= 5,
+      progress: `${Math.min(tierCounts.apprentice, 5)}/5`,
+    },
+    {
+      id: 'practitioner-pro',
+      title: 'Practitioner Operator',
+      description: 'Solve 5 Practitioner-tier labs.',
+      unlocked: tierCounts.practitioner >= 5,
+      progress: `${Math.min(tierCounts.practitioner, 5)}/5`,
+    },
+    {
+      id: 'expert-breaker',
+      title: 'Expert Breaker',
+      description: 'Solve an Expert-tier lab.',
+      unlocked: tierCounts.expert >= 1,
+      progress: `${Math.min(tierCounts.expert, 1)}/1`,
+    },
+    {
+      id: 'polyglot-hunter',
+      title: 'Multi-Domain Hunter',
+      description: 'Solve labs across 5 different vulnerability topics.',
+      unlocked: uniqueTopicsSolved >= 5,
+      progress: `${Math.min(uniqueTopicsSolved, 5)}/5`,
+    },
+    {
+      id: 'streak-3',
+      title: 'Consistent Researcher',
+      description: 'Maintain a 3-day active lab streak.',
+      unlocked: longestStreak >= 3,
+      progress: `${Math.min(longestStreak, 3)}/3 days`,
+    },
+    {
+      id: 'path-certified',
+      title: 'Path Certified',
+      description: 'Complete any structured Learning Path and earn a certificate.',
+      unlocked: certificateCount >= 1,
+      progress: `${Math.min(certificateCount, 1)}/1`,
+    },
+    {
+      id: 'academy-finisher',
+      title: 'Academy Completionist',
+      description: 'Solve 15 or more live Try2AT labs.',
+      unlocked: solvedCount >= 15,
+      progress: `${Math.min(solvedCount, 15)}/15`,
+    },
+  ];
 }
 
 export function academyRoutes(store: PortalStore, labs: LabsService, auth: RequestHandler) {
@@ -381,64 +451,17 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
 
       // Achievement Badges
       const uniqueTopicsSolved = [...topicAgg.values()].filter((t) => t.solved > 0).length;
-      const badges = [
-        {
-          id: 'first-blood',
-          title: 'First Exploit',
-          description: 'Solve your first live security lab.',
-          unlocked: solvedCount >= 1,
-          progress: `${Math.min(solvedCount, 1)}/1`,
+      const badges = buildAchievementBadges({
+        solvedCount,
+        tierCounts: {
+          apprentice: tierBreakdown.apprentice.solved,
+          practitioner: tierBreakdown.practitioner.solved,
+          expert: tierBreakdown.expert.solved,
         },
-        {
-          id: 'apprentice-grad',
-          title: 'Apprentice Graduate',
-          description: 'Solve 5 Apprentice-tier labs.',
-          unlocked: tierBreakdown.apprentice.solved >= 5,
-          progress: `${Math.min(tierBreakdown.apprentice.solved, 5)}/5`,
-        },
-        {
-          id: 'practitioner-pro',
-          title: 'Practitioner Operator',
-          description: 'Solve 5 Practitioner-tier labs.',
-          unlocked: tierBreakdown.practitioner.solved >= 5,
-          progress: `${Math.min(tierBreakdown.practitioner.solved, 5)}/5`,
-        },
-        {
-          id: 'expert-breaker',
-          title: 'Expert Breaker',
-          description: 'Solve an Expert-tier lab.',
-          unlocked: tierBreakdown.expert.solved >= 1,
-          progress: `${Math.min(tierBreakdown.expert.solved, 1)}/1`,
-        },
-        {
-          id: 'polyglot-hunter',
-          title: 'Multi-Domain Hunter',
-          description: 'Solve labs across 5 different vulnerability topics.',
-          unlocked: uniqueTopicsSolved >= 5,
-          progress: `${Math.min(uniqueTopicsSolved, 5)}/5`,
-        },
-        {
-          id: 'streak-3',
-          title: 'Consistent Researcher',
-          description: 'Maintain a 3-day active lab streak.',
-          unlocked: longestStreak >= 3,
-          progress: `${Math.min(longestStreak, 3)}/3 days`,
-        },
-        {
-          id: 'path-certified',
-          title: 'Path Certified',
-          description: 'Complete any structured Learning Path and earn a certificate.',
-          unlocked: certMap.size >= 1,
-          progress: `${Math.min(certMap.size, 1)}/1`,
-        },
-        {
-          id: 'academy-finisher',
-          title: 'Academy Completionist',
-          description: 'Solve 15 or more live Try2AT labs.',
-          unlocked: solvedCount >= 15,
-          progress: `${Math.min(solvedCount, 15)}/15`,
-        },
-      ];
+        uniqueTopicsSolved,
+        longestStreak,
+        certificateCount: certMap.size,
+      });
 
       // Compute rank position & competitive metadata using the unified ranking engine
       const lb = computeLeaderboard({
@@ -652,6 +675,163 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
       const labId = String(req.params.id);
       await store.removeBookmark(uid, labId);
       res.json({ ok: true });
+    }),
+  );
+
+  /** ACC-03: Public unauthenticated security researcher portfolio by handle (never leaks private fields). */
+  r.get(
+    '/public/users/:handle',
+    wrap(async (req, res) => {
+      const rawHandle = String(req.params.handle ?? '').trim();
+      if (!rawHandle) throw new HttpError(404, 'Researcher profile not found.', 'not_found');
+      const user = await store.findUserByHandle(rawHandle);
+      if (!user || user.disabled) {
+        throw new HttpError(404, 'Researcher profile not found.', 'not_found');
+      }
+
+      const now = Date.now();
+      const visible = labs.visible();
+      const [allUsers, allProgress, userProgress, certificates] = await Promise.all([
+        store.listUsers(),
+        store.listAllProgress(),
+        store.listUserProgress(user.id),
+        store.listCertificates(user.id),
+      ]);
+
+      const firstBloodMap = computeFirstBloodMap(allUsers, allProgress, visible);
+      const progressByLab = new Map(userProgress.map((p) => [p.labId, p.progress]));
+
+      const tierCounts: Record<Difficulty, number> = {
+        apprentice: 0,
+        practitioner: 0,
+        expert: 0,
+      };
+      const solvedTopics = new Set<string>();
+      const dayCounts = new Map<string, number>();
+      let xp = 0;
+      let solvedCount = 0;
+      let firstBloods = 0;
+      let cleanSolves = 0;
+      let fastSolves = 0;
+
+      const recentSolves: {
+        labId: string;
+        title: string;
+        topic: string;
+        difficulty: Difficulty;
+        points: number;
+        solvedAt: number;
+        firstBlood: boolean;
+      }[] = [];
+
+      for (const lab of visible) {
+        const prog = progressByLab.get(lab.id);
+        if (!prog?.solvedAt) continue;
+        const diff = difficultyForLab(lab);
+        const topic = topicForLab(lab);
+        const isFb = firstBloodMap.get(lab.id)?.uid === user.id;
+        const scored = scoreSolve({
+          difficulty: diff,
+          wrongSubmits: prog.wrongSubmits ?? 0,
+          activeMinutes: prog.activeMinutes ?? 0,
+          isFirstBlood: isFb,
+        });
+
+        solvedCount += 1;
+        tierCounts[diff] += 1;
+        solvedTopics.add(topic.slug);
+        xp += scored.totalPoints;
+        if (isFb) firstBloods += 1;
+        if (scored.isCleanSolve) cleanSolves += 1;
+        if (scored.isFastSolve) fastSolves += 1;
+
+        const dk = dayKeyUtc(prog.solvedAt);
+        dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 1);
+
+        recentSolves.push({
+          labId: lab.id,
+          title: lab.title,
+          topic: topic.title,
+          difficulty: diff,
+          points: scored.totalPoints,
+          solvedAt: prog.solvedAt,
+          firstBlood: isFb,
+        });
+      }
+
+      recentSolves.sort((a, b) => b.solvedAt - a.solvedAt);
+
+      const { currentStreak, longestStreak } = computeStreaks(dayCounts, now);
+      const lb = computeLeaderboard({
+        users: allUsers,
+        allProgress,
+        visibleLabs: visible,
+        meUid: user.id,
+        window: 'all',
+        nowMs: now,
+      });
+
+      const ranked = isUserRanked(user);
+      const rank = ranked ? (lb.myEntry?.rank ?? null) : null;
+      const leagueInfo = leagueForPoints(xp);
+      const eloComputed = computeEloRating({
+        apprenticeSolved: tierCounts.apprentice,
+        practitionerSolved: tierCounts.practitioner,
+        expertSolved: tierCounts.expert,
+        cleanSolves,
+        fastSolves,
+        firstBloods,
+        streak: currentStreak,
+      });
+      const rankTier = tierForPoints(xp).current;
+
+      const badges = buildAchievementBadges({
+        solvedCount,
+        tierCounts,
+        uniqueTopicsSolved: solvedTopics.size,
+        longestStreak,
+        certificateCount: certificates.length,
+      });
+
+      const safeSocialLinks: { github?: string; linkedin?: string; website?: string } = {};
+      if (user.socialLinks?.github) safeSocialLinks.github = user.socialLinks.github;
+      if (user.socialLinks?.linkedin) safeSocialLinks.linkedin = user.socialLinks.linkedin;
+      if (user.socialLinks?.website) safeSocialLinks.website = user.socialLinks.website;
+
+      res.json({
+        handle: user.handle ?? rawHandle,
+        name: user.name,
+        avatarUrl: user.avatarUrl ?? null,
+        bio: user.bio ?? null,
+        country: user.country ?? null,
+        organization: user.organization ?? null,
+        socialLinks: safeSocialLinks,
+        joinedAt: user.createdAt ?? null,
+        rank,
+        league: lb.myEntry?.league ?? leagueInfo.current.name,
+        leagueColor: lb.myEntry?.leagueColor ?? leagueInfo.current.color,
+        elo: lb.myEntry?.eloRating ?? eloComputed.rating,
+        eloTier: lb.myEntry?.eloTier ?? eloComputed.tier,
+        rankTier: rankTier.name,
+        xp,
+        streakDays: currentStreak,
+        longestStreak,
+        firstBloods,
+        solvedCount,
+        totalLiveLabs: visible.length,
+        tierCounts,
+        badges,
+        certificates: certificates.map((c) => ({
+          id: c.id,
+          pathId: c.pathId,
+          pathTitle: c.pathTitle,
+          issuedAt: c.issuedAt,
+          solvedCount: c.solvedLabIds.length,
+          verifyUrl: `/verify/${encodeURIComponent(c.id)}`,
+          pdfUrl: `/api/certificates/${encodeURIComponent(c.id)}/pdf`,
+        })),
+        recentSolves: recentSolves.slice(0, 12),
+      });
     }),
   );
 

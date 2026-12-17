@@ -30,7 +30,7 @@ export interface UserPreferences {
   theme?: 'light' | 'dark' | 'system';
   defaultLabTtlMinutes?: number;
   mysteryMode?: boolean;
-  emailDigest?: boolean;
+  emailDigest?: boolean | 'off' | 'daily' | 'weekly';
   weeklyGoalLabs?: number;
 }
 
@@ -184,10 +184,12 @@ export interface PortalStore {
   createApiToken(token: ApiTokenRecord): Promise<void>;
   listApiTokens(uid: string): Promise<ApiTokenRecord[]>;
   findApiTokenByHash(hash: string): Promise<ApiTokenRecord | null>;
+  touchApiToken?(tokenId: string, lastUsedAt: number): Promise<void>;
   revokeApiToken(uid: string, tokenId: string): Promise<boolean>;
   recordSession(session: UserSession): Promise<void>;
   listSessions(uid: string): Promise<UserSession[]>;
   revokeSession(uid: string, sessionId: string): Promise<boolean>;
+  listUserIdentities?(uid: string): Promise<string[]>;
   addSubmission(s: Submission): Promise<void>;
   addNote(uid: string, labId: string, text: string): Promise<void>;
   listNotes(uid: string, labId: string): Promise<string[]>;
@@ -287,8 +289,11 @@ export class MemoryStore implements PortalStore {
     if (merged.handle !== undefined) {
       const norm = normalizeHandle(merged.handle);
       merged.handleLower = norm || undefined;
+      if (!norm) merged.handle = undefined;
     }
-    if (merged.showOnLeaderboard !== undefined && merged.leaderboardOptIn === undefined) {
+    if (u.showOnLeaderboard !== undefined) {
+      merged.leaderboardOptIn = u.showOnLeaderboard;
+    } else if (merged.showOnLeaderboard !== undefined && merged.leaderboardOptIn === undefined) {
       merged.leaderboardOptIn = merged.showOnLeaderboard;
     }
     this.d.users[u.id] = merged;
@@ -405,6 +410,12 @@ export class MemoryStore implements PortalStore {
     }
     return null;
   }
+  async touchApiToken(tokenId: string, lastUsedAt: number): Promise<void> {
+    const token = this.d.apiTokens?.[tokenId];
+    if (!token) return;
+    token.lastUsedAt = lastUsedAt;
+    this.save();
+  }
   async revokeApiToken(uid: string, tokenId: string): Promise<boolean> {
     const token = this.d.apiTokens?.[tokenId];
     if (!token || token.uid !== uid) return false;
@@ -472,6 +483,11 @@ export class MemoryStore implements PortalStore {
   async linkIdentity(k: string, u: string) {
     this.d.identities[k] = u;
     this.save();
+  }
+  async listUserIdentities(uid: string): Promise<string[]> {
+    return Object.entries(this.d.identities)
+      .filter(([, u]) => u === uid)
+      .map(([k]) => k);
   }
   async claimInvite(h: string, k: string) {
     const cur = this.d.claims[h];
@@ -615,8 +631,11 @@ export async function firestoreStore(): Promise<PortalStore> {
         if (normalized.handle !== undefined) {
           const norm = normalizeHandle(normalized.handle);
           normalized.handleLower = norm || undefined;
+          if (!norm) normalized.handle = undefined;
         }
-        if (
+        if (u.showOnLeaderboard !== undefined) {
+          normalized.leaderboardOptIn = u.showOnLeaderboard;
+        } else if (
           normalized.showOnLeaderboard !== undefined &&
           normalized.leaderboardOptIn === undefined
         ) {
@@ -751,6 +770,9 @@ export async function firestoreStore(): Promise<PortalStore> {
       const doc = snap.docs[0];
       return parseDoc(ApiTokenSchema, doc.data(), `${C.apiTokens}/${doc.id}`);
     },
+    async touchApiToken(tokenId, lastUsedAt) {
+      await db.doc(`${C.apiTokens}/${tokenId}`).set({ lastUsedAt }, { merge: true });
+    },
     async revokeApiToken(uid, tokenId) {
       const ref = db.doc(`${C.apiTokens}/${tokenId}`);
       const snap = await ref.get();
@@ -800,6 +822,11 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async linkIdentity(k, u) {
       await db.doc(`${C.identities}/${k}`).set({ userId: u, ts: Date.now() });
+    },
+    async listUserIdentities(uid) {
+      return (await db.collection(C.identities).where('userId', '==', uid).get()).docs.map(
+        (d: any) => d.id as string,
+      );
     },
     async claimInvite(h, k) {
       const ref = db.doc(`${C.inviteClaims}/${h}`);

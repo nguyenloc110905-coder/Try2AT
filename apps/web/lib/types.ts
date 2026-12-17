@@ -1,22 +1,140 @@
 export type Difficulty = 'apprentice' | 'practitioner' | 'expert';
 
+export type EmailDigestPreference = boolean | 'off' | 'daily' | 'weekly';
+
+export interface UserSocialLinks {
+  github?: string;
+  linkedin?: string;
+  website?: string;
+}
+
 export interface Me {
   id: string;
   name: string;
   role: 'student' | 'staff';
   handle?: string;
   bio?: string;
+  avatarUrl?: string;
+  country?: string;
+  organization?: string;
+  socialLinks?: UserSocialLinks;
   showOnLeaderboard?: boolean;
   preferredDifficulty?: Difficulty;
   preferences?: {
     theme?: 'light' | 'dark' | 'system';
     defaultLabTtlMinutes?: number;
     mysteryMode?: boolean;
-    emailDigest?: boolean;
+    emailDigest?: EmailDigestPreference;
     weeklyGoalLabs?: number;
   };
   createdAt?: number;
   lastLoginAt?: number;
+}
+
+export interface AuthConfig {
+  social: boolean;
+  codeLogin: boolean;
+  openSignup: boolean;
+  providers: {
+    google: boolean;
+    github: boolean;
+    facebook: boolean;
+    emailPassword: boolean;
+    inviteCode: boolean;
+  };
+}
+
+export interface ApiTokenItem {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt: number | null;
+  expiresAt: number | null;
+  revoked: boolean;
+  revokedAt?: number | null;
+}
+
+export interface CreatedApiTokenResponse extends ApiTokenItem {
+  token: string;
+}
+
+export interface SessionItem {
+  id: string;
+  userAgent: string;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number | null;
+  revoked: boolean;
+  revokedAt: number | null;
+  current: boolean;
+}
+
+export interface LinkedProviderItem {
+  provider: string;
+  label: string;
+  linked: boolean;
+  lastUsedAt: number | null;
+}
+
+export interface SecurityAuditItem {
+  id: string;
+  type: 'login' | 'token_created' | 'token_revoked' | 'session_revoked';
+  summary: string;
+  provider: string | null;
+  ts: number;
+}
+
+export interface SecurityOverviewResponse {
+  linkedProviders: LinkedProviderItem[];
+  activeSessionsCount: number;
+  activeTokensCount: number;
+  lastLoginAt: number | null;
+  auditLog: SecurityAuditItem[];
+}
+
+export interface PublicProfileResponse {
+  handle: string;
+  name: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  country: string | null;
+  organization: string | null;
+  socialLinks: UserSocialLinks;
+  joinedAt: number | null;
+  rank: number | null;
+  league: LeagueName;
+  leagueColor: string;
+  elo: number;
+  eloTier: string;
+  rankTier: string;
+  xp: number;
+  streakDays: number;
+  longestStreak: number;
+  firstBloods: number;
+  solvedCount: number;
+  totalLiveLabs: number;
+  tierCounts: Record<Difficulty, number>;
+  badges: BadgeProgress[];
+  certificates: {
+    id: string;
+    pathId: string;
+    pathTitle: string;
+    issuedAt: number;
+    solvedCount: number;
+    verifyUrl: string;
+    pdfUrl: string;
+  }[];
+  recentSolves: {
+    labId: string;
+    title: string;
+    topic: string;
+    difficulty: Difficulty;
+    points: number;
+    solvedAt: number;
+    firstBlood: boolean;
+  }[];
 }
 
 export interface LabSummary {
