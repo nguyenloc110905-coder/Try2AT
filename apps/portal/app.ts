@@ -23,9 +23,11 @@ import {
 import { createSecurityHeadersMiddleware } from './security-headers.ts';
 import { LabsService } from './labs-service.ts';
 import { ExamService } from './exams.ts';
+import { MissionsService } from './missions.ts';
 import { academyRoutes } from './routes/academy.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
+import { communityRoutes } from './routes/community.ts';
 import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
@@ -37,6 +39,7 @@ export interface CreateAppOptions {
   metrics?: PlatformMetrics;
   examNow?: () => number;
   examFile?: string;
+  missionsNow?: () => number;
 }
 
 export function createApp(
@@ -140,6 +143,7 @@ export function createApp(
     now: opts?.examNow,
     file: opts?.examFile,
   });
+  const missions = new MissionsService(store, labs, { now: opts?.missionsNow });
   labs.setActiveExamLabCheck((uid, labId) => exams.hasActiveExamForLab(uid, labId));
   const storeMode =
     store.constructor?.name === 'FirestoreStore' || process.env.STORE === 'firestore'
@@ -237,7 +241,8 @@ export function createApp(
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
   app.use('/api', authRoutes(cfg, store, auth, verifier));
-  app.use('/api', academyRoutes(store, labs, auth));
+  app.use('/api', academyRoutes(store, labs, auth, missions));
+  app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(
     '/api/me/progress',
     auth,

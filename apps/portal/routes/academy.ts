@@ -9,6 +9,7 @@ import {
 } from '../analytics.ts';
 import { HttpError, type Authed, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
+import { MissionsService } from '../missions.ts';
 import { generateCertificatePdf } from '../pdf-cert.ts';
 import {
   DIFFICULTY_POINTS,
@@ -206,8 +207,35 @@ function buildAchievementBadges(params: {
   ];
 }
 
-export function academyRoutes(store: PortalStore, labs: LabsService, auth: RequestHandler) {
+export function academyRoutes(
+  store: PortalStore,
+  labs: LabsService,
+  auth: RequestHandler,
+  missionsService?: MissionsService,
+) {
   const r = Router();
+  const missions = missionsService ?? new MissionsService(store, labs);
+
+  /** GET /api/me/missions — Daily & weekly learner quest progress and claim states */
+  r.get(
+    '/me/missions',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      res.json(await missions.getMissions(uid));
+    }),
+  );
+
+  /** POST /api/me/missions/:missionId/claim — Claim completed daily/weekly mission reward XP */
+  r.post(
+    '/me/missions/:missionId/claim',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const missionId = String(req.params.missionId ?? '').trim();
+      res.json(await missions.claimMission(uid, missionId));
+    }),
+  );
 
   /**
    * GET /api/leaderboard
@@ -514,6 +542,9 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
       const dayNum = Math.floor(now / 86_400_000);
       const dailyFeaturedLab = visible.length > 0 ? visible[dayNum % visible.length] : null;
 
+      const missionBonusXp = missions.getBonusXp(uid);
+      totalPoints += missionBonusXp;
+
       const { current: rankTier, next: nextTier, pointsToNext } = tierForPoints(totalPoints);
 
       const meUser = allUsers.find((u) => u.id === uid) ?? (req as Authed).user;
@@ -529,6 +560,7 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
 
       res.json({
         totalPoints,
+        missionBonusXp,
         rankTier: rankTier.name,
         tierBadge: rankTier.badge,
         nextTier: nextTier?.name ?? null,

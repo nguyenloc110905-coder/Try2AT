@@ -3,6 +3,10 @@ import type {
   ActivityTimelineResponse,
   ApiTokenItem,
   CapstoneStepsResponse,
+  ClaimMissionResponse,
+  CommunityHubWriteup,
+  CommunityHubWriteupsResponse,
+  CommunityUpvoteResponse,
   CommunityWriteupItem,
   CreatedApiTokenResponse,
   ExamAttemptView,
@@ -21,6 +25,7 @@ import type {
   LearningPathDetail,
   LearningPathsResponse,
   Me,
+  MissionsResponse,
   PublicCertificateResponse,
   PublicProfileResponse,
   SeasonsResponse,
@@ -318,4 +323,60 @@ export function finishExamAttempt(attemptId: string): Promise<ExamAttemptView> {
     method: 'POST',
     body: {},
   });
+}
+
+export function fetchMissions(): Promise<MissionsResponse> {
+  return api<MissionsResponse>('/me/missions');
+}
+
+export function claimMission(missionId: string): Promise<ClaimMissionResponse> {
+  return api<ClaimMissionResponse>(`/me/missions/${encodeURIComponent(missionId)}/claim`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export interface CommunityHubQuery {
+  labId?: string;
+  topic?: string;
+  sort?: 'top' | 'newest';
+  q?: string;
+}
+
+export function buildCommunityWriteupsPath(params: CommunityHubQuery = {}): string {
+  const qs = new URLSearchParams();
+  if (params.labId) qs.set('labId', params.labId);
+  if (params.topic) qs.set('topic', params.topic);
+  if (params.sort) qs.set('sort', params.sort);
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+  const encoded = qs.toString();
+  return encoded ? `/community/writeups?${encoded}` : '/community/writeups';
+}
+
+export function fetchCommunityHubWriteups(
+  params: CommunityHubQuery = {},
+): Promise<CommunityHubWriteupsResponse> {
+  return api<CommunityHubWriteupsResponse>(buildCommunityWriteupsPath(params));
+}
+
+export function publishCommunityHubWriteup(payload: {
+  labId: string;
+  title: string;
+  summary?: string;
+  body: string;
+}): Promise<CommunityHubWriteup> {
+  return api<CommunityHubWriteup>('/community/writeups', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function toggleCommunityWriteupUpvote(writeupId: string): Promise<CommunityUpvoteResponse> {
+  return api<CommunityUpvoteResponse>(
+    `/community/writeups/${encodeURIComponent(writeupId)}/upvote`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
 }

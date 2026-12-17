@@ -1,0 +1,194 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.headerMeta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.xpChip {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent, #5eead4);
+  background: rgba(94, 234, 212, 0.12);
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  border-radius: 999px;
+  padding: 0.22rem 0.65rem;
+}
+
+.tabs {
+  display: inline-flex;
+  gap: 0.35rem;
+  background: var(--bg2, #11151d);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  border-radius: 9px;
+  padding: 0.2rem;
+}
+
+.tabBtn {
+  border: 0;
+  background: transparent;
+  color: var(--muted, #9aa4b6);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.35rem 0.75rem;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.tabBtnActive {
+  background: rgba(94, 234, 212, 0.14);
+  color: var(--accent, #5eead4);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.85rem;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.colHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted, #9aa4b6);
+}
+
+.resetText {
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.74rem;
+}
+
+.missionRow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: var(--bg2, rgba(255, 255, 255, 0.02));
+}
+
+.missionComplete {
+  border-color: rgba(94, 234, 212, 0.45);
+  background: rgba(94, 234, 212, 0.05);
+}
+
+.missionClaimed {
+  border-color: rgba(74, 222, 128, 0.32);
+  opacity: 0.88;
+}
+
+.rowTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.missionTitle {
+  font-size: 0.92rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.missionDesc {
+  font-size: 0.8rem;
+  color: var(--muted, #9aa4b6);
+  margin: 0.18rem 0 0;
+}
+
+.rewardPill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--warn, #fbbf24);
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  border-radius: 999px;
+  padding: 0.16rem 0.52rem;
+  white-space: nowrap;
+}
+
+.rowBottom {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.barTrack {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5eead4, #38bdf8);
+  transition: width 0.25s ease;
+}
+
+.barFillDone {
+  background: linear-gradient(90deg, #4ade80, #5eead4);
+}
+
+.progressLabel {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted, #9aa4b6);
+  min-width: 2.6rem;
+  text-align: right;
+}
+
+.claimedTag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #4ade80;
+  white-space: nowrap;
+}
+
+.banner {
+  font-size: 0.82rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  background: rgba(94, 234, 212, 0.1);
+  color: var(--accent, #5eead4);
+}
+
+.errorBanner {
+  font-size: 0.82rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fca5a5;
+}

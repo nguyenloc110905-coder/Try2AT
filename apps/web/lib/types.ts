@@ -573,6 +573,7 @@ export interface PublicCertificateResponse {
 
 export interface AnalyticsResponse {
   totalPoints: number;
+  missionBonusXp?: number;
   rankTier: string;
   tierBadge: string;
   nextTier: string | null;
@@ -711,4 +712,66 @@ export interface ExamSubmitFlagResponse {
   passed: boolean;
   newlyPassed: boolean;
   attempt: ExamAttemptView;
+}
+
+export type MissionCadence = 'daily' | 'weekly';
+
+export interface MissionItem {
+  id: string;
+  cadence: MissionCadence;
+  title: string;
+  description: string;
+  rewardXp: number;
+  current: number;
+  target: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+export interface MissionsResponse {
+  daily: MissionItem[];
+  weekly: MissionItem[];
+  claimedXpTotal: number;
+  resetAtDaily: number;
+  resetAtWeekly: number;
+}
+
+export interface ClaimMissionResponse extends MissionsResponse {
+  ok: true;
+  claimedMissionId: string;
+  awardedXp: number;
+}
+
+export interface CommunityHubWriteup {
+  id: string;
+  labId: string;
+  labTitle: string;
+  topicSlug: string;
+  topicTitle: string;
+  difficulty: Difficulty;
+  title: string;
+  summary?: string;
+  body?: string;
+  authorUid: string;
+  authorName: string;
+  authorHandle: string | null;
+  createdAt: number;
+  readingTimeMin: number;
+  upvoteCount: number;
+  upvoted: boolean;
+  locked: boolean;
+  lockReason: string | null;
+  flagsScrubbed?: boolean;
+}
+
+export interface CommunityHubWriteupsResponse {
+  items: CommunityHubWriteup[];
+  total: number;
+  solvedLabIds: string[];
+}
+
+export interface CommunityUpvoteResponse {
+  id: string;
+  upvoted: boolean;
+  upvoteCount: number;
 }

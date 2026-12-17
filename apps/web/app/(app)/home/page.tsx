@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import MissionsCard from '@/components/MissionsCard';
 import { getTopicForLab } from '@/lib/topics';
 import type { AnalyticsResponse, Home } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
@@ -166,6 +167,8 @@ export default function HomePage() {
               </Link>
             </section>
           )}
+
+          <MissionsCard onClaimed={() => void analytics.reload()} />
 
           <section className="panel" aria-labelledby="topics-panel">
             <h2 id="topics-panel" className="h-panel">

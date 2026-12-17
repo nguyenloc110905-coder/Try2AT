@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import InlineError from '../../../components/InlineError';
+import MissionsCard from '../../../components/MissionsCard';
 import Skeleton from '../../../components/Skeleton';
 import { buildActivityPath, updateWeeklyGoal } from '../../../lib/api';
 import type {
@@ -393,6 +394,11 @@ export default function ProgressPage() {
             {data.eloTier} · {data.firstBloods} First Blood{data.firstBloods === 1 ? '' : 's'}
           </div>
         </div>
+      </div>
+
+      {/* Daily & Weekly Missions */}
+      <div style={{ marginBottom: '1.5rem' }}>
+        <MissionsCard onClaimed={() => void reload()} />
       </div>
 
       {/* Weekly Goal Ring & Adaptive Study Plan */}

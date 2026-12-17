@@ -5,6 +5,11 @@ export interface ShortcutItem {
 }
 
 export const KEYBOARD_SHORTCUTS: readonly ShortcutItem[] = [
+  {
+    keys: ['Ctrl', 'K'],
+    description: 'Open global Command Palette (or ⌘K on macOS)',
+    scope: 'Global',
+  },
   { keys: ['?'], description: 'Open or close keyboard shortcuts help', scope: 'Global' },
   { keys: ['Esc'], description: 'Close active modal, dialog, or mobile drawer', scope: 'Global' },
   { keys: ['/'], description: 'Focus search input on the current page', scope: 'Lab & Search' },
@@ -16,6 +21,7 @@ export const KEYBOARD_SHORTCUTS: readonly ShortcutItem[] = [
     description: 'Go to Ranking / Leaderboard (/leaderboard)',
     scope: 'Navigation',
   },
+  { keys: ['g', 'c'], description: 'Go to Community Writeups (/community)', scope: 'Navigation' },
   { keys: ['g', 'a'], description: 'Go to Account & Profile (/profile)', scope: 'Navigation' },
 ] as const;
 
@@ -24,6 +30,7 @@ export const GO_SHORTCUT_ROUTES: Readonly<Record<string, string>> = {
   l: '/labs',
   p: '/progress',
   r: '/leaderboard',
+  c: '/community',
   a: '/profile',
 };
 

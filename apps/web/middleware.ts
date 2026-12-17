@@ -36,6 +36,8 @@ export const config = {
     '/topics/:path*',
     '/progress/:path*',
     '/leaderboard/:path*',
+    '/community',
+    '/community/:path*',
     '/profile/:path*',
     '/account/:path*',
     '/admin/:path*',
