@@ -1,8 +1,41 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-// Chặn sớm khi không có cookie phiên. Tính hợp lệ thật do portal kiểm; đây chỉ để khỏi nháy trang.
+/**
+ * Early session-cookie gate for authenticated Try2AT Academy routes.
+ * Cryptographic session verification is enforced by the Portal API; this gate prevents
+ * unauthenticated flashes while leaving public routes (/login, /welcome, /rules, /privacy,
+ * /terms, /verify/*, /u/*, /api/*) directly accessible.
+ */
 export function middleware(req: NextRequest) {
-  if (!req.cookies.has('psess')) return NextResponse.redirect(new URL('/login', req.url));
+  if (!req.cookies.has('psess')) {
+    const loginUrl = new URL('/login', req.url);
+    const { pathname, search } = req.nextUrl;
+    if (
+      pathname !== '/' &&
+      pathname.startsWith('/') &&
+      !pathname.startsWith('//') &&
+      !pathname.includes('\\')
+    ) {
+      loginUrl.searchParams.set('next', `${pathname}${search}`);
+    }
+    return NextResponse.redirect(loginUrl);
+  }
   return NextResponse.next();
 }
-export const config = { matcher: ['/home', '/labs/:path*', '/staff/:path*', '/profile', '/reports', '/certificate/:path*'] };
+
+export const config = {
+  matcher: [
+    '/',
+    '/home',
+    '/home/:path*',
+    '/lab/:path*',
+    '/labs/:path*',
+    '/progress/:path*',
+    '/leaderboard/:path*',
+    '/profile/:path*',
+    '/account/:path*',
+    '/admin/:path*',
+    '/staff/:path*',
+    '/paths/:path*',
+  ],
+};

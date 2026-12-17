@@ -1,0 +1,70 @@
+{
+  "id": "bookstore",
+  "brand": "PageTurn Books",
+  "tagline": "Independent bookshop & curated engineering editions",
+  "bg": "#fdfcf7",
+  "fg": "#1e293b",
+  "accent": "#0f766e",
+  "surface": "#ffffff",
+  "surfaceAlt": "rgba(15, 118, 110, 0.06)",
+  "border": "rgba(30, 41, 59, 0.14)",
+  "muted": "#475569",
+  "font": "Georgia, 'Noto Serif', serif",
+  "fontScale": {
+    "sm": "0.875rem",
+    "base": "1.02rem",
+    "lg": "1.28rem",
+    "xl": "1.82rem"
+  },
+  "space": {
+    "xs": "0.25rem",
+    "sm": "0.55rem",
+    "md": "1.1rem",
+    "lg": "1.65rem"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "9px",
+    "lg": "14px"
+  },
+  "heroLayout": "centered",
+  "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"8\" fill=\"#0f766e\"/><path d=\"M8 9.5c3 0 5.8.9 8 2.6 2.2-1.7 5-2.6 8-2.6v13c-3 0-5.8.8-8 2.4-2.2-1.6-5-2.4-8-2.4v-13Z\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.9\" stroke-linejoin=\"round\"/><path d=\"M16 12.1v12.8\" stroke=\"#ffffff\" stroke-width=\"1.8\"/></svg>",
+  "copy": {
+    "addToCart": "Add to reading bag",
+    "emptyCatalog": "No titles found on this shelf.",
+    "searchPlaceholder": "Search security classics, systems & fiction...",
+    "heroCta": "Browse shelves",
+    "footerNote": "PageTurn Independent Booksellers · Archival print & digital editions."
+  },
+  "sampleProducts": [
+    {
+      "slug": "web-app-defense-handbook",
+      "name": "Web Application Defense Handbook",
+      "category": "security",
+      "price": 4500,
+      "description": "Comprehensive architectural guide to access control, sessions & threat modeling.",
+      "sku": "PT-SEC-011"
+    },
+    {
+      "slug": "distributed-ledgers-internals",
+      "name": "Storage Engines & Atomic Transactions",
+      "category": "systems",
+      "price": 5200,
+      "description": "Deep dive into SQLite WAL, isolation levels, and crash recovery.",
+      "sku": "PT-SYS-024"
+    },
+    {
+      "slug": "applied-http-internals",
+      "name": "Applied HTTP & Browser Security",
+      "category": "networking",
+      "price": 3900,
+      "description": "Practical reference on CORS, CSP, cookies, and reverse-proxy boundaries.",
+      "sku": "PT-NET-037"
+    }
+  ],
+  "assets": {
+    "source": "Try2AT Original Vector SVG",
+    "license": "MIT",
+    "notes": "Warm parchment paper canvas with archival teal open-book emblem."
+  }
+}

@@ -5,5 +5,34 @@ portal.example.com {
 *.lab.example.com {
 	tls { dns <provider> {env.DNS_API_TOKEN} }
 	@shop host ch01-orders-idor.lab.example.com
-	reverse_proxy @shop lab-ch01-orders-idor:4100
+	handle @shop {
+		reverse_proxy lab-ch01-orders-idor:4100
+	}
+	# ORC-042: Truy cập URL cũ của instance đã tắt (không còn route) trả trang báo hết hạn rõ ràng
+	handle {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		header X-Frame-Options "DENY"
+		header X-Content-Type-Options "nosniff"
+		header Referrer-Policy "no-referrer"
+		rewrite * /instance-expired.html
+		file_server {
+			root /etc/caddy/pages
+		}
+	}
+	# ORC-042: Khi container upstream đã dừng/lỗi kết nối (502/503/504), trả HTML thân thiện thay vì lỗi proxy thô
+	handle_errors {
+		@upstream_down expression `{err.status_code} in [502, 503, 504]`
+		handle @upstream_down {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			header X-Frame-Options "DENY"
+			header X-Content-Type-Options "nosniff"
+			header Referrer-Policy "no-referrer"
+			rewrite * /instance-expired.html
+			file_server {
+				root /etc/caddy/pages
+			}
+		}
+	}
 }

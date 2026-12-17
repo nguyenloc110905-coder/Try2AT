@@ -1,1 +1,70 @@
-{ "brand": "MiniMart", "tagline": "Tạp hoá online, giao trong ngày", "bg": "#fff8ee", "fg": "#2b2118", "accent": "#e4572e", "font": "Georgia, serif" }
+{
+  "id": "minimart",
+  "brand": "MiniMart",
+  "tagline": "Fresh groceries & daily essentials delivered in two hours",
+  "bg": "#fff9f2",
+  "fg": "#241911",
+  "accent": "#c2410c",
+  "surface": "#ffffff",
+  "surfaceAlt": "rgba(194, 65, 12, 0.06)",
+  "border": "rgba(36, 25, 17, 0.14)",
+  "muted": "#5c4637",
+  "font": "Georgia, 'Noto Serif', serif",
+  "fontScale": {
+    "sm": "0.875rem",
+    "base": "1rem",
+    "lg": "1.25rem",
+    "xl": "1.8rem"
+  },
+  "space": {
+    "xs": "0.25rem",
+    "sm": "0.55rem",
+    "md": "1.05rem",
+    "lg": "1.6rem"
+  },
+  "radius": {
+    "sm": "6px",
+    "md": "12px",
+    "lg": "18px"
+  },
+  "heroLayout": "split",
+  "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"8\" fill=\"#c2410c\"/><path d=\"M8 12h16l-1.8 10.5a2 2 0 0 1-2 1.5h-8.4a2 2 0 0 1-2-1.5L8 12Z\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M12 12V9.5a4 4 0 0 1 8 0V12\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>",
+  "copy": {
+    "addToCart": "Add to basket",
+    "emptyCatalog": "No products available in this aisle.",
+    "searchPlaceholder": "Search organic produce, pantry & dairy...",
+    "heroCta": "Shop fresh aisles",
+    "footerNote": "MiniMart Fresh Neighborhood Grocer · 2-hour local delivery."
+  },
+  "sampleProducts": [
+    {
+      "slug": "arabica-roast-beans",
+      "name": "Single-Origin Arabica Beans",
+      "category": "beverages",
+      "price": 1850,
+      "description": "Medium-roast Dalat highland coffee beans packed fresh weekly.",
+      "sku": "MM-COF-001"
+    },
+    {
+      "slug": "artisan-sourdough-loaf",
+      "name": "Country Sourdough Loaf",
+      "category": "bakery",
+      "price": 690,
+      "description": "24-hour fermented organic wheat loaf with crisp caramelized crust.",
+      "sku": "MM-BAK-002"
+    },
+    {
+      "slug": "raw-wildflower-honey",
+      "name": "Raw Wildflower Honey (350g)",
+      "category": "pantry",
+      "price": 1240,
+      "description": "Unfiltered cold-extracted blossom honey from highland apiaries.",
+      "sku": "MM-PAN-003"
+    }
+  ],
+  "assets": {
+    "source": "Try2AT Original Vector SVG",
+    "license": "MIT",
+    "notes": "All brand marks and product icons are original lightweight inline SVGs (<2 KB)."
+  }
+}

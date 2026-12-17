@@ -2,72 +2,740 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../lib/api';
-import { clientSignOut, firebaseConfigured, friendlyAuthError, popupIdToken, type Provider } from '../lib/firebase';
+import {
+  clientSignOut,
+  emailPasswordReset,
+  emailSignInIdToken,
+  emailSignUpIdToken,
+  firebaseConfigured,
+  friendlyAuthError,
+  popupIdToken,
+  type Provider,
+} from '../lib/firebase';
+import type { AuthConfig } from '../lib/types';
+import styles from './LoginPanel.module.css';
 
 const GoogleIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
-);
-const FacebookIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path fill="#1877F2" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z"/></svg>
+  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+    <path
+      fill="#EA4335"
+      d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"
+    />
+    <path
+      fill="#4285F4"
+      d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"
+    />
+    <path
+      fill="#34A853"
+      d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"
+    />
+  </svg>
 );
 
-type Cfg = { social: boolean; codeLogin: boolean };
-type Pending = { idToken: string; provider: Provider } | null;
+const GitHubIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 0.5C5.37 0.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39 0.6 0.11 0.82-0.26 0.82-0.58 0-0.29-0.01-1.05-0.02-2.06-3.34 0.73-4.04-1.61-4.04-1.61-0.55-1.39-1.34-1.76-1.34-1.76-1.09-0.75 0.08-0.73 0.08-0.73 1.21 0.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 0.11-0.78 0.42-1.31 0.76-1.61-2.67-0.3-5.47-1.33-5.47-5.93 0-1.31 0.47-2.38 1.24-3.22-0.12-0.3-0.54-1.52 0.12-3.18 0 0 1.01-0.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23 0.66 1.66 0.24 2.88 0.12 3.18 0.77 0.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92 0.43 0.37 0.81 1.1 0.81 2.22 0 1.6-0.01 2.9-0.01 3.29 0 0.32 0.22 0.7 0.82 0.58A12.01 12.01 0 0 0 24 12.5C24 5.87 18.63 0.5 12 0.5z" />
+  </svg>
+);
+
+const FacebookIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="#1877F2" aria-hidden="true">
+    <path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.41 0 12.07c0 6.02 4.39 11.01 10.13 11.93v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.24 2.68.24v2.96h-1.51c-1.49 0-1.95.93-1.95 1.89v2.26h3.33l-.53 3.49h-2.8V24C19.61 23.08 24 18.09 24 12.07z" />
+  </svg>
+);
+
+type AuthMode = 'signin' | 'signup' | 'reset' | 'open' | 'code';
+type Pending = { idToken: string; label: string } | null;
+
+const PROVIDER_LABEL: Record<Provider, string> = {
+  google: 'Google',
+  github: 'GitHub',
+  facebook: 'Facebook',
+};
+
+function defaultAuthConfig(raw?: Partial<AuthConfig>): AuthConfig {
+  const social = Boolean(raw?.social);
+  const codeLogin = raw?.codeLogin ?? true;
+  const openSignup = raw?.openSignup ?? true;
+  return {
+    social,
+    codeLogin,
+    openSignup,
+    providers: {
+      google: raw?.providers?.google ?? social,
+      github: raw?.providers?.github ?? social,
+      facebook: raw?.providers?.facebook ?? social,
+      emailPassword: raw?.providers?.emailPassword ?? social,
+      inviteCode: raw?.providers?.inviteCode ?? codeLogin,
+    },
+  };
+}
 
 export default function LoginPanel() {
   const router = useRouter();
-  const [cfg, setCfg] = useState<Cfg | null>(null);
+  const [cfg, setCfg] = useState<AuthConfig | null>(null);
+  const [mode, setMode] = useState<AuthMode>('open');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
-  const [busy, setBusy] = useState<'' | Provider | 'code'>('');
+  const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
-  const [pending, setPending] = useState<Pending>(null);  // đã xác thực xã hội, chờ mã mời lần đầu
+  const [info, setInfo] = useState('');
+  const [pending, setPending] = useState<Pending>(null);
 
-  useEffect(() => { api<Cfg>('/auth/config').then(setCfg).catch(() => setCfg({ social: false, codeLogin: true })); }, []);
-  const showSocial = !!cfg?.social && firebaseConfigured;
-  const done = () => { void clientSignOut(); router.replace('/home'); };
+  useEffect(() => {
+    api<AuthConfig>('/auth/config')
+      .then((c) => {
+        const normalized = defaultAuthConfig(c);
+        setCfg(normalized);
+        const hasFirebaseEmail = normalized.providers.emailPassword && firebaseConfigured;
+        if (hasFirebaseEmail) {
+          setMode('signin');
+        } else if (normalized.openSignup) {
+          setMode('open');
+        } else {
+          setMode('code');
+        }
+      })
+      .catch(() => {
+        const fallback = defaultAuthConfig({ social: false, codeLogin: true, openSignup: true });
+        setCfg(fallback);
+        setMode('open');
+      });
+  }, []);
 
-  async function social(p: Provider) {
-    setBusy(p); setErr('');
+  const done = () => {
+    void clientSignOut();
+    let target = '/labs';
+    if (typeof window !== 'undefined') {
+      const nextParam = new URLSearchParams(window.location.search).get('next');
+      const hasControlChar = (s: string) =>
+        Array.from(s).some((ch) => {
+          const code = ch.charCodeAt(0);
+          return code <= 0x1f || code === 0x7f;
+        });
+      if (
+        nextParam &&
+        nextParam.startsWith('/') &&
+        !nextParam.startsWith('//') &&
+        !nextParam.includes('\\') &&
+        !hasControlChar(nextParam) &&
+        nextParam !== '/login' &&
+        !nextParam.startsWith('/login?')
+      ) {
+        target = nextParam;
+      }
+    }
+    router.replace(target);
+  };
+
+  async function exchangeFirebaseToken(idToken: string, label: string) {
+    try {
+      await api('/auth/social', { method: 'POST', body: { idToken } });
+      done();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'invite_required' && !cfg?.openSignup) {
+        setPending({ idToken, label });
+        setInfo('');
+        setErr('');
+      } else {
+        throw e;
+      }
+    }
+  }
+
+  async function handleOAuth(p: Provider) {
+    setBusy(p);
+    setErr('');
+    setInfo('');
     try {
       const idToken = await popupIdToken(p);
-      try { await api('/auth/social', { method: 'POST', body: { idToken } }); return done(); }
-      catch (e) { if ((e as ApiError).code === 'invite_required') setPending({ idToken, provider: p }); else throw e; }
-    } catch (e) { const m = e instanceof ApiError ? e.message : friendlyAuthError(e); if (m) setErr(m); }
-    finally { setBusy(''); }
+      await exchangeFirebaseToken(idToken, PROVIDER_LABEL[p]);
+    } catch (e) {
+      const m = e instanceof ApiError ? e.message : friendlyAuthError(e);
+      if (m) setErr(m);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function handleEmailSignIn(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy('signin');
+    setErr('');
+    setInfo('');
+    try {
+      const idToken = await emailSignInIdToken(email.trim(), password);
+      await exchangeFirebaseToken(idToken, 'Email & Password');
+    } catch (ex) {
+      const m = ex instanceof ApiError ? ex.message : friendlyAuthError(ex);
+      if (m) setErr(m);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function handleEmailSignUp(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy('signup');
+    setErr('');
+    setInfo('');
+    try {
+      const idToken = await emailSignUpIdToken(name.trim(), email.trim(), password);
+      await exchangeFirebaseToken(idToken, 'Email & Password');
+    } catch (ex) {
+      const m = ex instanceof ApiError ? ex.message : friendlyAuthError(ex);
+      if (m) setErr(m);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function handlePasswordReset(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy('reset');
+    setErr('');
+    setInfo('');
+    const genericMsg =
+      'If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.';
+    try {
+      await emailPasswordReset(email.trim());
+      setInfo(genericMsg);
+    } catch (ex) {
+      const code = (ex as { code?: string })?.code ?? '';
+      // AUT-053: Never leak whether an email address is registered.
+      if (code === 'auth/user-not-found') {
+        setInfo(genericMsg);
+      } else {
+        const m = friendlyAuthError(ex);
+        if (m) setErr(m);
+      }
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function submitOpen(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy('open');
+    setErr('');
+    setInfo('');
+    try {
+      await api('/register', {
+        method: 'POST',
+        body: { name: name.trim(), email: email.trim() },
+      });
+      done();
+    } catch (e) {
+      setErr((e as ApiError).message);
+      setBusy('');
+    }
   }
 
   async function submitCode(e: React.FormEvent) {
-    e.preventDefault(); setBusy('code'); setErr('');
+    e.preventDefault();
+    setBusy('code');
+    setErr('');
+    setInfo('');
     try {
-      if (pending) await api('/auth/social', { method: 'POST', body: { idToken: pending.idToken, code: code.trim() } });
-      else await api('/login', { method: 'POST', body: { code: code.trim() } });
+      if (pending) {
+        await api('/auth/social', {
+          method: 'POST',
+          body: { idToken: pending.idToken, code: code.trim() },
+        });
+      } else {
+        await api('/login', { method: 'POST', body: { code: code.trim() } });
+      }
       done();
-    } catch (e) { setErr((e as ApiError).message); setBusy(''); }
+    } catch (e) {
+      setErr((e as ApiError).message);
+      setBusy('');
+    }
   }
 
-  if (!cfg) return <p className="muted" role="status">Đang tải…</p>;
+  if (!cfg) {
+    return (
+      <div className={styles.card}>
+        <p className="muted" role="status" style={{ margin: 0 }}>
+          Loading authentication options…
+        </p>
+      </div>
+    );
+  }
+
+  const showGoogle = cfg.providers.google && firebaseConfigured;
+  const showGitHub = cfg.providers.github && firebaseConfigured;
+  const showFacebook = cfg.providers.facebook && firebaseConfigured;
+  const showAnyOAuth = showGoogle || showGitHub || showFacebook;
+  const showFirebaseEmail = cfg.providers.emailPassword && firebaseConfigured;
+  const showInviteCode = cfg.providers.inviteCode;
 
   return (
-    <div className="login-panel">
+    <div className={styles.card}>
       {pending ? (
-        <p className="notice-first" role="status">Lần đầu đăng nhập bằng {pending.provider === 'google' ? 'Google' : 'Facebook'}. Nhập mã mời để gắn tài khoản này với lớp học. Những lần sau không cần mã.</p>
-      ) : showSocial && (
-        <div className="social">
-          <button className="btn btn-social" onClick={() => social('google')} disabled={!!busy}><GoogleIcon />{busy === 'google' ? 'Đang mở…' : 'Tiếp tục với Google'}</button>
-          <button className="btn btn-social" onClick={() => social('facebook')} disabled={!!busy}><FacebookIcon />{busy === 'facebook' ? 'Đang mở…' : 'Tiếp tục với Facebook'}</button>
-        </div>
+        <>
+          <div className={styles.pendingBanner}>
+            <strong>One more step:</strong> Your <strong>{pending.label}</strong> identity is
+            verified, and this academy requires an invite code on first sign-in.
+          </div>
+          <form onSubmit={submitCode} className={styles.form} aria-describedby="auth-msg">
+            <div className={styles.field}>
+              <label htmlFor="invite-link-code" className={styles.label}>
+                Invite Code
+              </label>
+              <input
+                id="invite-link-code"
+                name="code"
+                className="input"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="Enter your invite code"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                maxLength={100}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={!!busy}>
+              {busy === 'code' ? 'Linking account…' : 'Link Invite & Continue'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!!busy}
+              onClick={() => {
+                setPending(null);
+                setCode('');
+                setErr('');
+                void clientSignOut();
+              }}
+            >
+              Cancel &amp; use another sign-in method
+            </button>
+          </form>
+        </>
+      ) : (
+        <>
+          {showAnyOAuth && (
+            <div className={styles.oauthGrid}>
+              {showGoogle && (
+                <button
+                  type="button"
+                  className={styles.oauthBtn}
+                  onClick={() => handleOAuth('google')}
+                  disabled={!!busy}
+                >
+                  <GoogleIcon />
+                  <span>
+                    {busy === 'google' ? 'Connecting to Google…' : 'Continue with Google'}
+                  </span>
+                </button>
+              )}
+              {showGitHub && (
+                <button
+                  type="button"
+                  className={styles.oauthBtn}
+                  onClick={() => handleOAuth('github')}
+                  disabled={!!busy}
+                >
+                  <GitHubIcon />
+                  <span>
+                    {busy === 'github' ? 'Connecting to GitHub…' : 'Continue with GitHub'}
+                  </span>
+                </button>
+              )}
+              {showFacebook && (
+                <button
+                  type="button"
+                  className={styles.oauthBtn}
+                  onClick={() => handleOAuth('facebook')}
+                  disabled={!!busy}
+                >
+                  <FacebookIcon />
+                  <span>
+                    {busy === 'facebook' ? 'Connecting to Facebook…' : 'Continue with Facebook'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {showAnyOAuth && (showFirebaseEmail || cfg.openSignup || showInviteCode) && (
+            <div className={styles.divider}>or continue with</div>
+          )}
+
+          {showFirebaseEmail ? (
+            <>
+              <div className={styles.modeTabs} role="tablist" aria-label="Authentication mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'signin'}
+                  className={`${styles.modeTab} ${mode === 'signin' ? styles.modeTabActive : ''}`}
+                  onClick={() => {
+                    setMode('signin');
+                    setErr('');
+                    setInfo('');
+                  }}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'signup'}
+                  className={`${styles.modeTab} ${mode === 'signup' ? styles.modeTabActive : ''}`}
+                  onClick={() => {
+                    setMode('signup');
+                    setErr('');
+                    setInfo('');
+                  }}
+                >
+                  Create Account
+                </button>
+                {showInviteCode && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'code'}
+                    className={`${styles.modeTab} ${mode === 'code' ? styles.modeTabActive : ''}`}
+                    onClick={() => {
+                      setMode('code');
+                      setErr('');
+                      setInfo('');
+                    }}
+                  >
+                    Access Code
+                  </button>
+                )}
+              </div>
+
+              {mode === 'signin' && (
+                <form
+                  onSubmit={handleEmailSignIn}
+                  className={styles.form}
+                  aria-describedby="auth-msg"
+                >
+                  <div className={styles.field}>
+                    <label htmlFor="signin-email" className={styles.label}>
+                      Email address
+                    </label>
+                    <input
+                      id="signin-email"
+                      name="email"
+                      type="email"
+                      className="input"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@domain.com"
+                      autoComplete="email"
+                      required
+                      maxLength={120}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <div className={styles.labelRow}>
+                      <label htmlFor="signin-password" className={styles.label}>
+                        Password
+                      </label>
+                      <button
+                        type="button"
+                        className={styles.inlineLink}
+                        onClick={() => {
+                          setMode('reset');
+                          setErr('');
+                          setInfo('');
+                        }}
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                    <div className={styles.passwordWrap}>
+                      <input
+                        id="signin-password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        className={`input ${styles.passwordInput}`}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        autoComplete="current-password"
+                        required
+                        minLength={6}
+                      />
+                      <button
+                        type="button"
+                        className={styles.passwordToggle}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </div>
+                  <button type="submit" className="btn btn-primary" disabled={!!busy}>
+                    {busy === 'signin' ? 'Signing in…' : 'Sign in with Email'}
+                  </button>
+                </form>
+              )}
+
+              {mode === 'signup' && (
+                <form
+                  onSubmit={handleEmailSignUp}
+                  className={styles.form}
+                  aria-describedby="auth-msg"
+                >
+                  <div className={styles.field}>
+                    <label htmlFor="signup-name" className={styles.label}>
+                      Display name
+                    </label>
+                    <input
+                      id="signup-name"
+                      name="name"
+                      className="input"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Ada Lovelace"
+                      autoComplete="name"
+                      required
+                      maxLength={80}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="signup-email" className={styles.label}>
+                      Email address
+                    </label>
+                    <input
+                      id="signup-email"
+                      name="email"
+                      type="email"
+                      className="input"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@domain.com"
+                      autoComplete="email"
+                      required
+                      maxLength={120}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="signup-password" className={styles.label}>
+                      Password (min. 6 characters)
+                    </label>
+                    <div className={styles.passwordWrap}>
+                      <input
+                        id="signup-password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        className={`input ${styles.passwordInput}`}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Create a strong password"
+                        autoComplete="new-password"
+                        required
+                        minLength={6}
+                      />
+                      <button
+                        type="button"
+                        className={styles.passwordToggle}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </div>
+                  <button type="submit" className="btn btn-primary" disabled={!!busy}>
+                    {busy === 'signup' ? 'Creating account…' : 'Create Free Account'}
+                  </button>
+                </form>
+              )}
+
+              {mode === 'reset' && (
+                <form
+                  onSubmit={handlePasswordReset}
+                  className={styles.form}
+                  aria-describedby="auth-msg"
+                >
+                  <p className="muted small" style={{ margin: 0 }}>
+                    Enter your account email and we will send a password reset link.
+                  </p>
+                  <div className={styles.field}>
+                    <label htmlFor="reset-email" className={styles.label}>
+                      Email address
+                    </label>
+                    <input
+                      id="reset-email"
+                      name="email"
+                      type="email"
+                      className="input"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@domain.com"
+                      autoComplete="email"
+                      required
+                      maxLength={120}
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-primary" disabled={!!busy}>
+                    {busy === 'reset' ? 'Sending reset link…' : 'Send Password Reset Link'}
+                  </button>
+                  <div className={styles.footerLinks}>
+                    <button
+                      type="button"
+                      className={styles.inlineLink}
+                      onClick={() => {
+                        setMode('signin');
+                        setErr('');
+                        setInfo('');
+                      }}
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {mode === 'code' && showInviteCode && (
+                <form onSubmit={submitCode} className={styles.form} aria-describedby="auth-msg">
+                  <div className={styles.field}>
+                    <label htmlFor="code" className={styles.label}>
+                      Access / Demo Code
+                    </label>
+                    <input
+                      id="code"
+                      name="code"
+                      className="input"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      placeholder="Enter access code"
+                      autoComplete="off"
+                      spellCheck={false}
+                      required
+                      maxLength={100}
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-primary" disabled={!!busy}>
+                    {busy === 'code' ? 'Verifying…' : 'Sign in with Access Code'}
+                  </button>
+                </form>
+              )}
+            </>
+          ) : (
+            <>
+              {cfg.openSignup && showInviteCode && (
+                <div className={styles.modeTabs} role="tablist" aria-label="Sign in method">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode !== 'code'}
+                    className={`${styles.modeTab} ${mode !== 'code' ? styles.modeTabActive : ''}`}
+                    onClick={() => {
+                      setMode('open');
+                      setErr('');
+                    }}
+                  >
+                    Free Account
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'code'}
+                    className={`${styles.modeTab} ${mode === 'code' ? styles.modeTabActive : ''}`}
+                    onClick={() => {
+                      setMode('code');
+                      setErr('');
+                    }}
+                  >
+                    Access Code
+                  </button>
+                </div>
+              )}
+
+              {cfg.openSignup && mode !== 'code' ? (
+                <form onSubmit={submitOpen} className={styles.form} aria-describedby="auth-msg">
+                  <div className={styles.field}>
+                    <label htmlFor="name" className={styles.label}>
+                      Display name
+                    </label>
+                    <input
+                      id="name"
+                      name="name"
+                      className="input"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Ada Lovelace"
+                      required
+                      maxLength={80}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="email" className={styles.label}>
+                      Email address
+                    </label>
+                    <input
+                      id="email"
+                      name="email"
+                      type="email"
+                      className="input"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@domain.com"
+                      required
+                      maxLength={120}
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-primary" disabled={!!busy}>
+                    {busy === 'open' ? 'Signing in…' : 'Start practicing for free'}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={submitCode} className={styles.form} aria-describedby="auth-msg">
+                  <div className={styles.field}>
+                    <label htmlFor="code" className={styles.label}>
+                      Access / Invite Code
+                    </label>
+                    <input
+                      id="code"
+                      name="code"
+                      className="input"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      placeholder="Enter access code"
+                      autoComplete="off"
+                      spellCheck={false}
+                      required
+                      maxLength={100}
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-primary" disabled={!!busy}>
+                    {busy === 'code' ? 'Checking…' : 'Sign in'}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </>
       )}
-      {!pending && showSocial && cfg.codeLogin && <div className="or" role="separator"><span>hoặc dùng mã mời</span></div>}
-      {(pending || cfg.codeLogin) && (
-        <form onSubmit={submitCode} className="invite" aria-describedby="invite-msg">
-          <label htmlFor="code" className="sr-only">Mã mời</label>
-          <input id="code" name="code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Nhập mã mời" autoComplete="off" spellCheck={false} required maxLength={100} />
-          <button type="submit" className="btn btn-primary" disabled={!!busy}>{busy === 'code' ? 'Đang kiểm tra…' : pending ? 'Xác nhận' : 'Vào học'}</button>
-        </form>
+
+      {info && (
+        <p className={styles.okBanner} role="status">
+          {info}
+        </p>
       )}
-      {!pending && !cfg.codeLogin && !showSocial && <p className="muted">Đăng nhập tạm thời chưa khả dụng.</p>}
-      <p id="invite-msg" className="form-err" role="alert">{err}</p>
-      {pending && <button className="link" onClick={() => { setPending(null); setErr(''); }}>Quay lại</button>}
+      {err && (
+        <p id="auth-msg" className={styles.errBanner} role="alert">
+          {err}
+        </p>
+      )}
     </div>
   );
 }

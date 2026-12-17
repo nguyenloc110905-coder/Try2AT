@@ -1,21 +1,259 @@
+import type {
+  ActivityFilterType,
+  ActivityTimelineResponse,
+  ApiTokenItem,
+  CapstoneStepsResponse,
+  CommunityWriteupItem,
+  CreatedApiTokenResponse,
+  FirstBloodsResponse,
+  InstanceStatusResponse,
+  LabNoteItem,
+  LeaderboardResponse,
+  LeaderboardWindow,
+  LeagueName,
+  LearningPathDetail,
+  LearningPathsResponse,
+  Me,
+  PublicCertificateResponse,
+  PublicProfileResponse,
+  SeasonsResponse,
+  SecurityOverviewResponse,
+  SessionItem,
+} from './types';
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public code?: string) { super(message); }
+  constructor(
+    public status: number,
+    message: string,
+    public code?: string,
+    public traceId?: string,
+    public retryAfterSec?: number,
+  ) {
+    super(message);
+  }
+}
+
+function parseRetryAfter(res: Response): number | undefined {
+  const ra = res.headers.get('retry-after');
+  if (ra) {
+    const asNum = Number(ra);
+    if (Number.isFinite(asNum) && asNum > 0) return Math.ceil(asNum);
+  }
+  const reset = res.headers.get('x-ratelimit-reset');
+  if (reset) {
+    const asNum = Number(reset);
+    if (Number.isFinite(asNum) && asNum > 0) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const diff = asNum > 1_000_000_000 ? asNum - nowSec : asNum;
+      if (diff > 0) return Math.ceil(diff);
+    }
+  }
+  return undefined;
 }
 
 /** Mọi lời gọi đi qua đây: cùng origin (rewrite sang portal), kèm header chống CSRF. */
-export async function api<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
+): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method: init.method ?? 'GET',
-      headers: { 'x-requested-with': 'fetch', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: {
+        'x-requested-with': 'fetch',
+        ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: 'no-store',
     });
   } catch {
-    throw new ApiError(0, 'Không kết nối được tới máy chủ.');
+    throw new ApiError(0, 'Unable to connect to the academy server.', 'network_error');
   }
+  const traceId = res.headers.get('x-request-id') ?? undefined;
+  const retryAfterSec = res.status === 429 ? parseRetryAfter(res) : undefined;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? 'Có lỗi xảy ra.', data.code);
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      data.error ?? 'The request could not be completed.',
+      data.code,
+      traceId,
+      retryAfterSec,
+    );
+  }
   return data as T;
+}
+
+export interface LeaderboardQuery {
+  window?: LeaderboardWindow;
+  topic?: string;
+  league?: LeagueName | '';
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export function buildLeaderboardPath(params: LeaderboardQuery = {}): string {
+  const qs = new URLSearchParams();
+  if (params.window) qs.set('window', params.window);
+  if (params.topic) qs.set('topic', params.topic);
+  if (params.league) qs.set('league', params.league);
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+  if (params.page && params.page > 1) qs.set('page', String(params.page));
+  if (params.limit) qs.set('limit', String(params.limit));
+  const encoded = qs.toString();
+  return encoded ? `/leaderboard?${encoded}` : '/leaderboard';
+}
+
+export function fetchLeaderboard(params: LeaderboardQuery = {}): Promise<LeaderboardResponse> {
+  return api<LeaderboardResponse>(buildLeaderboardPath(params));
+}
+
+export function buildFirstBloodsPath(params: { limit?: number; topic?: string } = {}): string {
+  const qs = new URLSearchParams();
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.topic) qs.set('topic', params.topic);
+  const encoded = qs.toString();
+  return encoded ? `/leaderboard/first-bloods?${encoded}` : '/leaderboard/first-bloods';
+}
+
+export function fetchFirstBloods(
+  params: { limit?: number; topic?: string } = {},
+): Promise<FirstBloodsResponse> {
+  return api<FirstBloodsResponse>(buildFirstBloodsPath(params));
+}
+
+export function fetchLeaderboardSeasons(): Promise<SeasonsResponse> {
+  return api<SeasonsResponse>('/leaderboard/seasons');
+}
+
+export function buildActivityPath(
+  params: { type?: ActivityFilterType; limit?: number } = {},
+): string {
+  const qs = new URLSearchParams();
+  if (params.type && params.type !== 'all') qs.set('type', params.type);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const encoded = qs.toString();
+  return encoded ? `/me/activity?${encoded}` : '/me/activity';
+}
+
+export function fetchActivityTimeline(
+  params: { type?: ActivityFilterType; limit?: number } = {},
+): Promise<ActivityTimelineResponse> {
+  return api<ActivityTimelineResponse>(buildActivityPath(params));
+}
+
+export function fetchLearningPaths(): Promise<LearningPathsResponse> {
+  return api<LearningPathsResponse>('/paths');
+}
+
+export function fetchLearningPathDetail(pathId: string): Promise<LearningPathDetail> {
+  return api<LearningPathDetail>(`/paths/${encodeURIComponent(pathId)}`);
+}
+
+export function fetchPublicCertificate(certId: string): Promise<PublicCertificateResponse> {
+  return api<PublicCertificateResponse>(`/public/certificates/${encodeURIComponent(certId)}`);
+}
+
+export function updateWeeklyGoal(weeklyGoalLabs: number): Promise<Me> {
+  return api<Me>('/me', {
+    method: 'PATCH',
+    body: { preferences: { weeklyGoalLabs } },
+  });
+}
+
+export function fetchPublicProfile(handle: string): Promise<PublicProfileResponse> {
+  return api<PublicProfileResponse>(`/public/users/${encodeURIComponent(handle)}`);
+}
+
+export function fetchApiTokens(): Promise<{ tokens: ApiTokenItem[] }> {
+  return api<{ tokens: ApiTokenItem[] }>('/me/tokens');
+}
+
+export function createApiToken(payload: {
+  name: string;
+  scopes?: string[];
+  expiresInDays?: number;
+}): Promise<CreatedApiTokenResponse> {
+  return api<CreatedApiTokenResponse>('/me/tokens', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function revokeApiToken(tokenId: string): Promise<{ ok: boolean; id: string }> {
+  return api<{ ok: boolean; id: string }>(`/me/tokens/${encodeURIComponent(tokenId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function fetchSessions(): Promise<{ sessions: SessionItem[] }> {
+  return api<{ sessions: SessionItem[] }>('/me/sessions');
+}
+
+export function revokeSession(sessionId: string): Promise<{ ok: boolean; id: string }> {
+  return api<{ ok: boolean; id: string }>(`/me/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function revokeOtherSessions(): Promise<{ ok: boolean; revokedCount: number }> {
+  return api<{ ok: boolean; revokedCount: number }>('/me/sessions/revoke-others', {
+    method: 'POST',
+  });
+}
+
+export function fetchSecurityOverview(): Promise<SecurityOverviewResponse> {
+  return api<SecurityOverviewResponse>('/me/security');
+}
+
+export function acceptRules(
+  version = '2026.1',
+): Promise<{ ok: boolean; rulesAcceptedAt: number; rulesVersion: string }> {
+  return api<{ ok: boolean; rulesAcceptedAt: number; rulesVersion: string }>('/me/accept-rules', {
+    method: 'POST',
+    body: { version },
+  });
+}
+
+export function fetchInstanceStatus(labId: string): Promise<InstanceStatusResponse> {
+  return api<InstanceStatusResponse>(`/labs/${encodeURIComponent(labId)}/instance`);
+}
+
+export function resetLab(labId: string): Promise<{ ok: boolean }> {
+  return api<{ ok: boolean }>(`/labs/${encodeURIComponent(labId)}/reset`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function fetchCapstoneSteps(labId: string): Promise<CapstoneStepsResponse> {
+  return api<CapstoneStepsResponse>(`/labs/${encodeURIComponent(labId)}/steps`);
+}
+
+export function fetchLabNotes(labId: string): Promise<{ notes: LabNoteItem[] } | LabNoteItem[]> {
+  return api<{ notes: LabNoteItem[] } | LabNoteItem[]>(`/labs/${encodeURIComponent(labId)}/notes`);
+}
+
+export function fetchVersion(): Promise<{ version: string; commit?: string }> {
+  return api<{ version: string; commit?: string }>('/version');
+}
+
+export function fetchCommunityWriteups(
+  labId: string,
+): Promise<
+  { items?: CommunityWriteupItem[]; writeups?: CommunityWriteupItem[] } | CommunityWriteupItem[]
+> {
+  return api(`/labs/${encodeURIComponent(labId)}/community-writeups`);
+}
+
+export function submitCommunityWriteup(
+  labId: string,
+  payload: { title: string; content: string },
+): Promise<CommunityWriteupItem> {
+  return api<CommunityWriteupItem>(`/labs/${encodeURIComponent(labId)}/community-writeups`, {
+    method: 'POST',
+    body: payload,
+  });
 }

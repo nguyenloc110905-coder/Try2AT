@@ -1,0 +1,70 @@
+{
+  "id": "pulseblog",
+  "brand": "PulseBlog",
+  "tagline": "Security engineering research, notes & community discussions",
+  "bg": "#ffffff",
+  "fg": "#111827",
+  "accent": "#b91c1c",
+  "surface": "#f9fafb",
+  "surfaceAlt": "rgba(185, 28, 28, 0.06)",
+  "border": "rgba(17, 24, 39, 0.13)",
+  "muted": "#4b5563",
+  "font": "Inter, system-ui, -apple-system, sans-serif",
+  "fontScale": {
+    "sm": "0.875rem",
+    "base": "1rem",
+    "lg": "1.25rem",
+    "xl": "1.85rem"
+  },
+  "space": {
+    "xs": "0.25rem",
+    "sm": "0.5rem",
+    "md": "1rem",
+    "lg": "1.6rem"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  },
+  "heroLayout": "editorial",
+  "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"8\" fill=\"#b91c1c\"/><path d=\"M6 17h4.5l2.5-6.5 4.2 11 2.8-6.5H26\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "copy": {
+    "addToCart": "Save article",
+    "emptyCatalog": "No articles published in this topic yet.",
+    "searchPlaceholder": "Search advisories, research notes & authors...",
+    "heroCta": "Read latest issues",
+    "footerNote": "PulseBlog Research Journal · Independent security writeups."
+  },
+  "sampleProducts": [
+    {
+      "slug": "annual-research-compendium",
+      "name": "Annual Web Security Compendium (PDF)",
+      "category": "publications",
+      "price": 2900,
+      "description": "Curated collection of 40 peer-reviewed vulnerability analyses.",
+      "sku": "PB-PUB-001"
+    },
+    {
+      "slug": "supporter-membership",
+      "name": "PulseBlog Reader Membership",
+      "category": "membership",
+      "price": 1200,
+      "description": "Monthly archive access and research digest.",
+      "sku": "PB-MEM-002"
+    },
+    {
+      "slug": "threat-model-deck",
+      "name": "AppSec Threat Modeling Card Deck",
+      "category": "tools",
+      "price": 2400,
+      "description": "52-card tabletop review deck for engineering design reviews.",
+      "sku": "PB-TL-003"
+    }
+  ],
+  "assets": {
+    "source": "Try2AT Original Vector SVG",
+    "license": "MIT",
+    "notes": "Editorial crimson waveform brand emblem."
+  }
+}

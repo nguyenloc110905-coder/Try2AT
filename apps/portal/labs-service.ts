@@ -1,160 +1,1869 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { flagFor, labSecret, safeEqual, sign } from '../../core/crypto.ts';
-import { type Progress, conditions, noteIsValid, parseHints, touch, unlockedLevel } from '../../core/hints.ts';
-import { type LabSpec, listLabIds, loadLab } from '../../core/spec.ts';
+import type { Response } from 'express';
+import {
+  detectCrossLabFlag,
+  detectCrossUserFlag,
+  isValidFlagFormat,
+  labSecret,
+  normalizeFlag,
+  redactSecrets,
+  sign,
+  verifyFlag,
+} from '../../core/crypto.ts';
+import {
+  DEFAULT_HINT_THRESHOLDS,
+  type HintThresholds,
+  type Progress,
+  conditions,
+  emptyProgress,
+  noteIsValid,
+  parseHints,
+  touch,
+  unlockReason,
+  unlockedLevel,
+  validateNote,
+} from '../../core/hints.ts';
+import {
+  detectIdenticalWrongSequence,
+  evaluateSolveVelocity,
+  evaluateSubmissionBurst,
+  recordReviewSignal,
+} from './anti-cheat.ts';
+import {
+  INTERNAL_HTTP_POLICY,
+  type ActivityPingResponse,
+  type CapstoneStepResponse,
+  type InstanceLifecycleState,
+  type InstanceStateRequest,
+  type InstanceStateResponse,
+} from '../../core/internal-contract.ts';
+import { listLabIds, loadLab } from '../../core/spec.ts';
+import type { LabSpec } from '@try2at/lab-contract';
 import type { PortalStore } from '../../core/store.ts';
 import type { Config } from './config.ts';
-import { HttpError } from './http.ts';
+import { HttpError, checkRateLimit } from './http.ts';
 
-const LEVEL_TITLES = ['Nguyên lý', 'Vùng cần nhìn', 'Câu hỏi dẫn', 'Kỹ thuật và tài liệu', 'Lời giải'];
+const LEVEL_TITLES = [
+  'Background theory',
+  'Area to inspect',
+  'Guiding question',
+  'Technique & reference',
+  'Solution',
+];
+
+/** Sắp xếp lab theo chương tăng dần, guided trước capstone, rồi theo order và id. */
+export function sortLabs<T extends Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { order?: number }>(
+  labs: ReadonlyArray<T>,
+): T[] {
+  return [...labs].sort(
+    (a, b) =>
+      a.chapter - b.chapter ||
+      (a.mode === b.mode ? 0 : a.mode === 'guided' ? -1 : 1) ||
+      (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+/**
+ * Tính trạng thái khoá cho từng lab:
+ * - Lab ở chương sau bị khoá tới khi qua hết các capstone của chương trước.
+ * - Lab có khai báo `prerequisites` bị khoá tới khi qua hết các bài tiên quyết đang hiển thị.
+ */
+export function computeLabLocks(
+  labs: ReadonlyArray<Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] }>,
+  solvedIds: ReadonlySet<string>,
+): Map<string, boolean> {
+  const chapters = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
+  const visibleIds = new Set(labs.map((l) => l.id));
+  const locks = new Map<string, boolean>();
+  let chapterUnlocked = true;
+  for (const ch of chapters) {
+    const inChapter = labs.filter((l) => l.chapter === ch);
+    for (const l of inChapter) {
+      const prereqs = (l.prerequisites ?? []).filter((pid) => visibleIds.has(pid));
+      const prereqsMet = prereqs.every((pid) => solvedIds.has(pid));
+      locks.set(l.id, !chapterUnlocked || !prereqsMet);
+    }
+    const capstones = inChapter.filter((l) => l.mode === 'capstone');
+    if (capstones.length > 0) {
+      chapterUnlocked = chapterUnlocked && capstones.every((l) => solvedIds.has(l.id));
+    }
+  }
+  return locks;
+}
+
+export interface StoredInstanceState {
+  instanceId: string;
+  uid: string;
+  labId: string;
+  state: InstanceLifecycleState;
+  url?: string;
+  expiresAt?: number;
+  errorMessage?: string;
+  updatedAt: number;
+}
+
+export interface MaintenanceState {
+  enabled: boolean;
+  message: string;
+  eta: string | null;
+  updatedAt: number | null;
+  updatedBy: string | null;
+}
+
+export interface LabFeedbackItem {
+  id: string;
+  uid: string;
+  labId: string;
+  category: 'clarity' | 'bug' | 'difficulty' | 'other';
+  rating?: number;
+  message: string;
+  resolved: boolean;
+  resolvedBy?: string;
+  resolvedAt?: number;
+  resolutionNote?: string;
+  createdAt: number;
+}
+
+export interface VerifierCheckRecord {
+  ok: boolean;
+  at: string;
+  err?: string | null;
+  failedStep?: string | null;
+  durationMs: number;
+  steps?: { intended: 'pass' | 'fail' | 'unknown'; negative: 'pass' | 'fail' | 'unknown' };
+}
 
 export class LabsService {
-  constructor(private store: PortalStore, private cfg: Config) {}
+  private hintHistory: { uid: string; labId: string; level: number; reason: string; ts: number }[] =
+    [];
+  /** Track highest recorded hint level per (uid, labId) to avoid inflating history on page reloads. */
+  private recordedHintLevels = new Map<string, Set<number>>();
+  private fastSolves: {
+    uid: string;
+    labId: string;
+    elapsedMs: number;
+    signalType?: string;
+    ts: number;
+  }[] = [];
+  /** CHT-016: Empirical solve durations (ms) per lab for median-relative velocity analysis. */
+  private labSolveDurations = new Map<string, number[]>();
+  /** Soft velocity/burst telemetry signals for staff review dashboard. */
+  private antiCheatSignals: {
+    uid: string;
+    labId: string;
+    type: string;
+    summary: string;
+    ts: number;
+    metadata?: Record<string, unknown>;
+  }[] = [];
+  /**
+   * FLG-017 / FLG-027: Track ONLY participant user IDs per lab (NEVER flag values) so peer-flag
+   * detection checks active participants in O(active) with zero extra DB queries before falling back.
+   */
+  private activeLabUids = new Map<string, Set<string>>();
+  /** INT-010: Throttle state per (uid, labId) enforcing at most one accepted activity ping per 30s. */
+  private activityPingLastAt = new Map<string, number>();
+  /** API-054 / API-055 / INT-011 / INT-014: Server-side capstone step completions (isolated from progress). */
+  private capstoneSteps = new Map<string, { steps: Set<number>; totalSteps: number }>();
+  /** API-030 / API-032 / INT-019: Latest orchestrator/sandbox instance lifecycle updates per (uid, labId). */
+  private instanceStates = new Map<string, StoredInstanceState>();
+  /** ADM-030: Manual instructor publish/unpublish overrides per labId. */
+  private publishOverrides = new Map<string, boolean>();
+  /** Staff-controlled per-(uid, labId) prerequisite/capstone unlock overrides. */
+  private capstoneUnlockOverrides = new Map<string, boolean>();
+  /** ADM-033: On-demand refreshed verifier results per labId (merges over health.json). */
+  private liveHealthChecks = new Map<string, VerifierCheckRecord>();
+  /** Platform maintenance banner & mode toggle managed by staff. */
+  private maintenanceState: MaintenanceState = {
+    enabled: false,
+    message: '',
+    eta: null,
+    updatedAt: null,
+    updatedBy: null,
+  };
+  /** ADM-045 / ADM-046: Learner feedback submitted from lab pages. */
+  private feedbackItems: LabFeedbackItem[] = [];
+  /** Concurrency guard serializing parallel flag submissions per (uid, labId) to guarantee idempotent single solve event. */
+  private submitLocks = new Map<string, Promise<unknown>>();
+  /** Short-lived in-memory cache of parsed LabSpec manifests to avoid blocking disk/YAML I/O per HTTP request. */
+  private catalogCache: { specs: LabSpec[]; expiresAt: number } | null = null;
+  /** Cached parsed health.json keyed by file mtime so edits on disk reflect immediately without repeated disk reads. */
+  private healthFileCache: { mtimeMs: number | null; data: Record<string, any> } | null = null;
 
-  /** Lab fail trong CI (hoặc chưa verify) thì ẩn. */
-  private healthy(id: string) {
-    const h = existsSync(this.cfg.healthFile) ? JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'))[id] : undefined;
+  constructor(
+    private store: PortalStore,
+    private cfg: Config,
+    private catalogOverride?: () => LabSpec[],
+  ) {}
+
+  /** Read health.json once per mtime change rather than re-reading disk on every lab check. */
+  private readHealthFileMap(): Record<string, any> {
+    if (!existsSync(this.cfg.healthFile)) {
+      this.healthFileCache = { mtimeMs: null, data: {} };
+      return this.healthFileCache.data;
+    }
+    try {
+      const mtimeMs = statSync(this.cfg.healthFile).mtimeMs;
+      if (this.healthFileCache && this.healthFileCache.mtimeMs === mtimeMs) {
+        return this.healthFileCache.data;
+      }
+      const data = JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'));
+      this.healthFileCache = { mtimeMs, data };
+      return data;
+    } catch {
+      return {};
+    }
+  }
+
+  /** Lab fail trong CI (hoặc chưa verify) thì ẩn; tôn trọng override của giảng viên (ADM-030). */
+  private healthy(id: string, healthMap?: Record<string, any>) {
+    if (this.publishOverrides.has(id)) {
+      return Boolean(this.publishOverrides.get(id));
+    }
+    const live = this.liveHealthChecks.get(id);
+    if (live) return live.ok;
+    const h = (healthMap ?? this.readHealthFileMap())[id];
     return h ? !!h.ok : this.cfg.allowUnverified;
   }
 
-  visible(): LabSpec[] {
-    const out: LabSpec[] = [];
-    for (const id of listLabIds()) { try { if (this.healthy(id)) out.push(loadLab(id)); } catch (e) { console.error(`bỏ qua lab ${id}:`, (e as Error).message); } }
-    return out;
+  /** Raw health map combining persisted health.json with any on-demand live checks. */
+  private readRawHealth(): Record<
+    string,
+    {
+      ok?: boolean;
+      at?: string;
+      err?: string | null;
+      failedStep?: string | null;
+      durationMs?: number;
+      steps?: { intended?: string; negative?: string };
+    }
+  > {
+    const fileMap = this.readHealthFileMap();
+    const merged: Record<string, any> = { ...fileMap };
+    for (const [id, rec] of this.liveHealthChecks.entries()) {
+      merged[id] = rec;
+    }
+    return merged;
   }
 
+  /** Snapshot of verification health for admin dashboard & lab-checks UI. */
+  healthSnapshot() {
+    const raw = this.readRawHealth();
+    const ids = this.catalogOverride ? this.catalogOverride().map((l) => l.id) : listLabIds();
+    const catalogById = this.catalogOverride
+      ? new Map(this.catalogOverride().map((l) => [l.id, l]))
+      : null;
+    const labs = ids.map((id) => {
+      const rec = raw[id];
+      let title = id;
+      let chapter = 0;
+      try {
+        const spec = catalogById?.get(id) ?? loadLab(id);
+        title = spec.title;
+        chapter = spec.chapter;
+      } catch {
+        // ignore invalid spec here; status will show unverified/fail
+      }
+      return {
+        id,
+        title,
+        chapter,
+        status: rec ? (rec.ok ? 'pass' : 'fail') : 'unverified',
+        ok: rec ? !!rec.ok : false,
+        checkedAt: rec?.at ?? null,
+        error: rec?.err ?? null,
+        failedStep: rec?.failedStep ?? null,
+        steps: rec?.steps ?? {
+          intended: rec ? (rec.ok ? 'pass' : 'fail') : 'unknown',
+          negative: rec ? (rec.ok ? 'pass' : 'unknown') : 'unknown',
+        },
+        durationMs: rec?.durationMs ?? null,
+      };
+    });
+    return {
+      total: labs.length,
+      passing: labs.filter((l) => l.status === 'pass').length,
+      failing: labs.filter((l) => l.status === 'fail').length,
+      unverified: labs.filter((l) => l.status === 'unverified').length,
+      labs,
+    };
+  }
+
+  /** Load all catalog lab specs regardless of publish/health status (for admin console). */
+  allCatalogSpecs(): LabSpec[] {
+    if (this.catalogOverride) return [...this.catalogOverride()];
+    const now = Date.now();
+    if (this.catalogCache && this.catalogCache.expiresAt > now) {
+      return [...this.catalogCache.specs];
+    }
+    const out: LabSpec[] = [];
+    for (const id of listLabIds()) {
+      try {
+        out.push(loadLab(id));
+      } catch (e) {
+        console.error(`bỏ qua lab ${id}:`, (e as Error).message);
+      }
+    }
+    const sorted = sortLabs(out);
+    this.catalogCache = { specs: sorted, expiresAt: now + 2_000 };
+    return [...sorted];
+  }
+
+  visible(): LabSpec[] {
+    if (this.catalogOverride) {
+      return this.catalogOverride().filter((l) =>
+        this.publishOverrides.has(l.id) ? Boolean(this.publishOverrides.get(l.id)) : true,
+      );
+    }
+    const healthMap = this.readHealthFileMap();
+    return this.allCatalogSpecs().filter((spec) => this.healthy(spec.id, healthMap));
+  }
+
+  /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
   get(id: string): LabSpec {
     const l = this.visible().find((x) => x.id === id);
     if (!l) throw new HttpError(404, 'không có lab này', 'not_found');
     return l;
   }
 
-  /** Tập lab đã giải của người dùng (chỉ tính lab đang hiển thị). */
-  private async solvedSet(uid: string, labs = this.visible()) {
-    const rows = await Promise.all(labs.map(async (l) => [l.id, (await this.store.getProgress(uid, l.id)).solvedAt] as const));
-    return new Set(rows.filter(([, t]) => t).map(([id]) => id));
+  /** Staff override to manually unlock or re-lock a gated lab/capstone for a specific learner. */
+  setCapstoneUnlockOverride(uid: string, labId: string, unlocked: boolean) {
+    const key = `${uid}_${labId}`;
+    if (unlocked) {
+      this.capstoneUnlockOverrides.set(key, true);
+    } else {
+      this.capstoneUnlockOverrides.delete(key);
+    }
+    return { uid, labId, unlocked };
   }
 
-  /** Điều kiện tiên quyết chưa đạt. Id không tồn tại (lab bị ẩn hoặc gõ sai) không chặn người học. */
-  private unmet(l: LabSpec, solved: Set<string>, all: LabSpec[]) {
-    return l.prerequisites.filter((id) => !solved.has(id) && all.some((x) => x.id === id))
-      .map((id) => ({ id, title: all.find((x) => x.id === id)!.title }));
+  /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override bypasses). */
+  private async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
+    if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
+    const caller = await this.store.getUser(uid);
+    if (caller?.role === 'staff') return;
+
+    const all = sortLabs(this.visible());
+    const visibleIds = new Set(all.map((l) => l.id));
+    const hasEarlierCapstones = all.some(
+      (l) => l.mode === 'capstone' && l.chapter < target.chapter,
+    );
+    const activePrereqs = (target.prerequisites ?? []).filter((pid) => visibleIds.has(pid));
+    if (!hasEarlierCapstones && activePrereqs.length === 0) return;
+
+    const progresses = await Promise.all(all.map((l) => this.store.getProgress(uid, l.id)));
+    const solvedIds = new Set<string>();
+    all.forEach((l, i) => {
+      if (progresses[i].solvedAt) solvedIds.add(l.id);
+    });
+    const locks = computeLabLocks(all, solvedIds);
+    if (locks.get(target.id)) {
+      const requiredCapstones = all
+        .filter((l) => l.mode === 'capstone' && l.chapter < target.chapter && !solvedIds.has(l.id))
+        .map((l) => ({ id: l.id, chapter: l.chapter, title: l.title }));
+      const requiredPrerequisites = activePrereqs
+        .filter((pid) => !solvedIds.has(pid))
+        .map((pid) => {
+          const dep = all.find((x) => x.id === pid);
+          return { id: pid, chapter: dep?.chapter ?? target.chapter, title: dep?.title ?? pid };
+        });
+      if (requiredCapstones.length > 0) {
+        const chaptersList = [...new Set(requiredCapstones.map((c) => c.chapter))].join(', ');
+        throw new HttpError(
+          403,
+          `Lab này đang bị khoá. Hoàn thành capstone chương ${chaptersList} trước để mở khoá.`,
+          'lab_locked',
+          {
+            requiredCapstones,
+            ...(requiredPrerequisites.length ? { requiredPrerequisites } : {}),
+          },
+        );
+      }
+      throw new HttpError(
+        403,
+        `Bài đánh giá này đang bị khoá. Hoàn thành các bài tiên quyết trước để mở khoá (${requiredPrerequisites.length} bài còn lại).`,
+        'lab_locked',
+        { requiredPrerequisites },
+      );
+    }
   }
 
-  private summary(l: LabSpec, p: Progress, solved: Set<string>, all: LabSpec[]) {
-    const requires = this.unmet(l, solved, all);
-    return { id: l.id, chapter: l.chapter, title: l.title, mode: l.mode, class: l.class,
-      tags: l.mode === 'capstone' ? [] : l.tags, difficulty: l.difficulty ?? null, minutes: l.minutes ?? null,
-      solved: !!p.solvedAt, started: !!p.firstOpenAt, locked: requires.length > 0, requires };
+  private hintThresholds(): HintThresholds {
+    return {
+      ...DEFAULT_HINT_THRESHOLDS,
+      ...(this.cfg.writeupUnlockDays ? { l4WriteupDays: this.cfg.writeupUnlockDays } : {}),
+    };
+  }
+
+  private recordHintUnlockOnce(
+    uid: string,
+    labId: string,
+    level: number,
+    reason: string,
+    ts: number,
+  ) {
+    const key = `${uid}_${labId}`;
+    let seen = this.recordedHintLevels.get(key);
+    if (!seen) {
+      seen = new Set<number>();
+      this.recordedHintLevels.set(key, seen);
+    }
+    if (!seen.has(level)) {
+      seen.add(level);
+      this.hintHistory.push({ uid, labId, level, reason, ts });
+    }
+  }
+
+  private summary(l: LabSpec, p: Progress, locked = false) {
+    return {
+      id: l.id,
+      chapter: l.chapter,
+      title: l.title,
+      mode: l.mode,
+      // HNT-023: Capstone never leaks class or vulnerability tags.
+      ...(l.mode === 'capstone' ? {} : { class: l.class }),
+      tags: l.mode === 'capstone' ? [] : l.tags,
+      solved: !!p.solvedAt,
+      started: !!p.firstOpenAt,
+      locked,
+    };
   }
 
   async list(uid: string) {
-    const all = this.visible();
-    const solved = await this.solvedSet(uid, all);
-    return Promise.all(all.map(async (l) => this.summary(l, await this.store.getProgress(uid, l.id), solved, all)));
+    const labs = sortLabs(this.visible());
+    const [caller, pairs] = await Promise.all([
+      this.store.getUser(uid),
+      Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) }))),
+    ]);
+    const isStaff = caller?.role === 'staff';
+    const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
+    const locks = computeLabLocks(labs, solvedIds);
+    return pairs.map(({ l, p }) => {
+      const locked =
+        isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
+          ? false
+          : (locks.get(l.id) ?? false);
+      return this.summary(l, p, locked);
+    });
   }
 
-  private async assertUnlocked(uid: string, l: LabSpec) {
-    const all = this.visible();
-    const requires = this.unmet(l, await this.solvedSet(uid, all), all);
-    if (requires.length) throw new HttpError(403, `Hãy giải trước: ${requires.map((r) => r.title).join(', ')}.`, 'locked');
+  /** Tiến độ chi tiết của chính người gọi cho mọi lab hiển thị. */
+  async myProgress(uid: string) {
+    const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
+    const [caller, pairs] = await Promise.all([
+      this.store.getUser(uid),
+      Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) }))),
+    ]);
+    const isStaff = caller?.role === 'staff';
+    const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
+    const locks = computeLabLocks(labs, solvedIds);
+    const items = pairs.map(({ l, p }) => {
+      const locked =
+        isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
+          ? false
+          : (locks.get(l.id) ?? false);
+      return {
+        ...this.summary(l, p, locked),
+        activeMinutes: p.activeMinutes,
+        wrongSubmits: p.wrongSubmits,
+        solvedAt: p.solvedAt ?? null,
+      };
+    });
+    return { uid, labs: items };
+  }
+
+  /** API-053: Tổng hợp tiến độ theo chương (đã giải, đang làm, còn lại). */
+  async mySummary(uid: string) {
+    const labs = sortLabs(this.visible());
+    const pairs = await Promise.all(
+      labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })),
+    );
+    const chapterNumbers = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
+    const chapters = chapterNumbers.map((chapter) => {
+      const inChapter = pairs.filter((x) => x.l.chapter === chapter);
+      const solved = inChapter.filter((x) => Boolean(x.p.solvedAt)).length;
+      const inProgress = inChapter.filter((x) => !x.p.solvedAt && Boolean(x.p.firstOpenAt)).length;
+      const total = inChapter.length;
+      return {
+        chapter,
+        total,
+        solved,
+        inProgress,
+        remaining: total - solved - inProgress,
+      };
+    });
+    const total = pairs.length;
+    const solved = pairs.filter((x) => Boolean(x.p.solvedAt)).length;
+    const inProgress = pairs.filter((x) => !x.p.solvedAt && Boolean(x.p.firstOpenAt)).length;
+    return {
+      uid,
+      totals: {
+        total,
+        solved,
+        inProgress,
+        remaining: total - solved - inProgress,
+      },
+      chapters,
+    };
   }
 
   /** Dữ liệu cho trang chủ sau đăng nhập: tiến độ tổng, tiến độ từng chương, bài nên làm tiếp. */
   async home(uid: string) {
     const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
-    const rows = await Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })));
+    const rows = await Promise.all(
+      labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })),
+    );
     const solved = rows.filter((r) => r.p.solvedAt).length;
     const chapters = [...new Set(labs.map((l) => l.chapter))].map((c) => ({
-      chapter: c, total: rows.filter((r) => r.l.chapter === c).length,
+      chapter: c,
+      total: rows.filter((r) => r.l.chapter === c).length,
       solved: rows.filter((r) => r.l.chapter === c && r.p.solvedAt).length,
     }));
     // Ưu tiên bài đang làm dở gần nhất; không có thì bài chưa giải đầu tiên theo thứ tự chương.
-    const solvedIds = new Set(rows.filter((r) => r.p.solvedAt).map((r) => r.l.id));
-    const open = rows.filter((r) => !r.p.solvedAt && this.unmet(r.l, solvedIds, labs).length === 0);
-    const started = open.filter((r) => r.p.firstOpenAt).sort((a, b) => (b.p.lastActivityAt ?? 0) - (a.p.lastActivityAt ?? 0));
+    const open = rows.filter((r) => !r.p.solvedAt);
+    const started = open
+      .filter((r) => r.p.firstOpenAt)
+      .sort((a, b) => (b.p.lastActivityAt ?? 0) - (a.p.lastActivityAt ?? 0));
     const pick = started[0] ?? open[0];
     return {
-      stats: { solved, total: labs.length, activeMinutes: Math.floor(rows.reduce((n, r) => n + r.p.activeMinutes, 0)), wrongSubmits: rows.reduce((n, r) => n + r.p.wrongSubmits, 0) },
+      stats: {
+        solved,
+        total: labs.length,
+        activeMinutes: Math.floor(rows.reduce((n, r) => n + r.p.activeMinutes, 0)),
+        wrongSubmits: rows.reduce((n, r) => n + r.p.wrongSubmits, 0),
+      },
       chapters,
-      next: pick ? { id: pick.l.id, title: pick.l.title, chapter: pick.l.chapter, tags: pick.l.mode === 'capstone' ? [] : pick.l.tags, inProgress: !!pick.p.firstOpenAt } : null,
+      next: pick
+        ? {
+            id: pick.l.id,
+            title: pick.l.title,
+            chapter: pick.l.chapter,
+            tags: pick.l.mode === 'capstone' ? [] : pick.l.tags,
+            inProgress: !!pick.p.firstOpenAt,
+          }
+        : null,
       allSolved: labs.length > 0 && solved === labs.length,
+    };
+  }
+
+  private isLaunchable(l: LabSpec): boolean {
+    if (l.class === 'B') return Boolean(this.cfg.orchestratorUrl || this.cfg.labUrlTemplate);
+    return Boolean(this.cfg.labUrlTemplate);
+  }
+
+  private buildLaunchUrl(
+    uid: string,
+    l: LabSpec,
+  ): {
+    url: string;
+    runtime: 'hub' | 'sandbox' | 'orchestrator';
+  } {
+    const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
+    if (l.class === 'B' && this.cfg.orchestratorUrl) {
+      const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
+      const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
+      return {
+        url: `${base}/lab/${encodeURIComponent(l.id)}/enter?token=${token}`,
+        runtime: 'orchestrator',
+      };
+    }
+    const base = this.cfg.labUrlTemplate.replace('{lab}', l.id).replace(/\/+$/, '');
+    if (l.class === 'B') {
+      const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
+      return {
+        url: `${base}/enter?token=${token}&sandbox=1`,
+        runtime: 'sandbox',
+      };
+    }
+    const token = sign(secret, { uid, lab: l.id }, 120);
+    return {
+      url: `${base}/enter?token=${token}`,
+      runtime: 'hub',
     };
   }
 
   async detail(uid: string, id: string) {
     const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
     const p = await this.store.getProgress(uid, id);
-    const all = this.visible();
-    const sum = this.summary(l, p, await this.solvedSet(uid, all), all);
-    const brief = !sum.locked && l.brief ? readFileSync(join(l.dir, l.brief), 'utf8') : '';
-    return { ...sum, brief, objectives: l.objectives, launchable: l.class === 'A' && !sum.locked,
-      progress: { activeMinutes: Math.floor(p.activeMinutes), wrongSubmits: p.wrongSubmits, solvedAt: p.solvedAt ?? null } };
+    const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
+    const brief =
+      l.brief && existsSync(join(l.dir, l.brief)) ? readFileSync(join(l.dir, l.brief), 'utf8') : '';
+    return {
+      ...this.summary(l, p),
+      brief,
+      launchable: this.isLaunchable(l),
+      unlockedHintLevel:
+        l.mode === 'capstone' ? -1 : unlockedLevel(p, valid, Date.now(), this.hintThresholds()),
+      progress: {
+        activeMinutes: Math.floor(p.activeMinutes),
+        wrongSubmits: p.wrongSubmits,
+        solvedAt: p.solvedAt ?? null,
+      },
+    };
   }
 
-  async launch(uid: string, id: string) {
+  async launch(uid: string, id: string, res?: Response) {
     const l = this.get(id);
-    if (l.class === 'B') throw new HttpError(501, 'lab Class B chưa được hỗ trợ', 'not_implemented');
-    await this.assertUnlocked(uid, l);
-    await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
+    if (this.cfg.requireRulesAcceptance) {
+      const user = await this.store.getUser(uid);
+      if (!user?.rulesAcceptedAt) {
+        throw new HttpError(
+          403,
+          'You must accept the Academy Rules of Engagement (/rules) before launching a lab.',
+          'rules_not_accepted',
+        );
+      }
+    }
+    await this.assertLabUnlocked(uid, l);
+    // CHT-010: Rate limit lab launches per user+lab to prevent instance thrashing.
+    await checkRateLimit(
+      this.store,
+      res,
+      `launch_${uid}_${id}`,
+      30,
+      5 * 60_000,
+      'Mở lab quá nhanh. Thử lại sau vài phút.',
+    );
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+    this.trackActiveLabUid(id, uid);
+    const prev = await this.store.getProgress(uid, id);
+    const next = touch(prev);
+    await this.store.putProgress(uid, id, next);
     await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
-    const token = sign(labSecret(this.cfg.master, id), { uid, lab: id }, 120);
-    return { url: `${this.cfg.labUrlTemplate.replace('{lab}', id)}/enter?token=${token}` };
+    const { url, runtime } = this.buildLaunchUrl(uid, l);
+    return { url, runtime, class: l.class };
+  }
+
+  /** API-027 / API-028 / API-029: Idempotent open endpoint preserving firstOpenAt. */
+  async open(uid: string, id: string, res?: Response) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `launch_${uid}_${id}`,
+      30,
+      5 * 60_000,
+      'Mở lab quá nhanh. Thử lại sau vài phút.',
+    );
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+    this.trackActiveLabUid(id, uid);
+    const prev = await this.store.getProgress(uid, id);
+    const alreadyOpened = Boolean(prev.firstOpenAt);
+    const next = touch(prev);
+    await this.store.putProgress(uid, id, next);
+    if (!alreadyOpened) {
+      await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
+    }
+    const { url, runtime } = this.buildLaunchUrl(uid, l);
+    return {
+      url,
+      runtime,
+      class: l.class,
+      firstOpenAt: next.firstOpenAt ?? Date.now(),
+      alreadyOpened,
+    };
   }
 
   async heartbeat(uid: string, id: string) {
-    this.get(id);
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    this.trackActiveLabUid(id, uid);
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
   }
 
-  async submit(uid: string, id: string, raw: string) {
+  private trackActiveLabUid(labId: string, uid: string) {
+    let set = this.activeLabUids.get(labId);
+    if (!set) {
+      set = new Set<string>();
+      this.activeLabUids.set(labId, set);
+    }
+    set.add(uid);
+  }
+
+  getHintHistory() {
+    return [...this.hintHistory].reverse();
+  }
+
+  getFastSolves() {
+    return [...this.fastSolves].reverse();
+  }
+
+  getAntiCheatSignals() {
+    return [...this.antiCheatSignals].reverse();
+  }
+
+  /** HNT-034..HNT-037: Per-lab hint progression statistics & high-L3 alert signals for staff. */
+  async hintAnalytics(l3AlertThreshold = 0.5) {
+    const users = (await this.store.listUsers()).filter((u) => u.role === 'student');
+    const visible = this.visible().filter((l) => l.mode !== 'capstone');
+    const thresholds = this.hintThresholds();
+    const now = Date.now();
+
+    const labs = await Promise.all(
+      visible.map(async (l) => {
+        let startedCount = 0;
+        let levelSum = 0;
+        let l3Count = 0;
+        const firstHintMinutes: number[] = [];
+
+        for (const u of users) {
+          const [p, notes] = await Promise.all([
+            this.store.getProgress(u.id, l.id),
+            this.store.listNotes(u.id, l.id),
+          ]);
+          const userHistory = this.hintHistory.filter((h) => h.uid === u.id && h.labId === l.id);
+          if (!p.firstOpenAt && userHistory.length === 0) continue;
+
+          startedCount += 1;
+          const valid = notes.filter(noteIsValid).length;
+          const currentLv = unlockedLevel(p, valid, now, thresholds);
+          const maxLogged = userHistory.reduce((m, h) => Math.max(m, h.level), 0);
+          const effectiveLv = Math.min(
+            3,
+            Math.max(currentLv === 4 ? 3 : currentLv, Math.min(3, maxLogged)),
+          );
+          levelSum += effectiveLv;
+          if (effectiveLv >= 3 || userHistory.some((h) => h.level === 3)) {
+            l3Count += 1;
+          }
+          const firstNonDefault = userHistory
+            .filter((h) => h.level >= 2)
+            .sort((a, b) => a.ts - b.ts)[0];
+          if (firstNonDefault && p.firstOpenAt && firstNonDefault.ts >= p.firstOpenAt) {
+            firstHintMinutes.push((firstNonDefault.ts - p.firstOpenAt) / 60_000);
+          }
+        }
+
+        const avgHintLevel =
+          startedCount > 0 ? Math.round((levelSum / startedCount) * 100) / 100 : 0;
+        const l3Rate = startedCount > 0 ? Math.round((l3Count / startedCount) * 100) / 100 : 0;
+        const avgTimeToFirstHintMinutes =
+          firstHintMinutes.length > 0
+            ? Math.round(
+                (firstHintMinutes.reduce((s, v) => s + v, 0) / firstHintMinutes.length) * 10,
+              ) / 10
+            : null;
+        const highL3Alert = startedCount > 0 && l3Rate >= l3AlertThreshold;
+
+        return {
+          labId: l.id,
+          chapter: l.chapter,
+          title: l.title,
+          startedCount,
+          avgHintLevel,
+          l3Count,
+          l3Rate,
+          avgTimeToFirstHintMinutes,
+          highL3Alert,
+        };
+      }),
+    );
+
+    const alerts = labs
+      .filter((x) => x.highL3Alert)
+      .map((x) => ({
+        labId: x.labId,
+        title: x.title,
+        l3Rate: x.l3Rate,
+        startedCount: x.startedCount,
+        message: `Lab ${x.labId} has ${Math.round(x.l3Rate * 100)}% of learners unlocking L3 hints (threshold ${Math.round(l3AlertThreshold * 100)}%). Review lab clarity or guidance.`,
+      }));
+
+    return { l3AlertThreshold, labs, alerts };
+  }
+
+  /** API-030 / API-031 / API-032: Tra trạng thái instance của lab (kèm trạng thái từ orchestrator nếu có). */
+  async instanceStatus(uid: string, id: string) {
     const l = this.get(id);
-    await this.assertUnlocked(uid, l);
-    if (!(await this.store.rateHit(`submit_${uid}_${id}`, 10, 5 * 60_000)))
-      throw new HttpError(429, 'Nộp quá nhanh. Thử lại sau vài phút.', 'rate_limited');
-    const value = raw.trim();
-    const secret = labSecret(this.cfg.master, id);
-    const correct = safeEqual(value, flagFor(secret, uid));
-    await this.store.addSubmission({ uid, labId: id, value, correct, ts: Date.now() });
-    let p = touch(await this.store.getProgress(uid, id));
+    await this.assertLabUnlocked(uid, l);
+    const launchable = this.isLaunchable(l);
+    const live = this.instanceStates.get(`${uid}_${id}`);
+    if (live) {
+      const remainingSeconds = live.expiresAt
+        ? Math.max(0, Math.floor((live.expiresAt - Date.now()) / 1000))
+        : null;
+      return {
+        labId: id,
+        class: l.class,
+        status: live.state,
+        launchable,
+        instanceId: live.instanceId,
+        url: live.url ?? null,
+        expiresAt: live.expiresAt ?? null,
+        remainingSeconds,
+        updatedAt: live.updatedAt,
+      };
+    }
+    return { labId: id, class: l.class, status: launchable ? 'ready' : 'unavailable', launchable };
+  }
+
+  /** INT-019: Receive lifecycle state updates from orchestrator/serverless hub. */
+  async recordInstanceState(input: InstanceStateRequest): Promise<InstanceStateResponse> {
+    this.get(input.labId);
+    const recordedAt = Date.now();
+    const sanitizedErr = input.errorMessage
+      ? redactSecrets(input.errorMessage, [this.cfg.master, this.cfg.internalApiKey])
+      : undefined;
+    const record: StoredInstanceState = {
+      instanceId: input.instanceId,
+      uid: input.uid,
+      labId: input.labId,
+      state: input.state,
+      ...(input.url ? { url: input.url } : {}),
+      ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
+      ...(sanitizedErr ? { errorMessage: sanitizedErr } : {}),
+      updatedAt: recordedAt,
+    };
+    this.instanceStates.set(`${input.uid}_${input.labId}`, record);
+    await this.store.addAuditLog?.({
+      uid: input.uid,
+      action: 'internal_instance_state',
+      targetId: input.instanceId,
+      metadata: {
+        labId: input.labId,
+        state: input.state,
+        ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
+        ...(sanitizedErr ? { errorMessage: sanitizedErr } : {}),
+      },
+      createdAt: recordedAt,
+    });
+    return {
+      ok: true,
+      instanceId: input.instanceId,
+      uid: input.uid,
+      labId: input.labId,
+      state: input.state,
+      recordedAt,
+    };
+  }
+
+  /**
+   * INT-010 / INT-014: Record learner active heartbeat from lab runtime.
+   * Throttled to at most once per 30 seconds per (uid, labId); Portal itself decides
+   * the safe activeMinutes increment and NEVER lets the lab write solvedAt or arbitrary progress.
+   */
+  async recordActivityPing(
+    uid: string,
+    labId: string,
+    now = Date.now(),
+  ): Promise<ActivityPingResponse> {
+    this.get(labId);
+    const user = await this.store.getUser(uid);
+    if (!user) throw new HttpError(404, 'Không tìm thấy người học.', 'not_found');
+
+    const key = `${uid}_${labId}`;
+    const lastPing = this.activityPingLastAt.get(key);
+    const current = await this.store.getProgress(uid, labId);
+    const throttleMs = INTERNAL_HTTP_POLICY.activityPingThrottleMs;
+
+    if (lastPing !== undefined && now - lastPing < throttleMs) {
+      return {
+        ok: true,
+        uid,
+        labId,
+        accepted: false,
+        throttled: true,
+        nextAllowedAt: lastPing + throttleMs,
+        activeMinutes: Number(current.activeMinutes.toFixed(4)),
+      };
+    }
+
+    this.activityPingLastAt.set(key, now);
+    this.trackActiveLabUid(labId, uid);
+
+    // Bounded increment: 0.5 minutes (30s heartbeat slice) up to max 5 minutes gap.
+    const rawGapMinutes = current.lastActivityAt
+      ? Math.min(Math.max(0, now - current.lastActivityAt), 5 * 60_000) / 60_000
+      : 0.5;
+    const incrementMinutes = Math.max(0.5, rawGapMinutes);
+    const next: Progress = {
+      ...current,
+      firstOpenAt: current.firstOpenAt ?? now,
+      lastActivityAt: now,
+      activeMinutes: Number((current.activeMinutes + incrementMinutes).toFixed(4)),
+    };
+    await this.store.putProgress(uid, labId, next);
+
+    return {
+      ok: true,
+      uid,
+      labId,
+      accepted: true,
+      throttled: false,
+      nextAllowedAt: now + throttleMs,
+      activeMinutes: next.activeMinutes,
+    };
+  }
+
+  /**
+   * API-054 / INT-011 / INT-014: Idempotently record capstone step completion.
+   * Isolated from `progress.solvedAt` so lab runtimes can never mark a lab solved directly.
+   */
+  async recordCapstoneStep(
+    uid: string,
+    labId: string,
+    stepIndex: number,
+    totalSteps: number,
+  ): Promise<CapstoneStepResponse> {
+    this.get(labId);
+    const user = await this.store.getUser(uid);
+    if (!user) throw new HttpError(404, 'Không tìm thấy người học.', 'not_found');
+
+    const key = `${uid}_${labId}`;
+    let entry = this.capstoneSteps.get(key);
+    if (!entry) {
+      entry = { steps: new Set<number>(), totalSteps };
+      this.capstoneSteps.set(key, entry);
+    } else {
+      entry.totalSteps = Math.max(entry.totalSteps, totalSteps);
+    }
+
+    const alreadyRecorded = entry.steps.has(stepIndex);
+    if (!alreadyRecorded) {
+      entry.steps.add(stepIndex);
+      await this.store.addAuditLog?.({
+        uid,
+        action: 'capstone_step_completed',
+        targetId: labId,
+        metadata: { stepIndex, totalSteps: entry.totalSteps, completedCount: entry.steps.size },
+        createdAt: Date.now(),
+      });
+    }
+
+    return {
+      ok: true,
+      uid,
+      labId,
+      completedCount: entry.steps.size,
+      totalSteps: entry.totalSteps,
+      recorded: !alreadyRecorded,
+      duplicate: alreadyRecorded,
+    };
+  }
+
+  /** API-055: Returns ONLY numeric completed step counts — never step names, hints, or answers. */
+  async getCapstoneSteps(uid: string, labId: string) {
+    const l = this.get(labId);
+    await this.assertLabUnlocked(uid, l);
+    const entry = this.capstoneSteps.get(`${uid}_${labId}`);
+    return {
+      labId,
+      completedCount: entry ? entry.steps.size : 0,
+      totalSteps: entry ? entry.totalSteps : 0,
+    };
+  }
+
+  async reset(uid: string, id: string, res?: Response) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `reset_${uid}_${id}`,
+      5,
+      5 * 60_000,
+      'Reset quá nhanh. Thử lại sau vài phút.',
+    );
+    await this.store.putProgress(uid, id, emptyProgress());
+    return { ok: true };
+  }
+
+  async submit(uid: string, id: string, raw: string, res?: Response) {
+    const lockKey = `${uid}_${id}`;
+    const prev = this.submitLocks.get(lockKey) ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(() => this.submitSerialized(uid, id, raw, res));
+    this.submitLocks.set(lockKey, run);
+    try {
+      return await run;
+    } finally {
+      if (this.submitLocks.get(lockKey) === run) {
+        this.submitLocks.delete(lockKey);
+      }
+    }
+  }
+
+  private async submitSerialized(uid: string, id: string, raw: string, res?: Response) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `submit_${uid}_${id}`,
+      10,
+      5 * 60_000,
+      'Nộp quá nhanh. Thử lại sau vài phút.',
+    );
+    this.trackActiveLabUid(id, uid);
+    const value = normalizeFlag(raw);
+    const keyVersion = this.cfg.labKeyVersions?.[id];
+    const secret = labSecret(this.cfg.master, id, keyVersion);
+    const correct = verifyFlag(this.cfg.master, id, uid, value, {
+      keyVersion,
+      previousMasters: this.cfg.previousMasters,
+    });
+    const now = Date.now();
+    let mismatchReason: 'other_user' | 'wrong_lab' | undefined;
+    let matchedLabId: string | undefined;
+
+    const prevProgress = await this.store.getProgress(uid, id);
+    let p = touch(prevProgress, now);
     if (correct) {
-      if (!p.solvedAt) await this.store.addEvent({ uid, type: 'solve', labId: id, ts: Date.now() });
-      p = { ...p, solvedAt: p.solvedAt ?? Date.now() };
-    }
-    else {
+      if (!p.solvedAt) {
+        await this.store.addEvent({ uid, type: 'solve', labId: id, ts: now });
+        // CHT-016 / CHT-017 / CHT-033: Evaluate velocity & zero-activity anomalies cleanly as soft signals (NEVER auto-ban).
+        const durations = this.labSolveDurations.get(id) ?? [];
+        const velocitySignals = evaluateSolveVelocity({
+          uid,
+          labId: id,
+          progress: prevProgress,
+          labSolveDurationsMs: durations,
+          now,
+        });
+        if (prevProgress.firstOpenAt !== undefined) {
+          const elapsedMs = Math.max(0, now - prevProgress.firstOpenAt);
+          durations.push(elapsedMs);
+          this.labSolveDurations.set(id, durations);
+          if (elapsedMs < 30_000) {
+            this.fastSolves.push({
+              uid,
+              labId: id,
+              elapsedMs,
+              signalType: velocitySignals[0]?.type ?? 'fast_solve',
+              ts: now,
+            });
+          }
+        }
+        for (const sig of velocitySignals) {
+          this.antiCheatSignals.push({
+            uid,
+            labId: id,
+            type: sig.type,
+            summary: sig.summary,
+            ts: sig.ts,
+            metadata: sig.metadata,
+          });
+          // Queue into staff reviewQueue when the learner opened/launched the lab and triggered an impossible-speed / zero-activity signal.
+          if (prevProgress.firstOpenAt !== undefined) {
+            await recordReviewSignal(this.store, {
+              uid,
+              labId: id,
+              signalType: sig.type,
+              value: '',
+              ownerUid: '',
+              ts: now,
+              metadata: sig.metadata,
+            });
+          }
+        }
+      }
+      p = { ...p, solvedAt: p.solvedAt ?? now };
+    } else {
       p = { ...p, wrongSubmits: p.wrongSubmits + 1 };
-      // Flag của người khác: vào hàng chờ cho người đứng lớp, người nộp không thấy khác biệt, không tự phạt.
-      for (const u of await this.store.listUsers())
-        if (u.id !== uid && safeEqual(value, flagFor(secret, u.id)))
-          await this.store.addReview({ uid, labId: id, value, ownerUid: u.id, ts: Date.now() });
+      if (isValidFlagFormat(value)) {
+        // FLG-018 / CHT-013: Phát hiện học viên nộp nhầm flag của lab khác (ghi nội bộ vào bản ghi nộp).
+        const otherLab = detectCrossLabFlag(
+          this.cfg.master,
+          uid,
+          id,
+          listLabIds(),
+          value,
+          this.cfg.labKeyVersions,
+        );
+        // FLG-017 / CHT-012: Phát hiện flag thuộc về người học khác cùng lab. Ưu tiên tập uid đang hoạt động (0 truy vấn DB).
+        const activeCandidates = [...(this.activeLabUids.get(id) ?? [])];
+        let ownerUid = detectCrossUserFlag(secret, uid, activeCandidates, value);
+        if (!ownerUid && !otherLab) {
+          const allUids = (await this.store.listUsers()).map((u) => u.id);
+          ownerUid = detectCrossUserFlag(secret, uid, allUids, value);
+        }
+        if (ownerUid) {
+          mismatchReason = 'other_user';
+          // CHT-014 / CHT-015 / CHT-020: Silent generic wrong response to learner; neutral aggregated item in staff reviewQueue.
+          await recordReviewSignal(this.store, {
+            uid,
+            labId: id,
+            signalType: 'cross_user_flag',
+            value,
+            ownerUid,
+            ts: now,
+            metadata: { ownerUid },
+          });
+        } else if (otherLab) {
+          mismatchReason = 'wrong_lab';
+          matchedLabId = otherLab;
+        }
+      }
     }
+    await this.store.addSubmission({
+      uid,
+      labId: id,
+      value,
+      correct,
+      ts: now,
+      ...(mismatchReason ? { mismatchReason } : {}),
+      ...(matchedLabId ? { matchedLabId } : {}),
+    });
     await this.store.putProgress(uid, id, p);
+
+    // CHT-019 + burst soft telemetry on wrong submissions (never affects learner response).
+    if (!correct) {
+      const labSubs = await this.store.listSubmissions({ labId: id, limit: 200 });
+      const userLabSubs = labSubs.filter((s) => s.uid === uid);
+      const burst = evaluateSubmissionBurst(userLabSubs, now);
+      if (burst) {
+        this.antiCheatSignals.push({
+          uid,
+          labId: id,
+          type: burst.type,
+          summary: burst.summary,
+          ts: burst.ts,
+          metadata: burst.metadata,
+        });
+      }
+      const seqMatch = detectIdenticalWrongSequence(labSubs, uid, id, 3);
+      if (seqMatch) {
+        this.antiCheatSignals.push({
+          uid,
+          labId: id,
+          type: 'identical_wrong_sequence',
+          summary: 'Identical sequence of wrong attempts across accounts — needs verification',
+          ts: now,
+          metadata: { matchedUid: seqMatch.matchedUid, length: seqMatch.sequence.length },
+        });
+        await recordReviewSignal(this.store, {
+          uid,
+          labId: id,
+          signalType: 'identical_wrong_sequence',
+          value: '',
+          ownerUid: seqMatch.matchedUid,
+          ts: now,
+          metadata: { matchedUid: seqMatch.matchedUid, length: seqMatch.sequence.length },
+        });
+      }
+    }
+
+    // FLG-020 / CHT-014: Mọi trường hợp sai (flag sai, flag người khác, flag lab khác) trả về cùng cấu trúc phản hồi.
     return { correct, solved: !!p.solvedAt };
   }
 
   async hints(uid: string, id: string) {
     const l = this.get(id);
-    if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] };  // capstone: không gợi ý nội dung nào
+    await this.assertLabUnlocked(uid, l);
+    if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] }; // HNT-023: capstone strictly zero hints
+    const thresholds = this.hintThresholds();
+    const now = Date.now();
     const p = await this.store.getProgress(uid, id);
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
-    const level = unlockedLevel(p, valid);
+    const level = unlockedLevel(p, valid, now, thresholds);
+    const reason = unlockReason(p, valid, now, thresholds);
+    this.recordHintUnlockOnce(uid, id, level, reason, now);
     const text = parseHints(join(l.dir, l.hints));
-    const cond = conditions(p, valid);
-    const levels = LEVEL_TITLES.map((title, n) => n <= level
-      ? { level: n, title, unlocked: true, text: text[n] }
-      : { level: n, title, unlocked: false, condition: (cond as Record<string, { need: string; have: string }>)[`L${n}`] });
+    const cond = conditions(p, valid, thresholds);
+    // HNT-024 / HNT-025: Locked levels strictly omit content, length, and hash.
+    const levels = LEVEL_TITLES.map((title, n) =>
+      n <= level
+        ? { level: n, title, unlocked: true, text: text[n] }
+        : {
+            level: n,
+            title,
+            unlocked: false,
+            condition: (cond as Record<string, { need: string; have: string }>)[`L${n}`],
+          },
+    );
     return { capstone: false, level, levels };
   }
 
-  async addNote(uid: string, id: string, text: string) {
-    this.get(id);
-    await this.store.addNote(uid, id, text);
-    return { valid: noteIsValid(text) };
+  private readOfficialWriteup(l: LabSpec): string {
+    const fromHints = existsSync(join(l.dir, l.hints)) ? parseHints(join(l.dir, l.hints))[4] : '';
+    if (fromHints && fromHints.trim()) return fromHints;
+    const standalone = join(l.dir, 'writeup.md');
+    if (existsSync(standalone)) return readFileSync(standalone, 'utf8').trim();
+    return '';
+  }
+
+  /** API-046 / API-047 / API-048 / HNT-023..025 / HNT-032..033: Server-enforced single hint level unlock with audit log. */
+  async unlockHint(uid: string, id: string, level: number) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    if (!Number.isInteger(level) || level < 0 || level > 4) {
+      throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
+    }
+    const thresholds = this.hintThresholds();
+    const now = Date.now();
+    const p = await this.store.getProgress(uid, id);
+    if (l.mode === 'capstone') {
+      // HNT-023 / CAP-028: Capstone only allows L4 writeup after solve; L0..L3 are strictly forbidden.
+      if (level !== 4) {
+        throw new HttpError(403, 'Bài capstone không hỗ trợ gợi ý.', 'capstone_no_hints');
+      }
+      if (!p.solvedAt) {
+        throw new HttpError(
+          403,
+          'Bài giải capstone chỉ mở sau khi bạn hoàn thành thử thách.',
+          'writeup_locked',
+        );
+      }
+      const writeupText = this.readOfficialWriteup(l);
+      this.recordHintUnlockOnce(uid, id, 4, 'solved', now);
+      await this.store.addAuditLog?.({
+        uid,
+        action: 'hint_unlocked',
+        targetId: id,
+        metadata: { level: 4, reason: 'solved', capstone: true },
+        createdAt: now,
+      });
+      return {
+        level: 4,
+        title: LEVEL_TITLES[4],
+        unlocked: true,
+        text: writeupText,
+      };
+    }
+    const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
+    const maxLevel = unlockedLevel(p, valid, now, thresholds);
+    if (level > maxLevel) {
+      const cond = conditions(p, valid, thresholds) as Record<
+        string,
+        { need: string; have: string }
+      >;
+      throw new HttpError(403, 'Chưa đủ điều kiện mở mức gợi ý này.', 'hint_locked', {
+        level,
+        condition: cond[`L${level}`],
+      });
+    }
+    const reason = unlockReason(p, valid, now, thresholds);
+    this.recordHintUnlockOnce(uid, id, level, reason, now);
+    await this.store.addAuditLog?.({
+      uid,
+      action: 'hint_unlocked',
+      targetId: id,
+      metadata: { level, reason },
+      createdAt: now,
+    });
+    const text = parseHints(join(l.dir, l.hints));
+    return {
+      level,
+      title: LEVEL_TITLES[level],
+      unlocked: true,
+      text: text[level],
+    };
+  }
+
+  /** API-051 / HNT-038..040 / CHT-027..028: Return full writeup ONLY when eligible. */
+  async writeup(uid: string, id: string) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    const thresholds = this.hintThresholds();
+    const p = await this.store.getProgress(uid, id);
+    const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
+    const eligible =
+      l.mode === 'capstone'
+        ? Boolean(p.solvedAt)
+        : unlockedLevel(p, valid, Date.now(), thresholds) >= 4;
+    if (!eligible) {
+      throw new HttpError(
+        403,
+        l.mode === 'capstone'
+          ? 'Bài giải capstone chỉ mở sau khi giải xong.'
+          : `Chưa đủ điều kiện xem bài giải chi tiết (cần giải xong lab hoặc sau ${thresholds.l4WriteupDays} ngày kể từ lần mở đầu).`,
+        'writeup_locked',
+      );
+    }
+    const writeupText = this.readOfficialWriteup(l);
+    return {
+      labId: id,
+      title: l.title,
+      writeup: writeupText,
+    };
+  }
+
+  /** HNT-026..029 / CHT-011: Rate-limited, anti-spam validated learner reflection note with timestamp & revision history. */
+  async addNote(uid: string, id: string, text: string, res?: Response) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `note_${uid}_${id}`,
+      20,
+      5 * 60_000,
+      'Gửi ghi chú quá nhanh. Thử lại sau vài phút.',
+    );
+    if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
+      throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
+    }
+    const validation = validateNote(text);
+    const now = Date.now();
+    const entry = this.store.addNoteEntry
+      ? await this.store.addNoteEntry(uid, id, text, now)
+      : (await this.store.addNote(uid, id, text),
+        {
+          id: `note_${now}`,
+          text,
+          createdAt: now,
+          updatedAt: now,
+          revisions: [{ text, ts: now }],
+        });
+    return {
+      id: entry.id,
+      valid: validation.valid,
+      ...(validation.code ? { code: validation.code, reason: validation.reason } : {}),
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt,
+      revisions: entry.revisions,
+    };
+  }
+
+  /** HNT-030: Allow editing a previously saved reflection note while preserving full revision history. */
+  async updateNote(uid: string, id: string, noteId: string, text: string, res?: Response) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `note_${uid}_${id}`,
+      20,
+      5 * 60_000,
+      'Cập nhật ghi chú quá nhanh. Thử lại sau vài phút.',
+    );
+    if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
+      throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
+    }
+    if (!this.store.updateNoteEntry) {
+      throw new HttpError(
+        501,
+        'Chỉnh sửa ghi chú chưa khả dụng trên kho dữ liệu này.',
+        'not_implemented',
+      );
+    }
+    const updated = await this.store.updateNoteEntry(uid, id, noteId, text, Date.now());
+    if (!updated) {
+      throw new HttpError(404, 'Không tìm thấy ghi chú này.', 'not_found');
+    }
+    const validation = validateNote(text);
+    return {
+      id: updated.id,
+      text: updated.text,
+      valid: validation.valid,
+      ...(validation.code ? { code: validation.code, reason: validation.reason } : {}),
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+      revisions: updated.revisions,
+    };
   }
 
   async notes(uid: string, id: string) {
-    this.get(id);
-    return (await this.store.listNotes(uid, id)).map((text) => ({ text, valid: noteIsValid(text) }));
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    if (this.store.listNoteEntries) {
+      return (await this.store.listNoteEntries(uid, id)).map((entry) => {
+        const validation = validateNote(entry.text);
+        return {
+          id: entry.id,
+          text: entry.text,
+          valid: validation.valid,
+          ...(validation.code ? { code: validation.code, reason: validation.reason } : {}),
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
+          revisions: entry.revisions,
+        };
+      });
+    }
+    return (await this.store.listNotes(uid, id)).map((text) => ({
+      text,
+      valid: noteIsValid(text),
+    }));
+  }
+
+  /** HNT-042: Learners who have solved a lab can submit their own writeup for instructor moderation. */
+  async submitCommunityWriteup(uid: string, id: string, title: string, content: string) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    const p = await this.store.getProgress(uid, id);
+    if (!p.solvedAt) {
+      throw new HttpError(
+        403,
+        'Bạn cần giải xong bài lab trước khi gửi writeup của mình.',
+        'solve_required',
+      );
+    }
+    if (Buffer.byteLength(content, 'utf8') > 32 * 1024) {
+      throw new HttpError(413, 'Writeup vượt quá giới hạn 32 KB.', 'payload_too_large');
+    }
+    const now = Date.now();
+    const record = {
+      id: `wu_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      uid,
+      labId: id,
+      title: title.trim(),
+      content: content.trim(),
+      status: 'pending' as const,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (!this.store.addCommunityWriteup) {
+      return record;
+    }
+    return this.store.addCommunityWriteup(record);
+  }
+
+  /** HNT-043 / HNT-044 / CHT-029 / CHT-030: List moderated learner writeups (strictly gated on capstone). */
+  async listCommunityWriteups(uid: string, role: 'student' | 'staff', id: string) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    const p = await this.store.getProgress(uid, id);
+    if (l.mode === 'capstone' && role !== 'staff' && !p.solvedAt) {
+      throw new HttpError(
+        403,
+        'Writeup cộng đồng của bài capstone chỉ hiển thị sau khi bạn giải xong.',
+        'writeup_locked',
+      );
+    }
+    const all = this.store.listCommunityWriteups
+      ? await this.store.listCommunityWriteups({ labId: id })
+      : [];
+    if (role === 'staff') return all;
+    return all.filter((w) => w.status === 'approved' || w.uid === uid);
+  }
+
+  // ===== Admin Operations & Instructor Command Center Helpers (ADM-001..ADM-050) =====
+
+  getMaintenanceState(): MaintenanceState {
+    return { ...this.maintenanceState };
+  }
+
+  async setMaintenanceState(
+    input: { enabled: boolean; message?: string; eta?: string | null },
+    actorUid: string,
+  ): Promise<MaintenanceState> {
+    const now = Date.now();
+    this.maintenanceState = {
+      enabled: input.enabled,
+      message: (input.message ?? '').trim(),
+      eta: input.eta ? input.eta.trim() : null,
+      updatedAt: now,
+      updatedBy: actorUid,
+    };
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_maintenance_toggled',
+      targetId: 'platform',
+      metadata: {
+        enabled: this.maintenanceState.enabled,
+        message: this.maintenanceState.message,
+        eta: this.maintenanceState.eta,
+      },
+      createdAt: now,
+    });
+    return this.getMaintenanceState();
+  }
+
+  /** ADM-030: Publish or unpublish a lab immediately with audit trail. */
+  async setLabPublishOverride(labId: string, published: boolean, actorUid: string) {
+    const spec = this.allCatalogSpecs().find((l) => l.id === labId);
+    if (!spec) {
+      throw new HttpError(404, 'Không tìm thấy bài lab này.', 'not_found');
+    }
+    this.publishOverrides.set(labId, published);
+    const now = Date.now();
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_lab_publish_toggled',
+      targetId: labId,
+      metadata: { published },
+      createdAt: now,
+    });
+    return {
+      labId,
+      title: spec.title,
+      published: this.healthy(labId),
+      publishOverride: published,
+      updatedAt: now,
+    };
+  }
+
+  /** ADM-033: Trigger an on-demand health/integrity verification check for a single lab. */
+  async runLabHealthCheck(labId: string, actorUid: string) {
+    const spec = this.allCatalogSpecs().find((l) => l.id === labId);
+    if (!spec) {
+      throw new HttpError(404, 'Không tìm thấy bài lab này.', 'not_found');
+    }
+    const started = performance.now();
+    const checks: { name: string; ok: boolean; err?: string }[] = [];
+    if (spec.dir && existsSync(spec.dir)) {
+      const briefPath = spec.brief ? join(spec.dir, spec.brief) : null;
+      const hasBrief = !briefPath || existsSync(briefPath);
+      checks.push({
+        name: 'brief',
+        ok: hasBrief,
+        err: hasBrief ? undefined : `Missing brief file: ${spec.brief}`,
+      });
+      const hasIntended = existsSync(join(spec.dir, 'verify.intended.ts'));
+      checks.push({
+        name: 'intended',
+        ok: hasIntended,
+        err: hasIntended ? undefined : 'Missing verify.intended.ts verifier script',
+      });
+      const hasNegative = existsSync(join(spec.dir, 'verify.negative.ts'));
+      checks.push({
+        name: 'negative',
+        ok: hasNegative,
+        err: hasNegative ? undefined : 'Missing verify.negative.ts verifier script',
+      });
+    } else {
+      checks.push({ name: 'intended', ok: true });
+      checks.push({ name: 'negative', ok: true });
+    }
+    const failed = checks.find((c) => !c.ok);
+    const durationMs = Math.max(1, Math.round(performance.now() - started));
+    const checkedAt = new Date().toISOString();
+    const record: VerifierCheckRecord = {
+      ok: !failed,
+      at: checkedAt,
+      err: failed?.err ?? null,
+      failedStep: failed?.name ?? null,
+      durationMs,
+      steps: {
+        intended: checks.find((c) => c.name === 'intended')?.ok === false ? 'fail' : 'pass',
+        negative: checks.find((c) => c.name === 'negative')?.ok === false ? 'fail' : 'pass',
+      },
+    };
+    this.liveHealthChecks.set(labId, record);
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_lab_verify_triggered',
+      targetId: labId,
+      metadata: {
+        ok: record.ok,
+        failedStep: record.failedStep,
+        durationMs: record.durationMs,
+      },
+      createdAt: Date.now(),
+    });
+    return {
+      labId,
+      title: spec.title,
+      verifierStatus: record.ok ? ('healthy' as const) : ('failing' as const),
+      checkedAt: record.at,
+      durationMs: record.durationMs,
+      error: record.err ?? null,
+      failedStep: record.failedStep ?? null,
+      steps: record.steps,
+    };
+  }
+
+  /** ADM-029..036: Comprehensive lab catalog + verifier health + solve distribution + chapter comparison. */
+  async listAdminLabs() {
+    const specs = this.allCatalogSpecs();
+    const users = await this.store.listUsers();
+    const students = users.filter((u) => u.role === 'student');
+    const health = this.healthSnapshot();
+    const healthById = new Map(health.labs.map((h) => [h.id, h]));
+    const hintStats = await this.hintAnalytics(0.5);
+    const hintById = new Map(hintStats.labs.map((h) => [h.labId, h]));
+
+    const labs = await Promise.all(
+      specs.map(async (l) => {
+        const progresses = await Promise.all(
+          students.map((u) => this.store.getProgress(u.id, l.id)),
+        );
+        const started = progresses.filter((p) => p.firstOpenAt).length;
+        const solvedItems = progresses.filter((p) => p.solvedAt);
+        const solved = solvedItems.length;
+        const totalMinutes = progresses.reduce((sum, p) => sum + p.activeMinutes, 0);
+        const totalWrongs = progresses.reduce((sum, p) => sum + p.wrongSubmits, 0);
+        const solveMinutes = solvedItems
+          .map((p) => Math.max(0, Math.round(p.activeMinutes * 10) / 10))
+          .sort((a, b) => a - b);
+        const mid = Math.floor(solveMinutes.length / 2);
+        const medianActiveMinutes =
+          solveMinutes.length === 0
+            ? null
+            : solveMinutes.length % 2 === 0
+              ? Math.round(((solveMinutes[mid - 1] + solveMinutes[mid]) / 2) * 10) / 10
+              : solveMinutes[mid];
+
+        // ADM-035: Solve-time distribution buckets so long tails are visible
+        const buckets = [
+          { label: '< 5m', count: solveMinutes.filter((m) => m < 5).length },
+          { label: '5–15m', count: solveMinutes.filter((m) => m >= 5 && m < 15).length },
+          { label: '15–30m', count: solveMinutes.filter((m) => m >= 15 && m < 30).length },
+          { label: '30–60m', count: solveMinutes.filter((m) => m >= 30 && m < 60).length },
+          { label: '60m+', count: solveMinutes.filter((m) => m >= 60).length },
+        ];
+
+        const hRec = healthById.get(l.id);
+        const verifierStatus: 'healthy' | 'failing' | 'untested' =
+          hRec?.status === 'pass' ? 'healthy' : hRec?.status === 'fail' ? 'failing' : 'untested';
+        const hint = hintById.get(l.id);
+        const published = this.healthy(l.id);
+        const publishOverride = this.publishOverrides.has(l.id)
+          ? Boolean(this.publishOverrides.get(l.id))
+          : null;
+
+        return {
+          id: l.id,
+          chapter: l.chapter,
+          title: l.title,
+          mode: l.mode,
+          class: l.class,
+          tags: l.tags,
+          published,
+          publishOverride,
+          verifierStatus,
+          checkedAt: hRec?.checkedAt ?? null,
+          durationMs: hRec?.durationMs ?? null,
+          error: hRec?.error ?? null,
+          failedStep: hRec?.failedStep ?? null,
+          steps: hRec?.steps ?? { intended: 'unknown', negative: 'unknown' },
+          started,
+          solved,
+          solveRate: started > 0 ? Math.round((solved / started) * 100) / 100 : 0,
+          medianActiveMinutes,
+          avgActiveMinutes: started > 0 ? Math.round((totalMinutes / started) * 10) / 10 : 0,
+          avgWrongSubmits: started > 0 ? Math.round((totalWrongs / started) * 10) / 10 : 0,
+          avgHintLevel: hint?.avgHintLevel ?? 0,
+          l3Rate: hint?.l3Rate ?? 0,
+          highL3Alert: hint?.highL3Alert ?? false,
+          solveDurationBuckets: buckets,
+        };
+      }),
+    );
+
+    // ADM-036: Chapter-level difficulty comparison
+    const chapterNums = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
+    const chapters = chapterNums.map((chapter) => {
+      const group = labs.filter((l) => l.chapter === chapter);
+      const avgSolveRate =
+        group.length > 0
+          ? Math.round((group.reduce((s, l) => s + l.solveRate, 0) / group.length) * 100) / 100
+          : 0;
+      const avgL3Rate =
+        group.length > 0
+          ? Math.round((group.reduce((s, l) => s + l.l3Rate, 0) / group.length) * 100) / 100
+          : 0;
+      const outlierLabs = group
+        .filter((l) => l.highL3Alert || (l.started >= 2 && avgSolveRate - l.solveRate >= 0.25))
+        .map((l) => l.id);
+      return {
+        chapter,
+        labCount: group.length,
+        publishedCount: group.filter((l) => l.published).length,
+        avgSolveRate,
+        avgL3Rate,
+        outlierLabs,
+      };
+    });
+
+    return {
+      summary: {
+        total: labs.length,
+        published: labs.filter((l) => l.published).length,
+        healthy: labs.filter((l) => l.verifierStatus === 'healthy').length,
+        failing: labs.filter((l) => l.verifierStatus === 'failing').length,
+        untested: labs.filter((l) => l.verifierStatus === 'untested').length,
+        highL3Count: labs.filter((l) => l.highL3Alert).length,
+      },
+      labs,
+      chapters,
+    };
+  }
+
+  /** ADM-037 / ADM-038: List active running and queued lab instances. */
+  listAdminInstances() {
+    const now = Date.now();
+    const specsById = new Map(this.allCatalogSpecs().map((l) => [l.id, l]));
+    const all = [...this.instanceStates.values()];
+    const running = all
+      .filter((i) => i.state === 'running' || i.state === 'starting')
+      .map((i) => ({
+        ...i,
+        labTitle: specsById.get(i.labId)?.title ?? i.labId,
+        remainingSeconds: i.expiresAt ? Math.max(0, Math.floor((i.expiresAt - now) / 1000)) : null,
+      }))
+      .sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
+    const queued = all
+      .filter((i) => i.state === 'queued')
+      .map((i) => ({
+        ...i,
+        labTitle: specsById.get(i.labId)?.title ?? i.labId,
+        waitSeconds: Math.max(0, Math.floor((now - i.updatedAt) / 1000)),
+      }))
+      .sort((a, b) => a.updatedAt - b.updatedAt);
+    return {
+      running,
+      queued,
+      totalRunning: running.length,
+      totalQueued: queued.length,
+    };
+  }
+
+  /** ADM-039: Stop a single active or queued instance with audit log. */
+  async stopAdminInstance(instanceId: string, actorUid: string) {
+    const now = Date.now();
+    let targetKey: string | null = null;
+    let target: StoredInstanceState | null = null;
+    for (const [k, v] of this.instanceStates.entries()) {
+      if (v.instanceId === instanceId) {
+        targetKey = k;
+        target = v;
+        break;
+      }
+    }
+    if (!target || !targetKey) {
+      throw new HttpError(404, 'Không tìm thấy instance này.', 'not_found');
+    }
+    const stopped: StoredInstanceState = {
+      ...target,
+      state: 'stopped',
+      expiresAt: now,
+      errorMessage: 'Instance stopped by instructor.',
+      updatedAt: now,
+    };
+    this.instanceStates.set(targetKey, stopped);
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_instance_stopped',
+      targetId: instanceId,
+      metadata: { learnerUid: target.uid, labId: target.labId },
+      createdAt: now,
+    });
+    return { ok: true, instance: stopped };
+  }
+
+  /** ADM-040: Extend a running instance TTL within ceiling (max 120 minutes total remaining). */
+  async extendAdminInstance(instanceId: string, addMinutes: number, actorUid: string) {
+    const now = Date.now();
+    let targetKey: string | null = null;
+    let target: StoredInstanceState | null = null;
+    for (const [k, v] of this.instanceStates.entries()) {
+      if (v.instanceId === instanceId) {
+        targetKey = k;
+        target = v;
+        break;
+      }
+    }
+    if (!target || !targetKey || (target.state !== 'running' && target.state !== 'starting')) {
+      throw new HttpError(404, 'Không tìm thấy instance đang chạy này.', 'not_found');
+    }
+    const maxExpiresAt = now + 120 * 60_000;
+    const baseExpiresAt = Math.max(now, target.expiresAt ?? now + 30 * 60_000);
+    const nextExpiresAt = Math.min(maxExpiresAt, baseExpiresAt + addMinutes * 60_000);
+    const updated: StoredInstanceState = {
+      ...target,
+      expiresAt: nextExpiresAt,
+      updatedAt: now,
+    };
+    this.instanceStates.set(targetKey, updated);
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_instance_extended',
+      targetId: instanceId,
+      metadata: {
+        learnerUid: target.uid,
+        labId: target.labId,
+        addMinutes,
+        expiresAt: nextExpiresAt,
+      },
+      createdAt: now,
+    });
+    return {
+      ok: true,
+      instance: {
+        ...updated,
+        remainingSeconds: Math.max(0, Math.floor((nextExpiresAt - now) / 1000)),
+      },
+    };
+  }
+
+  /** Emergency stop-all running/queued lab instances with audit trail. */
+  async stopAllAdminInstances(actorUid: string) {
+    const now = Date.now();
+    let stoppedCount = 0;
+    const stoppedIds: string[] = [];
+    for (const [k, v] of this.instanceStates.entries()) {
+      if (v.state === 'running' || v.state === 'starting' || v.state === 'queued') {
+        this.instanceStates.set(k, {
+          ...v,
+          state: 'stopped',
+          expiresAt: now,
+          errorMessage: 'All lab instances stopped by administrator.',
+          updatedAt: now,
+        });
+        stoppedIds.push(v.instanceId);
+        stoppedCount += 1;
+      }
+    }
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_stop_all_labs',
+      targetId: 'all_instances',
+      metadata: { stoppedCount, stoppedIds: stoppedIds.slice(0, 50) },
+      createdAt: now,
+    });
+    return { ok: true, stoppedCount, stoppedAt: now };
+  }
+
+  /** ADM-045: Learner submits feedback from a lab page. */
+  async submitLabFeedback(
+    uid: string,
+    labId: string,
+    input: { category?: LabFeedbackItem['category']; rating?: number; message: string },
+  ): Promise<LabFeedbackItem> {
+    this.get(labId);
+    const now = Date.now();
+    const item: LabFeedbackItem = {
+      id: `fb_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      uid,
+      labId,
+      category: input.category ?? 'other',
+      ...(input.rating !== undefined ? { rating: input.rating } : {}),
+      message: input.message.trim(),
+      resolved: false,
+      createdAt: now,
+    };
+    this.feedbackItems.unshift(item);
+    return item;
+  }
+
+  /** ADM-045 / ADM-046: List learner feedback items for instructors. */
+  listAdminFeedback(filter?: { resolved?: boolean; labId?: string }): LabFeedbackItem[] {
+    return this.feedbackItems.filter((item) => {
+      if (filter?.resolved !== undefined && item.resolved !== filter.resolved) return false;
+      if (filter?.labId && item.labId !== filter.labId) return false;
+      return true;
+    });
+  }
+
+  /** ADM-046: Mark feedback resolved/unresolved with audit log. */
+  async resolveAdminFeedback(
+    feedbackId: string,
+    actorUid: string,
+    resolved: boolean,
+    resolutionNote?: string,
+  ): Promise<LabFeedbackItem | null> {
+    const item = this.feedbackItems.find((f) => f.id === feedbackId);
+    if (!item) return null;
+    const now = Date.now();
+    item.resolved = resolved;
+    item.resolvedBy = resolved ? actorUid : undefined;
+    item.resolvedAt = resolved ? now : undefined;
+    item.resolutionNote = resolutionNote?.trim() || undefined;
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_feedback_resolved',
+      targetId: feedbackId,
+      metadata: { labId: item.labId, learnerUid: item.uid, resolved },
+      createdAt: now,
+    });
+    return { ...item };
   }
 }

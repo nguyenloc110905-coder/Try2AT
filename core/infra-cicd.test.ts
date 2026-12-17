@@ -1,0 +1,443 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, it } from 'node:test';
+import { parse as parseYaml } from 'yaml';
+import { assertSafeEnvironment, loadConfig } from '../apps/portal/config.ts';
+import { runPreflightChecks } from '../deploy/scripts/preflight-check.ts';
+
+const ROOT = resolve(import.meta.dirname, '..');
+
+function readRoot(rel: string): string {
+  return readFileSync(join(ROOT, rel), 'utf8');
+}
+
+interface WorkflowStep {
+  uses?: string;
+  run?: string;
+  with?: Record<string, unknown>;
+}
+
+interface WorkflowJob {
+  'runs-on'?: string;
+  'timeout-minutes'?: number;
+  environment?: string | { name?: string };
+  if?: string;
+  needs?: string | string[];
+  steps?: WorkflowStep[];
+}
+
+interface WorkflowDoc {
+  name?: string;
+  on?: Record<string, unknown>;
+  permissions?: Record<string, string>;
+  jobs?: Record<string, WorkflowJob>;
+}
+
+describe('CID-001..CID-045: GitHub Actions CI/CD Workflows Validation', () => {
+  const workflowDir = join(ROOT, '.github', 'workflows');
+  const expectedWorkflows = [
+    'ci.yml',
+    'deploy-staging.yml',
+    'deploy-production.yml',
+    'nightly-verify.yml',
+    'verify.yml',
+    'security-audit.yml',
+  ];
+
+  it('all expected workflow files exist, parse as valid YAML, set minimal permissions, and pin Node 24', () => {
+    const files = readdirSync(workflowDir).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'));
+    for (const expected of expectedWorkflows) {
+      assert.ok(files.includes(expected), `Missing workflow: ${expected}`);
+    }
+
+    const secretPatterns = [
+      /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+      /AIza[0-9A-Za-z_-]{35}/,
+      /ghp_[0-9A-Za-z]{36}/,
+      /FLAG\{[0-9a-fA-F]{8,64}\}/,
+    ];
+
+    for (const file of files) {
+      const raw = readFileSync(join(workflowDir, file), 'utf8');
+      for (const re of secretPatterns) {
+        assert.ok(!re.test(raw), `Hardcoded secret/flag pattern detected in ${file}`);
+      }
+      assert.ok(!/docker\.sock/i.test(raw), `Forbidden docker.sock reference in ${file}`);
+
+      const doc = parseYaml(raw) as WorkflowDoc;
+      assert.ok(doc && typeof doc === 'object', `${file} must parse to an object`);
+      assert.ok(
+        doc.permissions && typeof doc.permissions === 'object',
+        `${file} must declare explicit permissions`,
+      );
+      assert.equal(
+        doc.permissions.contents,
+        'read',
+        `${file} must restrict contents permission to read`,
+      );
+      assert.ok(
+        doc.jobs && Object.keys(doc.jobs).length > 0,
+        `${file} must declare at least one job`,
+      );
+
+      const setupNodeSteps: WorkflowStep[] = [];
+      for (const [jobName, job] of Object.entries(doc.jobs)) {
+        assert.ok(
+          typeof job['timeout-minutes'] === 'number' && job['timeout-minutes'] <= 60,
+          `${file}:${jobName} must set a bounded timeout-minutes`,
+        );
+        for (const step of job.steps ?? []) {
+          if (step.uses?.startsWith('actions/setup-node@')) {
+            setupNodeSteps.push(step);
+          }
+        }
+      }
+
+      assert.ok(setupNodeSteps.length > 0, `${file} must use actions/setup-node`);
+      for (const step of setupNodeSteps) {
+        assert.equal(
+          String(step.with?.['node-version']),
+          '24',
+          `${file} must pin Node 24 in actions/setup-node`,
+        );
+      }
+    }
+  });
+
+  it('ci.yml runs all required PR quality, security, verification, and build gates with npm cache', () => {
+    const raw = readRoot('.github/workflows/ci.yml');
+    const doc = parseYaml(raw) as WorkflowDoc;
+    const allRuns = Object.values(doc.jobs ?? {})
+      .flatMap((j) => j.steps ?? [])
+      .map((s) => s.run ?? '')
+      .join('\n');
+
+    for (const requiredCmd of [
+      'npm run typecheck',
+      'npm run lint',
+      'npm run format:check',
+      'npm test',
+      'npm run check:flags',
+      'npm run preflight',
+      'cli/lab.ts validate --all',
+      'npm run verify -- --json --report verify-report.json',
+      'npm run web:build',
+      'npm run e2e',
+      'npm run test:firestore',
+    ]) {
+      assert.ok(
+        allRuns.includes(requiredCmd),
+        `ci.yml missing required gate command: ${requiredCmd}`,
+      );
+    }
+
+    assert.match(raw, /cache:\s*['"]?npm['"]?/, 'ci.yml must enable npm dependency cache');
+    assert.match(raw, /actions\/upload-artifact@v4/, 'ci.yml must upload verifier report artifact');
+  });
+
+  it('deploy-staging.yml gates deploy behind verification and isolates fork PRs from secrets', () => {
+    const raw = readRoot('.github/workflows/deploy-staging.yml');
+    const doc = parseYaml(raw) as WorkflowDoc;
+
+    assert.ok(
+      doc.jobs?.['verify-before-deploy'],
+      'deploy-staging.yml missing verify-before-deploy job',
+    );
+    assert.ok(doc.jobs?.['deploy-staging'], 'deploy-staging.yml missing deploy-staging job');
+    assert.ok(doc.jobs?.['pr-preview'], 'deploy-staging.yml missing pr-preview job');
+    assert.ok(
+      doc.jobs?.['pr-preview-cleanup'],
+      'deploy-staging.yml missing pr-preview-cleanup job',
+    );
+
+    // Fork PR protection (CID-041 / CID-042)
+    assert.match(
+      raw,
+      /github\.event\.pull_request\.head\.repo\.full_name\s*==\s*github\.repository/,
+      'deploy-staging.yml must guard PR jobs against external forks',
+    );
+    assert.match(raw, /--project staging/, 'deploy-staging.yml must deploy to staging alias');
+    assert.match(raw, /firestore:rules,firestore:indexes,storage,functions,hosting/);
+  });
+
+  it('deploy-production.yml enforces release gate, production environment approval, healthz smoke check, and rollback guidance', () => {
+    const raw = readRoot('.github/workflows/deploy-production.yml');
+    const doc = parseYaml(raw) as WorkflowDoc;
+
+    assert.ok(
+      doc.jobs?.['verify-release-gate'],
+      'deploy-production.yml missing verify-release-gate',
+    );
+    const deployJob = doc.jobs?.['deploy-production'];
+    assert.ok(deployJob, 'deploy-production.yml missing deploy-production job');
+
+    const envName =
+      typeof deployJob.environment === 'string'
+        ? deployJob.environment
+        : deployJob.environment?.name;
+    assert.equal(
+      envName,
+      'production',
+      'deploy-production job must require environment: production',
+    );
+    assert.match(raw, /--project prod/, 'deploy-production.yml must target prod alias');
+    assert.match(
+      raw,
+      /\/api\/healthz/,
+      'deploy-production.yml must run post-deploy /api/healthz smoke check',
+    );
+    assert.match(
+      raw,
+      /hosting:rollback/,
+      'deploy-production.yml must provide rollback instructions on failure',
+    );
+  });
+
+  it('nightly-verify.yml schedules nightly verification, audits dependencies, and publishes health artifact', () => {
+    const raw = readRoot('.github/workflows/nightly-verify.yml');
+    const doc = parseYaml(raw) as WorkflowDoc;
+
+    assert.ok(doc.on && 'schedule' in doc.on, 'nightly-verify.yml must define a cron schedule');
+    assert.match(raw, /npm run verify -- --json --report verify-report\.json/);
+    assert.match(raw, /npm audit --audit-level=high/);
+    assert.match(raw, /actions\/upload-artifact@v4/);
+  });
+});
+
+describe('INF-001..INF-070: Production Infrastructure-as-Code & Preflight Validation', () => {
+  it('.firebaserc defines isolated default, dev, staging, and prod project aliases', () => {
+    const rc = JSON.parse(readRoot('.firebaserc')) as { projects: Record<string, string> };
+    assert.equal(rc.projects.default, 'demo-try2at');
+    assert.ok(rc.projects.dev, 'missing dev alias');
+    assert.ok(rc.projects.staging, 'missing staging alias');
+    assert.ok(rc.projects.prod, 'missing prod alias');
+    assert.notEqual(rc.projects.staging, rc.projects.prod);
+    assert.notEqual(rc.projects.dev, rc.projects.prod);
+  });
+
+  it('deploy/Caddyfile.production enforces separate origins, DNS-01 wildcard TLS, security headers, and loopback admin API', () => {
+    const caddy = readRoot('deploy/Caddyfile.production');
+    assert.match(caddy, /admin\s+127\.0\.0\.1:2019/);
+    assert.match(caddy, /PORTAL_DOMAIN:academy\.try2at\.dev/);
+    assert.match(caddy, /\*\.\{\$LABS_DOMAIN:labs\.try2at-sandbox\.dev\}/);
+    assert.match(caddy, /dns\s+\{\$DNS_PROVIDER:cloudflare\}\s+\{env\.DNS_API_TOKEN\}/);
+    assert.match(caddy, /Strict-Transport-Security/);
+    assert.match(caddy, /Cross-Origin-Opener-Policy\s+"same-origin"/);
+    assert.match(caddy, /Cross-Origin-Resource-Policy\s+"same-origin"/);
+    assert.match(caddy, /max_size\s+2MB/);
+    assert.match(caddy, /instance-expired\.html/);
+  });
+
+  it('deploy/docker-compose.prod.yml enforces isolation, healthchecks, restart policies, log caps, and zero docker.sock', () => {
+    const raw = readRoot('deploy/docker-compose.prod.yml');
+    const codeOnly = raw
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('#'))
+      .join('\n');
+    assert.ok(
+      !/docker\.sock/i.test(codeOnly),
+      'docker-compose.prod.yml must never mount docker.sock',
+    );
+
+    const doc = parseYaml(raw) as {
+      services: Record<
+        string,
+        {
+          restart?: string;
+          healthcheck?: { test?: unknown };
+          logging?: { driver?: string; options?: Record<string, string> };
+          networks?: string[];
+          environment?: Record<string, string>;
+          read_only?: boolean;
+          cap_drop?: string[];
+        }
+      >;
+      networks: Record<string, { internal?: boolean; driver_opts?: Record<string, string> }>;
+    };
+
+    for (const svcName of ['portal', 'orchestrator', 'lab-hub', 'caddy']) {
+      const svc = doc.services[svcName];
+      assert.ok(svc, `Missing service ${svcName}`);
+      assert.equal(svc.restart, 'unless-stopped', `${svcName} must set restart: unless-stopped`);
+      assert.ok(svc.healthcheck?.test, `${svcName} must define a healthcheck`);
+      assert.equal(
+        svc.logging?.driver,
+        'json-file',
+        `${svcName} must configure json-file log driver`,
+      );
+      assert.ok(svc.logging?.options?.['max-size'], `${svcName} must cap log max-size`);
+      assert.ok(svc.cap_drop?.includes('ALL'), `${svcName} must drop ALL Linux capabilities`);
+    }
+
+    assert.equal(doc.networks['control-plane'].internal, true);
+    assert.equal(doc.networks['lab-isolated'].internal, true);
+    assert.equal(
+      doc.networks['lab-isolated'].driver_opts?.['com.docker.network.bridge.enable_icc'],
+      'false',
+    );
+    assert.deepEqual(doc.services['lab-hub'].networks, ['lab-isolated']);
+    assert.equal(doc.services['lab-hub'].read_only, true);
+    assert.ok(!('MASTER_SECRET' in (doc.services['lab-hub'].environment ?? {})));
+    assert.ok(!('INTERNAL_API_KEY' in (doc.services['lab-hub'].environment ?? {})));
+  });
+
+  it('deploy/systemd/try2at-orchestrator.service runs non-root with systemd sandboxing', () => {
+    const unit = readRoot('deploy/systemd/try2at-orchestrator.service');
+    assert.match(unit, /^User=try2at$/m);
+    assert.match(unit, /^Group=try2at$/m);
+    assert.match(unit, /^NoNewPrivileges=true$/m);
+    assert.match(unit, /^ProtectSystem=strict$/m);
+    assert.match(unit, /^Restart=on-failure$/m);
+  });
+
+  it('Cloud Run manifests parse cleanly, enforce non-root read-only containers, and isolate lab-hub secrets', () => {
+    interface KnativeService {
+      apiVersion: string;
+      kind: string;
+      spec: {
+        template: {
+          spec: {
+            containers: Array<{
+              securityContext?: {
+                runAsNonRoot?: boolean;
+                readOnlyRootFilesystem?: boolean;
+                allowPrivilegeEscalation?: boolean;
+              };
+              env?: Array<{
+                name: string;
+                value?: string;
+                valueFrom?: { secretKeyRef?: { name: string } };
+              }>;
+              startupProbe?: { httpGet?: { path?: string } };
+              livenessProbe?: { httpGet?: { path?: string } };
+            }>;
+          };
+        };
+      };
+    }
+
+    const portal = parseYaml(readRoot('deploy/cloud-run/service-portal.yaml')) as KnativeService;
+    assert.equal(portal.apiVersion, 'serving.knative.dev/v1');
+    assert.equal(portal.kind, 'Service');
+    const portalC = portal.spec.template.spec.containers[0];
+    assert.equal(portalC.securityContext?.runAsNonRoot, true);
+    assert.equal(portalC.securityContext?.readOnlyRootFilesystem, true);
+    assert.equal(portalC.securityContext?.allowPrivilegeEscalation, false);
+    assert.equal(portalC.livenessProbe?.httpGet?.path, '/api/healthz');
+    assert.ok(
+      portalC.env?.some(
+        (e) => e.name === 'MASTER_SECRET' && e.valueFrom?.secretKeyRef?.name === 'MASTER_SECRET',
+      ),
+      'portal Cloud Run manifest must inject MASTER_SECRET from Secret Manager',
+    );
+
+    const labHub = parseYaml(readRoot('deploy/cloud-run/service-lab-hub.yaml')) as KnativeService;
+    assert.equal(labHub.apiVersion, 'serving.knative.dev/v1');
+    assert.equal(labHub.kind, 'Service');
+    const labC = labHub.spec.template.spec.containers[0];
+    assert.equal(labC.securityContext?.runAsNonRoot, true);
+    assert.equal(labC.securityContext?.readOnlyRootFilesystem, true);
+    assert.equal(labC.livenessProbe?.httpGet?.path, '/healthz');
+    const labEnvNames = new Set((labC.env ?? []).map((e) => e.name));
+    assert.ok(labEnvNames.has('LAB_SECRETS_JSON'));
+    assert.ok(!labEnvNames.has('MASTER_SECRET'), 'lab-hub must NEVER receive MASTER_SECRET');
+    assert.ok(!labEnvNames.has('INTERNAL_API_KEY'), 'lab-hub must NEVER receive INTERNAL_API_KEY');
+  });
+
+  it('deploy/scripts/preflight-check.ts passes on repo and enforces strict-env & INF-010 dev-to-prod guard', () => {
+    const repoReport = runPreflightChecks({ rootDir: ROOT, env: {}, strictEnv: false });
+    assert.equal(
+      repoReport.ok,
+      true,
+      `Preflight failed: ${repoReport.checks
+        .filter((c) => !c.ok)
+        .map((c) => `${c.id}: ${c.message}`)
+        .join('; ')}`,
+    );
+
+    // INF-010: non-prod pointing to *-prod Firebase project must fail
+    const devToProd = runPreflightChecks({
+      rootDir: ROOT,
+      env: { NODE_ENV: 'development', FIREBASE_PROJECT_ID: 'try2at-prod' },
+      strictEnv: false,
+    });
+    assert.equal(devToProd.ok, false);
+    assert.equal(devToProd.checks.find((c) => c.id === 'env.dev-prod-guard')?.ok, false);
+
+    // Strict prod check fails on placeholder secret & non-HTTPS origin
+    const weakProd = runPreflightChecks({
+      rootDir: ROOT,
+      env: {
+        NODE_ENV: 'production',
+        MASTER_SECRET: 'change-me-to-64-hex-chars-0000000000000000000000000000000000000000',
+        FIREBASE_PROJECT_ID: 'try2at-prod',
+        WEB_ORIGIN: 'http://academy.try2at.dev',
+        TRUST_PROXY: '0',
+        CODE_LOGIN: '1',
+      },
+      strictEnv: true,
+    });
+    assert.equal(weakProd.ok, false);
+    assert.equal(weakProd.checks.find((c) => c.id === 'env.production-required')?.ok, false);
+
+    // Strict prod check passes with strong valid production env
+    const validProd = runPreflightChecks({
+      rootDir: ROOT,
+      env: {
+        NODE_ENV: 'production',
+        MASTER_SECRET: '9f8e7d6c5b4a39281716151413121110fedcba9876543210abcdef0123456789',
+        FIREBASE_PROJECT_ID: 'try2at-prod',
+        WEB_ORIGIN: 'https://academy.try2at.dev',
+        TRUST_PROXY: '1',
+        CODE_LOGIN: '0',
+      },
+      strictEnv: true,
+    });
+    assert.equal(validProd.ok, true);
+  });
+
+  it('apps/portal/config.ts enforces INF-010 dev-to-prod guard at startup', () => {
+    assert.throws(
+      () =>
+        loadConfig({
+          NODE_ENV: 'development',
+          FIREBASE_PROJECT_ID: 'try2at-prod',
+          MASTER_SECRET: 'a'.repeat(40),
+        }),
+      /INF-010/,
+    );
+
+    // Allowed when emulator is active or NODE_ENV=production
+    assert.doesNotThrow(() =>
+      assertSafeEnvironment({
+        NODE_ENV: 'development',
+        FIREBASE_PROJECT_ID: 'try2at-prod',
+        FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
+      }),
+    );
+    assert.doesNotThrow(() =>
+      assertSafeEnvironment({
+        NODE_ENV: 'production',
+        FIREBASE_PROJECT_ID: 'try2at-prod',
+      }),
+    );
+  });
+
+  it('infrastructure, deployment runbook, and CI/CD docs exist and contain no reviewer/signer lines', () => {
+    for (const docPath of [
+      'docs/INFRASTRUCTURE.md',
+      'docs/runbooks/DEPLOYMENT.md',
+      'docs/CICD.md',
+    ]) {
+      assert.ok(existsSync(join(ROOT, docPath)), `Missing doc: ${docPath}`);
+      const content = readRoot(docPath);
+      assert.ok(content.length > 500, `${docPath} looks unexpectedly short`);
+      assert.ok(
+        !/^\s*(Reviewer|Signed-off-by|Approved by):/im.test(content),
+        `${docPath} must not contain signer/reviewer lines`,
+      );
+    }
+  });
+});

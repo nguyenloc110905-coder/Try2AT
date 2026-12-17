@@ -1,0 +1,34 @@
+# CODEOWNERS — Try2AT Monorepo
+# Automatically assigns topic owners on Pull Requests touching sensitive boundaries.
+
+# Default repository owners
+* @Tugle07 @nguyenloc110905-coder
+
+# FLG — Cryptographic flag derivation, verification & secret boundaries
+/core/crypto.ts @nguyenloc110905-coder @Tugle07
+/core/flag-system.test.ts @nguyenloc110905-coder @Tugle07
+/core/client-boundary.test.ts @nguyenloc110905-coder @Tugle07
+/cli/flag.ts @nguyenloc110905-coder @Tugle07
+/cli/check-flag-security.ts @nguyenloc110905-coder @Tugle07
+
+# TEN — Class A multi-tenant SQLite & session isolation
+/apps/lab-shop/tenant.ts @nguyenloc110905-coder @Tugle07
+/apps/lab-shop/lab-router.ts @nguyenloc110905-coder @Tugle07
+/apps/lab-shop/ @nguyenloc110905-coder @Tugle07
+
+# ISO — Class B container orchestration, sandbox & infrastructure isolation
+/apps/orchestrator/ @nguyenloc110905-coder @Tugle07
+/deploy/ @nguyenloc110905-coder @Tugle07
+/infra/ @nguyenloc110905-coder @Tugle07
+/.dockerignore @nguyenloc110905-coder @Tugle07
+/firestore.rules @nguyenloc110905-coder @Tugle07
+/storage.rules @nguyenloc110905-coder @Tugle07
+
+# Portal API, Core & Lab content
+/core/ @nguyenloc110905-coder @Tugle07
+/apps/portal/ @nguyenloc110905-coder @Tugle07
+/labs/ @nguyenloc110905-coder @Tugle07
+
+# Frontend & CI/Governance
+/apps/web/ @Tugle07
+/.github/ @nguyenloc110905-coder @Tugle07

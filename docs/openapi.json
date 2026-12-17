@@ -1,0 +1,516 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Try2AT Portal & Internal Service API",
+    "version": "1.0.0",
+    "description": "Commercial Web Security Academy Portal API specification covering authentication, labs, hints, flags, analytics, admin/staff operations, and internal service-to-service contracts."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Local Portal Server"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "SessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "psess"
+      },
+      "PersonalApiToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "try2at_<32-hex>"
+      },
+      "InternalServiceKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Internal-Key"
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error", "code"],
+        "properties": {
+          "error": { "type": "string" },
+          "code": { "type": "string" },
+          "requestId": { "type": "string" },
+          "retryAfterSeconds": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "CursorPage": {
+        "type": "object",
+        "required": ["items", "nextCursor", "limit", "total"],
+        "properties": {
+          "items": { "type": "array", "items": {} },
+          "nextCursor": { "type": ["string", "null"] },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "total": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": ["ok", "status", "version", "uptimeSec", "ts", "checks"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "status": { "type": "string", "enum": ["ok"] },
+          "version": { "type": "string" },
+          "uptimeSec": { "type": "integer" },
+          "ts": { "type": "integer" },
+          "checks": {
+            "type": "object",
+            "properties": {
+              "store": { "type": "string" },
+              "labsLoaded": { "type": "integer" }
+            }
+          }
+        }
+      },
+      "SubmitFlagRequest": {
+        "type": "object",
+        "required": ["flag"],
+        "properties": {
+          "flag": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      },
+      "SubmitFlagResponse": {
+        "type": "object",
+        "required": ["correct", "solved"],
+        "properties": {
+          "correct": { "type": "boolean" },
+          "solved": { "type": "boolean" }
+        }
+      },
+      "ActivityPingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["uid", "labId"],
+        "properties": {
+          "uid": { "type": "string", "maxLength": 64 },
+          "labId": { "type": "string", "maxLength": 64 },
+          "ts": { "type": "integer" }
+        }
+      },
+      "ActivityPingResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "uid",
+          "labId",
+          "accepted",
+          "throttled",
+          "nextAllowedAt",
+          "activeMinutes"
+        ],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "uid": { "type": "string" },
+          "labId": { "type": "string" },
+          "accepted": { "type": "boolean" },
+          "throttled": { "type": "boolean" },
+          "nextAllowedAt": { "type": "integer" },
+          "activeMinutes": { "type": "number" }
+        }
+      },
+      "CapstoneStepRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["uid", "labId", "stepIndex", "totalSteps"],
+        "properties": {
+          "uid": { "type": "string", "maxLength": 64 },
+          "labId": { "type": "string", "maxLength": 64 },
+          "stepIndex": { "type": "integer", "minimum": 0, "maximum": 49 },
+          "totalSteps": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "ts": { "type": "integer" }
+        }
+      },
+      "CapstoneStepResponse": {
+        "type": "object",
+        "required": ["ok", "uid", "labId", "completedCount", "totalSteps", "recorded", "duplicate"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "uid": { "type": "string" },
+          "labId": { "type": "string" },
+          "completedCount": { "type": "integer" },
+          "totalSteps": { "type": "integer" },
+          "recorded": { "type": "boolean" },
+          "duplicate": { "type": "boolean" }
+        }
+      },
+      "InstanceStateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["instanceId", "uid", "labId", "state"],
+        "properties": {
+          "instanceId": { "type": "string", "maxLength": 64 },
+          "uid": { "type": "string", "maxLength": 64 },
+          "labId": { "type": "string", "maxLength": 64 },
+          "state": {
+            "type": "string",
+            "enum": ["starting", "running", "stopping", "expired", "error"]
+          },
+          "url": { "type": "string", "format": "uri", "maxLength": 512 },
+          "expiresAt": { "type": "integer" },
+          "errorMessage": { "type": "string", "maxLength": 300 },
+          "ts": { "type": "integer" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/healthz": {
+      "get": {
+        "summary": "Unauthenticated liveness and readiness check",
+        "responses": {
+          "200": {
+            "description": "Service healthy",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HealthResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/labs": {
+      "get": {
+        "summary": "List published labs with caller progress and lock status",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          {
+            "name": "paginated",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["1", "true"] }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+          },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Lab list or CursorPage when paginated=1/cursor is supplied" },
+          "400": { "description": "Invalid pagination parameter" },
+          "401": { "description": "Unauthenticated" }
+        }
+      }
+    },
+    "/api/labs/{id}": {
+      "get": {
+        "summary": "Get lab details, brief, progress, and unlocked hint level",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Lab detail" },
+          "403": { "description": "Lab locked by prior chapter capstone (lab_locked)" },
+          "404": { "description": "Lab not found or unpublished (not_found)" }
+        }
+      }
+    },
+    "/api/labs/{id}/open": {
+      "post": {
+        "summary": "Idempotently record lab open and return signed launch URL",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Launch metadata with preserved firstOpenAt" },
+          "403": { "description": "Lab locked" },
+          "404": { "description": "Lab not found" },
+          "503": { "description": "Runtime unavailable" }
+        }
+      }
+    },
+    "/api/labs/{id}/instance": {
+      "get": {
+        "summary": "Query lab instance status, URL, and remaining TTL",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Instance status snapshot" }
+        }
+      }
+    },
+    "/api/labs/{id}/reset": {
+      "post": {
+        "summary": "Reset caller progress/tenant state (5 req / 5 min)",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Reset succeeded" },
+          "429": { "description": "Rate limited (includes Retry-After and X-RateLimit-* headers)" }
+        }
+      }
+    },
+    "/api/labs/{id}/submit": {
+      "post": {
+        "summary": "Submit a flag (constant-time verify, 10 req / 5 min)",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/SubmitFlagRequest" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verification result",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubmitFlagResponse" }
+              }
+            }
+          },
+          "413": { "description": "Body exceeds 32 KB limit" },
+          "429": { "description": "Rate limited" }
+        }
+      }
+    },
+    "/api/labs/{id}/hints": {
+      "get": {
+        "summary": "Return unlocked hint levels and conditions for locked levels (never leaks locked text)",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Hint ladder state" } }
+      }
+    },
+    "/api/labs/{id}/hints/{level}": {
+      "post": {
+        "summary": "Unlock a specific hint level (0-4) with server-side condition verification",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "level",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 0, "maximum": 4 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Unlocked hint content" },
+          "403": { "description": "Condition not met (hint_locked) or capstone lab" }
+        }
+      }
+    },
+    "/api/labs/{id}/writeup": {
+      "get": {
+        "summary": "Return full writeup when solved or 7 days elapsed",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Full writeup" },
+          "403": { "description": "Writeup locked" }
+        }
+      }
+    },
+    "/api/labs/{id}/notes": {
+      "get": {
+        "summary": "List caller notes for a lab",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Caller notes" } }
+      },
+      "post": {
+        "summary": "Save a lab note (16 KB strict body limit)",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Note saved with validity indicator" },
+          "413": { "description": "Payload exceeds 16 KB limit" }
+        }
+      }
+    },
+    "/api/labs/{id}/steps": {
+      "get": {
+        "summary": "Get numeric capstone completed step count only",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Numeric step count" } }
+      },
+      "post": {
+        "summary": "Internal lab report of capstone step completion",
+        "security": [{ "InternalServiceKey": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Step recorded idempotently" },
+          "401": { "description": "Missing X-Internal-Key" },
+          "403": { "description": "Invalid X-Internal-Key" }
+        }
+      }
+    },
+    "/api/me/progress": {
+      "get": {
+        "summary": "Caller per-lab progress",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "responses": { "200": { "description": "Progress list" } }
+      }
+    },
+    "/api/me/summary": {
+      "get": {
+        "summary": "Caller progress aggregated by chapter (solved, inProgress, remaining)",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "responses": { "200": { "description": "Chapter summary" } }
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "summary": "Staff: list learners with optional search (?q=) and cursor pagination",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "responses": {
+          "200": { "description": "Learner list or CursorPage" },
+          "403": { "description": "Staff only" }
+        }
+      }
+    },
+    "/api/admin/users/{uid}": {
+      "get": {
+        "summary": "Staff: inspect learner progress, unlocked hint levels, notes, and recent submissions",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "parameters": [
+          { "name": "uid", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Learner detail" },
+          "404": { "description": "Not found" }
+        }
+      }
+    },
+    "/api/admin/suspicious": {
+      "get": {
+        "summary": "Staff: suspicious cross-user flag review queue (cursor paginated)",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "responses": { "200": { "description": "Review queue" } }
+      }
+    },
+    "/api/admin/audit-logs": {
+      "get": {
+        "summary": "Staff: security & operational audit logs (cursor paginated)",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "responses": {
+          "200": {
+            "description": "Cursor-paginated audit logs",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CursorPage" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/stats": {
+      "get": {
+        "summary": "Staff: per-lab difficulty metrics (solveRate, avgActiveMinutes, avgWrongSubmits)",
+        "security": [{ "SessionCookie": [] }, { "PersonalApiToken": [] }],
+        "responses": { "200": { "description": "Per-lab stats" } }
+      }
+    },
+    "/api/internal/activity-ping": {
+      "post": {
+        "summary": "Internal: record learner active session heartbeat (30s throttle per uid+lab)",
+        "security": [{ "InternalServiceKey": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/ActivityPingRequest" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ping accepted or throttled",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ActivityPingResponse" }
+              }
+            }
+          },
+          "400": { "description": "Invalid payload" },
+          "401": { "description": "Missing X-Internal-Key" },
+          "403": { "description": "Invalid X-Internal-Key" },
+          "429": { "description": "Rate limit exceeded" }
+        }
+      }
+    },
+    "/api/internal/capstone-step": {
+      "post": {
+        "summary": "Internal: idempotently record capstone step completion",
+        "security": [{ "InternalServiceKey": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CapstoneStepRequest" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Step recorded or deduplicated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CapstoneStepResponse" }
+              }
+            }
+          },
+          "401": { "description": "Missing X-Internal-Key" },
+          "403": { "description": "Invalid X-Internal-Key" }
+        }
+      }
+    },
+    "/api/internal/instance-state": {
+      "post": {
+        "summary": "Internal: receive instance lifecycle state updates from orchestrator/hub",
+        "security": [{ "InternalServiceKey": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/InstanceStateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Lifecycle state recorded" },
+          "401": { "description": "Missing X-Internal-Key" },
+          "403": { "description": "Invalid X-Internal-Key" }
+        }
+      }
+    },
+    "/api/internal/lab-manifest/{labId}": {
+      "get": {
+        "summary": "Internal: fetch signed, non-secret lab metadata manifest for internal workers",
+        "security": [{ "InternalServiceKey": [] }],
+        "parameters": [
+          { "name": "labId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Signed non-secret lab manifest" },
+          "401": { "description": "Missing X-Internal-Key" },
+          "403": { "description": "Invalid X-Internal-Key" },
+          "404": { "description": "Lab not found" }
+        }
+      }
+    }
+  }
+}

@@ -1,13 +1,231 @@
-export interface Me { id: string; name: string; role: 'student' | 'staff' }
-export type Difficulty = 'easy' | 'medium' | 'hard';
-export interface LabSummary { id: string; chapter: number; title: string; mode: 'guided' | 'capstone'; class: 'A' | 'B'; tags: string[]; difficulty: Difficulty | null; minutes: number | null; solved: boolean; started: boolean; locked: boolean; requires: { id: string; title: string }[] }
+export type Difficulty = 'apprentice' | 'practitioner' | 'expert';
+
+export type EmailDigestPreference = boolean | 'off' | 'daily' | 'weekly';
+
+export interface UserSocialLinks {
+  github?: string;
+  linkedin?: string;
+  website?: string;
+}
+
+export interface Me {
+  id: string;
+  name: string;
+  role: 'student' | 'staff';
+  handle?: string;
+  bio?: string;
+  avatarUrl?: string;
+  country?: string;
+  organization?: string;
+  socialLinks?: UserSocialLinks;
+  showOnLeaderboard?: boolean;
+  preferredDifficulty?: Difficulty;
+  preferences?: {
+    theme?: 'light' | 'dark' | 'system';
+    defaultLabTtlMinutes?: number;
+    mysteryMode?: boolean;
+    emailDigest?: EmailDigestPreference;
+    weeklyGoalLabs?: number;
+  };
+  createdAt?: number;
+  lastLoginAt?: number;
+  rulesAcceptedAt?: number;
+  rulesVersion?: string;
+}
+
+export interface AuthConfig {
+  social: boolean;
+  codeLogin: boolean;
+  openSignup: boolean;
+  providers: {
+    google: boolean;
+    github: boolean;
+    facebook: boolean;
+    emailPassword: boolean;
+    inviteCode: boolean;
+  };
+}
+
+export interface ApiTokenItem {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt: number | null;
+  expiresAt: number | null;
+  revoked: boolean;
+  revokedAt?: number | null;
+}
+
+export interface CreatedApiTokenResponse extends ApiTokenItem {
+  token: string;
+}
+
+export interface SessionItem {
+  id: string;
+  userAgent: string;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number | null;
+  revoked: boolean;
+  revokedAt: number | null;
+  current: boolean;
+}
+
+export interface LinkedProviderItem {
+  provider: string;
+  label: string;
+  linked: boolean;
+  lastUsedAt: number | null;
+}
+
+export interface SecurityAuditItem {
+  id: string;
+  type: 'login' | 'token_created' | 'token_revoked' | 'session_revoked';
+  summary: string;
+  provider: string | null;
+  ts: number;
+}
+
+export interface SecurityOverviewResponse {
+  linkedProviders: LinkedProviderItem[];
+  activeSessionsCount: number;
+  activeTokensCount: number;
+  lastLoginAt: number | null;
+  auditLog: SecurityAuditItem[];
+}
+
+export interface PublicProfileResponse {
+  handle: string;
+  name: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  country: string | null;
+  organization: string | null;
+  socialLinks: UserSocialLinks;
+  joinedAt: number | null;
+  rank: number | null;
+  league: LeagueName;
+  leagueColor: string;
+  elo: number;
+  eloTier: string;
+  rankTier: string;
+  xp: number;
+  streakDays: number;
+  longestStreak: number;
+  firstBloods: number;
+  solvedCount: number;
+  totalLiveLabs: number;
+  tierCounts: Record<Difficulty, number>;
+  badges: BadgeProgress[];
+  certificates: {
+    id: string;
+    pathId: string;
+    pathTitle: string;
+    issuedAt: number;
+    solvedCount: number;
+    verifyUrl: string;
+    pdfUrl: string;
+  }[];
+  recentSolves: {
+    labId: string;
+    title: string;
+    topic: string;
+    difficulty: Difficulty;
+    points: number;
+    solvedAt: number;
+    firstBlood: boolean;
+  }[];
+}
+
+export interface LabSummary {
+  id: string;
+  chapter: number;
+  title: string;
+  mode: 'guided' | 'capstone';
+  class?: 'A' | 'B';
+  tags: string[];
+  solved: boolean;
+  started: boolean;
+  locked?: boolean;
+}
+
 export interface LabDetail extends LabSummary {
-  brief: string; objectives: string[]; launchable: boolean;
+  brief: string;
+  launchable: boolean;
   progress: { activeMinutes: number; wrongSubmits: number; solvedAt: number | null };
 }
-export interface HintLevel { level: number; title: string; unlocked: boolean; text?: string; condition?: { need: string; have: string } }
-export interface Hints { capstone: boolean; level: number; levels: HintLevel[] }
-export interface Review { uid: string; labId: string; value: string; ownerUid: string; ts: number; submitter: string; owner: string }
+
+export interface InstanceStatusResponse {
+  labId: string;
+  class?: 'A' | 'B';
+  status: 'idle' | 'queued' | 'starting' | 'running' | 'expired' | 'error';
+  launchable: boolean;
+  instanceId?: string | null;
+  url?: string | null;
+  expiresAt?: number | null;
+  remainingSeconds?: number | null;
+  queuePosition?: number | null;
+  estimatedWaitSeconds?: number | null;
+  updatedAt?: number | null;
+}
+
+export interface CapstoneStepsResponse {
+  labId: string;
+  completedCount: number;
+  totalSteps: number;
+}
+
+export interface LabNoteItem {
+  id: string;
+  text: string;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface CommunityWriteupItem {
+  id: string;
+  uid: string;
+  authorName?: string;
+  title: string;
+  content: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: number;
+}
+
+export interface HintLevel {
+  level: number;
+  title: string;
+  unlocked: boolean;
+  text?: string;
+  condition?: { need: string; have: string };
+}
+
+export interface Hints {
+  capstone: boolean;
+  level: number;
+  levels: HintLevel[];
+}
+
+export interface Review {
+  id?: string;
+  uid: string;
+  labId: string;
+  value: string;
+  ownerUid: string;
+  ts: number;
+  signalType?: string;
+  summary?: string;
+  status?: 'pending' | 'reviewed' | 'dismissed' | 'confirmed';
+  resolutionNote?: string;
+  resolvedBy?: string;
+  resolvedAt?: number;
+  signals?: { type: string; summary: string; ts: number }[];
+  submitter: string;
+  owner: string;
+}
+
 export interface Home {
   user: Me;
   stats: { solved: number; total: number; activeMinutes: number; wrongSubmits: number };
@@ -16,19 +234,352 @@ export interface Home {
   allSolved: boolean;
   pendingReviews: number | null;
 }
-export interface SubmissionRow { uid: string; user: string; labId: string; value: string; correct: boolean; ts: number }
-export interface EventRow { uid: string; user: string; type: 'login' | 'launch' | 'solve'; labId?: string; provider?: string; ts: number }
-export interface InviteRow { hash: string; userId: string; name: string; role: 'student' | 'staff'; label: string | null; createdAt: number; createdBy: string; revoked: boolean; used: boolean; lastLoginAt: number | null }
-export interface NewInvite { code: string; hash: string; userId: string; name: string; role: 'student' | 'staff' }
-export interface StudentRow { id: string; name: string; role: 'student' | 'staff'; disabled: boolean; createdAt: number | null; lastLoginAt: number | null; progress: Record<string, { solved: boolean; activeMinutes: number; wrongSubmits: number; lastActivityAt: number | null }> }
-export interface Students { labs: { id: string; title: string; chapter: number }[]; students: StudentRow[] }
-export interface Announcement { id: string; title: string; body: string; createdBy: string; createdAt: number }
-export type ReportStatus = 'new' | 'accepted' | 'fixed' | 'rejected';
-export interface ReportRow { id: string; title: string; body: string; status: ReportStatus; note?: string; createdAt: number; updatedAt: number; reporter?: string }
-export interface Badge { id: string; title: string; desc: string; earned: boolean }
-export interface Profile {
-  user: Me; stats: Home['stats']; streak: { current: number; longest: number };
-  activity: { date: string; n: number }[]; badges: Badge[]; certificates: { chapter: number; issuedAt: number }[];
+
+export interface SubmissionRow {
+  uid: string;
+  user: string;
+  labId: string;
+  value: string;
+  correct: boolean;
+  ts: number;
 }
-export interface Certificate { name: string; chapter: number; issuedAt: number; labs: string[]; token: string }
-export interface FeedbackSummary { labId: string; title: string; declared: Difficulty | null; count: number; avg: number | null; dist: number[]; comments: { user: string; difficulty: number; comment: string; ts: number }[] }
+
+export interface EventRow {
+  uid: string;
+  user: string;
+  type: 'login' | 'launch' | 'solve';
+  labId?: string;
+  provider?: string;
+  ts: number;
+}
+
+export type LeaderboardWindow = 'all' | 'season' | '30d' | '7d';
+export type LeagueName = 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond' | 'Master';
+export type LeagueZone = 'promotion' | 'safe';
+
+export interface SeasonMeta {
+  id: string;
+  number: number;
+  name: string;
+  shortName: string;
+  theme: string;
+  status: 'active' | 'archived';
+  startsAt: number;
+  endsAt: number;
+  highlights?: string;
+  remainingMs: number;
+  remainingDays: number;
+  progressPercent: number;
+  participantCount?: number;
+  totalSolves?: number;
+}
+
+export interface LeagueDef {
+  name: LeagueName;
+  tier: number;
+  minPoints: number;
+  color: string;
+  accentBg: string;
+  description: string;
+}
+
+export interface LeagueSummaryItem {
+  name: LeagueName;
+  tier: number;
+  minPoints: number;
+  color: string;
+  accentBg: string;
+  count: number;
+  promotionCutoffRank: number;
+}
+
+export interface TopicOption {
+  slug: string;
+  title: string;
+  labCount: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  uid: string;
+  name: string;
+  handle: string | null;
+  country: string | null;
+  points: number;
+  basePoints: number;
+  bonusPoints: number;
+  firstBloodBonus: number;
+  precisionBonus: number;
+  speedBonus: number;
+  firstBloods: number;
+  cleanSolves: number;
+  fastSolves: number;
+  solvedCount: number;
+  apprenticeSolved: number;
+  practitionerSolved: number;
+  expertSolved: number;
+  streak: number;
+  eloRating: number;
+  eloTier: string;
+  league: LeagueName;
+  leagueColor: string;
+  leagueRank: number;
+  leagueSize: number;
+  zone: LeagueZone;
+  nextLeague: LeagueName | null;
+  nextLeaguePoints: number | null;
+  pointsToNextLeague: number;
+  leagueProgressPercent: number;
+  rankTier: string;
+  tierBadge: string;
+  lastSolvedAt: number | null;
+  isMe: boolean;
+}
+
+export interface LeaderboardResponse {
+  window: LeaderboardWindow;
+  topic: string | null;
+  league: LeagueName | null;
+  q: string | null;
+  items: LeaderboardEntry[];
+  entries: LeaderboardEntry[];
+  top3: LeaderboardEntry[];
+  total: number;
+  totalRanked: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  season: SeasonMeta;
+  myEntry: LeaderboardEntry | null;
+  me: LeaderboardEntry | null;
+  aroundMe: LeaderboardEntry[];
+  leagueSummary: LeagueSummaryItem[];
+  availableTopics: TopicOption[];
+}
+
+export interface FirstBloodItem {
+  labId: string;
+  labTitle: string;
+  difficulty: Difficulty;
+  topicSlug: string;
+  topicTitle: string;
+  uid: string;
+  name: string;
+  handle: string | null;
+  country: string | null;
+  solvedAt: number;
+  bonusXp: number;
+}
+
+export interface FirstBloodsResponse {
+  total: number;
+  items: FirstBloodItem[];
+}
+
+export interface SeasonsResponse {
+  active: SeasonMeta;
+  seasons: SeasonMeta[];
+  leagues: LeagueDef[];
+}
+
+export interface CertificateRecord {
+  id: string;
+  uid: string;
+  pathId: string;
+  pathTitle: string;
+  issuedAt: number;
+  solvedLabIds: string[];
+}
+
+export interface LearningPathProgress {
+  id: string;
+  title: string;
+  subtitle: string;
+  difficulty: Difficulty;
+  availableLabIds: string[];
+  solvedLabIds: string[];
+  totalCount: number;
+  solvedCount: number;
+  percent: number;
+  completed: boolean;
+  certificateId: string | null;
+}
+
+export interface BadgeProgress {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+  progress: string;
+}
+
+export interface EfficiencyTelemetry {
+  medianSolveMinutes: number | null;
+  averageSolveMinutes: number | null;
+  firstTryAccuracyPct: number;
+  totalAttempts: number;
+  totalActiveMinutes: number;
+  fastestSolve: { labId: string; title: string; minutes: number } | null;
+}
+
+export interface WeeklyVelocityPoint {
+  weekLabel: string;
+  weekStart: string;
+  solves: number;
+  xpEarned: number;
+  activeMinutes: number;
+}
+
+export interface SkillRadarAxis {
+  key: string;
+  label: string;
+  shortLabel: string;
+  score: number;
+  solved: number;
+  total: number;
+  points: number;
+}
+
+export interface StudyRecommendation {
+  labId: string;
+  title: string;
+  difficulty: Difficulty;
+  topic: string;
+  domain: string;
+  estimatedMinutes: number;
+  xpValue: number;
+  inProgress: boolean;
+  reasonTag: string;
+  pathId: string | null;
+  pathTitle: string | null;
+}
+
+export interface AdaptiveStudyPlan {
+  weeklyGoalLabs: number;
+  solvesThisWeek: number;
+  goalPercent: number;
+  goalMet: boolean;
+  weakestDomain: { key: string; label: string; score: number } | null;
+  recommendations: StudyRecommendation[];
+}
+
+export type ActivityFilterType = 'all' | 'solve' | 'launch' | 'login';
+
+export interface EnrichedActivityItem {
+  id: string;
+  type: 'solve' | 'launch' | 'login';
+  ts: number;
+  isoTime: string;
+  labId: string | null;
+  labTitle: string | null;
+  difficulty: Difficulty | null;
+  topic: string | null;
+  provider: string | null;
+  xpAwarded: number | null;
+  summary: string;
+}
+
+export interface ActivityTimelineResponse {
+  type: ActivityFilterType;
+  total: number;
+  items: EnrichedActivityItem[];
+}
+
+export interface LearningPathStep {
+  order: number;
+  labId: string;
+  title: string;
+  topic: string;
+  difficulty: Difficulty;
+  availability: 'live' | 'upcoming';
+  status: 'solved' | 'in_progress' | 'not_started';
+  prerequisites: string[];
+  estimatedMinutes: number;
+  xpValue: number;
+  solvedAt: number | null;
+  activeMinutes: number;
+  wrongSubmits: number;
+}
+
+export interface LearningPathDetail {
+  id: string;
+  title: string;
+  subtitle: string;
+  difficulty: Difficulty;
+  totalSteps: number;
+  liveSteps: number;
+  upcomingSteps: number;
+  solvedSteps: number;
+  percent: number;
+  estimatedTotalMinutes: number;
+  totalXp: number;
+  earnedXp: number;
+  completed: boolean;
+  certificateEligible: boolean;
+  certificateId: string | null;
+  issuedAt: number | null;
+  nextLabId: string | null;
+  steps: LearningPathStep[];
+}
+
+export interface LearningPathsResponse {
+  paths: LearningPathDetail[];
+}
+
+export interface PublicCertificateResponse {
+  valid: boolean;
+  certId: string;
+  recipientName: string;
+  recipientHandle: string | null;
+  pathId: string;
+  pathTitle: string;
+  issuedAt: number;
+  solvedCount: number;
+  solvedLabIds: string[];
+  issuer: string;
+  pdfUrl: string;
+}
+
+export interface AnalyticsResponse {
+  totalPoints: number;
+  rankTier: string;
+  tierBadge: string;
+  nextTier: string | null;
+  pointsToNext: number;
+  rankPosition: number | null;
+  totalRankedUsers: number;
+  eloRating: number;
+  eloTier: string;
+  league: LeagueName;
+  firstBloods: number;
+  solvedCount: number;
+  totalLiveLabs: number;
+  activeMinutes: number;
+  currentStreak: number;
+  longestStreak: number;
+  tierBreakdown: Record<Difficulty, { solved: number; total: number }>;
+  topicProgress: { slug: string; title: string; solved: number; total: number; points: number }[];
+  heatmap84Days: { date: string; count: number; level: 0 | 1 | 2 | 3 | 4 }[];
+  learningPaths: LearningPathProgress[];
+  badges: BadgeProgress[];
+  certificates: CertificateRecord[];
+  bookmarks: string[];
+  solveHistory: {
+    labId: string;
+    title: string;
+    topic: string;
+    difficulty: Difficulty;
+    points: number;
+    solvedAt: number;
+  }[];
+  efficiency: EfficiencyTelemetry;
+  weeklyVelocity: WeeklyVelocityPoint[];
+  skillRadar: SkillRadarAxis[];
+  studyPlan: AdaptiveStudyPlan;
+  dailyFeaturedLab: {
+    id: string;
+    title: string;
+    difficulty: Difficulty;
+    topic: string;
+  } | null;
+}

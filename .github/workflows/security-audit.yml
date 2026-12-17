@@ -1,0 +1,33 @@
+name: security-audit
+
+on:
+  schedule:
+    - cron: '0 4 * * 1' # Weekly Monday 04:00 UTC
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'deploy/**'
+      - 'apps/orchestrator/**'
+      - '**/Dockerfile'
+      - '.github/workflows/security-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run check:flags
+      - run: npm run preflight
+      - run: npx tsx --test apps/orchestrator/isolation.test.ts apps/orchestrator/orchestrator.test.ts core/infra-cicd.test.ts
+      - run: npm audit --audit-level=high

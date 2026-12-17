@@ -1,5 +1,7 @@
-MiniMart là một sàn thương mại điện tử nhỏ. Bạn có một tài khoản khách hàng và có quyền xem đơn hàng của chính mình. Mục tiêu: lấy được thông tin của một đơn hàng không thuộc về bạn. Thông tin đó chứa flag của bạn.
+MiniMart is an online grocery storefront where signed-in customers can view their order history and order receipts.
 
-Tài khoản của bạn: `alice` / `alice123`
+Your goal is to retrieve an order receipt belonging to another customer. That receipt's delivery note contains your unique lab flag.
 
-Phạm vi: chỉ ứng dụng MiniMart ở trang lab. Không tấn công portal.
+**Credentials:** `alice` / `alice123`
+
+**Scope:** Test only within the MiniMart lab origin opened by clicking _Access the lab_.

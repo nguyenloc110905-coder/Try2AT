@@ -1,0 +1,63 @@
+# Try2AT Origin-Isolated Wildcard TLS Reverse Proxy (Invariant 9, ORC-038..ORC-043)
+#
+# - Portal lives strictly on `portal.example.com` (session cookies scoped to host-only `portal.example.com`).
+# - Each lab instance receives an unpredictable subdomain `https://<slug>.labs.example.com`.
+# - Because `*.labs.example.com` is NOT a subdomain of `portal.example.com`, portal cookies NEVER leak.
+# - Wildcard TLS certificate is provisioned via DNS-01 ACME challenge (zero cert warnings on first visit).
+
+{
+	# Admin API bound strictly to loopback for dynamic instance route registration (ORC-039 / ORC-041)
+	admin 127.0.0.1:2019
+}
+
+portal.example.com {
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+	reverse_proxy portal:3000
+}
+
+*.labs.example.com {
+	# ORC-040: Automated wildcard TLS via DNS-01 provider token (stored only on edge proxy)
+	tls {
+		dns {$DNS_PROVIDER:cloudflare} {env.DNS_API_TOKEN}
+	}
+
+	# Invariant 9: Cross-origin isolation headers on every lab origin response
+	header {
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Dynamic per-instance routes registered via Caddy Admin API (`ORC-039`) are inserted before fallback.
+
+	# ORC-041 / ORC-042: Revoked or expired instance subdomains serve the clean expired HTML page
+	handle {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		rewrite * /instance-expired.html
+		file_server {
+			root /etc/caddy/pages
+		}
+	}
+
+	handle_errors {
+		@upstream_down expression `{err.status_code} in [502, 503, 504]`
+		handle @upstream_down {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			rewrite * /instance-expired.html
+			file_server {
+				root /etc/caddy/pages
+			}
+		}
+	}
+}

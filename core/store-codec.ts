@@ -1,0 +1,256 @@
+import { z } from 'zod';
+import type { Progress } from './hints.ts';
+import type {
+  ActivityEvent,
+  AuditLogEntry,
+  NoteRecord,
+  SchemaMeta,
+  SeasonRecord,
+} from './schema.ts';
+import type {
+  ApiTokenRecord,
+  Bookmark,
+  Certificate,
+  InviteRecord,
+  Review,
+  StoredProgress,
+  Submission,
+  User,
+  UserPreferences,
+  UserSession,
+  UserSocialLinks,
+} from './store.ts';
+
+const EpochMs = z.number().finite().nonnegative();
+
+export const UserSocialLinksSchema: z.ZodType<UserSocialLinks> = z.object({
+  github: z.string().max(256).optional(),
+  linkedin: z.string().max(256).optional(),
+  website: z.string().max(256).optional(),
+});
+
+export const UserPreferencesSchema: z.ZodType<UserPreferences> = z.object({
+  theme: z.enum(['light', 'dark', 'system']).optional(),
+  defaultLabTtlMinutes: z.number().int().min(10).max(480).optional(),
+  mysteryMode: z.boolean().optional(),
+  emailDigest: z.union([z.boolean(), z.enum(['off', 'daily', 'weekly'])]).optional(),
+  weeklyGoalLabs: z.number().int().min(1).max(100).optional(),
+});
+
+export const UserSchema: z.ZodType<User> = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().max(120),
+  role: z.enum(['student', 'staff']),
+  createdAt: EpochMs.optional(),
+  lastLoginAt: EpochMs.optional(),
+  disabled: z.boolean().optional(),
+  invitedBy: z.string().min(1).max(128).optional(),
+  rulesAcceptedAt: EpochMs.optional(),
+  rulesVersion: z.string().min(1).max(32).optional(),
+  handle: z.string().max(64).optional(),
+  handleLower: z.string().max(64).optional(),
+  bio: z.string().max(500).optional(),
+  avatarUrl: z.string().max(512).optional(),
+  country: z.string().max(64).optional(),
+  organization: z.string().max(128).optional(),
+  xp: z.number().finite().nonnegative().optional(),
+  leaderboardOptIn: z.boolean().optional(),
+  showOnLeaderboard: z.boolean().optional(),
+  preferredDifficulty: z.enum(['apprentice', 'practitioner', 'expert']).optional(),
+  socialLinks: UserSocialLinksSchema.optional(),
+  preferences: UserPreferencesSchema.optional(),
+});
+
+export const BookmarkSchema: z.ZodType<Bookmark> = z.object({
+  uid: z.string().min(1).max(128),
+  labId: z.string().min(1).max(128),
+  createdAt: EpochMs,
+});
+
+export const CertificateSchema: z.ZodType<Certificate> = z.object({
+  id: z.string().min(1).max(128),
+  uid: z.string().min(1).max(128),
+  pathId: z.string().min(1).max(128),
+  pathTitle: z.string().min(1).max(200),
+  issuedAt: EpochMs,
+  solvedLabIds: z.array(z.string().min(1).max(128)).max(200),
+});
+
+export const ProgressSchema: z.ZodType<Progress> = z.object({
+  firstOpenAt: EpochMs.optional(),
+  lastActivityAt: EpochMs.optional(),
+  activeMinutes: z.number().finite().nonnegative(),
+  wrongSubmits: z.number().int().nonnegative(),
+  solvedAt: EpochMs.optional(),
+});
+
+export const StoredProgressSchema: z.ZodType<StoredProgress> = z.object({
+  uid: z.string().min(1).max(128).optional(),
+  labId: z.string().min(1).max(128).optional(),
+  updatedAt: EpochMs.optional(),
+  firstOpenAt: EpochMs.optional(),
+  lastActivityAt: EpochMs.optional(),
+  activeMinutes: z.number().finite().nonnegative(),
+  wrongSubmits: z.number().int().nonnegative(),
+  solvedAt: EpochMs.optional(),
+});
+
+export const NoteRecordSchema: z.ZodType<NoteRecord> = z.object({
+  text: z.string().min(1).max(4000),
+  ts: EpochMs,
+});
+
+export const SubmissionSchema: z.ZodType<Submission> = z.object({
+  uid: z.string().min(1).max(128),
+  labId: z.string().min(1).max(128),
+  value: z.string().max(256),
+  correct: z.boolean(),
+  ts: EpochMs,
+  mismatchReason: z.enum(['other_user', 'wrong_lab']).optional(),
+  matchedLabId: z.string().min(1).max(128).optional(),
+});
+
+export const ReviewSignalSchema = z.object({
+  type: z.enum([
+    'cross_user_flag',
+    'zero_activity_solve',
+    'fast_solve',
+    'submission_burst',
+    'identical_wrong_sequence',
+    'shared_session_context',
+  ]),
+  summary: z.string().min(1).max(256),
+  ts: EpochMs,
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const ReviewSchema: z.ZodType<Review> = z.object({
+  id: z.string().min(1).max(128).optional(),
+  uid: z.string().min(1).max(128),
+  labId: z.string().min(1).max(128),
+  value: z.string().max(256),
+  ownerUid: z.string().max(128),
+  ts: EpochMs,
+  signalType: z
+    .enum([
+      'cross_user_flag',
+      'zero_activity_solve',
+      'fast_solve',
+      'submission_burst',
+      'identical_wrong_sequence',
+      'shared_session_context',
+    ])
+    .optional(),
+  summary: z.string().max(256).optional(),
+  signals: z.array(ReviewSignalSchema).max(50).optional(),
+  status: z.enum(['pending', 'reviewed', 'dismissed', 'confirmed']).optional(),
+  resolutionNote: z.string().max(2000).optional(),
+  resolvedBy: z.string().min(1).max(128).optional(),
+  resolvedAt: EpochMs.optional(),
+  updatedAt: EpochMs.optional(),
+});
+
+export const ActivityEventSchema: z.ZodType<ActivityEvent> = z.object({
+  uid: z.string().min(1).max(128),
+  type: z.enum(['login', 'launch', 'solve']),
+  labId: z.string().max(128).optional(),
+  provider: z.string().max(64).optional(),
+  ts: EpochMs,
+});
+
+export const AuditLogSchema: z.ZodType<AuditLogEntry> = z.object({
+  uid: z.string().min(1).max(128),
+  action: z.string().min(1).max(128),
+  targetId: z.string().max(128).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  createdAt: EpochMs,
+});
+
+export const InviteRecordSchema: z.ZodType<InviteRecord> = z.object({
+  code: z.string().min(1).max(128),
+  uid: z.string().min(1).max(128),
+  name: z.string().min(1).max(120),
+  role: z.enum(['student', 'staff']),
+  expiresAt: EpochMs.optional(),
+  revoked: z.boolean().optional(),
+  singleUse: z.boolean().optional(),
+  usedAt: EpochMs.optional(),
+  usedBy: z.string().min(1).max(128).optional(),
+  createdAt: EpochMs,
+  createdBy: z.string().min(1).max(128),
+});
+
+export const ApiTokenSchema: z.ZodType<ApiTokenRecord> = z.object({
+  id: z.string().min(1).max(128),
+  uid: z.string().min(1).max(128),
+  name: z.string().min(1).max(100),
+  prefix: z.string().min(1).max(32),
+  tokenHash: z.string().min(16).max(128),
+  scopes: z.array(z.string().min(1).max(64)).max(20),
+  createdAt: EpochMs,
+  lastUsedAt: EpochMs.optional(),
+  expiresAt: EpochMs.optional(),
+  revoked: z.boolean(),
+  revokedAt: EpochMs.optional(),
+});
+
+export const UserSessionSchema: z.ZodType<UserSession> = z.object({
+  id: z.string().min(1).max(128),
+  uid: z.string().min(1).max(128),
+  userAgent: z.string().max(512).optional(),
+  ipHash: z.string().max(128).optional(),
+  createdAt: EpochMs,
+  lastSeenAt: EpochMs,
+  expiresAt: EpochMs.optional(),
+  revoked: z.boolean(),
+  revokedAt: EpochMs.optional(),
+});
+
+export const SeasonSchema: z.ZodType<SeasonRecord> = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().min(1).max(120),
+  startsAt: EpochMs,
+  endsAt: EpochMs,
+  active: z.boolean(),
+});
+
+export const SchemaMetaSchema: z.ZodType<SchemaMeta> = z.object({
+  version: z.number().int().positive(),
+  collections: z.array(z.string().min(1)),
+  createdAt: EpochMs.optional(),
+  updatedAt: EpochMs,
+  appliedMigrations: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(128),
+        description: z.string().min(1).max(256),
+        appliedAt: EpochMs,
+      }),
+    )
+    .optional(),
+});
+
+/** Kiểm tra hình dạng document khi đọc; sai thì ghi log và trả null để không sập trang. */
+export function parseDoc<T>(schema: z.ZodType<T>, raw: unknown, label: string): T | null {
+  const res = schema.safeParse(raw);
+  if (!res.success) {
+    console.error(`[store] document sai hình dạng (${label}):`, res.error.issues);
+    return null;
+  }
+  return res.data;
+}
+
+/** Lọc danh sách document đọc từ kho, bỏ qua bản ghi hỏng sau khi đã ghi log. */
+export function parseDocList<T>(schema: z.ZodType<T>, rows: unknown[], label: string): T[] {
+  const out: T[] = [];
+  for (const row of rows) {
+    const parsed = parseDoc(schema, row, label);
+    if (parsed !== null) out.push(parsed);
+  }
+  return out;
+}
+
+/** Chuẩn hoá document trước khi ghi Firestore (kiểm tra kiểu và bỏ trường undefined). */
+export function serializeDoc<T>(schema: z.ZodType<T>, doc: T): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(schema.parse(doc))) as Record<string, unknown>;
+}

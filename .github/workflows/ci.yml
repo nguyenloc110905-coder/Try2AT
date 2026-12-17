@@ -1,0 +1,199 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # CID-008: Detect changed areas so docs-only PRs skip heavy web build & E2E jobs
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+      infra_changed: ${{ steps.detect.outputs.infra_changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: detect
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            CHANGED=$(git diff --name-only HEAD~1 HEAD || true)
+          else
+            CHANGED=$(git diff --name-only HEAD~1 HEAD || true)
+          fi
+          if [ -z "$CHANGED" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "infra_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NON_DOCS=$(echo "$CHANGED" | grep -Ev '^(docs/|README\.md|CHANGELOG\.md|\.github/ISSUE_TEMPLATE/)' || true)
+          if [ -z "$NON_DOCS" ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+          INFRA=$(echo "$CHANGED" | grep -E '^(deploy/|\.github/workflows/|firebase\.json|\.firebaserc|apphosting\.yaml|storage\.rules|firestore\.|apps/orchestrator/)' || true)
+          if [ -n "$INFRA" ]; then
+            echo "infra_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "infra_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # CID-001 / CID-002 / CID-021 / CID-022 / CID-023: Typecheck, lint, format, lab schema & preflight
+  static-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npx tsx cli/lab.ts validate --all
+      - run: npx tsx cli/lab.ts lint
+      - run: npm run preflight
+
+  # CID-010..CID-015 / CID-018 / CID-031: Secret hygiene, client boundary, zero Docker daemon socket mounts & isolation
+  security-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run check:flags
+      - run: npx tsx --test core/client-boundary.test.ts apps/orchestrator/isolation.test.ts core/infra-cicd.test.ts
+      - name: Verify dependency license hygiene
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const forbidden = ['GPL-3.0', 'AGPL-3.0', 'SSPL-1.0'];
+            for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
+              const p = 'node_modules/' + dep + '/package.json';
+              if (!fs.existsSync(p)) continue;
+              const lic = String(JSON.parse(fs.readFileSync(p, 'utf8')).license || '');
+              if (forbidden.some((f) => lic.toUpperCase().includes(f))) {
+                console.error('Disallowed copyleft license:', dep, lic);
+                process.exit(1);
+              }
+            }
+            console.log('License allowlist check passed');
+          "
+
+  # CID-003 / CID-019..CID-025: Full unit, contract, hint L3, theme contrast & OpenAPI spec test suite
+  unit-tests:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - run: npm test
+
+  # CID-009 / CID-026..CID-028 / INF-065..INF-068: Ephemeral 4-stage lab verification with guaranteed cleanup
+  verify-labs:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - name: Run 4-stage lab verifier
+        id: verifier
+        env:
+          MASTER_SECRET: ci-ephemeral-verifier-secret-not-for-production-0001
+        run: |
+          START_TS=$(date +%s)
+          npm run verify -- --json --report verify-report.json
+          END_TS=$(date +%s)
+          echo "### Lab Verifier Timing" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Duration: $((END_TS - START_TS))s" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verifier report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-report-${{ github.run_id }}
+          path: verify-report.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Clean ephemeral verifier state
+        if: always()
+        run: rm -rf data/health.json data/lab-* /tmp/try2at-*
+
+  # CID-006 / CID-011 / CID-012: Next.js production build + post-build client bundle secret scan + E2E
+  web-build-and-e2e:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run web:build
+      - name: Post-build client bundle secret scan (CID-011 / CID-012)
+        run: npm run check:flags
+      - name: Run portal E2E suite
+        env:
+          MASTER_SECRET: ci-ephemeral-e2e-secret-not-for-production-0002
+        run: npm run e2e
+      - name: Clean ephemeral E2E state
+        if: always()
+        run: rm -rf data/portal.json data/lab-*
+
+  # CID-004 / CID-005: Firestore & Auth Emulator integration tests
+  firestore-emulator:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm i -g firebase-tools
+      - run: npm run test:firestore
+      - run: npm run e2e:firestore

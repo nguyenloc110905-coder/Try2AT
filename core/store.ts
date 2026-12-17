@@ -1,54 +1,325 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { adminApp } from './firebase.ts';
-import { C, type ActivityEvent } from './schema.ts';
+import { adminApp, hasFirebaseConfig } from './firebase.ts';
+import {
+  C,
+  bookmarkDocId,
+  certificateDocId,
+  docPath,
+  progressDocId,
+  type ActivityEvent,
+  type AuditLogEntry,
+} from './schema.ts';
 import { type Progress, emptyProgress } from './hints.ts';
+import {
+  ActivityEventSchema,
+  ApiTokenSchema,
+  AuditLogSchema,
+  BookmarkSchema,
+  CertificateSchema,
+  InviteRecordSchema,
+  NoteRecordSchema,
+  ProgressSchema,
+  ReviewSchema,
+  SubmissionSchema,
+  UserSchema,
+  UserSessionSchema,
+  parseDoc,
+  parseDocList,
+  serializeDoc,
+} from './store-codec.ts';
 
-export interface User { id: string; name: string; role: 'student' | 'staff'; createdAt?: number; lastLoginAt?: number; disabled?: boolean }
-/** Lời mời tạo trong hệ thống. Chỉ lưu băm của mã; mã hiển thị đúng một lần lúc tạo. */
-export interface InviteRec { hash: string; userId: string; name: string; role: 'student' | 'staff'; label?: string; createdBy: string; createdAt: number; revoked: boolean }
-export interface Feedback { uid: string; labId: string; difficulty: number; comment?: string; ts: number }
-export interface Announcement { id: string; title: string; body: string; createdBy: string; createdAt: number }
-export type ReportStatus = 'new' | 'accepted' | 'fixed' | 'rejected';
-export interface Report { id: string; uid: string; title: string; body: string; status: ReportStatus; note?: string; createdAt: number; updatedAt: number }
-export interface ProgressRow { uid: string; labId: string; progress: Progress }
-export interface Submission { uid: string; labId: string; value: string; correct: boolean; ts: number }
-export interface Review { uid: string; labId: string; value: string; ownerUid: string; ts: number }
+export type DifficultyPreference = 'apprentice' | 'practitioner' | 'expert';
+
+export interface UserSocialLinks {
+  github?: string;
+  linkedin?: string;
+  website?: string;
+}
+
+export interface UserPreferences {
+  theme?: 'light' | 'dark' | 'system';
+  defaultLabTtlMinutes?: number;
+  mysteryMode?: boolean;
+  emailDigest?: boolean | 'off' | 'daily' | 'weekly';
+  weeklyGoalLabs?: number;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  role: 'student' | 'staff';
+  createdAt?: number;
+  lastLoginAt?: number;
+  disabled?: boolean;
+  invitedBy?: string;
+  rulesAcceptedAt?: number;
+  rulesVersion?: string;
+  handle?: string;
+  handleLower?: string;
+  bio?: string;
+  avatarUrl?: string;
+  country?: string;
+  organization?: string;
+  xp?: number;
+  leaderboardOptIn?: boolean;
+  showOnLeaderboard?: boolean;
+  preferredDifficulty?: DifficultyPreference;
+  socialLinks?: UserSocialLinks;
+  preferences?: UserPreferences;
+}
+
+export interface Bookmark {
+  uid: string;
+  labId: string;
+  createdAt: number;
+}
+
+export interface Certificate {
+  id: string;
+  uid: string;
+  pathId: string;
+  pathTitle: string;
+  issuedAt: number;
+  solvedLabIds: string[];
+}
+
+export interface ProgressEntry {
+  uid: string;
+  labId: string;
+  progress: Progress;
+}
+
+export interface StoredProgress extends Progress {
+  uid?: string;
+  labId?: string;
+  updatedAt?: number;
+}
+
+export interface ApiTokenRecord {
+  id: string;
+  uid: string;
+  name: string;
+  prefix: string;
+  tokenHash: string;
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt?: number;
+  expiresAt?: number;
+  revoked: boolean;
+  revokedAt?: number;
+}
+
+export interface UserSession {
+  id: string;
+  uid: string;
+  userAgent?: string;
+  ipHash?: string;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt?: number;
+  revoked: boolean;
+  revokedAt?: number;
+}
+
+export interface InviteRecord {
+  code: string;
+  uid: string;
+  name: string;
+  role: 'student' | 'staff';
+  expiresAt?: number;
+  revoked?: boolean;
+  singleUse?: boolean;
+  usedAt?: number;
+  usedBy?: string;
+  createdAt: number;
+  createdBy: string;
+}
+
+export interface Submission {
+  uid: string;
+  labId: string;
+  value: string;
+  correct: boolean;
+  ts: number;
+  mismatchReason?: 'other_user' | 'wrong_lab';
+  matchedLabId?: string;
+}
+
+export type ReviewSignalType =
+  | 'cross_user_flag'
+  | 'zero_activity_solve'
+  | 'fast_solve'
+  | 'submission_burst'
+  | 'identical_wrong_sequence'
+  | 'shared_session_context';
+
+export type ReviewStatus = 'pending' | 'reviewed' | 'dismissed' | 'confirmed';
+
+export interface ReviewSignal {
+  type: ReviewSignalType;
+  summary: string;
+  ts: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface Review {
+  id?: string;
+  uid: string;
+  labId: string;
+  value: string;
+  ownerUid: string;
+  ts: number;
+  signalType?: ReviewSignalType;
+  summary?: string;
+  signals?: ReviewSignal[];
+  status?: ReviewStatus;
+  resolutionNote?: string;
+  resolvedBy?: string;
+  resolvedAt?: number;
+  updatedAt?: number;
+}
+
+export interface NoteRevision {
+  text: string;
+  ts: number;
+}
+
+export interface NoteEntry {
+  id: string;
+  text: string;
+  createdAt: number;
+  updatedAt: number;
+  revisions: NoteRevision[];
+}
+
+export interface CommunityWriteup {
+  id: string;
+  uid: string;
+  labId: string;
+  title: string;
+  content: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: number;
+  updatedAt: number;
+  reviewedBy?: string;
+  reviewedAt?: number;
+  reviewNote?: string;
+}
+
+export interface UserExport {
+  exportedAt: string;
+  user: User | null;
+  progress: Record<string, Progress>;
+  submissions: Submission[];
+  notes: Record<string, string[]>;
+  noteEntries?: Record<string, NoteEntry[]>;
+  reviews: Review[];
+  communityWriteups?: CommunityWriteup[];
+  events: ActivityEvent[];
+  identities: string[];
+  bookmarks?: Bookmark[];
+  certificates?: Certificate[];
+  apiTokens?: Omit<ApiTokenRecord, 'tokenHash'>[];
+  sessions?: UserSession[];
+}
+
+function normalizeHandle(handle: string): string {
+  return handle.trim().replace(/^@+/, '').toLowerCase();
+}
+
+function stripProgressMeta(p: StoredProgress): Progress {
+  const out: Progress = {
+    activeMinutes: p.activeMinutes,
+    wrongSubmits: p.wrongSubmits,
+  };
+  if (p.firstOpenAt !== undefined) out.firstOpenAt = p.firstOpenAt;
+  if (p.lastActivityAt !== undefined) out.lastActivityAt = p.lastActivityAt;
+  if (p.solvedAt !== undefined) out.solvedAt = p.solvedAt;
+  return out;
+}
+
+export interface RateLimitResult {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  resetAt: number;
+  retryAfterSeconds: number;
+}
 
 /** Mọi truy cập dữ liệu portal đi qua đây. Đổi Firestore sang thứ khác chỉ sửa file này. */
 export interface PortalStore {
   getUser(id: string): Promise<User | null>;
+  findUserByHandle(handle: string): Promise<User | null>;
   putUser(u: User): Promise<void>;
   listUsers(): Promise<User[]>;
   getProgress(uid: string, labId: string): Promise<Progress>;
   putProgress(uid: string, labId: string, p: Progress): Promise<void>;
+  listUserProgress(uid: string): Promise<ProgressEntry[]>;
+  listAllProgress(): Promise<ProgressEntry[]>;
+  listBookmarks(uid: string): Promise<Bookmark[]>;
+  addBookmark(uid: string, labId: string): Promise<Bookmark>;
+  removeBookmark(uid: string, labId: string): Promise<void>;
+  listCertificates(uid: string): Promise<Certificate[]>;
+  findCertificateById(certId: string): Promise<Certificate | null>;
+  putCertificate(cert: Certificate): Promise<void>;
+  createApiToken(token: ApiTokenRecord): Promise<void>;
+  listApiTokens(uid: string): Promise<ApiTokenRecord[]>;
+  findApiTokenByHash(hash: string): Promise<ApiTokenRecord | null>;
+  touchApiToken?(tokenId: string, lastUsedAt: number): Promise<void>;
+  revokeApiToken(uid: string, tokenId: string): Promise<boolean>;
+  recordSession(session: UserSession): Promise<void>;
+  listSessions(uid: string): Promise<UserSession[]>;
+  revokeSession(uid: string, sessionId: string): Promise<boolean>;
+  revokeAllSessions?(uid: string, exceptSessionId?: string): Promise<number>;
+  addAuditLog?(entry: AuditLogEntry): Promise<void>;
+  listAuditLogs?(limit?: number): Promise<AuditLogEntry[]>;
+  listUserIdentities?(uid: string): Promise<string[]>;
   addSubmission(s: Submission): Promise<void>;
   addNote(uid: string, labId: string, text: string): Promise<void>;
   listNotes(uid: string, labId: string): Promise<string[]>;
+  /** HNT-027 / HNT-030: Note records with timestamps & revision history. */
+  addNoteEntry?(uid: string, labId: string, text: string, now?: number): Promise<NoteEntry>;
+  listNoteEntries?(uid: string, labId: string): Promise<NoteEntry[]>;
+  updateNoteEntry?(
+    uid: string,
+    labId: string,
+    noteId: string,
+    text: string,
+    now?: number,
+  ): Promise<NoteEntry | null>;
   addReview(r: Review): Promise<void>;
+  /** CHT-020: Consolidate multiple signals for the same (uid, labId) into a single pending review item. */
+  upsertReview?(r: Review): Promise<Review>;
+  /** CHT-032: Staff resolution workflow (reviewed | dismissed | confirmed). */
+  resolveReview?(
+    id: string,
+    update: {
+      status: Exclude<ReviewStatus, 'pending'>;
+      resolutionNote?: string;
+      resolvedBy: string;
+      resolvedAt: number;
+    },
+  ): Promise<Review | null>;
   listReviews(): Promise<Review[]>;
+  /** HNT-042 / HNT-043 / CHT-029: Learner writeups with staff moderation. */
+  addCommunityWriteup?(w: CommunityWriteup): Promise<CommunityWriteup>;
+  listCommunityWriteups?(filter?: {
+    labId?: string;
+    status?: CommunityWriteup['status'];
+  }): Promise<CommunityWriteup[]>;
+  moderateCommunityWriteup?(
+    id: string,
+    update: {
+      status: 'approved' | 'rejected';
+      reviewedBy: string;
+      reviewedAt: number;
+      reviewNote?: string;
+    },
+  ): Promise<CommunityWriteup | null>;
   /** Log nộp flag, mới nhất trước. Lọc theo người và/hoặc bài. */
   listSubmissions(f: { uid?: string; labId?: string; limit?: number }): Promise<Submission[]>;
   addEvent(e: ActivityEvent): Promise<void>;
-  /** Kiểm tra kết nối cho /readyz. */
-  ping(): Promise<void>;
-  setUserDisabled(uid: string, disabled: boolean): Promise<void>;
-  listAllProgress(): Promise<ProgressRow[]>;
-  /** Tạo lời mời; false nếu băm đã tồn tại. */
-  createInvite(i: InviteRec): Promise<boolean>;
-  getInvite(hash: string): Promise<InviteRec | null>;
-  listInvites(): Promise<InviteRec[]>;
-  setInviteRevoked(hash: string, revoked: boolean): Promise<void>;
-  putFeedback(f: Feedback): Promise<void>;
-  getFeedback(uid: string, labId: string): Promise<Feedback | null>;
-  listFeedback(): Promise<Feedback[]>;
-  addAnnouncement(a: Omit<Announcement, 'id'>): Promise<string>;
-  listAnnouncements(limit?: number): Promise<Announcement[]>;
-  deleteAnnouncement(id: string): Promise<void>;
-  addReport(r: Omit<Report, 'id'>): Promise<string>;
-  listReports(f?: { uid?: string }): Promise<Report[]>;
-  updateReport(id: string, patch: { status: ReportStatus; note?: string }): Promise<boolean>;
-  listEventsByUid(uid: string, limit?: number): Promise<ActivityEvent[]>;
   listEvents(limit?: number): Promise<ActivityEvent[]>;
   /** Danh tính đăng nhập xã hội (key = provider_uid) -> userId. */
   getIdentity(key: string): Promise<string | null>;
@@ -57,76 +328,615 @@ export interface PortalStore {
   claimInvite(codeHash: string, identityKey: string): Promise<boolean>;
   /** Trả true nếu còn trong hạn mức. Phải nguyên tử. */
   rateHit(key: string, limit: number, windowMs: number): Promise<boolean>;
+  /** API-012 / API-013: Phiên bản đầy đủ trả về remaining/resetAt/retryAfterSeconds để gắn header X-RateLimit-*. */
+  rateHitInfo?(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;
+  /** Xuất toàn bộ dữ liệu thuộc về một người dùng (LEG-008). */
+  exportUserData(uid: string): Promise<UserExport>;
+  /** Xoá sạch mọi bản ghi liên quan đến một người dùng (LEG-007). */
+  deleteUserData(uid: string): Promise<void>;
+  /** Quản lý mã mời có thời hạn và thu hồi (AUT-041 / AUT-046 / ADM-019..023). */
+  createInvite(inv: InviteRecord): Promise<void>;
+  getInvite(code: string): Promise<InviteRecord | null>;
+  listInvites(): Promise<InviteRecord[]>;
+  revokeInvite(code: string): Promise<boolean>;
+  /** LEG-005 / DAT-054: Xoá lịch sử nộp flag quá hạn lưu trữ (hỗ trợ dryRun). */
+  pruneOldSubmissions(maxAgeMs: number, opts?: { dryRun?: boolean }): Promise<number>;
 }
 
 interface Data {
-  users: Record<string, User>; progress: Record<string, Progress>;
-  submissions: Submission[]; notes: Record<string, string[]>; reviews: Review[];
+  users: Record<string, User>;
+  progress: Record<string, StoredProgress>;
+  submissions: Submission[];
+  notes: Record<string, string[]>;
+  noteEntries?: Record<string, NoteEntry[]>;
+  reviews: Review[];
+  communityWriteups?: CommunityWriteup[];
   rate: Record<string, { start: number; n: number }>;
-  identities: Record<string, string>; claims: Record<string, string>; events: ActivityEvent[]; invites: Record<string, InviteRec>;
-  feedback: Record<string, Feedback>; announcements: Announcement[]; reports: Report[]; seq: number;
+  identities: Record<string, string>;
+  claims: Record<string, string>;
+  events: ActivityEvent[];
+  auditLogs?: AuditLogEntry[];
+  invites?: Record<string, InviteRecord>;
+  bookmarks?: Record<string, Bookmark>;
+  certificates?: Record<string, Certificate>;
+  apiTokens?: Record<string, ApiTokenRecord>;
+  sessions?: Record<string, UserSession>;
 }
 
 /** Dev/test: bộ nhớ, tuỳ chọn lưu JSON. Một process duy nhất nên không cần khoá. */
 export class MemoryStore implements PortalStore {
-  d: Data = { users: {}, progress: {}, submissions: [], notes: {}, reviews: [], rate: {}, identities: {}, claims: {}, events: [], invites: {}, feedback: {}, announcements: [], reports: [], seq: 0 };
+  d: Data = {
+    users: {},
+    progress: {},
+    submissions: [],
+    notes: {},
+    reviews: [],
+    rate: {},
+    identities: {},
+    claims: {},
+    events: [],
+    apiTokens: {},
+    sessions: {},
+  };
   constructor(private file?: string) {
-    if (file && existsSync(file)) this.d = { identities: {}, claims: {}, events: [], invites: {}, feedback: {}, announcements: [], reports: [], seq: 0, ...JSON.parse(readFileSync(file, 'utf8')) };
+    if (file && existsSync(file))
+      this.d = {
+        identities: {},
+        claims: {},
+        events: [],
+        apiTokens: {},
+        sessions: {},
+        ...JSON.parse(readFileSync(file, 'utf8')),
+      };
   }
   private save() {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
     writeFileSync(this.file, JSON.stringify(this.d));
   }
-  async getUser(id: string) { return this.d.users[id] ?? null; }
-  async putUser(u: User) { const o = this.d.users[u.id]; this.d.users[u.id] = { ...o, ...u, createdAt: o?.createdAt ?? u.createdAt ?? Date.now() }; this.save(); }
-  async listUsers() { return Object.values(this.d.users); }
-  async getProgress(u: string, l: string) { return this.d.progress[`${u}_${l}`] ?? emptyProgress(); }
-  async putProgress(u: string, l: string, p: Progress) { this.d.progress[`${u}_${l}`] = p; this.save(); }
-  async addSubmission(s: Submission) { this.d.submissions.push(s); this.save(); }
-  async addNote(u: string, l: string, t: string) { (this.d.notes[`${u}_${l}`] ??= []).push(t); this.save(); }
-  async listNotes(u: string, l: string) { return this.d.notes[`${u}_${l}`] ?? []; }
-  async addReview(r: Review) { this.d.reviews.push(r); this.save(); }
-  async listReviews() { return [...this.d.reviews].reverse(); }
+  async getUser(id: string) {
+    return this.d.users[id] ?? null;
+  }
+  async findUserByHandle(handle: string): Promise<User | null> {
+    const norm = normalizeHandle(handle);
+    if (!norm) return null;
+    for (const user of Object.values(this.d.users)) {
+      const candidate = user.handleLower ?? (user.handle ? normalizeHandle(user.handle) : '');
+      if (candidate && candidate === norm) return user;
+    }
+    return null;
+  }
+  async putUser(u: User) {
+    const o = this.d.users[u.id];
+    const merged: User = {
+      ...o,
+      ...u,
+      createdAt: o?.createdAt ?? u.createdAt ?? Date.now(),
+    };
+    if (merged.handle !== undefined) {
+      const norm = normalizeHandle(merged.handle);
+      merged.handleLower = norm || undefined;
+      if (!norm) merged.handle = undefined;
+    }
+    if (u.showOnLeaderboard !== undefined) {
+      merged.leaderboardOptIn = u.showOnLeaderboard;
+    } else if (merged.showOnLeaderboard !== undefined && merged.leaderboardOptIn === undefined) {
+      merged.leaderboardOptIn = merged.showOnLeaderboard;
+    }
+    this.d.users[u.id] = merged;
+    this.save();
+  }
+  async listUsers() {
+    return Object.values(this.d.users);
+  }
+  async getProgress(u: string, l: string) {
+    const raw = this.d.progress[progressDocId(u, l)];
+    return raw ? stripProgressMeta(raw) : emptyProgress();
+  }
+  async putProgress(u: string, l: string, p: Progress) {
+    this.d.progress[progressDocId(u, l)] = {
+      ...p,
+      uid: u,
+      labId: l,
+      updatedAt: Date.now(),
+    };
+    this.save();
+  }
+  async listUserProgress(uid: string): Promise<ProgressEntry[]> {
+    const prefix = `${uid}_`;
+    const out: ProgressEntry[] = [];
+    for (const [k, raw] of Object.entries(this.d.progress)) {
+      if (raw.uid === uid && raw.labId) {
+        out.push({ uid, labId: raw.labId, progress: stripProgressMeta(raw) });
+      } else if (!raw.uid && k.startsWith(prefix)) {
+        out.push({ uid, labId: k.slice(prefix.length), progress: stripProgressMeta(raw) });
+      }
+    }
+    return out;
+  }
+  async listAllProgress(): Promise<ProgressEntry[]> {
+    const out: ProgressEntry[] = [];
+    for (const [k, raw] of Object.entries(this.d.progress)) {
+      if (raw.uid && raw.labId) {
+        out.push({ uid: raw.uid, labId: raw.labId, progress: stripProgressMeta(raw) });
+        continue;
+      }
+      const sep = k.indexOf('_');
+      if (sep <= 0) continue;
+      // Handle user IDs containing underscores (e.g. u_demo1_ch01-orders-idor) by matching known user IDs first
+      let uid = '';
+      let labId = '';
+      for (const candidate of Object.keys(this.d.users)) {
+        if (k.startsWith(`${candidate}_`)) {
+          uid = candidate;
+          labId = k.slice(candidate.length + 1);
+          break;
+        }
+      }
+      if (!uid) {
+        const chIdx = k.lastIndexOf('_ch');
+        if (chIdx > 0) {
+          uid = k.slice(0, chIdx);
+          labId = k.slice(chIdx + 1);
+        } else {
+          uid = k.slice(0, sep);
+          labId = k.slice(sep + 1);
+        }
+      }
+      if (uid && labId) out.push({ uid, labId, progress: stripProgressMeta(raw) });
+    }
+    return out;
+  }
+  async listBookmarks(uid: string): Promise<Bookmark[]> {
+    return Object.values(this.d.bookmarks ?? {})
+      .filter((b) => b.uid === uid)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async addBookmark(uid: string, labId: string): Promise<Bookmark> {
+    const key = bookmarkDocId(uid, labId);
+    const existing = this.d.bookmarks?.[key];
+    if (existing) return existing;
+    const item: Bookmark = { uid, labId, createdAt: Date.now() };
+    (this.d.bookmarks ??= {})[key] = item;
+    this.save();
+    return item;
+  }
+  async removeBookmark(uid: string, labId: string): Promise<void> {
+    const key = bookmarkDocId(uid, labId);
+    if (this.d.bookmarks?.[key]) {
+      delete this.d.bookmarks[key];
+      this.save();
+    }
+  }
+  async listCertificates(uid: string): Promise<Certificate[]> {
+    return Object.values(this.d.certificates ?? {})
+      .filter((c) => c.uid === uid)
+      .sort((a, b) => b.issuedAt - a.issuedAt);
+  }
+  async findCertificateById(certId: string): Promise<Certificate | null> {
+    for (const cert of Object.values(this.d.certificates ?? {})) {
+      if (cert.id === certId) return cert;
+    }
+    return null;
+  }
+  async putCertificate(cert: Certificate): Promise<void> {
+    (this.d.certificates ??= {})[certificateDocId(cert.uid, cert.pathId)] = cert;
+    this.save();
+  }
+  async createApiToken(token: ApiTokenRecord): Promise<void> {
+    (this.d.apiTokens ??= {})[token.id] = { ...token };
+    this.save();
+  }
+  async listApiTokens(uid: string): Promise<ApiTokenRecord[]> {
+    return Object.values(this.d.apiTokens ?? {})
+      .filter((t) => t.uid === uid)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async findApiTokenByHash(hash: string): Promise<ApiTokenRecord | null> {
+    for (const token of Object.values(this.d.apiTokens ?? {})) {
+      if (token.tokenHash === hash) return token;
+    }
+    return null;
+  }
+  async touchApiToken(tokenId: string, lastUsedAt: number): Promise<void> {
+    const token = this.d.apiTokens?.[tokenId];
+    if (!token) return;
+    token.lastUsedAt = lastUsedAt;
+    this.save();
+  }
+  async revokeApiToken(uid: string, tokenId: string): Promise<boolean> {
+    const token = this.d.apiTokens?.[tokenId];
+    if (!token || token.uid !== uid) return false;
+    token.revoked = true;
+    token.revokedAt = Date.now();
+    this.save();
+    return true;
+  }
+  async recordSession(session: UserSession): Promise<void> {
+    const existing = this.d.sessions?.[session.id];
+    (this.d.sessions ??= {})[session.id] = {
+      ...existing,
+      ...session,
+      createdAt: existing?.createdAt ?? session.createdAt,
+    };
+    this.save();
+  }
+  async listSessions(uid: string): Promise<UserSession[]> {
+    return Object.values(this.d.sessions ?? {})
+      .filter((s) => s.uid === uid)
+      .sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+  }
+  async revokeSession(uid: string, sessionId: string): Promise<boolean> {
+    const session = this.d.sessions?.[sessionId];
+    if (!session || session.uid !== uid) return false;
+    session.revoked = true;
+    session.revokedAt = Date.now();
+    this.save();
+    return true;
+  }
+  async revokeAllSessions(uid: string, exceptSessionId?: string): Promise<number> {
+    let count = 0;
+    const now = Date.now();
+    for (const session of Object.values(this.d.sessions ?? {})) {
+      if (session.uid === uid && !session.revoked && session.id !== exceptSessionId) {
+        session.revoked = true;
+        session.revokedAt = now;
+        count += 1;
+      }
+    }
+    if (count > 0) this.save();
+    return count;
+  }
+  async addAuditLog(entry: AuditLogEntry): Promise<void> {
+    (this.d.auditLogs ??= []).push(entry);
+    this.save();
+  }
+  async listAuditLogs(limit = 100): Promise<AuditLogEntry[]> {
+    return [...(this.d.auditLogs ?? [])].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+  }
+  async addSubmission(s: Submission) {
+    this.d.submissions.push(s);
+    this.save();
+  }
+  async addNote(u: string, l: string, t: string) {
+    await this.addNoteEntry(u, l, t);
+  }
+  async addNoteEntry(u: string, l: string, t: string, now = Date.now()): Promise<NoteEntry> {
+    const key = `${u}_${l}`;
+    const list = (this.d.noteEntries ??= {})[key] ?? [];
+    const entry: NoteEntry = {
+      id: `note_${now}_${list.length + 1}`,
+      text: t,
+      createdAt: now,
+      updatedAt: now,
+      revisions: [{ text: t, ts: now }],
+    };
+    list.push(entry);
+    this.d.noteEntries[key] = list;
+    (this.d.notes[key] ??= []).push(t);
+    this.save();
+    return entry;
+  }
+  async listNoteEntries(u: string, l: string): Promise<NoteEntry[]> {
+    const key = `${u}_${l}`;
+    const existing = this.d.noteEntries?.[key];
+    if (existing && existing.length > 0)
+      return existing.map((e) => ({ ...e, revisions: [...e.revisions] }));
+    const legacy = this.d.notes[key] ?? [];
+    return legacy.map((text, idx) => ({
+      id: `note_legacy_${idx + 1}`,
+      text,
+      createdAt: 0,
+      updatedAt: 0,
+      revisions: [{ text, ts: 0 }],
+    }));
+  }
+  async updateNoteEntry(
+    u: string,
+    l: string,
+    noteId: string,
+    t: string,
+    now = Date.now(),
+  ): Promise<NoteEntry | null> {
+    const key = `${u}_${l}`;
+    const entries = (this.d.noteEntries ??= {})[key];
+    if (!entries) return null;
+    const idx = entries.findIndex((e) => e.id === noteId);
+    if (idx < 0) return null;
+    const prev = entries[idx];
+    const updated: NoteEntry = {
+      ...prev,
+      text: t,
+      updatedAt: now,
+      revisions: [...prev.revisions, { text: t, ts: now }],
+    };
+    entries[idx] = updated;
+    if (this.d.notes[key] && idx < this.d.notes[key].length) {
+      this.d.notes[key][idx] = t;
+    } else {
+      this.d.notes[key] = entries.map((e) => e.text);
+    }
+    this.save();
+    return { ...updated, revisions: [...updated.revisions] };
+  }
+  async listNotes(u: string, l: string) {
+    return this.d.notes[`${u}_${l}`] ?? [];
+  }
+  async addReview(r: Review) {
+    const id = r.id ?? `rev_${r.ts}_${this.d.reviews.length + 1}`;
+    this.d.reviews.push({
+      ...r,
+      id,
+      status: r.status ?? 'pending',
+    });
+    this.save();
+  }
+  async upsertReview(r: Review): Promise<Review> {
+    const id = r.id ?? `rev_${r.ts}_${this.d.reviews.length + 1}`;
+    const signal: ReviewSignal = {
+      type: r.signalType ?? 'cross_user_flag',
+      summary: r.summary ?? 'Flag match across accounts — needs verification',
+      ts: r.ts,
+      ...(r.ownerUid ? { metadata: { ownerUid: r.ownerUid } } : {}),
+    };
+    // CHT-020: Consolidate multiple signals for the same (uid, labId) while still pending.
+    const existingIdx = this.d.reviews.findIndex(
+      (item) =>
+        item.uid === r.uid &&
+        item.labId === r.labId &&
+        (item.status === undefined || item.status === 'pending'),
+    );
+    if (existingIdx >= 0) {
+      const cur = this.d.reviews[existingIdx];
+      const existingSignals = cur.signals ? [...cur.signals] : [];
+      const incomingSignals = r.signals && r.signals.length > 0 ? r.signals : [signal];
+      const merged: Review = {
+        ...cur,
+        id: cur.id ?? id,
+        value: r.value || cur.value,
+        ownerUid: r.ownerUid && r.ownerUid !== r.uid ? r.ownerUid : cur.ownerUid,
+        signalType: cur.signalType ?? r.signalType ?? 'cross_user_flag',
+        summary: cur.summary ?? r.summary ?? signal.summary,
+        signals: [...existingSignals, ...incomingSignals],
+        status: cur.status ?? 'pending',
+        updatedAt: r.ts,
+      };
+      this.d.reviews[existingIdx] = merged;
+      this.save();
+      return merged;
+    }
+    const created: Review = {
+      ...r,
+      id,
+      signalType: r.signalType ?? 'cross_user_flag',
+      summary: r.summary ?? signal.summary,
+      signals: r.signals && r.signals.length > 0 ? [...r.signals] : [signal],
+      status: r.status ?? 'pending',
+      updatedAt: r.ts,
+    };
+    this.d.reviews.push(created);
+    this.save();
+    return created;
+  }
+  async resolveReview(
+    id: string,
+    update: {
+      status: Exclude<ReviewStatus, 'pending'>;
+      resolutionNote?: string;
+      resolvedBy: string;
+      resolvedAt: number;
+    },
+  ): Promise<Review | null> {
+    const idx = this.d.reviews.findIndex((r) => r.id === id);
+    if (idx < 0) return null;
+    const updated: Review = {
+      ...this.d.reviews[idx],
+      status: update.status,
+      ...(update.resolutionNote !== undefined ? { resolutionNote: update.resolutionNote } : {}),
+      resolvedBy: update.resolvedBy,
+      resolvedAt: update.resolvedAt,
+      updatedAt: update.resolvedAt,
+    };
+    this.d.reviews[idx] = updated;
+    this.save();
+    return updated;
+  }
+  async listReviews() {
+    return [...this.d.reviews].reverse();
+  }
+  async addCommunityWriteup(w: CommunityWriteup): Promise<CommunityWriteup> {
+    (this.d.communityWriteups ??= []).push({ ...w });
+    this.save();
+    return { ...w };
+  }
+  async listCommunityWriteups(filter?: {
+    labId?: string;
+    status?: CommunityWriteup['status'];
+  }): Promise<CommunityWriteup[]> {
+    return [...(this.d.communityWriteups ?? [])]
+      .filter(
+        (w) =>
+          (!filter?.labId || w.labId === filter.labId) &&
+          (!filter?.status || w.status === filter.status),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async moderateCommunityWriteup(
+    id: string,
+    update: {
+      status: 'approved' | 'rejected';
+      reviewedBy: string;
+      reviewedAt: number;
+      reviewNote?: string;
+    },
+  ): Promise<CommunityWriteup | null> {
+    const list = this.d.communityWriteups ?? [];
+    const idx = list.findIndex((w) => w.id === id);
+    if (idx < 0) return null;
+    const updated: CommunityWriteup = {
+      ...list[idx],
+      status: update.status,
+      reviewedBy: update.reviewedBy,
+      reviewedAt: update.reviewedAt,
+      ...(update.reviewNote !== undefined ? { reviewNote: update.reviewNote } : {}),
+      updatedAt: update.reviewedAt,
+    };
+    list[idx] = updated;
+    this.save();
+    return { ...updated };
+  }
   async listSubmissions(f: { uid?: string; labId?: string; limit?: number }) {
-    return this.d.submissions.filter((x) => (!f.uid || x.uid === f.uid) && (!f.labId || x.labId === f.labId)).sort((a, b) => b.ts - a.ts).slice(0, f.limit ?? 100);
+    return this.d.submissions
+      .filter((x) => (!f.uid || x.uid === f.uid) && (!f.labId || x.labId === f.labId))
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, f.limit ?? 100);
   }
-  async addEvent(e: ActivityEvent) { this.d.events.push(e); this.save(); }
-  async ping() {}
-  private id() { return `m${++this.d.seq}`; }
-  async putFeedback(f: Feedback) { this.d.feedback[`${f.uid}_${f.labId}`] = f; this.save(); }
-  async getFeedback(u: string, l: string) { return this.d.feedback[`${u}_${l}`] ?? null; }
-  async listFeedback() { return Object.values(this.d.feedback); }
-  async addAnnouncement(a: Omit<Announcement, 'id'>) { const id = this.id(); this.d.announcements.push({ id, ...a }); this.save(); return id; }
-  async listAnnouncements(limit = 20) { return [...this.d.announcements].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit); }
-  async deleteAnnouncement(id: string) { this.d.announcements = this.d.announcements.filter((x) => x.id !== id); this.save(); }
-  async addReport(r: Omit<Report, 'id'>) { const id = this.id(); this.d.reports.push({ id, ...r }); this.save(); return id; }
-  async listReports(f: { uid?: string } = {}) { return this.d.reports.filter((r) => !f.uid || r.uid === f.uid).sort((a, b) => b.createdAt - a.createdAt); }
-  async updateReport(id: string, patch: { status: ReportStatus; note?: string }) {
-    const r = this.d.reports.find((x) => x.id === id); if (!r) return false;
-    r.status = patch.status; r.updatedAt = Date.now(); if (patch.note !== undefined) r.note = patch.note; this.save(); return true;
+  async addEvent(e: ActivityEvent) {
+    this.d.events.push(e);
+    this.save();
   }
-  async listEventsByUid(uid: string, limit = 1000) { return this.d.events.filter((e) => e.uid === uid).sort((a, b) => b.ts - a.ts).slice(0, limit); }
-  async setUserDisabled(uid: string, disabled: boolean) { const u = this.d.users[uid]; if (u) { u.disabled = disabled; this.save(); } }
-  async listAllProgress() { return Object.entries(this.d.progress).map(([k, progress]) => { const i = k.lastIndexOf('_'); return { uid: k.slice(0, i), labId: k.slice(i + 1), progress }; }); }
-  async createInvite(i: InviteRec) { if (this.d.invites[i.hash]) return false; this.d.invites[i.hash] = i; this.save(); return true; }
-  async getInvite(h: string) { return this.d.invites[h] ?? null; }
-  async listInvites() { return Object.values(this.d.invites).sort((a, b) => b.createdAt - a.createdAt); }
-  async setInviteRevoked(h: string, revoked: boolean) { const i = this.d.invites[h]; if (i) { i.revoked = revoked; this.save(); } }
-  async listEvents(limit = 100) { return [...this.d.events].sort((a, b) => b.ts - a.ts).slice(0, limit); }
-  async getIdentity(k: string) { return this.d.identities[k] ?? null; }
-  async linkIdentity(k: string, u: string) { this.d.identities[k] = u; this.save(); }
+  async listEvents(limit = 100) {
+    return [...this.d.events].sort((a, b) => b.ts - a.ts).slice(0, limit);
+  }
+  async getIdentity(k: string) {
+    return this.d.identities[k] ?? null;
+  }
+  async linkIdentity(k: string, u: string) {
+    this.d.identities[k] = u;
+    this.save();
+  }
+  async listUserIdentities(uid: string): Promise<string[]> {
+    return Object.entries(this.d.identities)
+      .filter(([, u]) => u === uid)
+      .map(([k]) => k);
+  }
   async claimInvite(h: string, k: string) {
     const cur = this.d.claims[h];
     if (cur && cur !== k) return false;
-    this.d.claims[h] = k; this.save(); return true;
+    this.d.claims[h] = k;
+    this.save();
+    return true;
   }
-  async rateHit(key: string, limit: number, windowMs: number) {
+  async rateHitInfo(key: string, limit: number, windowMs: number): Promise<RateLimitResult> {
     const now = Date.now();
     const r = this.d.rate[key];
-    if (!r || now - r.start >= windowMs) { this.d.rate[key] = { start: now, n: 1 }; return true; }
-    if (r.n >= limit) return false;
-    r.n++; return true;
+    if (!r || now - r.start >= windowMs) {
+      this.d.rate[key] = { start: now, n: 1 };
+      this.save();
+      const resetAt = now + windowMs;
+      return {
+        allowed: true,
+        limit,
+        remaining: Math.max(0, limit - 1),
+        resetAt,
+        retryAfterSeconds: 0,
+      };
+    }
+    const resetAt = r.start + windowMs;
+    if (r.n >= limit) {
+      return {
+        allowed: false,
+        limit,
+        remaining: 0,
+        resetAt,
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+      };
+    }
+    r.n++;
+    this.save();
+    return {
+      allowed: true,
+      limit,
+      remaining: Math.max(0, limit - r.n),
+      resetAt,
+      retryAfterSeconds: 0,
+    };
+  }
+  async rateHit(key: string, limit: number, windowMs: number) {
+    return (await this.rateHitInfo(key, limit, windowMs)).allowed;
+  }
+  async exportUserData(uid: string): Promise<UserExport> {
+    const prefix = `${uid}_`;
+    const progress: Record<string, Progress> = {};
+    for (const entry of await this.listUserProgress(uid)) {
+      progress[entry.labId] = entry.progress;
+    }
+    const notes: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(this.d.notes)) {
+      if (k.startsWith(prefix)) notes[k.slice(prefix.length)] = [...v];
+    }
+    const apiTokens = (await this.listApiTokens(uid)).map(({ tokenHash: _hash, ...rest }) => rest);
+    const sessions = await this.listSessions(uid);
+    return {
+      exportedAt: new Date().toISOString(),
+      user: this.d.users[uid] ?? null,
+      progress,
+      submissions: this.d.submissions.filter((s) => s.uid === uid),
+      notes,
+      reviews: this.d.reviews.filter((r) => r.uid === uid),
+      events: this.d.events.filter((e) => e.uid === uid),
+      identities: Object.entries(this.d.identities)
+        .filter(([, u]) => u === uid)
+        .map(([k]) => k),
+      bookmarks: await this.listBookmarks(uid),
+      certificates: await this.listCertificates(uid),
+      apiTokens,
+      sessions,
+    };
+  }
+  async deleteUserData(uid: string): Promise<void> {
+    const prefix = `${uid}_`;
+    delete this.d.users[uid];
+    for (const [k, v] of Object.entries(this.d.progress)) {
+      if (v.uid === uid || k.startsWith(prefix)) delete this.d.progress[k];
+    }
+    for (const k of Object.keys(this.d.notes)) if (k.startsWith(prefix)) delete this.d.notes[k];
+    for (const k of Object.keys(this.d.noteEntries ?? {}))
+      if (k.startsWith(prefix)) delete this.d.noteEntries![k];
+    if (this.d.communityWriteups) {
+      this.d.communityWriteups = this.d.communityWriteups.filter((w) => w.uid !== uid);
+    }
+    for (const k of Object.keys(this.d.bookmarks ?? {}))
+      if (k.startsWith(prefix)) delete this.d.bookmarks![k];
+    for (const k of Object.keys(this.d.certificates ?? {}))
+      if (k.startsWith(prefix)) delete this.d.certificates![k];
+    for (const [k, v] of Object.entries(this.d.apiTokens ?? {}))
+      if (v.uid === uid) delete this.d.apiTokens![k];
+    for (const [k, v] of Object.entries(this.d.sessions ?? {}))
+      if (v.uid === uid) delete this.d.sessions![k];
+    this.d.submissions = this.d.submissions.filter((s) => s.uid !== uid);
+    this.d.reviews = this.d.reviews.filter((r) => r.uid !== uid);
+    this.d.events = this.d.events.filter((e) => e.uid !== uid);
+    for (const [k, u] of Object.entries(this.d.identities))
+      if (u === uid) delete this.d.identities[k];
+    this.save();
+  }
+  async createInvite(inv: InviteRecord): Promise<void> {
+    (this.d.invites ??= {})[inv.code] = inv;
+    this.save();
+  }
+  async getInvite(code: string): Promise<InviteRecord | null> {
+    return this.d.invites?.[code] ?? null;
+  }
+  async listInvites(): Promise<InviteRecord[]> {
+    return Object.values(this.d.invites ?? {}).sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async revokeInvite(code: string): Promise<boolean> {
+    const inv = this.d.invites?.[code];
+    if (!inv) return false;
+    inv.revoked = true;
+    this.save();
+    return true;
+  }
+  async pruneOldSubmissions(maxAgeMs: number, opts?: { dryRun?: boolean }): Promise<number> {
+    const cutoff = Date.now() - maxAgeMs;
+    const oldCount = this.d.submissions.filter((s) => s.ts < cutoff).length;
+    if (opts?.dryRun) return oldCount;
+    if (oldCount > 0) {
+      this.d.submissions = this.d.submissions.filter((s) => s.ts >= cutoff);
+      this.save();
+    }
+    return oldCount;
   }
 }
 
@@ -140,28 +950,387 @@ export async function firestoreStore(): Promise<PortalStore> {
   // Tên database: mặc định "(default)"; console mới có thể tạo tên "default" (không ngoặc).
   const dbId = process.env.FIRESTORE_DATABASE_ID;
   const db = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore();
-  const pid = (u: string, l: string) => `${u}_${l}`;
+  const pid = progressDocId;
+  const runFirestoreRateHit = async (
+    key: string,
+    limit: number,
+    windowMs: number,
+  ): Promise<RateLimitResult> => {
+    const ref = db.doc(docPath.rate(key));
+    try {
+      return await db.runTransaction(
+        async (tx: any) => {
+          const s = await tx.get(ref);
+          const now = Date.now();
+          const r = s.exists ? s.data() : null;
+          if (!r || now - r.start >= windowMs) {
+            tx.set(ref, { start: now, n: 1, expireAt: new Date(now + windowMs + 3600_000) });
+            return {
+              allowed: true,
+              limit,
+              remaining: Math.max(0, limit - 1),
+              resetAt: now + windowMs,
+              retryAfterSeconds: 0,
+            };
+          }
+          const resetAt = r.start + windowMs;
+          if (r.n >= limit) {
+            return {
+              allowed: false,
+              limit,
+              remaining: 0,
+              resetAt,
+              retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+            };
+          }
+          const nextN = r.n + 1;
+          tx.update(ref, { n: nextN });
+          return {
+            allowed: true,
+            limit,
+            remaining: Math.max(0, limit - nextN),
+            resetAt,
+            retryAfterSeconds: 0,
+          };
+        },
+        { maxAttempts: 10 },
+      );
+    } catch (e: any) {
+      if (e?.code === 10 || e?.code === 'aborted') {
+        const resetAt = Date.now() + windowMs;
+        return {
+          allowed: false,
+          limit,
+          remaining: 0,
+          resetAt,
+          retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000)),
+        };
+      }
+      throw e;
+    } // tranh chấp quá nặng (nộp song song dồn dập): coi như vượt hạn mức
+  };
   return {
-    async getUser(id) { const s = await db.doc(`${C.users}/${id}`).get(); return s.exists ? (s.data() as User) : null; },
+    async getUser(id) {
+      const s = await db.doc(docPath.user(id)).get();
+      return s.exists ? parseDoc(UserSchema, s.data(), docPath.user(id)) : null;
+    },
+    async findUserByHandle(handle) {
+      const norm = normalizeHandle(handle);
+      if (!norm) return null;
+      const byLower = await db.collection(C.users).where('handleLower', '==', norm).limit(1).get();
+      if (!byLower.empty) {
+        const doc = byLower.docs[0];
+        return parseDoc(UserSchema, doc.data(), docPath.user(doc.id));
+      }
+      const trimmed = handle.trim().replace(/^@+/, '');
+      const byExact = await db.collection(C.users).where('handle', '==', trimmed).limit(1).get();
+      if (!byExact.empty) {
+        const doc = byExact.docs[0];
+        return parseDoc(UserSchema, doc.data(), docPath.user(doc.id));
+      }
+      return null;
+    },
     async putUser(u) {
-      const ref = db.doc(`${C.users}/${u.id}`);
+      const ref = db.doc(docPath.user(u.id));
       await db.runTransaction(async (tx: any) => {
         const x = await tx.get(ref);
         // createdAt chỉ đặt lần đầu; các lần sau giữ nguyên, merge để không mất trường khác.
-        tx.set(ref, JSON.parse(JSON.stringify({ ...u, createdAt: x.exists ? x.data().createdAt ?? u.createdAt : (u.createdAt ?? Date.now()) })), { merge: true });
+        const existingCreatedAt =
+          x.exists && typeof x.data()?.createdAt === 'number' ? x.data().createdAt : undefined;
+        const normalized: User = {
+          ...u,
+          createdAt: existingCreatedAt ?? u.createdAt ?? Date.now(),
+        };
+        if (normalized.handle !== undefined) {
+          const norm = normalizeHandle(normalized.handle);
+          normalized.handleLower = norm || undefined;
+          if (!norm) normalized.handle = undefined;
+        }
+        if (u.showOnLeaderboard !== undefined) {
+          normalized.leaderboardOptIn = u.showOnLeaderboard;
+        } else if (
+          normalized.showOnLeaderboard !== undefined &&
+          normalized.leaderboardOptIn === undefined
+        ) {
+          normalized.leaderboardOptIn = normalized.showOnLeaderboard;
+        }
+        tx.set(ref, serializeDoc(UserSchema, normalized), { merge: true });
       });
     },
-    async listUsers() { return (await db.collection(C.users).get()).docs.map((d: any) => d.data() as User); },
-    async getProgress(u, l) { const s = await db.doc(`${C.progress}/${pid(u, l)}`).get(); return s.exists ? (s.data() as Progress) : emptyProgress(); },
-    async putProgress(u, l, p) { await db.doc(`${C.progress}/${pid(u, l)}`).set(JSON.parse(JSON.stringify({ ...p, uid: u, labId: l }))); },
-    async addSubmission(s) { await db.collection(C.submissions).add(s); },
-    async addNote(u, l, t) { await db.collection(C.notes(pid(u, l))).add({ text: t, ts: Date.now() }); },
-    async listNotes(u, l) { return (await db.collection(C.notes(pid(u, l))).get()).docs.map((d: any) => d.data().text as string); },
-    async addReview(r) { await db.collection(C.reviewQueue).add(r); },
-    async getIdentity(k) { const x = await db.doc(`${C.identities}/${k}`).get(); return x.exists ? (x.data()!.userId as string) : null; },
-    async linkIdentity(k, u) { await db.doc(`${C.identities}/${k}`).set({ userId: u, ts: Date.now() }); },
+    async listUsers() {
+      return parseDocList(
+        UserSchema,
+        (await db.collection(C.users).get()).docs.map((d: any) => d.data()),
+        C.users,
+      );
+    },
+    async getProgress(u, l) {
+      const s = await db.doc(docPath.progress(u, l)).get();
+      return s.exists
+        ? (parseDoc(ProgressSchema, s.data(), docPath.progress(u, l)) ?? emptyProgress())
+        : emptyProgress();
+    },
+    async putProgress(u, l, p) {
+      await db.doc(docPath.progress(u, l)).set({
+        ...serializeDoc(ProgressSchema, p),
+        uid: u,
+        labId: l,
+        updatedAt: Date.now(),
+      });
+    },
+    async listUserProgress(uid) {
+      const snap = await db.collection(C.progress).where('uid', '==', uid).get();
+      const out: ProgressEntry[] = [];
+      for (const doc of snap.docs) {
+        const raw = doc.data();
+        const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
+        if (!parsed) continue;
+        const labId =
+          typeof raw?.labId === 'string' && raw.labId
+            ? raw.labId
+            : doc.id.startsWith(`${uid}_`)
+              ? doc.id.slice(uid.length + 1)
+              : '';
+        if (labId) out.push({ uid, labId, progress: parsed });
+      }
+      return out;
+    },
+    async listAllProgress() {
+      const [usersSnap, progSnap] = await Promise.all([
+        db.collection(C.users).get(),
+        db.collection(C.progress).get(),
+      ]);
+      const userIds = usersSnap.docs.map((d: any) => d.id as string);
+      const out: ProgressEntry[] = [];
+      for (const doc of progSnap.docs) {
+        const raw = doc.data();
+        const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
+        if (!parsed) continue;
+        let uid = typeof raw?.uid === 'string' ? raw.uid : '';
+        let labId = typeof raw?.labId === 'string' ? raw.labId : '';
+        if (!uid || !labId) {
+          for (const candidate of userIds) {
+            if (doc.id.startsWith(`${candidate}_`)) {
+              uid = candidate;
+              labId = doc.id.slice(candidate.length + 1);
+              break;
+            }
+          }
+        }
+        if (uid && labId) out.push({ uid, labId, progress: parsed });
+      }
+      return out;
+    },
+    async listBookmarks(uid) {
+      const snap = await db.collection(C.bookmarks).where('uid', '==', uid).get();
+      return parseDocList(
+        BookmarkSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.bookmarks,
+      ).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async addBookmark(uid, labId) {
+      const ref = db.doc(docPath.bookmark(uid, labId));
+      const existing = await ref.get();
+      if (existing.exists) {
+        const parsed = parseDoc(BookmarkSchema, existing.data(), docPath.bookmark(uid, labId));
+        if (parsed) return parsed;
+      }
+      const item: Bookmark = { uid, labId, createdAt: Date.now() };
+      await ref.set(serializeDoc(BookmarkSchema, item));
+      return item;
+    },
+    async removeBookmark(uid, labId) {
+      await db.doc(docPath.bookmark(uid, labId)).delete();
+    },
+    async listCertificates(uid) {
+      const snap = await db.collection(C.certificates).where('uid', '==', uid).get();
+      return parseDocList(
+        CertificateSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.certificates,
+      ).sort((a, b) => b.issuedAt - a.issuedAt);
+    },
+    async findCertificateById(certId) {
+      const snap = await db.collection(C.certificates).where('id', '==', certId).limit(1).get();
+      if (snap.empty) return null;
+      const doc = snap.docs[0];
+      return parseDoc(CertificateSchema, doc.data(), `${C.certificates}/${doc.id}`);
+    },
+    async putCertificate(cert) {
+      await db
+        .doc(docPath.certificate(cert.uid, cert.pathId))
+        .set(serializeDoc(CertificateSchema, cert));
+    },
+    async createApiToken(token) {
+      await db.doc(docPath.apiToken(token.id)).set(serializeDoc(ApiTokenSchema, token));
+    },
+    async listApiTokens(uid) {
+      const snap = await db.collection(C.apiTokens).where('uid', '==', uid).get();
+      return parseDocList(
+        ApiTokenSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.apiTokens,
+      ).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async findApiTokenByHash(hash) {
+      const snap = await db.collection(C.apiTokens).where('tokenHash', '==', hash).limit(1).get();
+      if (snap.empty) return null;
+      const doc = snap.docs[0];
+      return parseDoc(ApiTokenSchema, doc.data(), docPath.apiToken(doc.id));
+    },
+    async touchApiToken(tokenId, lastUsedAt) {
+      await db.doc(docPath.apiToken(tokenId)).set({ lastUsedAt }, { merge: true });
+    },
+    async revokeApiToken(uid, tokenId) {
+      const ref = db.doc(docPath.apiToken(tokenId));
+      const snap = await ref.get();
+      if (!snap.exists || snap.data()?.uid !== uid) return false;
+      await ref.update({ revoked: true, revokedAt: Date.now() });
+      return true;
+    },
+    async recordSession(session) {
+      const ref = db.doc(docPath.session(session.id));
+      await ref.set(serializeDoc(UserSessionSchema, session), { merge: true });
+    },
+    async listSessions(uid) {
+      const snap = await db.collection(C.sessions).where('uid', '==', uid).get();
+      return parseDocList(
+        UserSessionSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.sessions,
+      ).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+    },
+    async revokeSession(uid, sessionId) {
+      const ref = db.doc(docPath.session(sessionId));
+      const snap = await ref.get();
+      if (!snap.exists || snap.data()?.uid !== uid) return false;
+      await ref.update({ revoked: true, revokedAt: Date.now() });
+      return true;
+    },
+    async revokeAllSessions(uid, exceptSessionId) {
+      const snap = await db.collection(C.sessions).where('uid', '==', uid).get();
+      const now = Date.now();
+      const updates: Promise<unknown>[] = [];
+      for (const doc of snap.docs) {
+        const data = doc.data();
+        if (!data?.revoked && doc.id !== exceptSessionId) {
+          updates.push(doc.ref.update({ revoked: true, revokedAt: now }));
+        }
+      }
+      await Promise.all(updates);
+      return updates.length;
+    },
+    async addAuditLog(entry) {
+      await db.collection(C.auditLogs).add(serializeDoc(AuditLogSchema, entry));
+    },
+    async listAuditLogs(limit = 100) {
+      return parseDocList(
+        AuditLogSchema,
+        (await db.collection(C.auditLogs).orderBy('createdAt', 'desc').limit(limit).get()).docs.map(
+          (d: any) => d.data(),
+        ),
+        C.auditLogs,
+      );
+    },
+    async addSubmission(s) {
+      await db.collection(C.submissions).add({
+        ...serializeDoc(SubmissionSchema, s),
+        createdAt: s.ts,
+      });
+    },
+    async addNote(u, l, t) {
+      await db
+        .collection(C.notes(pid(u, l)))
+        .add(serializeDoc(NoteRecordSchema, { text: t, ts: Date.now() }));
+    },
+    async listNotes(u, l) {
+      return parseDocList(
+        NoteRecordSchema,
+        (await db.collection(C.notes(pid(u, l))).get()).docs.map((d: any) => d.data()),
+        docPath.notes(u, l),
+      ).map((n) => n.text);
+    },
+    async addReview(r) {
+      const id = r.id ?? `rev_${r.ts}_${Math.random().toString(36).slice(2, 8)}`;
+      const doc: Review = {
+        ...r,
+        id,
+        status: r.status ?? 'pending',
+        signalType: r.signalType ?? 'cross_user_flag',
+      };
+      await db.doc(docPath.review(id)).set(serializeDoc(ReviewSchema, doc));
+    },
+    async upsertReview(r) {
+      const snap = await db.collection(C.reviewQueue).where('uid', '==', r.uid).get();
+      const existingDoc = snap.docs.find((d: any) => {
+        const data = d.data();
+        return data.labId === r.labId && (!data.status || data.status === 'pending');
+      });
+      const incomingSignal: ReviewSignal = {
+        type: r.signalType ?? 'cross_user_flag',
+        summary: r.summary ?? 'Flag match across accounts — needs verification',
+        ts: r.ts,
+      };
+      if (existingDoc) {
+        const cur = parseDoc(ReviewSchema, existingDoc.data(), docPath.review(existingDoc.id));
+        const merged: Review = {
+          ...(cur ?? r),
+          id: existingDoc.id,
+          value: r.value || cur?.value || '',
+          ownerUid: r.ownerUid && r.ownerUid !== r.uid ? r.ownerUid : (cur?.ownerUid ?? r.ownerUid),
+          signals: [...(cur?.signals ?? []), ...(r.signals ?? [incomingSignal])],
+          status: cur?.status ?? 'pending',
+          updatedAt: r.ts,
+        };
+        await existingDoc.ref.set(serializeDoc(ReviewSchema, merged), { merge: true });
+        return merged;
+      }
+      const id = r.id ?? `rev_${r.ts}_${Math.random().toString(36).slice(2, 8)}`;
+      const created: Review = {
+        ...r,
+        id,
+        signalType: r.signalType ?? 'cross_user_flag',
+        summary: r.summary ?? incomingSignal.summary,
+        signals: r.signals && r.signals.length > 0 ? r.signals : [incomingSignal],
+        status: r.status ?? 'pending',
+        updatedAt: r.ts,
+      };
+      await db.doc(docPath.review(id)).set(serializeDoc(ReviewSchema, created));
+      return created;
+    },
+    async resolveReview(id, update) {
+      const ref = db.doc(docPath.review(id));
+      const snap = await ref.get();
+      if (!snap.exists) return null;
+      const cur = parseDoc(ReviewSchema, snap.data(), docPath.review(id));
+      if (!cur) return null;
+      const updated: Review = {
+        ...cur,
+        id,
+        status: update.status,
+        ...(update.resolutionNote !== undefined ? { resolutionNote: update.resolutionNote } : {}),
+        resolvedBy: update.resolvedBy,
+        resolvedAt: update.resolvedAt,
+        updatedAt: update.resolvedAt,
+      };
+      await ref.set(serializeDoc(ReviewSchema, updated), { merge: true });
+      return updated;
+    },
+    async getIdentity(k) {
+      const x = await db.doc(docPath.identity(k)).get();
+      return x.exists ? (x.data()!.userId as string) : null;
+    },
+    async linkIdentity(k, u) {
+      await db.doc(docPath.identity(k)).set({ userId: u, ts: Date.now() });
+    },
+    async listUserIdentities(uid) {
+      return (await db.collection(C.identities).where('userId', '==', uid).get()).docs.map(
+        (d: any) => d.id as string,
+      );
+    },
     async claimInvite(h, k) {
-      const ref = db.doc(`${C.inviteClaims}/${h}`);
+      const ref = db.doc(docPath.inviteClaim(h));
       return db.runTransaction(async (tx: any) => {
         const x = await tx.get(ref);
         if (x.exists && x.data().identity !== k) return false;
@@ -172,66 +1341,211 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listSubmissions(f) {
       // Lọc một trường + sắp xếp trong bộ nhớ: tránh phải tạo composite index.
       let q: any = db.collection(C.submissions);
-      if (f.uid) q = q.where('uid', '==', f.uid); else if (f.labId) q = q.where('labId', '==', f.labId);
+      if (f.uid) q = q.where('uid', '==', f.uid);
+      else if (f.labId) q = q.where('labId', '==', f.labId);
       else q = q.orderBy('ts', 'desc');
-      const rows = (await q.limit(500).get()).docs.map((d: any) => d.data() as Submission);
-      return rows.filter((x: Submission) => !f.labId || x.labId === f.labId).sort((a: Submission, b: Submission) => b.ts - a.ts).slice(0, f.limit ?? 100);
+      const rows = parseDocList(
+        SubmissionSchema,
+        (await q.limit(500).get()).docs.map((d: any) => d.data()),
+        C.submissions,
+      );
+      return rows
+        .filter((x: Submission) => !f.labId || x.labId === f.labId)
+        .sort((a: Submission, b: Submission) => b.ts - a.ts)
+        .slice(0, f.limit ?? 100);
     },
-    async ping() { await db.doc(`${C.meta}/schema`).get(); },
-    async putFeedback(f) { await db.doc(`${C.feedback}/${pid(f.uid, f.labId)}`).set(JSON.parse(JSON.stringify(f))); },
-    async getFeedback(u, l) { const x = await db.doc(`${C.feedback}/${pid(u, l)}`).get(); return x.exists ? (x.data() as Feedback) : null; },
-    async listFeedback() { return (await db.collection(C.feedback).limit(2000).get()).docs.map((d: any) => d.data() as Feedback); },
-    async addAnnouncement(a) { return (await db.collection(C.announcements).add(a)).id; },
-    async listAnnouncements(limit = 20) { return (await db.collection(C.announcements).orderBy('createdAt', 'desc').limit(limit).get()).docs.map((d: any) => ({ id: d.id, ...d.data() }) as Announcement); },
-    async deleteAnnouncement(id) { await db.doc(`${C.announcements}/${id}`).delete(); },
-    async addReport(r) { return (await db.collection(C.reports).add(JSON.parse(JSON.stringify(r)))).id; },
-    async listReports(f = {}) {
-      const q: any = f.uid ? db.collection(C.reports).where('uid', '==', f.uid) : db.collection(C.reports).orderBy('createdAt', 'desc');
-      return (await q.limit(500).get()).docs.map((d: any) => ({ id: d.id, ...d.data() }) as Report).sort((a: Report, b: Report) => b.createdAt - a.createdAt);
+    async addEvent(e) {
+      await db.collection(C.events).add(serializeDoc(ActivityEventSchema, e));
     },
-    async updateReport(id, patch) {
-      const ref = db.doc(`${C.reports}/${id}`);
-      if (!(await ref.get()).exists) return false;
-      await ref.set(JSON.parse(JSON.stringify({ status: patch.status, updatedAt: Date.now(), ...(patch.note !== undefined ? { note: patch.note } : {}) })), { merge: true });
+    async listEvents(limit = 100) {
+      return parseDocList(
+        ActivityEventSchema,
+        (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map(
+          (d: any) => d.data(),
+        ),
+        C.events,
+      );
+    },
+    async listReviews() {
+      return parseDocList(
+        ReviewSchema,
+        (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map(
+          (d: any) => d.data(),
+        ),
+        C.reviewQueue,
+      );
+    },
+    async rateHitInfo(key, limit, windowMs) {
+      return runFirestoreRateHit(key, limit, windowMs);
+    },
+    async rateHit(key, limit, windowMs) {
+      return (await runFirestoreRateHit(key, limit, windowMs)).allowed;
+    },
+    async exportUserData(uid) {
+      const prefix = `${uid}_`;
+      const userSnap = await db.doc(docPath.user(uid)).get();
+      const user = userSnap.exists
+        ? parseDoc(UserSchema, userSnap.data(), docPath.user(uid))
+        : null;
+      const progress: Record<string, Progress> = {};
+      const notes: Record<string, string[]> = {};
+      // Indexed query by uid — eliminates full-collection scan on progress.
+      const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
+      for (const doc of progSnap.docs) {
+        const raw = doc.data();
+        const labId =
+          typeof raw?.labId === 'string' && raw.labId
+            ? raw.labId
+            : doc.id.startsWith(prefix)
+              ? doc.id.slice(prefix.length)
+              : doc.id;
+        const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
+        if (parsed) progress[labId] = parsed;
+        const noteDocs = (await db.collection(C.notes(doc.id)).get()).docs;
+        if (noteDocs.length) notes[labId] = noteDocs.map((n: any) => String(n.data().text ?? ''));
+      }
+      const submissions = parseDocList(
+        SubmissionSchema,
+        (await db.collection(C.submissions).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.submissions,
+      );
+      const reviews = parseDocList(
+        ReviewSchema,
+        (await db.collection(C.reviewQueue).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.reviewQueue,
+      );
+      const events = parseDocList(
+        ActivityEventSchema,
+        (await db.collection(C.events).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.events,
+      );
+      const identities = (
+        await db.collection(C.identities).where('userId', '==', uid).get()
+      ).docs.map((d: any) => d.id);
+      const bookmarks = parseDocList(
+        BookmarkSchema,
+        (await db.collection(C.bookmarks).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.bookmarks,
+      );
+      const certificates = parseDocList(
+        CertificateSchema,
+        (await db.collection(C.certificates).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.certificates,
+      );
+      const apiTokens = parseDocList(
+        ApiTokenSchema,
+        (await db.collection(C.apiTokens).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.apiTokens,
+      ).map(({ tokenHash: _hash, ...rest }) => rest);
+      const sessions = parseDocList(
+        UserSessionSchema,
+        (await db.collection(C.sessions).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.sessions,
+      );
+      return {
+        exportedAt: new Date().toISOString(),
+        user,
+        progress,
+        submissions,
+        notes,
+        reviews,
+        events,
+        identities,
+        bookmarks,
+        certificates,
+        apiTokens,
+        sessions,
+      };
+    },
+    async deleteUserData(uid) {
+      const refs: any[] = [db.doc(docPath.user(uid))];
+      // Indexed query by uid — eliminates full-collection scan on progress.
+      const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
+      for (const doc of progSnap.docs) {
+        for (const nd of (await db.collection(C.notes(doc.id)).get()).docs) refs.push(nd.ref);
+        refs.push(doc.ref);
+      }
+      for (const col of [
+        C.submissions,
+        C.reviewQueue,
+        C.events,
+        C.bookmarks,
+        C.certificates,
+        C.apiTokens,
+        C.sessions,
+      ]) {
+        for (const doc of (await db.collection(col).where('uid', '==', uid).get()).docs)
+          refs.push(doc.ref);
+      }
+      for (const doc of (await db.collection(C.identities).where('userId', '==', uid).get()).docs)
+        refs.push(doc.ref);
+      await Promise.all(refs.map((ref) => ref.delete()));
+    },
+    async createInvite(inv) {
+      await db.doc(docPath.invite(inv.code)).set(serializeDoc(InviteRecordSchema, inv));
+    },
+    async getInvite(code) {
+      const s = await db.doc(docPath.invite(code)).get();
+      return s.exists ? parseDoc(InviteRecordSchema, s.data(), docPath.invite(code)) : null;
+    },
+    async listInvites() {
+      const snap = await db.collection(C.invites).orderBy('createdAt', 'desc').get();
+      return parseDocList(
+        InviteRecordSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.invites,
+      );
+    },
+    async revokeInvite(code) {
+      const ref = db.doc(docPath.invite(code));
+      const s = await ref.get();
+      if (!s.exists) return false;
+      await ref.update({ revoked: true });
       return true;
     },
-    async listEventsByUid(uid, limit = 1000) {
-      const rows = (await db.collection(C.events).where('uid', '==', uid).limit(limit).get()).docs.map((d: any) => d.data() as ActivityEvent);
-      return rows.sort((a: ActivityEvent, b: ActivityEvent) => b.ts - a.ts);
-    },
-    async setUserDisabled(uid, disabled) { await db.doc(`${C.users}/${uid}`).set({ disabled }, { merge: true }); },
-    async listAllProgress() {
-      return (await db.collection(C.progress).get()).docs.map((d: any) => {
-        const x = d.data();
-        const cut = d.id.lastIndexOf('_');   // id lab chỉ có chữ thường, số, '-' nên '_' cuối cùng là chỗ ngăn
-        return { uid: x.uid ?? d.id.slice(0, cut), labId: x.labId ?? d.id.slice(cut + 1), progress: x as Progress };
-      });
-    },
-    async createInvite(i) {
-      const ref = db.doc(`${C.invites}/${i.hash}`);
-      return db.runTransaction(async (tx: any) => { if ((await tx.get(ref)).exists) return false; tx.set(ref, JSON.parse(JSON.stringify(i))); return true; });
-    },
-    async getInvite(h) { const x = await db.doc(`${C.invites}/${h}`).get(); return x.exists ? (x.data() as InviteRec) : null; },
-    async listInvites() { return (await db.collection(C.invites).orderBy('createdAt', 'desc').limit(500).get()).docs.map((d: any) => d.data() as InviteRec); },
-    async setInviteRevoked(h, revoked) { await db.doc(`${C.invites}/${h}`).set({ revoked }, { merge: true }); },
-    async addEvent(e) { await db.collection(C.events).add(JSON.parse(JSON.stringify(e))); },
-    async listEvents(limit = 100) { return (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map((d: any) => d.data() as ActivityEvent); },
-    async listReviews() { return (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map((d: any) => d.data() as Review); },
-    async rateHit(key, limit, windowMs) {
-      const ref = db.doc(`${C.rate}/${key}`);
-      try { return await db.runTransaction(async (tx: any) => {
-        const s = await tx.get(ref);
-        const now = Date.now();
-        const r = s.exists ? s.data() : null;
-        if (!r || now - r.start >= windowMs) { tx.set(ref, { start: now, n: 1, expireAt: new Date(now + windowMs + 3600_000) }); return true; }
-        if (r.n >= limit) return false;
-        tx.update(ref, { n: r.n + 1 }); return true;
-      }, { maxAttempts: 10 }); }
-      catch (e: any) { if (e?.code === 10 || e?.code === 'aborted') return false; throw e; }  // tranh chấp quá nặng (nộp song song dồn dập): coi như vượt hạn mức
+    async pruneOldSubmissions(maxAgeMs, opts) {
+      const cutoff = Date.now() - maxAgeMs;
+      const snap = await db.collection(C.submissions).where('ts', '<', cutoff).get();
+      if (opts?.dryRun) return snap.size;
+      await Promise.all(snap.docs.map((d: any) => d.ref.delete()));
+      return snap.size;
     },
   };
 }
 
 export async function openStore(): Promise<PortalStore> {
-  return process.env.STORE === 'firestore' ? firestoreStore() : new MemoryStore(process.env.STORE_FILE ?? 'data/portal.json');
+  if (process.env.STORE !== 'firestore') {
+    return new MemoryStore(process.env.STORE_FILE ?? 'data/portal.json');
+  }
+  const requireFirestore = process.env.REQUIRE_FIRESTORE === '1';
+  if (!hasFirebaseConfig() && !requireFirestore) {
+    console.warn(
+      '[store] STORE=firestore requested without Firebase credentials or emulator; falling back to MemoryStore. Set REQUIRE_FIRESTORE=1 to fail fast.',
+    );
+    return new MemoryStore(process.env.STORE_FILE ?? 'data/portal.json');
+  }
+  try {
+    return await firestoreStore();
+  } catch (err) {
+    if (requireFirestore) throw err;
+    console.warn(
+      '[store] Failed to initialize Firestore; falling back to MemoryStore:',
+      err instanceof Error ? err.message : err,
+    );
+    return new MemoryStore(process.env.STORE_FILE ?? 'data/portal.json');
+  }
 }

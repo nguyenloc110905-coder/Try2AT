@@ -1,18 +1,13 @@
+version: 1
 id: ch01-orders-idor
 chapter: 1
-class: A                      # A = multi-tenant; B = container riêng
+order: 1
+class: A # A = multi-tenant; B = container riêng
 template: shop
 theme: minimart
-mode: guided                  # guided | capstone
-title: Đơn hàng của người khác
+mode: guided # guided | capstone
+title: Insecure direct object references on customer order receipts
 tags: [idor]
-difficulty: easy          # easy | medium | hard (tuỳ chọn)
-minutes: 30                # thời lượng ước tính (tuỳ chọn)
-objectives:                # mục tiêu học (tuỳ chọn)
-  - Hiểu vì sao kiểm tra quyền ở tầng đối tượng là bắt buộc
-  - Tự liệt kê và khai thác tham chiếu đối tượng không an toàn
-  - Biết cách vá: kiểm chủ sở hữu ở mọi truy cập đối tượng
-prerequisites: []          # id các lab phải giải trước (tuỳ chọn)
 modules: []
 seed: seed.ts
 flag: hmac

@@ -1,114 +1,227 @@
 'use client';
 import Link from 'next/link';
-import Markdown from '../../../components/Markdown';
-import { fmtDate } from '../../../lib';
-import type { Announcement, Home, Profile } from '../../../lib/types';
-import { PageSkeleton } from '../../../components/ui';
-import { useApi } from '../../../lib/use-api';
+import { useEffect, useState } from 'react';
+import { getTopicForLab } from '@/lib/topics';
+import type { AnalyticsResponse, Home } from '@/lib/types';
+import { useApi } from '@/lib/use-api';
+import { isWelcomeBannerVisible, markWelcomeDismissed } from '@/lib/welcome';
 
 function greeting() {
   const h = new Date().getHours();
-  return h < 11 ? 'Chào buổi sáng' : h < 14 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
-const fmtMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} giờ ${m % 60} phút` : `${m} phút`);
+const fmtMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
 
 export default function HomePage() {
   const { data, error, loading, reload } = useApi<Home>('/home');
-  const news = useApi<Announcement[]>('/announcements');
-  const prof = useApi<Profile>('/profile');
-  if (loading) return <PageSkeleton />;
-  if (error || !data) return <div className="notice err" role="alert">{error?.message} <button className="link" onClick={reload}>Thử lại</button></div>;
-  const { user, stats, chapters, next, allSolved, pendingReviews } = data;
+  const analytics = useApi<AnalyticsResponse>('/me/analytics');
+  const [showWelcomeBanner, setShowWelcomeBanner] = useState(false);
+
+  useEffect(() => {
+    setShowWelcomeBanner(isWelcomeBannerVisible());
+  }, []);
+
+  function dismissWelcomeBanner() {
+    markWelcomeDismissed();
+    setShowWelcomeBanner(false);
+  }
+
+  if (loading)
+    return (
+      <p className="muted" role="status">
+        Loading dashboard…
+      </p>
+    );
+  if (error || !data)
+    return (
+      <div className="notice err" role="alert">
+        {error?.message}{' '}
+        <button className="link" onClick={reload}>
+          Retry
+        </button>
+      </div>
+    );
+  const { user, stats, next, allSolved } = data;
+  const nextMeta = next ? getTopicForLab(next) : null;
+  const a = analytics.data;
 
   return (
     <>
       <header className="home-head">
-        <p className="eyebrow">{greeting()}</p>
+        <p className="eyebrow">
+          {greeting()} · {a?.rankTier ?? 'Apprentice'}
+        </p>
         <h1 className="h-page">{user.name}</h1>
-        <p className="muted">{stats.solved === 0 ? 'Bạn chưa giải bài nào. Bắt đầu với bài đầu tiên nhé.' : `Bạn đã giải ${stats.solved}/${stats.total} bài đang mở.`}</p>
+        <p className="muted">
+          {stats.solved === 0
+            ? 'No labs solved yet. Pick a topic or jump straight into your first live lab.'
+            : `Solved ${stats.solved}/${stats.total} live labs · ${a?.totalPoints ?? 0} points earned.`}
+        </p>
       </header>
 
-      <dl className="stats home-stats">
-        <div><dt>Đã giải</dt><dd>{stats.solved}<span className="of">/{stats.total}</span></dd></div>
-        <div><dt>Thời gian hoạt động</dt><dd>{fmtMinutes(stats.activeMinutes)}</dd></div>
-        <div><dt>Lần nộp sai</dt><dd>{stats.wrongSubmits}</dd></div>
-        {prof.data && <div><dt>Chuỗi ngày học</dt><dd>{prof.data.streak.current}<span className="of"> ngày</span></dd></div>}
-      </dl>
-
-      {(news.data ?? []).length > 0 && (
-        <section className="news" aria-labelledby="tb">
-          <h2 id="tb" className="h-chap">Thông báo</h2>
-          {news.data!.slice(0, 3).map((a) => (
-            <article key={a.id} className="news-item">
-              <h3>{a.title}</h3>
-              <Markdown text={a.body} />
-              <p className="small muted">{a.createdBy} · {fmtDate(a.createdAt)}</p>
-            </article>
-          ))}
+      {showWelcomeBanner && (
+        <section className="panel welcome-banner" aria-labelledby="welcome-banner-title">
+          <div>
+            <p className="eyebrow">Getting started</p>
+            <h2 id="welcome-banner-title" className="h-panel">
+              How Try2AT works in one minute
+            </h2>
+            <p className="muted small">
+              Quick overview of isolated lab targets, per-user flags, progressive hints, and testing
+              scope.
+            </p>
+          </div>
+          <div className="row">
+            <Link href="/welcome" className="btn btn-primary btn-sm">
+              Open quick guide
+            </Link>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={dismissWelcomeBanner}>
+              Dismiss
+            </button>
+          </div>
         </section>
       )}
 
+      <dl className="stats home-stats">
+        <div>
+          <dt>Solved</dt>
+          <dd>
+            {stats.solved}
+            <span className="of">/{stats.total}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Points</dt>
+          <dd>{(a?.totalPoints ?? 0).toLocaleString()}</dd>
+        </div>
+        <div>
+          <dt>Global Rank</dt>
+          <dd>{a?.rankPosition ? `#${a.rankPosition}` : '—'}</dd>
+        </div>
+        <div>
+          <dt>Active Streak</dt>
+          <dd>{a?.currentStreak ?? 0}d</dd>
+        </div>
+        <div>
+          <dt>Active Time</dt>
+          <dd>{fmtMinutes(stats.activeMinutes)}</dd>
+        </div>
+      </dl>
+
       <div className="home-grid">
         <div className="stack">
-          <section className="panel next" aria-labelledby="tiep">
-            {next ? (
+          <section className="panel next" aria-labelledby="next-lab">
+            {next && nextMeta ? (
               <>
-                <p className="eyebrow">{next.inProgress ? 'Tiếp tục' : 'Bài tiếp theo'} · Chương {next.chapter}</p>
-                <h2 id="tiep" className="next-title">{next.title}</h2>
-                <div className="tags">{next.tags.map((t) => <span className="tag" key={t}>{t}</span>)}</div>
-                <p className="muted next-d">{next.inProgress ? 'Bạn đang làm dở bài này. Vào lại và làm tiếp từ chỗ đã dừng.' : 'Một ứng dụng thật với lỗ hổng được gài sẵn. Tìm ra nó, khai thác, rồi nộp flag.'}</p>
-                <Link href={`/labs/${next.id}`} className="btn btn-primary">{next.inProgress ? 'Làm tiếp' : 'Bắt đầu'}</Link>
+                <p className="eyebrow">
+                  {next.inProgress ? 'Continue' : 'Recommended next'} · {nextMeta.topic.title}
+                </p>
+                <h2 id="next-lab" className="next-title">
+                  Lab: {nextMeta.titleEn ?? next.title}
+                </h2>
+                <p className="muted next-d">
+                  {nextMeta.summary ??
+                    'A live target with a deliberate security flaw. Identify the issue, exploit it, and submit your flag.'}
+                </p>
+                <Link href={`/labs/${next.id}`} className="btn btn-primary">
+                  {next.inProgress ? 'Continue lab' : 'Open lab'}
+                </Link>
               </>
             ) : allSolved ? (
               <>
-                <p className="eyebrow">Hoàn thành</p>
-                <h2 id="tiep" className="next-title">Bạn đã giải hết các bài đang mở</h2>
-                <p className="muted next-d">Chương mới chỉ mở sau khi dạy thử và có người ngoài giải được bài cuối. Hãy hỏi người đứng lớp.</p>
-                <Link href="/labs" className="btn btn-ghost">Xem lại các bài</Link>
+                <p className="eyebrow">All live labs solved</p>
+                <h2 id="next-lab" className="next-title">
+                  You have solved every live lab
+                </h2>
+                <p className="muted next-d">
+                  Revisit any solution writeup, inspect your earned certificates, or try Mystery Lab
+                  mode for unguided recon practice.
+                </p>
+                <Link href="/progress" className="btn btn-primary">
+                  View certificates &amp; badges
+                </Link>
               </>
             ) : (
               <>
-                <h2 id="tiep" className="next-title">Chưa có bài nào đang mở</h2>
-                <p className="muted">Quay lại sau nhé.</p>
+                <h2 id="next-lab" className="next-title">
+                  No labs available right now
+                </h2>
+                <p className="muted">Check back soon.</p>
               </>
             )}
           </section>
 
-          <section className="panel" aria-labelledby="tien-do">
-            <h2 id="tien-do" className="h-panel">Tiến độ theo chương</h2>
-            {chapters.length === 0 ? <p className="muted">Chưa có chương nào.</p> : (
-              <ul className="chap-list">
-                {chapters.map((c) => (
-                  <li key={c.chapter}>
-                    <div className="chap-row"><span>Chương {c.chapter}</span><span className="muted">{c.solved}/{c.total} bài</span></div>
-                    <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={c.total} aria-valuenow={c.solved} aria-label={`Chương ${c.chapter}`}>
-                      <span style={{ width: `${c.total ? (c.solved / c.total) * 100 : 0}%` }} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Link href="/labs" className="link-arrow">Xem tất cả bài thực hành →</Link>
+          {a?.dailyFeaturedLab && (
+            <section className="panel" aria-labelledby="daily-lab">
+              <p className="eyebrow">Daily Featured Lab · {a.dailyFeaturedLab.difficulty}</p>
+              <h2 id="daily-lab" className="h-panel">
+                {a.dailyFeaturedLab.title}
+              </h2>
+              <p className="muted small">
+                Topic: {a.dailyFeaturedLab.topic}. Rotates every 24 hours across all live runnable
+                labs.
+              </p>
+              <Link href={`/labs/${a.dailyFeaturedLab.id}`} className="link-arrow">
+                Launch today&apos;s featured lab →
+              </Link>
+            </section>
+          )}
+
+          <section className="panel" aria-labelledby="topics-panel">
+            <h2 id="topics-panel" className="h-panel">
+              Practice by security topic
+            </h2>
+            <p className="muted small">
+              Explore 31 vulnerability classes across OWASP Top 10, WSTG, API Security, and AI/LLM
+              &amp; MCP security — plus structured Learning Paths and Mystery Lab challenges.
+            </p>
+            <div className="row" style={{ gap: '1.25rem' }}>
+              <Link href="/labs" className="link-arrow">
+                Open all 31 security topics →
+              </Link>
+              <Link href="/progress" className="link-arrow">
+                Skill Matrix &amp; Paths →
+              </Link>
+            </div>
           </section>
         </div>
 
-        <aside className="stack" aria-label="Thông tin thêm">
-          {pendingReviews !== null && (
-            <section className="panel staff-card">
-              <h2 className="h-panel">Dành cho người đứng lớp</h2>
-              <p className="big-n">{pendingReviews}</p>
-              <p className="muted small">mục đang chờ xem xét (flag của người khác bị nộp lên).</p>
-              <Link href="/staff" className="link-arrow">Mở hàng chờ →</Link>
-            </section>
-          )}
-          <section className="panel" aria-labelledby="nt">
-            <h2 id="nt" className="h-panel">Nguyên tắc nhanh</h2>
+        <aside className="stack" aria-label="Quick reference">
+          <section className="panel" aria-labelledby="rank-quick">
+            <h2 id="rank-quick" className="h-panel">
+              Hall of Fame &amp; Badges
+            </h2>
+            <p className="muted small">
+              Current tier: <strong>{a?.rankTier ?? 'Apprentice'}</strong>
+              {a?.nextTier ? ` · ${a.pointsToNext} pts to ${a.nextTier}` : ''}
+            </p>
+            <p className="muted small">
+              Unlocked{' '}
+              <strong>
+                {a ? a.badges.filter((b) => b.unlocked).length : 0}/{a?.badges.length ?? 8}
+              </strong>{' '}
+              badges · <strong>{a?.certificates.length ?? 0}</strong> certificates.
+            </p>
+            <Link href="/leaderboard" className="link-arrow">
+              View Hall of Fame →
+            </Link>
+          </section>
+
+          <section className="panel" aria-labelledby="rules-quick">
+            <h2 id="rules-quick" className="h-panel">
+              Quick rules
+            </h2>
             <ul className="checks">
-              <li>Chỉ tấn công ứng dụng trong tab lab, không tấn công portal.</li>
-              <li>Mỗi người có flag riêng. Đưa nhau flag không có tác dụng.</li>
-              <li>Bế tắc thì mở thang gợi ý. Viết ra bạn đã thử gì sẽ mở mức L3.</li>
-              <li>Thấy lỗi ở portal? Hãy báo cho người đứng lớp, bạn sẽ được ghi nhận.</li>
+              <li>Only attack the isolated lab tab, never the portal.</li>
+              <li>Flags are unique per account and derived dynamically.</li>
+              <li>Use the progressive hint ladder (L0–L3) whenever you get stuck.</li>
+              <li>Full solution writeups (L4) unlock automatically after you solve the lab.</li>
             </ul>
+            <p className="welcome-note">
+              <Link href="/welcome" className="link-arrow">
+                Read the 1-minute guide →
+              </Link>
+            </p>
           </section>
         </aside>
       </div>

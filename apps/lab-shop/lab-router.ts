@@ -1,0 +1,708 @@
+import express, { Router } from 'express';
+import { createHmac } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseCookies } from '@try2at/shared';
+import type { LabSpec } from '@try2at/lab-contract';
+import {
+  redactFlags,
+  redactSecrets,
+  safeEqual,
+  sign,
+  verify,
+  verifyFlagWithLabSecret,
+} from '../../core/crypto.ts';
+import {
+  INTERNAL_HTTP_POLICY,
+  INTERNAL_KEY_HEADER,
+  INTERNAL_SERVICE_HEADER,
+} from '../../core/internal-contract.ts';
+import type { CapstoneStepPayload, LabContext, LabReq, Sess, StructuredLabLog } from './context.ts';
+import { getModuleNavItems, loadModules } from './modules/index.ts';
+import { registerShopRoutes } from './shop-routes.ts';
+import { registerBlogTemplate, migrateBlog } from './templates/blog.ts';
+import { registerHrTemplate, migrateHr } from './templates/hr.ts';
+import {
+  TenantError,
+  Tenants,
+  assertValidTenantId,
+  isValidTenantId,
+  runWithTenantContext,
+  type Db,
+  type SeedFn,
+  type TenantsOptions,
+} from './tenant.ts';
+import {
+  RepoError,
+  TenantRepo,
+  hasShopPermission,
+  normalizeShopRole,
+  type ShopPermission,
+  type ShopRole,
+} from './tenant-repo.ts';
+import { loadTheme } from './themes/theme.ts';
+import type { ThemeTokens } from './themes/tokens.ts';
+import { countUnreadEmails, registerEmailClientRoutes } from './tools/email-client.ts';
+import { registerResponseSandboxRoutes } from './tools/response-sandbox.ts';
+import { countWebhookEvents, registerWebhookInspectorRoutes } from './tools/webhook-inspector.ts';
+import { escHtml, renderPage, renderThemeCss } from './ui.ts';
+
+function getLabSolvedState(db: Db): { solved: boolean; solvedAt: number | null } {
+  const row = db.prepare("SELECT value, updated_at FROM lab_meta WHERE key = 'solved'").get() as
+    { value: string; updated_at: number } | undefined;
+  if (!row || row.value !== '1') return { solved: false, solvedAt: null };
+  return { solved: true, solvedAt: row.updated_at };
+}
+
+function markLabSolved(db: Db): number {
+  const now = Date.now();
+  db.prepare(
+    `INSERT INTO lab_meta(key, value, updated_at)
+     VALUES ('solved', '1', ?)
+     ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at`,
+  ).run(now);
+  return now;
+}
+
+function loadBriefSummary(specDir: string, fallback: string): string {
+  const briefPath = join(specDir, 'brief.md');
+  if (!existsSync(briefPath)) return fallback;
+  try {
+    const raw = readFileSync(briefPath, 'utf8').trim();
+    return raw ? raw.slice(0, 1200) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export interface ActivityPingPayload {
+  uid: string;
+  labId: string;
+  ts: number;
+}
+
+export interface LabMountOptions {
+  spec: LabSpec;
+  secret: string;
+  basePath: string;
+  dataDir: string;
+  portalOrigin?: string;
+  tenantOptions?: TenantsOptions;
+  /** Optional internal API key protecting `/api/internal/tenants/*` endpoints (`TEN-024`). */
+  internalApiKey?: string;
+  /** Optional portal internal base URL for activity pings (defaults to `PORTAL_INTERNAL_URL`). */
+  portalInternalUrl?: string;
+  /** Optional internal ping key sent in `x-internal-key` header (defaults to `LAB_INTERNAL_PING_KEY`). */
+  activityPingKey?: string;
+  /** Minimum interval between activity pings per tenant in ms (defaults to 30_000). */
+  activityPingThrottleMs?: number;
+  /** Optional custom activity-ping sink (used in tests or custom telemetry adapters). */
+  onActivityPing?: (payload: ActivityPingPayload) => void | Promise<void>;
+  /** Optional custom capstone-step sink (CAP-019: used in tests or custom telemetry adapters). */
+  onCapstoneStep?: (payload: CapstoneStepPayload) => void | Promise<void>;
+  /** Optional structured request log sink (`SHP-056`). */
+  logSink?: (entry: StructuredLabLog) => void;
+}
+
+export type LabRoutesRegistrar = (
+  router: Router,
+  ctx: LabContext,
+) => { extraNav?: { href: string; label: string; key: string }[]; topicLabel?: string } | void;
+
+export async function createLabRouter(opts: LabMountOptions): Promise<{
+  router: Router;
+  theme: ThemeTokens;
+  tenants: Tenants;
+}> {
+  const { spec, secret, basePath, dataDir, portalOrigin, tenantOptions } = opts;
+  const enabledModules = loadModules(spec.modules ?? []);
+  const seed: SeedFn = (await import(pathToFileURL(join(spec.dir, spec.seed)).href)).default;
+  const theme = loadTheme(spec.theme);
+
+  const templateMigrations: ((db: Db) => void)[] = [];
+  if (spec.template === 'blog') templateMigrations.push(migrateBlog);
+  else if (spec.template === 'hr') templateMigrations.push(migrateHr);
+
+  const tenants = new Tenants(
+    dataDir,
+    secret,
+    seed,
+    [...templateMigrations, ...enabledModules.map((m) => m.migrate)],
+    tenantOptions,
+  );
+
+  const cookieName = basePath ? `sess_${spec.id.replace(/[^a-z0-9]/gi, '_')}` : 'sess';
+  const cookiePath = basePath || '/';
+  const effectivePortalOrigin =
+    portalOrigin ?? process.env.PORTAL_URL ?? process.env.WEB_ORIGIN ?? 'http://localhost:3001';
+  const internalApiKey =
+    opts.internalApiKey ?? process.env.LAB_INTERNAL_API_KEY ?? process.env.INTERNAL_API_KEY ?? '';
+  const portalInternalUrl = (
+    opts.portalInternalUrl ??
+    process.env.PORTAL_INTERNAL_URL ??
+    ''
+  ).replace(/\/+$/, '');
+  const activityPingKey = opts.activityPingKey ?? process.env.LAB_INTERNAL_PING_KEY ?? '';
+  const activityPingThrottleMs =
+    opts.activityPingThrottleMs ?? INTERNAL_HTTP_POLICY.activityPingThrottleMs;
+  const lastActivityPingByTenant = new Map<string, number>();
+  const reportedCapstoneSteps = new Map<string, Set<number>>();
+  tenants.onReset((tenantId) => {
+    reportedCapstoneSteps.delete(tenantId);
+  });
+
+  const rawDifficulty = spec.difficulty ?? 'practitioner';
+  const difficulty = rawDifficulty.charAt(0).toUpperCase() + rawDifficulty.slice(1);
+  const briefSummary = loadBriefSummary(spec.dir, spec.title);
+
+  /**
+   * TEN-018 / TEN-046: Verify HMAC-signed session cookie AND enforce strict binding to BOTH
+   * `(lab === spec.id)` and a sanitized `tenant` ID so cookies can NEVER be replayed across labs
+   * or across tenants.
+   */
+  const getSess = (req: express.Request): Sess | null => {
+    const rawCookie = parseCookies(req.headers.cookie)[cookieName];
+    if (!rawCookie) return null;
+    const payload = verify<Sess>(secret, rawCookie);
+    if (!payload) return null;
+    if (payload.lab !== spec.id) return null;
+    if (!isValidTenantId(payload.tenant)) return null;
+    return payload;
+  };
+
+  const setSess = (res: express.Response, s: Sess): void => {
+    const validTenant = assertValidTenantId(s.tenant);
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const bound: Sess = { ...s, tenant: validTenant, lab: spec.id, exp };
+    const secureFlag = process.env.LAB_COOKIE_SECURE === '1' ? '; Secure' : '';
+    res.setHeader(
+      'Set-Cookie',
+      `${cookieName}=${sign(secret, bound, 3600)}; HttpOnly; Path=${cookiePath}; SameSite=Lax${secureFlag}`,
+    );
+  };
+
+  const clearSess = (res: express.Response): void => {
+    const secureFlag = process.env.LAB_COOKIE_SECURE === '1' ? '; Secure' : '';
+    res.setHeader(
+      'Set-Cookie',
+      `${cookieName}=; Max-Age=0; HttpOnly; Path=${cookiePath}; SameSite=Lax${secureFlag}`,
+    );
+  };
+
+  /** Deterministic per-(lab, tenant, actor) CSRF token helper for non-CSRF labs. */
+  const csrfTokenFor = (s: Sess): string =>
+    createHmac('sha256', secret)
+      .update(`csrf:${spec.id}:${s.tenant}:${s.actor ?? 'anon'}`)
+      .digest('hex')
+      .slice(0, 32);
+
+  const verifyCsrf = (req: express.Request, s: Sess): boolean => {
+    const headerTok =
+      typeof req.headers['x-csrf-token'] === 'string' ? req.headers['x-csrf-token'] : '';
+    const bodyTok = typeof req.body?._csrf === 'string' ? req.body._csrf : '';
+    const candidate = (headerTok || bodyTok).trim();
+    if (!candidate) return false;
+    return safeEqual(candidate, csrfTokenFor(s));
+  };
+
+  const requireCsrf: express.RequestHandler = (req, res, next) => {
+    const s = (req as Partial<LabReq>).s ?? getSess(req);
+    if (!s || !verifyCsrf(req, s)) {
+      if (req.path.startsWith('/api/') || req.headers.accept?.includes('application/json')) {
+        return void res.status(403).json({ error: 'Invalid or missing CSRF token.' });
+      }
+      return void res
+        .status(403)
+        .type('html')
+        .send(
+          '<!doctype html><meta charset=utf-8><title>Forbidden</title><h1>403 — Invalid CSRF Token</h1><p>Please reload the form and try again.</p>',
+        );
+    }
+    next();
+  };
+
+  /** Standardized fire-and-forget activity ping to portal `/api/internal/activity-ping`. */
+  const maybeSendActivityPing = (tenantId: string): void => {
+    if (!opts.onActivityPing && (!portalInternalUrl || !activityPingKey)) return;
+    const now = Date.now();
+    const prev = lastActivityPingByTenant.get(tenantId) ?? 0;
+    if (now - prev < activityPingThrottleMs) return;
+    lastActivityPingByTenant.set(tenantId, now);
+
+    const payload: ActivityPingPayload = { uid: tenantId, labId: spec.id, ts: now };
+    if (opts.onActivityPing) {
+      try {
+        void Promise.resolve(opts.onActivityPing(payload)).catch(() => {});
+      } catch {
+        // Ignore telemetry sink errors
+      }
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), INTERNAL_HTTP_POLICY.pingTimeoutMs);
+    void fetch(`${portalInternalUrl}/api/internal/activity-ping`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [INTERNAL_KEY_HEADER]: activityPingKey,
+        [INTERNAL_SERVICE_HEADER]: 'lab-runtime',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
+  };
+
+  /**
+   * CAP-019 / CAP-020 / CAP-021: Idempotent server-side capstone milestone reporter.
+   * Deduplicates repeated triggers per tenant and posts strictly via X-Internal-Key.
+   */
+  const reportCapstoneStep = (tenantId: string, stepIndex: number, totalSteps: number): void => {
+    const validTenant = assertValidTenantId(tenantId);
+    if (
+      !Number.isInteger(stepIndex) ||
+      !Number.isInteger(totalSteps) ||
+      stepIndex < 0 ||
+      stepIndex >= totalSteps
+    ) {
+      return;
+    }
+    let seen = reportedCapstoneSteps.get(validTenant);
+    if (!seen) {
+      seen = new Set<number>();
+      reportedCapstoneSteps.set(validTenant, seen);
+    }
+    if (seen.has(stepIndex)) return;
+    seen.add(stepIndex);
+
+    const payload: CapstoneStepPayload = {
+      uid: validTenant,
+      labId: spec.id,
+      stepIndex,
+      totalSteps,
+    };
+    if (opts.onCapstoneStep) {
+      try {
+        void Promise.resolve(opts.onCapstoneStep(payload)).catch(() => {});
+      } catch {
+        // Ignore telemetry sink errors
+      }
+      return;
+    }
+
+    const key = activityPingKey || internalApiKey;
+    if (!portalInternalUrl || !key) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), INTERNAL_HTTP_POLICY.pingTimeoutMs);
+    void fetch(`${portalInternalUrl}/api/internal/capstone-step`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [INTERNAL_KEY_HEADER]: key,
+        [INTERNAL_SERVICE_HEADER]: 'lab-runtime',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
+  };
+
+  const needTenant: express.RequestHandler = (req, res, next) => {
+    const s = getSess(req);
+    if (!s) {
+      if (req.path.startsWith('/api/')) {
+        return void res
+          .status(401)
+          .json({ error: 'Please launch this lab from the portal first.' });
+      }
+      return void res
+        .status(401)
+        .type('html')
+        .send(
+          renderPage({
+            basePath,
+            labId: spec.id,
+            labTitle: spec.title,
+            topicLabel:
+              spec.mode === 'capstone' ? 'Capstone Assessment' : (spec.tags[0] ?? 'Web Security'),
+            theme,
+            actor: null,
+            activeNav: '',
+            portalOrigin: effectivePortalOrigin,
+            body: `<div class="panel"><h2>Lab Session Required</h2><p>Launch this lab via <strong>Access the lab</strong> on the Try2AT portal to receive an isolated tenant session.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/labs/${escHtml(spec.id)}">Return to Lab Page</a></div>`,
+          }),
+        );
+    }
+    const db = tenants.open(s.tenant);
+    const repo = new TenantRepo(db, s.tenant);
+    (req as LabReq).s = s;
+    (req as LabReq).db = db;
+    (req as LabReq).repo = repo;
+    maybeSendActivityPing(s.tenant);
+
+    // TEN-008: Propagate authenticated tenant context across the entire request lifecycle.
+    runWithTenantContext({ tenantId: s.tenant, labId: spec.id, db, actorId: s.actor }, () =>
+      next(),
+    );
+  };
+
+  const needActor: express.RequestHandler = (req, res, next) => {
+    if ((req as LabReq).s?.actor) return next();
+    if (req.path.startsWith('/api/')) {
+      return void res.status(401).json({ error: 'Authentication required.' });
+    }
+    res.redirect(`${basePath}/account`);
+  };
+
+  const loadActor = (db: Db, actorId?: number) => {
+    if (!actorId) return null;
+    const row = db
+      .prepare(
+        'SELECT id, username, display, role, email, balance, api_key FROM users WHERE id = ?',
+      )
+      .get(actorId) as
+      | {
+          id: number;
+          username: string;
+          display: string;
+          role: string;
+          email: string;
+          balance: number;
+          api_key: string;
+        }
+      | undefined;
+    return row ?? null;
+  };
+
+  const requireRole =
+    (role: ShopRole): express.RequestHandler =>
+    (req, res, next) => {
+      const { repo, s } = req as LabReq;
+      const actor = s?.actor ? repo.getUserById(s.actor) : null;
+      const actual = normalizeShopRole(actor?.role);
+      const allowed = actual === role || (role === 'merchant' && actual === 'admin');
+      if (!allowed) {
+        if (req.path.startsWith('/api/') || req.headers.accept?.includes('application/json')) {
+          return void res.status(403).json({ error: `Forbidden: ${role} role required.` });
+        }
+        return void res
+          .status(403)
+          .type('html')
+          .send(
+            '<!doctype html><meta charset=utf-8><title>Forbidden</title><h1>403 — Access Denied</h1><p>You do not have permission to access this area.</p>',
+          );
+      }
+      next();
+    };
+
+  const requirePermission =
+    (perm: ShopPermission): express.RequestHandler =>
+    (req, res, next) => {
+      const { repo, s } = req as LabReq;
+      const actor = s?.actor ? repo.getUserById(s.actor) : null;
+      if (!hasShopPermission(actor?.role, perm)) {
+        if (req.path.startsWith('/api/') || req.headers.accept?.includes('application/json')) {
+          return void res.status(403).json({ error: `Forbidden: missing permission "${perm}".` });
+        }
+        return void res
+          .status(403)
+          .type('html')
+          .send(
+            '<!doctype html><meta charset=utf-8><title>Forbidden</title><h1>403 — Access Denied</h1>',
+          );
+      }
+      next();
+    };
+
+  const router = Router();
+
+  // SHP-015 / SHP-059: Default security headers on every response
+  router.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  // SHP-056: Structured request logging (redacting flags/secrets)
+  router.use((req, res, next) => {
+    const start = Date.now();
+    res.once('finish', () => {
+      if (!opts.logSink && process.env.LAB_ACCESS_LOG !== '1') return;
+      const reqAny = req as Partial<LabReq>;
+      const entry: StructuredLabLog = {
+        ts: new Date().toISOString(),
+        labId: spec.id,
+        tenant: reqAny.s?.tenant ?? null,
+        actor: reqAny.s?.actor ?? null,
+        method: req.method,
+        path: redactFlags(req.path),
+        status: res.statusCode,
+        durationMs: Date.now() - start,
+      };
+      if (opts.logSink) {
+        opts.logSink(entry);
+      } else {
+        console.log(JSON.stringify(entry));
+      }
+    });
+    next();
+  });
+
+  // Body parsing: higher limit exclusively for image upload endpoint, strict 64kb elsewhere
+  const uploadJsonParser = express.json({ limit: '768kb' });
+  const defaultJsonParser = express.json({ limit: '64kb' });
+  router.use((req, res, next) => {
+    if (req.path === '/api/uploads') return void uploadJsonParser(req, res, next);
+    defaultJsonParser(req, res, next);
+  });
+  router.use(express.urlencoded({ extended: false, limit: '64kb' }));
+
+  const ctx: LabContext = {
+    spec,
+    secret,
+    basePath,
+    portalOrigin: effectivePortalOrigin,
+    cookieName,
+    theme,
+    tenants,
+    topicLabel:
+      spec.mode === 'capstone'
+        ? 'Capstone Assessment'
+        : (spec.topic ?? (spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB')),
+    difficulty: spec.mode === 'capstone' ? 'Capstone' : difficulty,
+    briefSummary,
+    extraNav: getModuleNavItems(enabledModules, basePath),
+    reportCapstoneStep,
+    getSess,
+    setSess,
+    clearSess,
+    csrfTokenFor,
+    verifyCsrf,
+    requireCsrf,
+    needTenant,
+    needActor,
+    requireRole,
+    requirePermission,
+    loadActor,
+    renderLabPage: (req, pageOpts) => {
+      const reqAny = req as Partial<LabReq>;
+      const session =
+        pageOpts.session !== undefined ? pageOpts.session : (reqAny.s ?? getSess(req));
+      const db =
+        pageOpts.db !== undefined
+          ? pageOpts.db
+          : (reqAny.db ?? (session ? tenants.open(session.tenant) : null));
+      const actor =
+        pageOpts.actor !== undefined ? pageOpts.actor : db ? loadActor(db, session?.actor) : null;
+      const solvedState = db ? getLabSolvedState(db) : { solved: false, solvedAt: null };
+      const unreadEmails = db ? countUnreadEmails(db) : 0;
+      const webhookCount = db && session ? countWebhookEvents(db, session.tenant) : 0;
+
+      return renderPage({
+        basePath,
+        labId: spec.id,
+        labTitle: spec.title,
+        topicLabel:
+          spec.mode === 'capstone'
+            ? 'Capstone Assessment'
+            : (pageOpts.topicLabel ?? ctx.topicLabel),
+        theme,
+        actor,
+        activeNav: pageOpts.activeNav,
+        navItems: ctx.navItems,
+        extraNav: ctx.extraNav,
+        portalOrigin: effectivePortalOrigin,
+        solved: solvedState.solved,
+        solvedAt: solvedState.solvedAt,
+        sessionExp: session?.exp ?? null,
+        difficulty: ctx.difficulty,
+        briefSummary: ctx.briefSummary,
+        unreadEmails,
+        webhookCount,
+        oobCount: webhookCount,
+        body: pageOpts.body,
+      });
+    },
+  };
+
+  // SHP-008: Minimal health endpoint leaking zero internal details
+  router.get('/healthz', (_req, res) => void res.status(200).type('text/plain').send('ok'));
+
+  // Launch entry: verify signed launch token and sanitize tenant ID
+  router.get('/enter', (req, res) => {
+    const t = verify<{ uid: string; lab: string }>(secret, String(req.query.token ?? ''));
+    if (!t || t.lab !== spec.id || !isValidTenantId(t.uid)) {
+      return void res.status(401).send('Invalid launch token');
+    }
+    setSess(res, { tenant: t.uid, lab: spec.id });
+    res.redirect(`${basePath}/`);
+  });
+
+  router.get('/theme.css', (_req, res) => {
+    res.type('css').send(renderThemeCss(theme));
+  });
+
+  // TEN-023 / TEN-024 / TEN-035 / TEN-036: Internal tenant management APIs guarded by x-internal-key
+  const requireInternalKey: express.RequestHandler = (req, res, next) => {
+    const provided = String(req.headers[INTERNAL_KEY_HEADER] ?? '').trim();
+    if (!internalApiKey || !provided || !safeEqual(provided, internalApiKey)) {
+      return void res.status(401).json({ error: 'Unauthorized internal service request.' });
+    }
+    next();
+  };
+
+  router.post('/api/internal/tenants/provision', requireInternalKey, (req, res) => {
+    const tenantId = req.body?.tenantId;
+    if (!isValidTenantId(tenantId)) {
+      return void res.status(400).json({ error: 'Invalid tenantId format.' });
+    }
+    const info = tenants.provision(tenantId);
+    res.status(201).json({ ok: true, labId: spec.id, ...info });
+  });
+
+  router.post('/api/internal/tenants/cleanup', requireInternalKey, (req, res) => {
+    const evictDisk = Boolean(req.body?.evictDisk);
+    const evicted = tenants.cleanupExpiredTenants(Date.now(), { evictDisk });
+    res.json({ ok: true, labId: spec.id, evicted, stats: tenants.getTenantStats() });
+  });
+
+  router.get('/api/internal/tenants/stats', requireInternalKey, (_req, res) => {
+    res.json({ ok: true, labId: spec.id, stats: tenants.getTenantStats() });
+  });
+
+  // Load optional lab-specific routes before defaults so a lab can define its own route behavior.
+  const customRoutesPath = join(spec.dir, 'routes.ts');
+  if (existsSync(customRoutesPath)) {
+    const mod = await import(pathToFileURL(customRoutesPath).href);
+    const register: LabRoutesRegistrar | undefined = mod.default;
+    if (typeof register === 'function') {
+      const meta = register(router, ctx);
+      if (meta?.extraNav) ctx.extraNav = [...ctx.extraNav, ...meta.extraNav];
+      if (meta?.topicLabel) ctx.topicLabel = meta.topicLabel;
+    }
+  }
+
+  // Academy educational web-testing tools & live lab status APIs
+  registerEmailClientRoutes(router, ctx);
+  registerResponseSandboxRoutes(router, ctx);
+  registerWebhookInspectorRoutes(router, ctx);
+
+  router.get('/api/status', needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const { solved, solvedAt } = getLabSolvedState(db);
+    const webhookCount = countWebhookEvents(db, s.tenant);
+    res.json({
+      labId: spec.id,
+      solved,
+      solvedAt,
+      sessionExp: s.exp ?? null,
+      unreadEmails: countUnreadEmails(db),
+      webhookCount,
+      oobCount: webhookCount,
+    });
+  });
+
+  router.post('/api/submit-flag', needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const submitted = typeof req.body?.flag === 'string' ? req.body.flag.trim() : '';
+    if (!submitted) {
+      return void res.status(400).json({
+        correct: false,
+        solved: getLabSolvedState(db).solved,
+        message: 'Flag token is required.',
+      });
+    }
+    if (!verifyFlagWithLabSecret(secret, s.tenant, submitted)) {
+      return void res.status(400).json({
+        correct: false,
+        solved: getLabSolvedState(db).solved,
+        message: 'Incorrect flag token.',
+      });
+    }
+    const solvedAt = markLabSolved(db);
+    res.json({ correct: true, solved: true, solvedAt });
+  });
+
+  // Mount template-specific SSR application routes (Blog, HR Portal, or default Shop storefront)
+  if (spec.template === 'blog') {
+    registerBlogTemplate(router, ctx);
+  } else if (spec.template === 'hr') {
+    registerHrTemplate(router, ctx);
+  }
+
+  // Default commercial storefront routes (skipped where template/custom routes already matched)
+  registerShopRoutes(router, ctx);
+
+  for (const mod of enabledModules) mod.registerRoutes(router as any, { needTenant, needActor });
+
+  // SHP-006: Clean 404 handler (structured JSON for APIs, themed HTML for browser routes)
+  router.use((req, res) => {
+    if (req.path.startsWith('/api/') || req.headers.accept?.includes('application/json')) {
+      return void res.status(404).json({ error: 'Route not found.' });
+    }
+    res
+      .status(404)
+      .type('html')
+      .send(
+        ctx.renderLabPage(req, {
+          activeNav: '',
+          body: `<div class="panel"><h2>404 — Page Not Found</h2><p>The page <code>${escHtml(req.path)}</code> does not exist in ${escHtml(theme.brand)}.</p><a class="btn" href="${escHtml(basePath)}/">Return to Storefront</a></div>`,
+        }),
+      );
+  });
+
+  // SHP-006: Centralized error handler — never leaks stack traces, secrets, or flags
+  router.use(
+    (err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      if (err instanceof RepoError || err instanceof TenantError) {
+        if (req.path.startsWith('/api/') || req.headers.accept?.includes('application/json')) {
+          return void res.status(err.status).json({ error: err.message });
+        }
+        return void res
+          .status(err.status)
+          .type('html')
+          .send(
+            `<!doctype html><meta charset=utf-8><title>Error ${err.status}</title><h1>Error ${err.status}</h1><p>${escHtml(err.message)}</p>`,
+          );
+      }
+
+      const bodyParserStatus =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const status = bodyParserStatus >= 400 && bodyParserStatus < 500 ? bodyParserStatus : 500;
+
+      if (status >= 500) {
+        console.error(
+          `[lab:${spec.id}] unhandled error:`,
+          redactFlags(redactSecrets(err instanceof Error ? err.message : String(err), [secret])),
+        );
+      }
+
+      const clientMsg =
+        status === 413
+          ? 'Request payload too large.'
+          : status === 400
+            ? 'Malformed request payload.'
+            : 'Internal server error.';
+
+      if (req.path.startsWith('/api/') || req.headers.accept?.includes('application/json')) {
+        return void res.status(status).json({ error: clientMsg });
+      }
+      res
+        .status(status)
+        .type('html')
+        .send(
+          `<!doctype html><meta charset=utf-8><title>Error ${status}</title><h1>Error ${status}</h1><p>${escHtml(clientMsg)}</p>`,
+        );
+    },
+  );
+
+  return { router, theme, tenants };
+}

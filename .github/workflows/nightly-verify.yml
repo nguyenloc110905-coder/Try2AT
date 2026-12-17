@@ -1,0 +1,46 @@
+name: nightly-verify
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # Daily 02:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-verify
+  cancel-in-progress: true
+
+jobs:
+  nightly-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run check:flags
+      - run: npm run preflight
+      - run: npm test
+      - name: Run full 4-stage lab verification (CID-026 / CID-029)
+        env:
+          MASTER_SECRET: nightly-ephemeral-verifier-secret-not-for-prod-0001
+        run: npm run verify -- --json --report verify-report.json
+      - name: Dependency vulnerability audit (CID-016)
+        run: npm audit --audit-level=high
+      - name: Publish nightly verifier health artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-verify-report-${{ github.run_id }}
+          path: verify-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Cleanup ephemeral verifier state (CID-028 / INF-066)
+        if: always()
+        run: rm -rf data/health.json data/lab-* /tmp/try2at-*

@@ -1,75 +1,895 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { sign } from '../../../core/crypto.ts';
-import type { IdentityVerifier } from '../../../core/identity.ts';
-import type { PortalStore } from '../../../core/store.ts';
-import type { Config } from '../config.ts';
-import type { InviteService } from '../invites.ts';
-import { HttpError, SESSION_COOKIE, type Authed, parse, wrap } from '../http.ts';
+import { createHash, randomBytes } from 'node:crypto';
+import { parseCookies } from '@try2at/shared';
+import { safeEqual, sign, verify } from '@core/crypto.ts';
+import { revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
+import { mapPortalRoleToFirebaseClaim, type IdentityVerifier } from '@core/identity.ts';
+import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/store.ts';
+import type { Config, Invite } from '../config.ts';
+import { HttpError, SESSION_COOKIE, type Authed, checkRateLimit, parse, wrap } from '../http.ts';
+
+const HANDLE_RE = /^[a-zA-Z0-9_-]{3,24}$/;
+const RELATIVE_AVATAR_RE = /^\/avatars\/[a-zA-Z0-9._/-]{1,200}$/;
+
+function isValidHttpsUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function isValidAvatarUrl(raw: string): boolean {
+  if (!raw) return true;
+  if (raw.includes('..')) return false;
+  if (RELATIVE_AVATAR_RE.test(raw)) return true;
+  return isValidHttpsUrl(raw);
+}
+
+const optionalHttpsUrl = z
+  .string()
+  .trim()
+  .max(256, 'Link must be at most 256 characters.')
+  .refine((v) => v === '' || isValidHttpsUrl(v), 'Social links must use https:// URLs.')
+  .optional();
 
 const Login = z.object({ code: z.string().min(1).max(100) });
-const Social = z.object({ idToken: z.string().min(20).max(4000), code: z.string().max(100).optional() });
+const Register = z.object({
+  name: z.string().trim().min(1, 'Hãy nhập tên hiển thị.').max(80, 'Tên hiển thị tối đa 80 ký tự.'),
+  email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
+});
+const UpdateProfile = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Display name cannot be empty.')
+    .max(80, 'Display name must be at most 80 characters.')
+    .optional(),
+  handle: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === '' || HANDLE_RE.test(v),
+      'Handle must be 3-24 characters using letters, numbers, _ or -.',
+    )
+    .optional(),
+  bio: z.string().trim().max(240, 'Bio must be at most 240 characters.').optional(),
+  avatarUrl: z
+    .string()
+    .trim()
+    .max(512, 'Avatar URL must be at most 512 characters.')
+    .refine(isValidAvatarUrl, 'Avatar URL must be an https:// URL or /avatars/... path.')
+    .optional(),
+  country: z.string().trim().max(40, 'Country must be at most 40 characters.').optional(),
+  organization: z
+    .string()
+    .trim()
+    .max(100, 'Organization must be at most 100 characters.')
+    .optional(),
+  socialLinks: z
+    .object({
+      github: optionalHttpsUrl,
+      linkedin: optionalHttpsUrl,
+      website: optionalHttpsUrl,
+    })
+    .optional(),
+  showOnLeaderboard: z.boolean().optional(),
+  preferredDifficulty: z.enum(['apprentice', 'practitioner', 'expert']).optional(),
+  weeklyGoalLabs: z.number().int().min(1).max(100).optional(),
+  preferences: z
+    .object({
+      theme: z.enum(['light', 'dark', 'system']).optional(),
+      defaultLabTtlMinutes: z
+        .number()
+        .int()
+        .min(15, 'Default lab TTL must be between 15 and 240 minutes.')
+        .max(240, 'Default lab TTL must be between 15 and 240 minutes.')
+        .optional(),
+      mysteryMode: z.boolean().optional(),
+      emailDigest: z.union([z.boolean(), z.enum(['off', 'daily', 'weekly'])]).optional(),
+      weeklyGoalLabs: z.number().int().min(1).max(100).optional(),
+    })
+    .optional(),
+});
 
-export function authRoutes(cfg: Config, store: PortalStore, auth: any, invites: InviteService, verifier?: IdentityVerifier) {
+const ALLOWED_TOKEN_SCOPES = [
+  'read:profile',
+  'read:labs',
+  'write:labs',
+  'read:progress',
+  'cli:full',
+] as const;
+
+const CreateApiToken = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Token name is required.')
+    .max(80, 'Token name must be at most 80 characters.'),
+  scopes: z.array(z.enum(ALLOWED_TOKEN_SCOPES)).min(1).max(10).optional(),
+  expiresInDays: z.number().int().min(1).max(365).optional(),
+});
+
+const Social = z.object({
+  idToken: z.string().min(20).max(4000),
+  code: z.string().max(100).optional(),
+});
+
+const AcceptRules = z.object({
+  version: z.string().trim().min(1).max(32).default('2026-01'),
+});
+
+const PasswordResetRequest = z.object({
+  email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
+});
+
+const hash = (c: string) => createHash('sha256').update(c).digest('hex');
+
+/** Constant-time lookup across static invites (avoids timing side-channels on invalid codes). */
+function findStaticInvite(invites: Map<string, Invite>, candidate: string): Invite | undefined {
+  let matched: Invite | undefined;
+  for (const [k, v] of invites.entries()) {
+    if (safeEqual(k, candidate)) matched = v;
+  }
+  return matched;
+}
+
+/** Resolve an invite code from static config or dynamic store (enforcing revocation & expiration). */
+async function resolveInvite(
+  cfg: Config,
+  store: PortalStore,
+  rawCode: string,
+): Promise<{
+  code: string;
+  id: string;
+  name: string;
+  role: 'student' | 'staff';
+  invitedBy?: string;
+  dynamic?: InviteRecord;
+} | null> {
+  const staticInv = findStaticInvite(cfg.invites, rawCode);
+  if (staticInv) {
+    return {
+      code: staticInv.code,
+      id: staticInv.id,
+      name: staticInv.name,
+      role: staticInv.role,
+    };
+  }
+  const dyn = await store.getInvite(rawCode);
+  if (!dyn) return null;
+  if (dyn.revoked) return null;
+  if (dyn.expiresAt && dyn.expiresAt <= Date.now()) return null;
+  if (dyn.singleUse && dyn.usedAt) return null;
+  return {
+    code: dyn.code,
+    id: dyn.uid,
+    name: dyn.name,
+    role: dyn.role,
+    invitedBy: dyn.createdBy,
+    dynamic: dyn,
+  };
+}
+
+const PROVIDER_LABELS: Record<string, string> = {
+  'google.com': 'Google',
+  'github.com': 'GitHub',
+  'facebook.com': 'Facebook',
+  password: 'Email & Password',
+  open: 'Quick Account',
+  code: 'Access Code',
+};
+
+function providerFromIdentityKey(key: string): string {
+  const idx = key.indexOf('_');
+  return idx > 0 ? key.slice(0, idx) : key;
+}
+
+export function authRoutes(
+  cfg: Config,
+  store: PortalStore,
+  auth: any,
+  verifier?: IdentityVerifier,
+) {
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
 
-  const startSession = async (res: any, user: { id: string; name: string; role: 'student' | 'staff' }, provider = 'code') => {
-    if ((await store.getUser(user.id))?.disabled) throw new HttpError(403, 'Tài khoản đã bị khoá. Liên hệ người phụ trách lớp.', 'account_disabled');
-    await store.putUser({ ...user, lastLoginAt: Date.now() });
-    await store.addEvent({ uid: user.id, type: 'login', provider, ts: Date.now() });
-    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id }, 86400)}; Max-Age=86400; ${cookieAttrs}`);
-    res.json(user);
+  const startSession = async (req: Request, res: any, user: User, provider = 'code') => {
+    const now = Date.now();
+    const sid = `sess_${randomBytes(12).toString('hex')}`;
+    const rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const ipHash = hash(`${rawIp}:${cfg.master.slice(0, 16)}`).slice(0, 24);
+    const userAgent =
+      typeof req.headers['user-agent'] === 'string' && req.headers['user-agent'].trim()
+        ? req.headers['user-agent'].trim().slice(0, 500)
+        : 'Unknown client';
+
+    await store.putUser({ ...user, lastLoginAt: now });
+    await store.recordSession({
+      id: sid,
+      uid: user.id,
+      userAgent,
+      ipHash,
+      createdAt: now,
+      lastSeenAt: now,
+      expiresAt: now + 86400 * 1000,
+      revoked: false,
+    });
+    await store.addEvent({ uid: user.id, type: 'login', provider, ts: now });
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id, sid }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
+    );
+    const saved = (await store.getUser(user.id)) ?? user;
+    res.json(saved);
   };
 
-  r.get('/auth/config', (_req, res) => res.json({ social: !!verifier && cfg.socialLogin, codeLogin: cfg.codeLogin }));
-
-  r.post('/login', wrap(async (req, res) => {
-    if (!cfg.codeLogin) throw new HttpError(403, 'Đăng nhập bằng mã đã tắt. Hãy dùng Google hoặc Facebook.', 'code_login_disabled');
-    // Chống dò mã mời: giới hạn theo IP.
-    if (!(await store.rateHit(`login_${req.ip}`, 10, 5 * 60_000)))
-      throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
-    const { code } = parse(Login, req.body);
-    const inv = await invites.resolve(code);
-    if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
-    const user = { id: inv.id, name: inv.name, role: inv.role };
-    await store.putUser(user);
-    await startSession(res, user);
-  }));
-
-  /**
-   * Đăng nhập Google/Facebook. Danh tính xã hội chỉ chứng minh "bạn là ai"; quyền vào vẫn do mã mời.
-   * Lần đầu: gửi kèm mã mời để gắn danh tính với tài khoản. Những lần sau không cần mã.
-   */
-  r.post('/auth/social', wrap(async (req, res) => {
-    if (!verifier || !cfg.socialLogin) throw new HttpError(404, 'Đăng nhập xã hội chưa bật.', 'not_enabled');
-    if (!(await store.rateHit(`social_${req.ip}`, 20, 5 * 60_000)))
-      throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
-    const { idToken, code } = parse(Social, req.body);
-    const ident = await verifier.verify(idToken);
-    if (!ident) throw new HttpError(401, 'Không xác minh được tài khoản. Thử đăng nhập lại.', 'invalid_identity');
-
-    const linked = await store.getIdentity(ident.key);
-    if (linked) {
-      const u = await store.getUser(linked);
-      if (u) return startSession(res, u, ident.provider);
-    }
-    if (!code?.trim()) throw new HttpError(403, 'Tài khoản này chưa được gắn với lời mời. Nhập mã mời để tiếp tục.', 'invite_required');
-    const inv = await invites.resolve(code);
-    if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
-    if (!(await store.claimInvite(inv.hash, ident.key)))
-      throw new HttpError(409, 'Mã mời này đã được dùng bởi một tài khoản khác.', 'invite_taken');
-    const user = { id: inv.id, name: inv.name, role: inv.role };
-    await store.putUser(user);
-    await store.linkIdentity(ident.key, user.id);
-    await startSession(res, user, ident.provider);
-  }));
-
-  r.post('/logout', (_req, res) => {
-    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
-    res.json({ ok: true });
+  r.get('/auth/config', (_req, res) => {
+    const socialEnabled = !!verifier && cfg.socialLogin;
+    const openSignup = Boolean(cfg.openSignup);
+    res.json({
+      social: socialEnabled,
+      codeLogin: cfg.codeLogin,
+      openSignup,
+      providers: {
+        google: socialEnabled,
+        github: socialEnabled,
+        facebook: socialEnabled,
+        emailPassword: socialEnabled,
+        inviteCode: cfg.codeLogin,
+      },
+    });
   });
 
+  /** QĐ-14: Đăng ký / vào học tự do không cần mã mời. */
+  r.post(
+    '/register',
+    wrap(async (req, res) => {
+      await checkRateLimit(
+        store,
+        res,
+        `register_${req.ip}`,
+        20,
+        5 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
+      const { name, email } = parse(Register, req.body);
+      const normEmail = email.toLowerCase();
+      const uid = `u_${hash(normEmail).slice(0, 12)}`;
+      const existing = await store.getUser(uid);
+      if (existing?.disabled)
+        throw new HttpError(403, 'Tài khoản này đã bị tạm khoá.', 'account_disabled');
+      const user = {
+        id: uid,
+        name: existing?.name || name,
+        role: (existing?.role ?? 'student') as 'student' | 'staff',
+      };
+      await store.putUser(user);
+      await startSession(req, res, user, 'open');
+    }),
+  );
+
+  r.post(
+    '/login',
+    wrap(async (req, res) => {
+      if (!cfg.codeLogin)
+        throw new HttpError(
+          403,
+          'Đăng nhập bằng mã đã tắt. Hãy dùng Google hoặc Facebook.',
+          'code_login_disabled',
+        );
+      // Chống dò mã mời: giới hạn theo IP.
+      await checkRateLimit(
+        store,
+        res,
+        `login_${req.ip}`,
+        10,
+        5 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
+      const { code } = parse(Login, req.body);
+      const rawCode = code.trim();
+      const inv = await resolveInvite(cfg, store, rawCode);
+      // Constant non-leaking 401 response for missing, expired, revoked, or consumed codes (AUT-011).
+      if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+      if (inv.dynamic?.singleUse) {
+        const claimToken = `single_${randomBytes(8).toString('hex')}`;
+        const claimed = await store.claimInvite(hash(rawCode), claimToken);
+        if (!claimed) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+        await store.createInvite({
+          ...inv.dynamic,
+          usedAt: Date.now(),
+          usedBy: inv.id,
+        });
+      }
+      const existing = await store.getUser(inv.id);
+      if (existing?.disabled)
+        throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+      const user: User = {
+        ...existing,
+        id: inv.id,
+        name: existing?.name || inv.name,
+        role: existing?.role ?? inv.role,
+        ...(inv.invitedBy && !existing?.invitedBy ? { invitedBy: inv.invitedBy } : {}),
+      };
+      await store.putUser(user);
+      await startSession(req, res, user);
+    }),
+  );
+
+  /** AUT-053 / AUT-054: Rate-limited password reset endpoint that never leaks whether an email exists. */
+  r.post(
+    '/auth/password-reset',
+    wrap(async (req, res) => {
+      await checkRateLimit(
+        store,
+        res,
+        `pwreset_${req.ip}`,
+        5,
+        15 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
+      const { email } = parse(PasswordResetRequest, req.body);
+      const emailKey = `pwreset_email_${hash(email.toLowerCase()).slice(0, 24)}`;
+      await checkRateLimit(
+        store,
+        res,
+        emailKey,
+        3,
+        15 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
+      res.json({
+        ok: true,
+        message: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được gửi.',
+      });
+    }),
+  );
+
+  /**
+   * Đăng nhập Google/GitHub/Facebook/Email-Password qua Firebase Auth ID token.
+   */
+  r.post(
+    '/auth/social',
+    wrap(async (req, res) => {
+      if (!verifier || !cfg.socialLogin)
+        throw new HttpError(404, 'Đăng nhập xã hội chưa bật.', 'not_enabled');
+      await checkRateLimit(
+        store,
+        res,
+        `social_${req.ip}`,
+        20,
+        5 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
+      const { idToken, code } = parse(Social, req.body);
+      const ident = await verifier.verify(idToken);
+      if (!ident)
+        throw new HttpError(
+          401,
+          'Không xác minh được tài khoản. Thử đăng nhập lại.',
+          'invalid_identity',
+        );
+
+      const linked = await store.getIdentity(ident.key);
+      if (linked) {
+        const u = await store.getUser(linked);
+        if (u) {
+          if (u.disabled)
+            throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+          return startSession(req, res, u, ident.provider);
+        }
+      }
+      if (!code?.trim()) {
+        if (cfg.openSignup) {
+          const uid = `u_${hash(ident.key).slice(0, 12)}`;
+          const existing = await store.getUser(uid);
+          if (existing?.disabled)
+            throw new HttpError(403, 'Account is disabled.', 'account_disabled');
+          const displayName =
+            existing?.name ||
+            ident.name?.trim() ||
+            ident.email?.split('@')[0] ||
+            `Learner ${uid.slice(-4)}`;
+          const user: User = {
+            ...existing,
+            id: uid,
+            name: displayName,
+            role: (existing?.role ?? 'student') as 'student' | 'staff',
+            showOnLeaderboard: existing?.showOnLeaderboard ?? true,
+          };
+          await store.putUser(user);
+          await store.linkIdentity(ident.key, user.id);
+          if (ident.firebaseUid) {
+            await syncUserRoleClaim(ident.firebaseUid, mapPortalRoleToFirebaseClaim(user.role));
+          }
+          return startSession(req, res, user, ident.provider);
+        }
+        throw new HttpError(
+          403,
+          'This account is not linked to an invite yet. Enter an invite code to continue.',
+          'invite_required',
+        );
+      }
+      const rawCode = code.trim();
+      const inv = await resolveInvite(cfg, store, rawCode);
+      if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+      if (!(await store.claimInvite(hash(inv.code), ident.key)))
+        throw new HttpError(409, 'Mã mời này đã được dùng bởi một tài khoản khác.', 'invite_taken');
+      if (inv.dynamic) {
+        await store.createInvite({
+          ...inv.dynamic,
+          usedAt: Date.now(),
+          usedBy: ident.key,
+        });
+      }
+      const existing = await store.getUser(inv.id);
+      if (existing?.disabled)
+        throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+      const user: User = {
+        ...existing,
+        id: inv.id,
+        name: existing?.name || inv.name,
+        role: existing?.role ?? inv.role,
+        ...(inv.invitedBy && !existing?.invitedBy ? { invitedBy: inv.invitedBy } : {}),
+      };
+      await store.putUser(user);
+      await store.linkIdentity(ident.key, user.id);
+      if (ident.firebaseUid) {
+        await syncUserRoleClaim(ident.firebaseUid, mapPortalRoleToFirebaseClaim(user.role));
+      }
+      await startSession(req, res, user, ident.provider);
+    }),
+  );
+
+  r.post(
+    '/logout',
+    wrap(async (req, res) => {
+      const s = verify<{ uid: string; sid?: string }>(
+        cfg.master,
+        parseCookies(req.headers.cookie)[SESSION_COOKIE],
+      );
+      if (s?.sid) {
+        await store.revokeSession(s.uid, s.sid).catch(() => {});
+      }
+      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      res.json({ ok: true });
+    }),
+  );
+
+  /** AUT-024 / AUT-056: Logout from ALL devices (revokes every portal session + Firebase refresh tokens). */
+  r.post(
+    '/logout-all',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      let revokedCount = 0;
+      if (store.revokeAllSessions) {
+        revokedCount = await store.revokeAllSessions(uid);
+      } else {
+        const sessions = await store.listSessions(uid);
+        for (const s of sessions) {
+          if (!s.revoked && (await store.revokeSession(uid, s.id))) revokedCount += 1;
+        }
+      }
+      await revokeUserTokens(uid);
+      await store.addAuditLog?.({
+        uid,
+        action: 'logout_all_devices',
+        metadata: { revokedCount },
+        createdAt: Date.now(),
+      });
+      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      res.json({ ok: true, revokedCount });
+    }),
+  );
+
   r.get('/me', auth, (req, res) => res.json((req as Authed).user));
+
+  /** Record learner acceptance of academy rules/ethics agreement (`rulesAcceptedAt` / `rulesVersion`). */
+  r.post(
+    '/me/accept-rules',
+    auth,
+    wrap(async (req, res) => {
+      const { version } = parse(AcceptRules, req.body ?? {});
+      const cur = (req as Authed).user;
+      const existing = (await store.getUser(cur.id)) ?? cur;
+      const rulesAcceptedAt = Date.now();
+      await store.putUser({
+        ...existing,
+        rulesAcceptedAt,
+        rulesVersion: version,
+      });
+      await store.addAuditLog?.({
+        uid: cur.id,
+        action: 'rules_accepted',
+        metadata: { version },
+        createdAt: rulesAcceptedAt,
+      });
+      res.json({ ok: true, rulesAcceptedAt, rulesVersion: version });
+    }),
+  );
+
+  /** Update current user profile, unique handle, social showcase, and commercial preferences. */
+  r.patch(
+    '/me',
+    auth,
+    wrap(async (req, res) => {
+      const patch = parse(UpdateProfile, req.body);
+      if (
+        patch.name === undefined &&
+        patch.handle === undefined &&
+        patch.bio === undefined &&
+        patch.avatarUrl === undefined &&
+        patch.country === undefined &&
+        patch.organization === undefined &&
+        patch.socialLinks === undefined &&
+        patch.showOnLeaderboard === undefined &&
+        patch.preferredDifficulty === undefined &&
+        patch.weeklyGoalLabs === undefined &&
+        patch.preferences === undefined
+      ) {
+        throw new HttpError(400, 'At least one profile field is required.', 'bad_input');
+      }
+
+      const cur = (req as Authed).user;
+      const existing = await store.getUser(cur.id);
+
+      if (patch.handle !== undefined && patch.handle !== '') {
+        const owner = await store.findUserByHandle(patch.handle);
+        if (owner && owner.id !== cur.id) {
+          throw new HttpError(
+            409,
+            `Handle "@${patch.handle}" is already taken. Choose another handle.`,
+            'HANDLE_TAKEN',
+          );
+        }
+      }
+
+      let mergedSocialLinks: UserSocialLinks | undefined = existing?.socialLinks;
+      if (patch.socialLinks !== undefined) {
+        const candidate: UserSocialLinks = { ...existing?.socialLinks };
+        for (const key of ['github', 'linkedin', 'website'] as const) {
+          const val = patch.socialLinks[key];
+          if (val !== undefined) {
+            if (val === '') delete candidate[key];
+            else candidate[key] = val;
+          }
+        }
+        mergedSocialLinks = candidate;
+      }
+
+      const mergedPrefs =
+        patch.preferences !== undefined || patch.weeklyGoalLabs !== undefined
+          ? {
+              ...existing?.preferences,
+              ...patch.preferences,
+              ...(patch.weeklyGoalLabs !== undefined
+                ? { weeklyGoalLabs: patch.weeklyGoalLabs }
+                : {}),
+            }
+          : existing?.preferences;
+
+      const next = {
+        ...existing,
+        id: cur.id,
+        name: patch.name ?? existing?.name ?? cur.name,
+        role: existing?.role ?? cur.role,
+        ...(patch.handle !== undefined ? { handle: patch.handle || undefined } : {}),
+        ...(patch.bio !== undefined ? { bio: patch.bio || undefined } : {}),
+        ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl || undefined } : {}),
+        ...(patch.country !== undefined ? { country: patch.country || undefined } : {}),
+        ...(patch.organization !== undefined
+          ? { organization: patch.organization || undefined }
+          : {}),
+        ...(mergedSocialLinks !== undefined ? { socialLinks: mergedSocialLinks } : {}),
+        ...(patch.showOnLeaderboard !== undefined
+          ? {
+              showOnLeaderboard: patch.showOnLeaderboard,
+              leaderboardOptIn: patch.showOnLeaderboard,
+            }
+          : {}),
+        ...(patch.preferredDifficulty !== undefined
+          ? { preferredDifficulty: patch.preferredDifficulty }
+          : {}),
+        ...(mergedPrefs !== undefined ? { preferences: mergedPrefs } : {}),
+      };
+
+      await store.putUser(next);
+      const saved = (await store.getUser(cur.id)) ?? next;
+      res.json(saved);
+    }),
+  );
+
+  /** ACC-04: List API tokens (NEVER returns tokenHash). */
+  r.get(
+    '/me/tokens',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const tokens = await store.listApiTokens(uid);
+      res.json({
+        tokens: tokens.map((t) => ({
+          id: t.id,
+          name: t.name,
+          prefix: t.prefix,
+          scopes: t.scopes,
+          createdAt: t.createdAt,
+          lastUsedAt: t.lastUsedAt ?? null,
+          expiresAt: t.expiresAt ?? null,
+          revoked: t.revoked,
+          revokedAt: t.revokedAt ?? null,
+        })),
+      });
+    }),
+  );
+
+  /** ACC-04: Create API token — returns plaintext try2at_<32-hex> token ONCE. */
+  r.post(
+    '/me/tokens',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const body = parse(CreateApiToken, req.body);
+      const existing = await store.listApiTokens(uid);
+      const activeCount = existing.filter((t) => !t.revoked).length;
+      if (activeCount >= 20) {
+        throw new HttpError(
+          400,
+          'Maximum of 20 active API tokens reached. Revoke unused tokens first.',
+          'token_limit_reached',
+        );
+      }
+
+      const rawToken = `try2at_${randomBytes(16).toString('hex')}`;
+      const tokenHash = hash(rawToken);
+      const prefix = rawToken.slice(0, 14);
+      const id = `tok_${randomBytes(8).toString('hex')}`;
+      const now = Date.now();
+      const scopes = body.scopes ?? ['read:profile', 'read:labs', 'read:progress'];
+      const expiresAt = body.expiresInDays ? now + body.expiresInDays * 86_400_000 : undefined;
+
+      await store.createApiToken({
+        id,
+        uid,
+        name: body.name,
+        prefix,
+        tokenHash,
+        scopes,
+        createdAt: now,
+        expiresAt,
+        revoked: false,
+      });
+
+      res.status(201).json({
+        id,
+        name: body.name,
+        prefix,
+        scopes,
+        createdAt: now,
+        lastUsedAt: null,
+        expiresAt: expiresAt ?? null,
+        revoked: false,
+        token: rawToken,
+      });
+    }),
+  );
+
+  /** ACC-04: Immediately revoke an API token. */
+  r.delete(
+    '/me/tokens/:tokenId',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const tokenId = String(req.params.tokenId).trim();
+      const ok = await store.revokeApiToken(uid, tokenId);
+      if (!ok) throw new HttpError(404, 'API token not found.', 'not_found');
+      res.json({ ok: true, id: tokenId });
+    }),
+  );
+
+  /** ACC-05: List active & recent sessions for current user. */
+  r.get(
+    '/me/sessions',
+    auth,
+    wrap(async (req, res) => {
+      const authed = req as Authed;
+      const sessions = await store.listSessions(authed.user.id);
+      res.json({
+        sessions: sessions.map((s) => ({
+          id: s.id,
+          userAgent: s.userAgent ?? 'Unknown client',
+          createdAt: s.createdAt,
+          lastSeenAt: s.lastSeenAt,
+          expiresAt: s.expiresAt ?? null,
+          revoked: s.revoked,
+          revokedAt: s.revokedAt ?? null,
+          current: Boolean(authed.sessionId && s.id === authed.sessionId),
+        })),
+      });
+    }),
+  );
+
+  /** ACC-05 / AUT-056: Revoke all sessions except the current one (+ revoke Firebase refresh tokens). */
+  r.post(
+    '/me/sessions/revoke-others',
+    auth,
+    wrap(async (req, res) => {
+      const authed = req as Authed;
+      let revokedCount = 0;
+      if (store.revokeAllSessions) {
+        revokedCount = await store.revokeAllSessions(authed.user.id, authed.sessionId);
+      } else {
+        const sessions = await store.listSessions(authed.user.id);
+        for (const s of sessions) {
+          if (!s.revoked && s.id !== authed.sessionId) {
+            const ok = await store.revokeSession(authed.user.id, s.id);
+            if (ok) revokedCount += 1;
+          }
+        }
+      }
+      await revokeUserTokens(authed.user.id);
+      res.json({ ok: true, revokedCount });
+    }),
+  );
+
+  /** ACC-05: Revoke a specific session. */
+  r.delete(
+    '/me/sessions/:sessionId',
+    auth,
+    wrap(async (req, res) => {
+      const authed = req as Authed;
+      const sessionId = String(req.params.sessionId).trim();
+      const ok = await store.revokeSession(authed.user.id, sessionId);
+      if (!ok) throw new HttpError(404, 'Session not found.', 'not_found');
+      if (authed.sessionId && authed.sessionId === sessionId) {
+        res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      }
+      res.json({ ok: true, id: sessionId });
+    }),
+  );
+
+  /** ACC-05: Linked OAuth providers & recent login/security audit trail. */
+  r.get(
+    '/me/security',
+    auth,
+    wrap(async (req, res) => {
+      const authed = req as Authed;
+      const uid = authed.user.id;
+      const [identities, events, sessions, tokens] = await Promise.all([
+        store.listUserIdentities ? store.listUserIdentities(uid) : Promise.resolve([]),
+        store.listEvents(300),
+        store.listSessions(uid),
+        store.listApiTokens(uid),
+      ]);
+
+      const userEvents = events.filter((e) => e.uid === uid);
+      const loginEvents = userEvents.filter((e) => e.type === 'login');
+
+      const linkedSet = new Set(identities.map(providerFromIdentityKey));
+      const lastUsedByProvider = new Map<string, number>();
+      for (const ev of loginEvents) {
+        const prov = ev.provider ?? 'code';
+        const prev = lastUsedByProvider.get(prov) ?? 0;
+        if (ev.ts > prev) lastUsedByProvider.set(prov, ev.ts);
+      }
+
+      const canonicalProviders = ['google.com', 'github.com', 'facebook.com', 'password'];
+      const linkedProviders = canonicalProviders.map((provider) => ({
+        provider,
+        label: PROVIDER_LABELS[provider] ?? provider,
+        linked: linkedSet.has(provider) || lastUsedByProvider.has(provider),
+        lastUsedAt: lastUsedByProvider.get(provider) ?? null,
+      }));
+
+      for (const prov of lastUsedByProvider.keys()) {
+        if (!canonicalProviders.includes(prov)) {
+          linkedProviders.push({
+            provider: prov,
+            label: PROVIDER_LABELS[prov] ?? prov,
+            linked: true,
+            lastUsedAt: lastUsedByProvider.get(prov) ?? null,
+          });
+        }
+      }
+
+      const auditLog: {
+        id: string;
+        type: 'login' | 'token_created' | 'token_revoked' | 'session_revoked';
+        summary: string;
+        provider: string | null;
+        ts: number;
+      }[] = [];
+
+      for (const ev of loginEvents.slice(0, 20)) {
+        const prov = ev.provider ?? 'code';
+        auditLog.push({
+          id: `login_${ev.ts}_${prov}`,
+          type: 'login',
+          summary: `Signed in via ${PROVIDER_LABELS[prov] ?? prov}`,
+          provider: prov,
+          ts: ev.ts,
+        });
+      }
+
+      for (const tok of tokens) {
+        auditLog.push({
+          id: `tok_created_${tok.id}`,
+          type: 'token_created',
+          summary: `Created API token "${tok.name}" (${tok.prefix}…)`,
+          provider: null,
+          ts: tok.createdAt,
+        });
+        if (tok.revoked && tok.revokedAt) {
+          auditLog.push({
+            id: `tok_revoked_${tok.id}`,
+            type: 'token_revoked',
+            summary: `Revoked API token "${tok.name}" (${tok.prefix}…)`,
+            provider: null,
+            ts: tok.revokedAt,
+          });
+        }
+      }
+
+      for (const sess of sessions) {
+        if (sess.revoked && sess.revokedAt) {
+          auditLog.push({
+            id: `sess_revoked_${sess.id}`,
+            type: 'session_revoked',
+            summary: `Revoked session (${(sess.userAgent ?? 'Unknown client').slice(0, 60)})`,
+            provider: null,
+            ts: sess.revokedAt,
+          });
+        }
+      }
+
+      auditLog.sort((a, b) => b.ts - a.ts);
+
+      const now = Date.now();
+      const activeSessionsCount = sessions.filter(
+        (s) => !s.revoked && (!s.expiresAt || s.expiresAt > now),
+      ).length;
+      const activeTokensCount = tokens.filter(
+        (t) => !t.revoked && (!t.expiresAt || t.expiresAt > now),
+      ).length;
+
+      res.json({
+        linkedProviders,
+        activeSessionsCount,
+        activeTokensCount,
+        lastLoginAt: authed.user.lastLoginAt ?? null,
+        auditLog: auditLog.slice(0, 30),
+      });
+    }),
+  );
+
+  /** LEG-008: Xuất toàn bộ dữ liệu cá nhân thành tệp JSON đọc được. */
+  r.get(
+    '/me/export',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const data = await store.exportUserData(uid);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="try2at-export-${uid}.json"`);
+      res.send(JSON.stringify(data, null, 2));
+    }),
+  );
+
+  /** LEG-007 / AUT-051: Người học tự xoá tài khoản và toàn bộ bản ghi liên quan. */
+  r.delete(
+    '/me',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      await store.deleteUserData(uid);
+      await revokeUserTokens(uid);
+      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      res.json({ ok: true });
+    }),
+  );
+
   return r;
 }

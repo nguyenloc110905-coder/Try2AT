@@ -1,7 +1,302 @@
 rules_version = '2';
-// Deny all client access. Only the portal (Admin SDK, bypasses rules) touches Firestore.
+
+// =============================================================================
+// Try2AT Web Security Academy — Cloud Firestore Security Rules (v2 / Schema v4)
+// =============================================================================
+//
+// Security Architecture & Core Invariants:
+// - Invariant 1 (Admin-SDK-Only Access Model):
+//   Client SDKs MUST NEVER read or write any Firestore collection directly.
+//   ALL reads and writes (users, progress, notes, submissions, reviewQueue,
+//   events, audit_logs, identities, inviteClaims, rate, meta, invites,
+//   bookmarks, certificates, api_tokens, sessions, seasons) execute exclusively
+//   server-side via the trusted Portal API / Cloud Functions using the Firebase
+//   Admin SDK (which bypasses client Security Rules and enforces Zod schema
+//   validation in `core/store-codec.ts`).
+// - Invariant 2 (Custom Claims RBAC):
+//   Authorization roles live strictly in Firebase Auth Custom Claims
+//   (`request.auth.token.role` in ['student', 'instructor', 'admin']), synced
+//   server-side via Admin SDK (`syncUserRoleClaim`). Client-writable Firestore
+//   documents are NEVER trusted as an authority source for roles or privileges.
+// - Why Sensitive Collections Are Strictly Server-Only:
+//   * `users`: Contains PII, `disabled` status, role metadata, and private
+//     preferences; Portal API projections prevent cross-user PII exposure.
+//   * `api_tokens`: Stores `tokenHash` (critical credential secret) and scopes;
+//     blocking client access prevents hash exfiltration and scope escalation.
+//   * `sessions`: Stores `ipHash`, user-agent metadata, and revocation state;
+//     server-only control guarantees immediate revocation and protects privacy.
+//   * `reviewQueue`: Holds cross-user flag-sharing alerts with another
+//     learner's submitted flag (`value`, `ownerUid`); client reads would leak
+//     flags belonging to other learners.
+//   * `audit_logs`: Security & admin audit trail; blocking all client access
+//     prevents forensic tampering/deletion and admin metadata leakage.
+// - Note: No `flags` collection exists; lab flags are derived on demand via HMAC.
+//
+// =============================================================================
+// Assumed Data Model (Schema Version 4 — Source of Truth: `core/schema.ts`,
+// `core/store-codec.ts`, `firestore.indexes.json`)
+// =============================================================================
+//
+// 1. Collection: users
+//    Document ID: {userId} (assigned by invite code / provisioning)
+//    Fields:
+//      - id: string (required, minLen 1, immutable) - canonical user identifier
+//      - name: string (required) - learner or staff display name (PII)
+//      - role: string (required, mirrored from Auth Custom Claim)
+//      - createdAt: number (optional, epoch ms, immutable once set)
+//      - lastLoginAt: number (optional, epoch ms)
+//      - disabled: boolean (optional) - account suspension flag
+//      - handle: string (optional) - public leaderboard handle
+//      - handleLower: string (optional) - normalized lowercase handle index
+//      - bio: string (optional) - learner profile biography
+//      - avatarUrl: string (optional) - avatar image URL
+//      - country: string (optional) - ISO country code
+//      - organization: string (optional) - affiliation
+//      - xp: number (optional) - experience points for leaderboard ranking
+//      - showOnLeaderboard: boolean (optional) - legacy leaderboard opt-in
+//      - leaderboardOptIn: boolean (optional) - indexed leaderboard opt-in
+//      - preferredDifficulty: string (optional, 'apprentice'|'practitioner'|'expert')
+//      - socialLinks: map (optional) - github, linkedin, website URLs
+//      - preferences: map (optional) - theme, defaultLabTtlMinutes, mysteryMode,
+//        emailDigest, weeklyGoalLabs
+//
+// 2. Collection: progress
+//    Document ID: {progressId} (`{userId}_{labId}`)
+//    Fields:
+//      - uid: string (required, minLen 1) - owning learner user ID (indexed)
+//      - labId: string (required, minLen 1) - target lab identifier (indexed)
+//      - firstOpenAt: number (required, epoch ms) - first lab launch timestamp
+//      - lastActivityAt: number (required, epoch ms) - latest lab interaction
+//      - updatedAt: number (required, epoch ms) - last write timestamp (indexed)
+//      - activeMinutes: number (required) - gates progressive hint unlocks (L2/L4)
+//      - wrongSubmits: number (required) - failed flag submission counter
+//      - solvedAt: number (optional, epoch ms) - first solve timestamp (indexed)
+//
+//    Subcollection: progress/{progressId}/notes
+//    Document ID: {noteId} (auto-generated)
+//    Fields:
+//      - text: string (required) - learner "what I tried" reflection note (L3 gate)
+//      - ts: number (required, epoch ms) - note creation timestamp
+//
+// 3. Collection: submissions
+//    Document ID: {submissionId} (auto-generated)
+//    Fields:
+//      - uid: string (required, minLen 1) - submitting user ID (indexed)
+//      - labId: string (required, minLen 1) - target lab identifier (indexed)
+//      - value: string (required) - submitted flag value (sensitive)
+//      - correct: boolean (required) - verification outcome
+//      - ts: number (required, epoch ms) - submission timestamp (indexed)
+//      - createdAt: number (optional, epoch ms) - indexed submission timestamp
+//
+// 4. Collection: reviewQueue
+//    Document ID: {itemId} (auto-generated)
+//    Fields:
+//      - uid: string (required, minLen 1) - submitting user ID
+//      - labId: string (required, minLen 1) - target lab identifier
+//      - value: string (required) - flag belonging to another learner (sensitive)
+//      - ownerUid: string (required, minLen 1) - legitimate owner of the flag
+//      - ts: number (required, epoch ms) - event timestamp for staff review
+//
+// 5. Collection: events
+//    Document ID: {eventId} (auto-generated)
+//    Fields:
+//      - uid: string (required, minLen 1) - actor user ID (indexed)
+//      - type: string (required, enum: 'login' | 'launch' | 'solve') (indexed)
+//      - labId: string (optional) - associated lab ID
+//      - provider: string (optional) - auth provider identifier
+//      - ts: number (required, epoch ms) - activity timestamp (indexed)
+//
+// 6. Collection: audit_logs
+//    Document ID: {logId} (auto-generated)
+//    Fields:
+//      - uid: string (required, minLen 1) - acting user/admin ID (indexed)
+//      - action: string (required, minLen 1) - audited security/admin action (indexed)
+//      - targetId: string (optional) - target resource identifier
+//      - metadata: map (optional) - structured audit context
+//      - createdAt: number (required, epoch ms, immutable) - audit timestamp (indexed)
+//
+// 7. Collection: identities
+//    Document ID: {identityId} (`{provider}_{firebaseUid}`)
+//    Fields:
+//      - userId: string (required) - mapped Try2AT user ID (PII linkage)
+//      - ts: number (required, epoch ms) - link creation timestamp
+//
+// 8. Collection: inviteClaims
+//    Document ID: {codeHash} (`sha256(inviteCode)`)
+//    Fields:
+//      - identity: string (required) - identity key that atomically claimed invite
+//      - ts: number (required, epoch ms) - claim timestamp
+//
+// 9. Collection: rate
+//    Document ID: {rateKey} (`submit_{uid}_{labId}` | `login_{ip}` | `social_{ip}`)
+//    Fields:
+//      - start: number (required, epoch ms) - rate-limit window start
+//      - n: number (required) - request count within current window
+//      - expireAt: timestamp (required) - TTL expiration timestamp
+//
+// 10. Collection: meta
+//     Document ID: {docId} (`schema`)
+//     Fields:
+//       - version: number (required) - current schema version (4)
+//       - collections: list<string> (required) - registered root collections
+//       - createdAt: number (required, epoch ms, immutable)
+//       - updatedAt: number (required, epoch ms)
+//
+// 11. Collection: invites
+//     Document ID: {code} (invite code)
+//     Fields:
+//       - code: string (required) - secret invite token (sensitive)
+//       - uid: string (required) - target user ID provisioned by invite
+//       - name: string (required) - provisioned user name (PII)
+//       - role: string (required) - initial provisioned role
+//       - expiresAt: number (optional, epoch ms) - invite expiration
+//       - revoked: boolean (optional) - staff revocation status
+//       - createdAt: number (required, epoch ms)
+//       - createdBy: string (required) - issuing staff user ID
+//
+// 12. Collection: bookmarks
+//     Document ID: {bookmarkId} (`{userId}_{labId}`)
+//     Fields:
+//       - uid: string (required, minLen 1) - owning learner user ID (indexed)
+//       - labId: string (required, minLen 1) - saved lab identifier
+//       - createdAt: number (required, epoch ms) - bookmark creation timestamp (indexed)
+//
+// 13. Collection: certificates
+//     Document ID: {certId} (`{userId}_{pathId}`)
+//     Fields:
+//       - id: string (required, minLen 1, immutable) - certificate identifier
+//       - uid: string (required, minLen 1, immutable) - earning learner user ID (indexed)
+//       - pathId: string (required, minLen 1, immutable) - completed learning path ID
+//       - pathTitle: string (required, minLen 1) - display title of learning path
+//       - issuedAt: number (required, epoch ms, immutable) - issuance timestamp (indexed)
+//       - solvedLabIds: list<string> (required) - labs solved to earn credential
+//
+// 14. Collection: api_tokens
+//     Document ID: {tokenId} (server-generated token identifier)
+//     Fields:
+//       - id: string (required, minLen 1, immutable) - token identifier
+//       - uid: string (required, minLen 1, immutable) - owning user ID (indexed)
+//       - name: string (required) - user-defined token label
+//       - prefix: string (required) - non-secret display prefix
+//       - tokenHash: string (required) - SHA-256 hash of bearer secret (CRITICAL SECRET)
+//       - scopes: list<string> (required) - authorized API scopes
+//       - createdAt: number (required, epoch ms, immutable) - indexed
+//       - lastUsedAt: number (optional, epoch ms)
+//       - expiresAt: number (optional, epoch ms)
+//       - revoked: boolean (required) - revocation flag (indexed)
+//
+// 15. Collection: sessions
+//     Document ID: {sessionId} (server-generated session identifier)
+//     Fields:
+//       - id: string (required, minLen 1, immutable) - session identifier
+//       - uid: string (required, minLen 1, immutable) - owning user ID (indexed)
+//       - userAgent: string (optional) - client user-agent string
+//       - ipHash: string (optional) - hashed client IP address (sensitive metadata)
+//       - createdAt: number (required, epoch ms, immutable)
+//       - lastSeenAt: number (required, epoch ms) - indexed
+//       - revoked: boolean (required) - server revocation flag (indexed)
+//
+// 16. Collection: seasons
+//     Document ID: {seasonId} (competitive season identifier)
+//     Fields:
+//       - id: string (required, minLen 1, immutable) - season identifier
+//       - title: string (required) - season display name
+//       - startsAt: number (required, epoch ms) - season start timestamp
+//       - endsAt: number (required, epoch ms) - season end timestamp
+//       - active: boolean (required) - whether season is currently active
+//
+// =============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // 1. User profiles, account status (`disabled`), role mirror, and private preferences.
+    //    All reads/updates go through Portal API to prevent PII leaks and role tampering.
+    match /users/{userId} {
+      allow read, write: if false;
+    }
+
+    // 2. Per-learner lab progress, hint-unlock counters, and reflection notes.
+    match /progress/{progressId} {
+      allow read, write: if false;
+
+      // Learner "what I tried" notes used to unlock L3 progressive hints.
+      match /notes/{noteId} {
+        allow read, write: if false;
+      }
+    }
+
+    // 3. Complete flag submission log (contains submitted flag values).
+    match /submissions/{submissionId} {
+      allow read, write: if false;
+    }
+
+    // 4. Cross-user flag sharing alerts queued for staff review (contains other users' flags).
+    match /reviewQueue/{itemId} {
+      allow read, write: if false;
+    }
+
+    // 5. Platform activity telemetry (login, lab launch, first solve).
+    match /events/{eventId} {
+      allow read, write: if false;
+    }
+
+    // 6. Security & admin audit trail (strictly server-only to prevent tampering/leakage).
+    match /audit_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    // 7. Federated social/email auth identity -> Try2AT userId mappings.
+    match /identities/{identityId} {
+      allow read, write: if false;
+    }
+
+    // 8. Atomic one-time invite claim records keyed by sha256(inviteCode).
+    match /inviteClaims/{codeHash} {
+      allow read, write: if false;
+    }
+
+    // 9. Server-enforced anti-bruteforce and submission rate-limit counters (TTL on expireAt).
+    match /rate/{rateKey} {
+      allow read, write: if false;
+    }
+
+    // 10. Internal schema metadata and migration versioning (`meta/schema`).
+    match /meta/{docId} {
+      allow read, write: if false;
+    }
+
+    // 11. Staff-issued invite codes, provisioned roles, expiration, and revocation state.
+    match /invites/{code} {
+      allow read, write: if false;
+    }
+
+    // 12. Server-managed learner lab bookmarks.
+    match /bookmarks/{bookmarkId} {
+      allow read, write: if false;
+    }
+
+    // 13. Server-issued completion certificates (prevents client forgery).
+    match /certificates/{certId} {
+      allow read, write: if false;
+    }
+
+    // 14. Personal API tokens containing `tokenHash` (critical secret; strictly server-only).
+    match /api_tokens/{tokenId} {
+      allow read, write: if false;
+    }
+
+    // 15. Active browser/API sessions containing `ipHash` and revocation state (strictly server-only).
+    match /sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    // 16. Competitive leaderboard seasons (server-managed schedule and standings).
+    match /seasons/{seasonId} {
+      allow read, write: if false;
+    }
+
+    // Catch-all fallback: deny all reads and writes to any future or unenumerated paths.
     match /{document=**} {
       allow read, write: if false;
     }

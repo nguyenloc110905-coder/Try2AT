@@ -1,0 +1,18 @@
+version: 1
+id: ch01-checkout-workflow
+chapter: 1
+order: 4
+class: A
+template: shop
+theme: fashion
+mode: guided
+title: Multi-step checkout state validation
+tags: [business-logic]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

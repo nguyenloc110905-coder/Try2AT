@@ -1,0 +1,18 @@
+version: 1
+id: ch05-api-docs
+chapter: 5
+order: 1
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: Discovering undocumented routes via exposed OpenAPI specification
+tags: [api-testing]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts
