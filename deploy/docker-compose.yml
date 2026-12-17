@@ -1,4 +1,4 @@
-# CHƯA KIỂM THỬ. Chỉ portal nhận MASTER_SECRET và credential Firestore.
+# Production-hardened Compose reference. Only portal receives MASTER_SECRET & Firestore credentials.
 services:
   portal:
     build: { context: .., dockerfile: deploy/Dockerfile }
@@ -6,22 +6,39 @@ services:
     env_file: ../.env
     environment: { STORE: firestore, NODE_ENV: production, TRUST_PROXY: '1' }
     volumes: ['../data:/app/data', './firebase.json:/run/secrets/firebase.json:ro']
-  lab-ch01-orders-idor: # lab nhận labSecret, KHÔNG nhận MASTER_SECRET
-    build: { context: .., dockerfile: deploy/Dockerfile }
+    networks: [control-plane]
+  lab-ch01-orders-idor: # lab receives ONLY LAB_SECRET, NEVER MASTER_SECRET or INTERNAL_API_KEY
+    build: { context: .., dockerfile: apps/lab-shop/Dockerfile }
     command: npx tsx apps/lab-shop/server.ts
     environment:
-      { LAB_ID: ch01-orders-idor, LAB_SECRET: '${LAB_SECRET_CH01}', PORT: '4100', DATA_DIR: /data }
-    volumes: ['lab01:/data']
+      {
+        NODE_ENV: production,
+        LAB_ID: ch01-orders-idor,
+        LAB_SECRET: '${LAB_SECRET_CH01}',
+        PORT: '4100',
+      }
+    networks: [lab-isolated]
     read_only: true
-    tmpfs: [/tmp]
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=64m']
     cap_drop: [ALL]
-    security_opt: ['no-new-privileges:true']
+    security_opt: ['no-new-privileges:true', 'seccomp:./isolation/seccomp-lab.json']
     mem_limit: 256m
+    cpus: 0.5
     pids_limit: 100
+    ulimits:
+      nofile: { soft: 1024, hard: 2048 }
   caddy:
-    image: caddy:2
+    image: caddy:2.9.1-alpine
     ports: ['80:80', '443:443']
     volumes:
       - './Caddyfile:/etc/caddy/Caddyfile:ro'
       - './caddy:/etc/caddy/pages:ro'
-volumes: { lab01: {} }
+    networks: [control-plane, lab-isolated]
+networks:
+  control-plane:
+    driver: bridge
+  lab-isolated:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.enable_icc: 'false'

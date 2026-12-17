@@ -6,13 +6,13 @@
 #     --cap-drop=ALL --security-opt=no-new-privileges \
 #     --network=lab-internal-no-egress
 
-FROM node:24-slim AS builder
+FROM node:24.12.0-slim AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages ./packages
 RUN npm ci --omit=dev
 
-FROM node:24-slim AS runtime
+FROM node:24.12.0-slim AS runtime
 RUN groupadd --system botgroup && useradd --system --gid botgroup --create-home botuser
 WORKDIR /app
 ENV NODE_ENV=production \

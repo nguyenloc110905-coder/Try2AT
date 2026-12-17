@@ -1,0 +1,15 @@
+# ISO-030: Dedicated isolation verification probe image (test-only, never shipped to learners).
+# Run under the EXACT same container constraints as a lab container to verify ISO-031..ISO-044:
+#   docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+#     --cap-drop=ALL --security-opt=no-new-privileges:true \
+#     --security-opt=seccomp=deploy/isolation/seccomp-lab.json \
+#     --memory=256m --cpus=0.5 --pids-limit=100 --network=lab-isolated \
+#     try2at/isolation-probe:1.0.0
+
+FROM alpine:3.21.3 AS runtime
+RUN apk add --no-cache curl bind-tools iputils-ping netcat-openbsd \
+  && addgroup -S probe && adduser -S -G probe probe
+WORKDIR /probe
+USER probe
+ENTRYPOINT ["/bin/sh", "-c"]
+CMD ["echo 'Try2AT isolation probe ready (uid='$(id -u)')'"]

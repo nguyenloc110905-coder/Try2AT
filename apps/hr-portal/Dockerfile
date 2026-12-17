@@ -2,13 +2,13 @@
 # Non-root `node` user, compatible with `--read-only --cap-drop=ALL --security-opt=no-new-privileges`.
 # Outbound network can be completely disabled (`--network=internal`) — SSO IdP and PDF worker run locally.
 
-FROM node:24-slim AS builder
+FROM node:24.12.0-slim AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages ./packages
 RUN npm ci --omit=dev
 
-FROM node:24-slim AS runtime
+FROM node:24.12.0-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=4200 \

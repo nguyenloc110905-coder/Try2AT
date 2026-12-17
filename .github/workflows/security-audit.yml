@@ -6,6 +6,9 @@ on:
     paths:
       - 'package.json'
       - 'package-lock.json'
+      - 'deploy/**'
+      - 'apps/orchestrator/**'
+      - '**/Dockerfile'
       - '.github/workflows/security-audit.yml'
   workflow_dispatch:
 
@@ -19,4 +22,5 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run check:flags
+      - run: npx tsx --test apps/orchestrator/isolation.test.ts apps/orchestrator/orchestrator.test.ts
       - run: npm audit --audit-level=high

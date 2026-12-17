@@ -1,0 +1,139 @@
+# Try2AT Production Isolation Compose Template (ORC-005, ORC-006, ISO-009..ISO-029)
+#
+# Invariant 7: ZERO /var/run/docker.sock mounts in any lab service or portal service.
+# Invariant 8: Lab containers sit on `lab-isolated` (`internal: true`, `enable_icc: false`)
+#              completely segregated from `control-plane` (portal + orchestrator + datastore).
+#              Lab services receive ONLY closed-allowlist env vars (NEVER MASTER_SECRET / INTERNAL_API_KEY).
+# Invariant 9: Caddy routes `portal.example.com` and `*.labs.example.com` on distinct origins.
+
+services:
+  portal:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    command: ['npx', 'tsx', 'apps/portal/server.ts']
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      STORE: firestore
+      TRUST_PROXY: '1'
+      ORCHESTRATOR_URL: 'http://orchestrator:4010'
+    networks:
+      - control-plane
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+
+  orchestrator:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    command: ['npx', 'tsx', 'apps/orchestrator/server.ts']
+    # ORC-005 / ORC-006: Never expose orchestrator on public host ports; only reachable on control-plane.
+    expose:
+      - '4010'
+    environment:
+      NODE_ENV: production
+      ORCHESTRATOR_HOST: '0.0.0.0'
+      ORCHESTRATOR_PORT: '4010'
+      ORCHESTRATOR_MODE: serverless
+      PORTAL_INTERNAL_URL: 'http://portal:3000'
+      LAB_DOMAIN: 'labs.example.com'
+      PORTAL_ORIGIN: 'https://portal.example.com'
+      INTERNAL_API_KEY: '${INTERNAL_API_KEY}'
+    networks:
+      - control-plane
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 2048
+
+  # Example hardened Class A/B lab container template (ISO-009..ISO-027)
+  lab-shop-isolated:
+    build:
+      context: ../..
+      dockerfile: apps/lab-shop/Dockerfile
+    command: ['npx', 'tsx', 'apps/lab-shop/server.ts']
+    user: '1000:1000'
+    # Closed env allowlist ONLY (Invariant 8): NEVER MASTER_SECRET or INTERNAL_API_KEY
+    environment:
+      NODE_ENV: production
+      PORT: '4100'
+      LAB_ID: 'ch01-orders-idor'
+      LAB_SECRET: '${LAB_SECRET_CH01}'
+    networks:
+      - lab-isolated
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./seccomp-lab.json
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 2048
+
+  caddy:
+    image: caddy:2.9.1-alpine
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - './Caddyfile.labs:/etc/caddy/Caddyfile:ro'
+      - '../caddy:/etc/caddy/pages:ro'
+    networks:
+      - edge
+      - lab-isolated
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+
+networks:
+  # Public reverse-proxy ingress network
+  edge:
+    driver: bridge
+  # ORC-006: Control-plane network (Portal <-> Orchestrator). Lab containers are NEVER attached here.
+  control-plane:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.enable_icc: 'true'
+  # ISO-020 / ISO-021 / ISO-025: Fully isolated lab network (no internet egress, no ICC between instances)
+  lab-isolated:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.enable_icc: 'false'
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

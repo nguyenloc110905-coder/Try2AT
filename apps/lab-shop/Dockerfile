@@ -2,7 +2,7 @@
 # Designed to run as non-root `node` user with `--read-only` root filesystem.
 # Use `LAB_STORAGE=memory` (zero-write default) or mount a tmpfs volume at `/tmp/lab-data`.
 
-FROM node:24-slim AS builder
+FROM node:24.12.0-slim AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -11,7 +11,7 @@ COPY apps/lab-shop/package.json ./apps/lab-shop/package.json
 COPY packages ./packages
 RUN npm ci --omit=dev
 
-FROM node:24-slim AS runtime
+FROM node:24.12.0-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=4100 \

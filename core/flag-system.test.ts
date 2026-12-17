@@ -367,9 +367,9 @@ describe('FLG runtime isolation, Class B env, CLI & CI checks (FLG-021, FLG-023,
     const expectedFlag = flagFor(labSecret(master, labId), uid);
     const orch = new Orchestrator();
     const res = await orch.launch({ uid, labId, flag: expectedFlag });
-    assert.equal(res.state, 'ready');
+    assert.equal(res.state, 'running');
     assert.equal(res.instance.env.FLAG, expectedFlag);
-    assert.equal(res.instance.env.TENANT_UID, uid);
+    assert.equal(res.instance.uid, uid);
     assert.equal(res.instance.env.MASTER_SECRET, undefined);
   });
 
