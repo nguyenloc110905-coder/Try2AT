@@ -9,6 +9,7 @@ export interface Config {
   master: string;
   port: number;
   labUrlTemplate: string;
+  orchestratorUrl?: string;
   webOrigin: string;
   allowUnverified: boolean;
   secureCookies: boolean;
@@ -38,6 +39,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     invites,
     port: Number(env.PORTAL_PORT ?? 3000),
     labUrlTemplate: env.LAB_URL_TEMPLATE ?? 'http://localhost:4100',
+    orchestratorUrl: env.LAB_ORCHESTRATOR_URL?.trim() || undefined,
     webOrigin: env.WEB_ORIGIN ?? 'http://localhost:3001',
     allowUnverified: env.ALLOW_UNVERIFIED === '1',
     secureCookies: env.NODE_ENV === 'production',

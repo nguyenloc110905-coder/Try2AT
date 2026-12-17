@@ -1,0 +1,12 @@
+{
+  "brand": "Meridian People",
+  "tagline": "Enterprise HR Intranet, Employee Directory & Workplace Services",
+  "bg": "#f8fafc",
+  "fg": "#0f172a",
+  "accent": "#0f766e",
+  "font": "Inter, system-ui, -apple-system, sans-serif",
+  "copy": {
+    "addToCart": "Submit request",
+    "emptyCatalog": "No HR records found."
+  }
+}

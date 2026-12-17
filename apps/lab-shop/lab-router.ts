@@ -8,7 +8,9 @@ import type { LabSpec } from '@try2at/lab-contract';
 import { flagFor, sign, verify } from '../../core/crypto.ts';
 import type { LabContext, LabReq, Sess } from './context.ts';
 import { loadModules } from './modules/registry.ts';
-import { Tenants, type Db, type SeedFn } from './tenant.ts';
+import { registerBlogTemplate, migrateBlog } from './templates/blog.ts';
+import { registerHrTemplate, migrateHr } from './templates/hr.ts';
+import { Tenants, type Db, type SeedFn, type TenantsOptions } from './tenant.ts';
 import type { ThemeTokens } from './themes/tokens.ts';
 import { countUnreadEmails, registerEmailClientRoutes } from './tools/email-client.ts';
 import { registerResponseSandboxRoutes } from './tools/response-sandbox.ts';
@@ -56,6 +58,7 @@ export interface LabMountOptions {
   basePath: string;
   dataDir: string;
   portalOrigin?: string;
+  tenantOptions?: TenantsOptions;
 }
 
 export type LabRoutesRegistrar = (
@@ -68,25 +71,31 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   theme: ThemeTokens;
   tenants: Tenants;
 }> {
-  const { spec, secret, basePath, dataDir, portalOrigin } = opts;
+  const { spec, secret, basePath, dataDir, portalOrigin, tenantOptions } = opts;
   const enabledModules = loadModules(spec.modules ?? []);
   const seed: SeedFn = (await import(pathToFileURL(join(spec.dir, spec.seed)).href)).default;
   const theme = JSON.parse(
     readFileSync(join(import.meta.dirname, 'themes', `${spec.theme}.json`), 'utf8'),
   ) as ThemeTokens;
 
+  const templateMigrations: ((db: Db) => void)[] = [];
+  if (spec.template === 'blog') templateMigrations.push(migrateBlog);
+  else if (spec.template === 'hr') templateMigrations.push(migrateHr);
+
   const tenants = new Tenants(
     dataDir,
     secret,
     seed,
-    enabledModules.map((m) => m.migrate),
+    [...templateMigrations, ...enabledModules.map((m) => m.migrate)],
+    tenantOptions,
   );
 
   const cookieName = basePath ? `sess_${spec.id.replace(/[^a-z0-9]/gi, '_')}` : 'sess';
   const cookiePath = basePath || '/';
   const effectivePortalOrigin =
     portalOrigin ?? process.env.PORTAL_URL ?? process.env.WEB_ORIGIN ?? 'http://localhost:3001';
-  const difficulty = (spec as { difficulty?: string }).difficulty ?? 'Practitioner';
+  const rawDifficulty = spec.difficulty ?? 'practitioner';
+  const difficulty = rawDifficulty.charAt(0).toUpperCase() + rawDifficulty.slice(1);
   const briefSummary = loadBriefSummary(spec.dir, spec.title);
 
   const getSess = (req: express.Request) =>
@@ -174,7 +183,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     cookieName,
     theme,
     tenants,
-    topicLabel: spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB',
+    topicLabel: spec.topic ?? (spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB'),
     difficulty,
     briefSummary,
     extraNav: [],
@@ -206,6 +215,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         theme,
         actor,
         activeNav: pageOpts.activeNav,
+        navItems: ctx.navItems,
         extraNav: ctx.extraNav,
         portalOrigin: effectivePortalOrigin,
         solved: solvedState.solved,
@@ -288,7 +298,14 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     res.json({ correct: true, solved: true, solvedAt });
   });
 
-  // Default Storefront Home
+  // Mount template-specific SSR application routes (Blog, HR Portal, or default Shop storefront)
+  if (spec.template === 'blog') {
+    registerBlogTemplate(router, ctx);
+  } else if (spec.template === 'hr') {
+    registerHrTemplate(router, ctx);
+  }
+
+  // Default Storefront Home (for shop template; skipped when blog/hr already matched `/`)
   router.get('/', (req, res) => {
     const s = getSess(req);
     const db = s ? tenants.open(s.tenant) : null;
@@ -655,7 +672,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       { id: number; price: number } | undefined;
     if (prod) {
       db.prepare(
-        'INSERT INTO cart_items(user_id, product_id, qty, unit_price) VALUES (?, ?, ?, ?)',
+        'INSERT INTO cart_items(user_id, product_id, qty, unit_price) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, product_id) DO UPDATE SET qty = qty + excluded.qty, unit_price = excluded.unit_price',
       ).run(s.actor, prod.id, qty, prod.price);
     }
     res.redirect(`${basePath}/checkout`);

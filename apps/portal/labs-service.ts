@@ -206,6 +206,42 @@ export class LabsService {
     };
   }
 
+  private isLaunchable(l: LabSpec): boolean {
+    if (l.class === 'B') return Boolean(this.cfg.orchestratorUrl || this.cfg.labUrlTemplate);
+    return Boolean(this.cfg.labUrlTemplate);
+  }
+
+  private buildLaunchUrl(
+    uid: string,
+    l: LabSpec,
+  ): {
+    url: string;
+    runtime: 'hub' | 'sandbox' | 'orchestrator';
+  } {
+    const secret = labSecret(this.cfg.master, l.id);
+    if (l.class === 'B' && this.cfg.orchestratorUrl) {
+      const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
+      const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
+      return {
+        url: `${base}/lab/${encodeURIComponent(l.id)}/enter?token=${token}`,
+        runtime: 'orchestrator',
+      };
+    }
+    const base = this.cfg.labUrlTemplate.replace('{lab}', l.id).replace(/\/+$/, '');
+    if (l.class === 'B') {
+      const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
+      return {
+        url: `${base}/enter?token=${token}&sandbox=1`,
+        runtime: 'sandbox',
+      };
+    }
+    const token = sign(secret, { uid, lab: l.id }, 120);
+    return {
+      url: `${base}/enter?token=${token}`,
+      runtime: 'hub',
+    };
+  }
+
   async detail(uid: string, id: string) {
     const l = this.get(id);
     const p = await this.store.getProgress(uid, id);
@@ -213,7 +249,7 @@ export class LabsService {
     return {
       ...this.summary(l, p),
       brief,
-      launchable: l.class === 'A',
+      launchable: this.isLaunchable(l),
       progress: {
         activeMinutes: Math.floor(p.activeMinutes),
         wrongSubmits: p.wrongSubmits,
@@ -224,12 +260,13 @@ export class LabsService {
 
   async launch(uid: string, id: string) {
     const l = this.get(id);
-    if (l.class === 'B')
-      throw new HttpError(501, 'lab Class B chưa được hỗ trợ', 'not_implemented');
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
     await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
-    const token = sign(labSecret(this.cfg.master, id), { uid, lab: id }, 120);
-    return { url: `${this.cfg.labUrlTemplate.replace('{lab}', id)}/enter?token=${token}` };
+    const { url, runtime } = this.buildLaunchUrl(uid, l);
+    return { url, runtime, class: l.class };
   }
 
   async heartbeat(uid: string, id: string) {
@@ -253,8 +290,8 @@ export class LabsService {
   /** API-031 / API-032: Tra trạng thái instance của lab. */
   async instanceStatus(_uid: string, id: string) {
     const l = this.get(id);
-    const launchable = l.class === 'A' && !!this.cfg.labUrlTemplate;
-    return { labId: id, status: launchable ? 'ready' : 'unavailable', launchable };
+    const launchable = this.isLaunchable(l);
+    return { labId: id, class: l.class, status: launchable ? 'ready' : 'unavailable', launchable };
   }
 
   async reset(uid: string, id: string) {

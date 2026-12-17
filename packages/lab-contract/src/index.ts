@@ -5,8 +5,20 @@
  * (core/cli). Chỉ chứa kiểu thuần, không phụ thuộc Node, để mọi phía import được.
  */
 
-/** Lớp cách ly của lab: A = trong SQLite tenant; B = có thực thi code. */
-export type LabClass = 'A' | 'B';
+/**
+ * Lớp cách ly của lab:
+ * - A = shared multi-tenant (SQLite per-tenant)
+ * - B = isolated per-session sandbox / container
+ * - C = client/browser sandbox
+ * - D = stateless/serverless
+ */
+export type LabClass = 'A' | 'B' | 'C' | 'D';
+
+/** Template ứng dụng mục tiêu. */
+export type LabTemplate = 'shop' | 'blog' | 'hr';
+
+/** Độ khó chuẩn Academy. */
+export type LabDifficulty = 'apprentice' | 'practitioner' | 'expert';
 
 /** Chế độ lab. */
 export type LabMode = 'guided' | 'capstone';
@@ -34,16 +46,19 @@ export interface LabSpec {
   id: string;
   chapter: number;
   class: LabClass;
-  template: string;
+  template: LabTemplate;
   theme: string;
   mode: LabMode;
   title: string;
+  difficulty?: LabDifficulty;
+  topic?: string;
   tags: string[];
   seed: string;
   flag: LabFlag;
   hints: string;
   verify: LabVerify;
   modules: string[];
+  resources?: Record<string, unknown>;
   brief?: string;
   dir: string;
 }

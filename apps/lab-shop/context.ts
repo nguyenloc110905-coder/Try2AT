@@ -38,6 +38,7 @@ export interface LabContext {
   topicLabel: string;
   difficulty: string;
   briefSummary: string;
+  navItems?: { href: string; label: string; key: string }[];
   extraNav: { href: string; label: string; key: string }[];
   onSandboxSimulate?: (ev: SandboxRequestEvent) => void | Promise<void>;
   getSess: (req: express.Request) => Sess | null;

@@ -17,21 +17,34 @@ if (process.env.MULTI_LAB === '1') {
   const secrets = JSON.parse(secretsRaw) as Record<string, string>;
   const dataRoot = process.env.DATA_ROOT ?? 'data';
 
-  const mounted: { id: string; title: string; brand: string; theme: string }[] = [];
+  const mounted: {
+    id: string;
+    title: string;
+    brand: string;
+    theme: string;
+    template: string;
+    class: string;
+  }[] = [];
   for (const id of listLabIds()) {
     const spec = loadLab(id);
-    if (spec.class !== 'A' || spec.template !== 'shop') continue;
     const secret = secrets[id];
     if (!secret) continue;
     const { router, theme } = await createLabRouter({
       spec,
       secret,
       basePath: `/lab/${id}`,
-      dataDir: join(dataRoot, `lab-${id}`),
+      dataDir: dataRoot === ':memory:' ? ':memory:' : join(dataRoot, `lab-${id}`),
       portalOrigin,
     });
     app.use(`/lab/${id}`, router);
-    mounted.push({ id, title: spec.title, brand: theme.brand, theme: spec.theme });
+    mounted.push({
+      id,
+      title: spec.title,
+      brand: theme.brand,
+      theme: spec.theme,
+      template: spec.template,
+      class: spec.class,
+    });
   }
 
   app.get('/healthz', (_req, res) => void res.json({ ok: true, labs: mounted.length }));

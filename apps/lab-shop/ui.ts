@@ -21,6 +21,7 @@ export interface LayoutOpts {
   theme: ThemeTokens;
   actor: { id: number; username: string; display: string; role: string; balance?: number } | null;
   activeNav: string;
+  navItems?: { href: string; label: string; key: string }[];
   extraNav?: { href: string; label: string; key: string }[];
   body: string;
   portalOrigin?: string;
@@ -767,7 +768,7 @@ export function renderPage(opts: LayoutOpts): string {
     .slice(0, 2)
     .toUpperCase();
 
-  const navItems = [
+  const navItems = opts.navItems ?? [
     { href: `${bp}/`, label: 'Home', key: 'home' },
     { href: `${bp}/orders`, label: 'Orders', key: 'orders' },
     ...(opts.extraNav ?? []),

@@ -71,19 +71,25 @@ CREATE TABLE IF NOT EXISTS categories (
 );
 CREATE TABLE IF NOT EXISTS products (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  category_id INTEGER NOT NULL REFERENCES categories(id),
-  slug TEXT UNIQUE NOT NULL,
+  category_id INTEGER NOT NULL DEFAULT 0,
+  slug TEXT UNIQUE DEFAULT NULL,
   name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'general',
   description TEXT NOT NULL DEFAULT '',
   price INTEGER NOT NULL CHECK (price >= 0),
+  released INTEGER NOT NULL DEFAULT 1,
+  sku TEXT NOT NULL DEFAULT '',
   stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
-  image_url TEXT NOT NULL DEFAULT ''
+  image_url TEXT NOT NULL DEFAULT '',
+  secret_kind TEXT DEFAULT NULL
 );
 CREATE TABLE IF NOT EXISTS cart_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
   product_id INTEGER NOT NULL REFERENCES products(id),
-  qty INTEGER NOT NULL CHECK (qty > 0),
-  PRIMARY KEY (user_id, product_id)
+  qty INTEGER NOT NULL DEFAULT 1 CHECK (qty > 0),
+  unit_price INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(user_id, product_id)
 );
 CREATE TABLE IF NOT EXISTS order_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -109,10 +115,13 @@ CREATE TABLE IF NOT EXISTS product_reviews (
 );
 CREATE TABLE IF NOT EXISTS coupons (
   code TEXT PRIMARY KEY,
-  discount_amount INTEGER NOT NULL CHECK (discount_amount > 0),
+  discount INTEGER NOT NULL DEFAULT 0,
+  discount_amount INTEGER NOT NULL DEFAULT 0,
+  redeemed INTEGER NOT NULL DEFAULT 0,
+  redeemed_by INTEGER DEFAULT NULL,
   single_use INTEGER NOT NULL DEFAULT 1,
   used_count INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS coupon_redemptions (
   code TEXT NOT NULL,
@@ -121,28 +130,68 @@ CREATE TABLE IF NOT EXISTS coupon_redemptions (
   redeemed_at INTEGER NOT NULL,
   PRIMARY KEY (code, user_id)
 );
-CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
-CREATE INDEX IF NOT EXISTS idx_reviews_product ON product_reviews(product_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_status_history(order_id, id ASC);
 `;
+
+function tableColumns(db: Db, table: string): string[] {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+}
 
 /** SHP-010: Di trú schema sản phẩm, danh mục, giỏ hàng và chi tiết đơn hàng. */
 export function migrateShop(db: Db): void {
   db.exec(SHOP_SCHEMA);
-  const cols = (db.prepare('PRAGMA table_info(orders)').all() as { name: string }[]).map(
-    (c) => c.name,
-  );
-  if (cols.length > 0) {
-    if (!cols.includes('shipping_address')) {
+
+  const productCols = tableColumns(db, 'products');
+  if (productCols.length > 0) {
+    if (!productCols.includes('category_id')) {
+      db.exec('ALTER TABLE products ADD COLUMN category_id INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!productCols.includes('slug')) {
+      db.exec('ALTER TABLE products ADD COLUMN slug TEXT DEFAULT NULL');
+    }
+    if (!productCols.includes('image_url')) {
+      db.exec("ALTER TABLE products ADD COLUMN image_url TEXT NOT NULL DEFAULT ''");
+    }
+  }
+
+  const cartCols = tableColumns(db, 'cart_items');
+  if (cartCols.length > 0 && !cartCols.includes('unit_price')) {
+    db.exec('ALTER TABLE cart_items ADD COLUMN unit_price INTEGER NOT NULL DEFAULT 0');
+  }
+
+  const couponCols = tableColumns(db, 'coupons');
+  if (couponCols.length > 0) {
+    if (!couponCols.includes('discount_amount')) {
+      db.exec('ALTER TABLE coupons ADD COLUMN discount_amount INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!couponCols.includes('single_use')) {
+      db.exec('ALTER TABLE coupons ADD COLUMN single_use INTEGER NOT NULL DEFAULT 1');
+    }
+    if (!couponCols.includes('used_count')) {
+      db.exec('ALTER TABLE coupons ADD COLUMN used_count INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!couponCols.includes('created_at')) {
+      db.exec('ALTER TABLE coupons ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
+    }
+  }
+
+  const orderCols = tableColumns(db, 'orders');
+  if (orderCols.length > 0) {
+    if (!orderCols.includes('shipping_address')) {
       db.exec("ALTER TABLE orders ADD COLUMN shipping_address TEXT NOT NULL DEFAULT ''");
     }
-    if (!cols.includes('payment_method')) {
+    if (!orderCols.includes('payment_method')) {
       db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cod'");
     }
   }
-  db.exec(
-    'CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);',
-  );
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_products_slug ON products(slug) WHERE slug IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cart_items_user_product ON cart_items(user_id, product_id);
+    CREATE INDEX IF NOT EXISTS idx_reviews_product ON product_reviews(product_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_status_history(order_id, id ASC);
+    CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
+  `);
   db.prepare('INSERT OR IGNORE INTO schema_migrations(name, applied_at) VALUES (?, ?)').run(
     'shop_v1',
     Date.now(),
@@ -250,8 +299,8 @@ export function addToCart(db: Db, userId: number, productIdRaw: unknown, qtyRaw:
   const nextQty = (existing?.qty ?? 0) + qty;
   if (nextQty > prod.stock) throw new ShopError(400, 'Số lượng vượt quá tồn kho.');
   db.prepare(
-    'INSERT INTO cart_items(user_id, product_id, qty) VALUES (?, ?, ?) ON CONFLICT(user_id, product_id) DO UPDATE SET qty = excluded.qty',
-  ).run(userId, productId, nextQty);
+    'INSERT INTO cart_items(user_id, product_id, qty, unit_price) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, product_id) DO UPDATE SET qty = excluded.qty, unit_price = excluded.unit_price',
+  ).run(userId, productId, nextQty, prod.price);
   return getCart(db, userId);
 }
 
