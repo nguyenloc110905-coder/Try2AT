@@ -196,7 +196,7 @@ export function buildSandboxedHtmlPreview(html: string, launchUrl: string | null
     : null;
   const baseTag = safeBase ? `<base href="${safeBase}">` : '';
   const styleTag =
-    '<style>.academy-bar, .academy-drawer, .academy-backdrop, .drawer-backdrop { display: none !important; } html, body { margin: 0 !important; padding: 0 !important; }</style>';
+    '<style>.academy-bar, .academy-drawer, .academy-backdrop, .drawer-backdrop, .solved-banner:not(.show) { display: none !important; } html, body { margin: 0 !important; padding: 0 0 40px 0 !important; height: auto !important; overflow-y: auto !important; }</style>';
   const injection = `${baseTag}${styleTag}`;
   if (/<head(\s[^>]*)?>/i.test(html)) {
     return html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}${injection}`);
