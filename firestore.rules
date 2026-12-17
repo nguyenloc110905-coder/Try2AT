@@ -1,23 +1,36 @@
 rules_version = '2';
 
 // =============================================================================
-// Try2AT Web Security Academy — Cloud Firestore Security Rules (v2 / Schema v4)
+// Try2AT Web Security Academy — Cloud Firestore Security Rules (v2 / Schema v5)
 // =============================================================================
 //
 // Security Architecture & Core Invariants:
-// - Invariant 1 (Admin-SDK-Only Access Model):
+// - Invariant 1 (Admin-SDK-Only Zero-Trust Access Model):
 //   Client SDKs MUST NEVER read or write any Firestore collection directly.
-//   ALL reads and writes (users, progress, notes, submissions, reviewQueue,
-//   events, audit_logs, identities, inviteClaims, rate, meta, invites,
-//   bookmarks, certificates, api_tokens, sessions, seasons) execute exclusively
-//   server-side via the trusted Portal API / Cloud Functions using the Firebase
-//   Admin SDK (which bypasses client Security Rules and enforces Zod schema
-//   validation in `core/store-codec.ts`).
+//   ALL reads and writes across all 25 Schema v5 root collections (users,
+//   progress, submissions, reviewQueue, events, audit_logs, identities,
+//   inviteClaims, rate, meta, invites, bookmarks, certificates, api_tokens,
+//   sessions, seasons, exam_attempts, mission_claims, community_writeups,
+//   topic_progress, platform_state, flag_index, entitlements, organizations,
+//   processed_webhooks) plus `progress/{progressId}/notes/{noteId}` execute
+//   exclusively server-side via the trusted Portal API / Cloud Functions using
+//   the Firebase Admin SDK (which bypasses client Security Rules and enforces
+//   strict Zod schema codecs in `core/store-codec.ts`).
 // - Invariant 2 (Custom Claims RBAC):
 //   Authorization roles live strictly in Firebase Auth Custom Claims
 //   (`request.auth.token.role` in ['student', 'instructor', 'admin']), synced
 //   server-side via Admin SDK (`syncUserRoleClaim`). Client-writable Firestore
 //   documents are NEVER trusted as an authority source for roles or privileges.
+// - Invariant 3 (Zero-Plaintext Flag Architecture & `flag_index` HMAC Invariant):
+//   No `flags` collection exists; lab flags are derived on demand via HMAC.
+//   `flag_index` stores ONLY non-reversible keyed HMAC-SHA256 digests mapped to
+//   `{ uid, labId }` for O(1) cross-user anti-cheat detection — NEVER plaintext
+//   flags. Blocking client access prevents flag-owner enumeration and tampering.
+// - Invariant 4 (Billing & Webhook Idempotency Protection):
+//   `processed_webhooks` acts as the durable billing webhook idempotency ledger,
+//   and `entitlements` / `organizations` govern commercial plans, seat quotas,
+//   and B2B tenant boundaries. Strictly server-only access prevents webhook
+//   replay/forgery, unauthorized plan escalation, and cross-tenant data leaks.
 // - Why Sensitive Collections Are Strictly Server-Only:
 //   * `users`: Contains PII, `disabled` status, role metadata, and private
 //     preferences; Portal API projections prevent cross-user PII exposure.
@@ -30,10 +43,19 @@ rules_version = '2';
 //     flags belonging to other learners.
 //   * `audit_logs`: Security & admin audit trail; blocking all client access
 //     prevents forensic tampering/deletion and admin metadata leakage.
-// - Note: No `flags` collection exists; lab flags are derived on demand via HMAC.
+//   * `exam_attempts` / `mission_claims` / `certificates`: High-integrity
+//     credential, scoring, and XP reward records; server-only writes prevent
+//     forged completions, timer manipulation, and reward replay.
+//   * `platform_state`: Durable control-plane configuration, maintenance gates,
+//     and overrides; strictly server-only to prevent unauthorized control-plane
+//     mutation or disclosure.
+//   * `flag_index`: Keyed HMAC-SHA256 anti-cheat index (never plaintext flags);
+//     strictly server-only to prevent index tampering or learner correlation.
+//   * `entitlements` / `organizations` / `processed_webhooks`: Commercial
+//     billing plans, enterprise tenants, and webhook idempotency ledger.
 //
 // =============================================================================
-// Assumed Data Model (Schema Version 4 — Source of Truth: `core/schema.ts`,
+// Assumed Data Model (Schema Version 5 — Source of Truth: `core/schema.ts`,
 // `core/store-codec.ts`, `firestore.indexes.json`)
 // =============================================================================
 //
@@ -46,6 +68,9 @@ rules_version = '2';
 //      - createdAt: number (optional, epoch ms, immutable once set)
 //      - lastLoginAt: number (optional, epoch ms)
 //      - disabled: boolean (optional) - account suspension flag
+//      - invitedBy: string (optional) - issuing staff/inviter user ID
+//      - rulesAcceptedAt: number (optional, epoch ms) - academy rules acceptance
+//      - rulesVersion: string (optional) - accepted rules version tag
 //      - handle: string (optional) - public leaderboard handle
 //      - handleLower: string (optional) - normalized lowercase handle index
 //      - bio: string (optional) - learner profile biography
@@ -137,10 +162,11 @@ rules_version = '2';
 // 10. Collection: meta
 //     Document ID: {docId} (`schema`)
 //     Fields:
-//       - version: number (required) - current schema version (4)
-//       - collections: list<string> (required) - registered root collections
-//       - createdAt: number (required, epoch ms, immutable)
+//       - version: number (required) - current schema version (5)
+//       - collections: list<string> (required) - registered 25 root collections
+//       - createdAt: number (optional, epoch ms, immutable)
 //       - updatedAt: number (required, epoch ms)
+//       - appliedMigrations: list<map> (optional) - idempotent migration ledger
 //
 // 11. Collection: invites
 //     Document ID: {code} (invite code)
@@ -149,6 +175,7 @@ rules_version = '2';
 //       - uid: string (required) - target user ID provisioned by invite
 //       - name: string (required) - provisioned user name (PII)
 //       - role: string (required) - initial provisioned role
+//       - singleUse: boolean (optional) - single-use invite constraint
 //       - expiresAt: number (optional, epoch ms) - invite expiration
 //       - revoked: boolean (optional) - staff revocation status
 //       - createdAt: number (required, epoch ms)
@@ -204,6 +231,89 @@ rules_version = '2';
 //       - startsAt: number (required, epoch ms) - season start timestamp
 //       - endsAt: number (required, epoch ms) - season end timestamp
 //       - active: boolean (required) - whether season is currently active
+//
+// 17. Collection: exam_attempts (Schema v5)
+//     Document ID: {attemptId} (server-generated exam attempt identifier)
+//     Fields:
+//       - id: string (required, minLen 1, immutable) - exam attempt identifier
+//       - uid: string (required, minLen 1, immutable) - candidate learner user ID
+//       - tierId: string (required) - certification tier identifier
+//       - tierCode: string (required) - short certification tier code
+//       - tierTitle: string (required) - display title of certification tier
+//       - durationMinutes: number (required) - allotted exam duration
+//       - status: string (required) - exam lifecycle status
+//       - startedAt: number (required, epoch ms, immutable) - start timestamp
+//       - expiresAt: number (required, epoch ms) - exam deadline timestamp
+//       - finishedAt: number | null (optional, epoch ms) - completion timestamp
+//       - durationSeconds: number | null (optional) - elapsed completion duration
+//       - scorePct: number (required) - server-calculated exam score percentage
+//       - certificateId: string | null (optional) - issued certificate reference
+//       - stages: list<map> (required) - stage progress (stageIndex, label, labId,
+//         launched, solved, solvedAt, attempts)
+//
+// 18. Collection: mission_claims (Schema v5)
+//     Document ID: {claimId} (`{uid}_{periodKey}_{missionId}`)
+//     Fields:
+//       - id: string (required, minLen 1, immutable) - composite claim identifier
+//       - uid: string (required, minLen 1, immutable) - claiming learner user ID
+//       - periodKey: string (required, minLen 1, immutable) - daily/weekly period key
+//       - missionId: string (required, minLen 1, immutable) - mission/quest identifier
+//       - rewardXp: number (required) - server-awarded XP amount
+//       - claimedAt: number (required, epoch ms, immutable) - atomic claim timestamp
+//
+// 19. Collection: community_writeups (Schema v5)
+//     Document ID: {writeupId} (server-generated writeup identifier)
+//     Fields:
+//       - id: string (required, minLen 1, immutable) - writeup identifier
+//       - uid: string (required, minLen 1, immutable) - author user ID
+//       - labId: string (required, minLen 1) - associated lab identifier
+//       - title: string (required) - writeup title
+//       - content: string (required) - writeup body content
+//       - status: string (required) - moderation state (e.g. 'pending'|'approved'|'rejected')
+//       - upvoterUids: list<string> (required) - deduplicated upvoter user IDs
+//       - createdAt: number (required, epoch ms, immutable) - creation timestamp
+//       - updatedAt: number (required, epoch ms) - latest update/moderation timestamp
+//
+// 20. Collection: topic_progress (Schema v5)
+//     Document ID: {uid} (owning learner user ID)
+//     Fields:
+//       - uid: string (required, minLen 1, immutable) - owning learner user ID
+//       - topics: map<string, map> (required) - synced curriculum reading, quiz
+//         mastery, and checklist state keyed by topic slug
+//       - updatedAt: number (required, epoch ms) - latest sync timestamp
+//
+// 21. Collection: platform_state (Schema v5)
+//     Document ID: {key} (durable control-plane state key, e.g. `maintenance_state`)
+//     Fields:
+//       - key: string (required, minLen 1, immutable) - control-plane setting key
+//       - value: map (required) - durable settings, overrides, capstone steps & feedback
+//       - updatedAt: number (required, epoch ms) - latest control-plane mutation timestamp
+//
+// 22. Collection: flag_index (Schema v5)
+//     Document ID: {hmacHash} (64-char hex keyed HMAC-SHA256 digest — NEVER plaintext)
+//     Fields:
+//       - hash: string (required, 64-char hex keyed HMAC-SHA256, immutable)
+//       - uid: string (required, minLen 1, immutable) - legitimate flag owner user ID
+//       - labId: string (required, minLen 1, immutable) - target lab identifier
+//       - createdAt: number (required, epoch ms, immutable) - indexing timestamp
+//
+// 23. Collection: entitlements (Schema v5 — Commercial Billing)
+//     Document ID: {entitlementId} (server-generated entitlement identifier)
+//     Fields:
+//       - Server-managed active plans, seat allocations, scopes, and billing windows
+//         (strictly server-only to prevent unauthorized plan/seat escalation)
+//
+// 24. Collection: organizations (Schema v5 — B2B Tenants & Cohorts)
+//     Document ID: {orgId} (server-generated organization identifier)
+//     Fields:
+//       - Server-managed B2B cohorts, enterprise tenant config, seats, and bindings
+//         (strictly server-only to prevent cross-tenant leakage and tampering)
+//
+// 25. Collection: processed_webhooks (Schema v5 — Billing Webhook Idempotency)
+//     Document ID: {eventId} (billing provider webhook event identifier)
+//     Fields:
+//       - Server-managed idempotency ledger records preventing duplicate webhook
+//         processing, replay attacks, and forged billing fulfillment
 //
 // =============================================================================
 
@@ -293,6 +403,51 @@ service cloud.firestore {
 
     // 16. Competitive leaderboard seasons (server-managed schedule and standings).
     match /seasons/{seasonId} {
+      allow read, write: if false;
+    }
+
+    // 17. Practical certification exam attempts, timers, stage solves, and score outcomes.
+    match /exam_attempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    // 18. Atomic daily/weekly mission claims preventing duplicate XP reward replay.
+    match /mission_claims/{claimId} {
+      allow read, write: if false;
+    }
+
+    // 19. Moderated community writeups and server-deduplicated upvote rosters.
+    match /community_writeups/{writeupId} {
+      allow read, write: if false;
+    }
+
+    // 20. Per-learner synced curriculum reading, quiz mastery, and checklist progress.
+    match /topic_progress/{uid} {
+      allow read, write: if false;
+    }
+
+    // 21. Durable control-plane settings, maintenance gates, overrides, and capstone feedback.
+    match /platform_state/{key} {
+      allow read, write: if false;
+    }
+
+    // 22. O(1) anti-cheat index storing ONLY non-reversible keyed HMAC-SHA256 digests (never plaintext flags).
+    match /flag_index/{hmacHash} {
+      allow read, write: if false;
+    }
+
+    // 23. Commercial billing entitlements, active plans, and seat allocations (strictly server-only).
+    match /entitlements/{entitlementId} {
+      allow read, write: if false;
+    }
+
+    // 24. B2B cohorts and enterprise tenant records (strictly server-only for tenant isolation).
+    match /organizations/{orgId} {
+      allow read, write: if false;
+    }
+
+    // 25. Billing webhook idempotency ledger protecting against replay and forged fulfillment.
+    match /processed_webhooks/{eventId} {
       allow read, write: if false;
     }
 

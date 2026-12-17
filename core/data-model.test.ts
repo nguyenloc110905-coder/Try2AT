@@ -393,28 +393,10 @@ describe('DAT-011 / DAT-014 / DAT-027 / DAT-028: Strict Zod codecs & oversized/t
 });
 
 describe('DAT-017..050: Static verification of firestore.rules & firestore.indexes.json', () => {
-  it('verifies firestore.rules explicitly denies client access on core collections, notes, and deny-by-default catch-all', () => {
+  it('verifies firestore.rules explicitly denies client access on all 25 Schema v5 collections, notes, and deny-by-default catch-all', () => {
     const rules = readFileSync(join(REPO_ROOT, 'firestore.rules'), 'utf8');
     assert.match(rules, /rules_version\s*=\s*'2'/);
-    const coreExplicitCollections = [
-      'users',
-      'progress',
-      'submissions',
-      'reviewQueue',
-      'events',
-      'audit_logs',
-      'identities',
-      'inviteClaims',
-      'rate',
-      'meta',
-      'invites',
-      'bookmarks',
-      'certificates',
-      'api_tokens',
-      'sessions',
-      'seasons',
-    ] as const;
-    for (const col of coreExplicitCollections) {
+    for (const col of ROOT_COLLECTIONS) {
       assert.ok(
         rules.includes(`match /${col}/`),
         `firestore.rules must explicitly declare match block for /${col}/`,
