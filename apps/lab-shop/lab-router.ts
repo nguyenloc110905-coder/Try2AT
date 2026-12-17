@@ -18,7 +18,7 @@ import {
   INTERNAL_KEY_HEADER,
   INTERNAL_SERVICE_HEADER,
 } from '../../core/internal-contract.ts';
-import type { LabContext, LabReq, Sess, StructuredLabLog } from './context.ts';
+import type { CapstoneStepPayload, LabContext, LabReq, Sess, StructuredLabLog } from './context.ts';
 import { getModuleNavItems, loadModules } from './modules/index.ts';
 import { registerShopRoutes } from './shop-routes.ts';
 import { registerBlogTemplate, migrateBlog } from './templates/blog.ts';
@@ -99,6 +99,8 @@ export interface LabMountOptions {
   activityPingThrottleMs?: number;
   /** Optional custom activity-ping sink (used in tests or custom telemetry adapters). */
   onActivityPing?: (payload: ActivityPingPayload) => void | Promise<void>;
+  /** Optional custom capstone-step sink (CAP-019: used in tests or custom telemetry adapters). */
+  onCapstoneStep?: (payload: CapstoneStepPayload) => void | Promise<void>;
   /** Optional structured request log sink (`SHP-056`). */
   logSink?: (entry: StructuredLabLog) => void;
 }
@@ -145,6 +147,10 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   const activityPingThrottleMs =
     opts.activityPingThrottleMs ?? INTERNAL_HTTP_POLICY.activityPingThrottleMs;
   const lastActivityPingByTenant = new Map<string, number>();
+  const reportedCapstoneSteps = new Map<string, Set<number>>();
+  tenants.onReset((tenantId) => {
+    reportedCapstoneSteps.delete(tenantId);
+  });
 
   const rawDifficulty = spec.difficulty ?? 'practitioner';
   const difficulty = rawDifficulty.charAt(0).toUpperCase() + rawDifficulty.slice(1);
@@ -250,6 +256,61 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       .finally(() => clearTimeout(timer));
   };
 
+  /**
+   * CAP-019 / CAP-020 / CAP-021: Idempotent server-side capstone milestone reporter.
+   * Deduplicates repeated triggers per tenant and posts strictly via X-Internal-Key.
+   */
+  const reportCapstoneStep = (tenantId: string, stepIndex: number, totalSteps: number): void => {
+    const validTenant = assertValidTenantId(tenantId);
+    if (
+      !Number.isInteger(stepIndex) ||
+      !Number.isInteger(totalSteps) ||
+      stepIndex < 0 ||
+      stepIndex >= totalSteps
+    ) {
+      return;
+    }
+    let seen = reportedCapstoneSteps.get(validTenant);
+    if (!seen) {
+      seen = new Set<number>();
+      reportedCapstoneSteps.set(validTenant, seen);
+    }
+    if (seen.has(stepIndex)) return;
+    seen.add(stepIndex);
+
+    const payload: CapstoneStepPayload = {
+      uid: validTenant,
+      labId: spec.id,
+      stepIndex,
+      totalSteps,
+    };
+    if (opts.onCapstoneStep) {
+      try {
+        void Promise.resolve(opts.onCapstoneStep(payload)).catch(() => {});
+      } catch {
+        // Ignore telemetry sink errors
+      }
+      return;
+    }
+
+    const key = activityPingKey || internalApiKey;
+    if (!portalInternalUrl || !key) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), INTERNAL_HTTP_POLICY.pingTimeoutMs);
+    void fetch(`${portalInternalUrl}/api/internal/capstone-step`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [INTERNAL_KEY_HEADER]: key,
+        [INTERNAL_SERVICE_HEADER]: 'lab-runtime',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
+  };
+
   const needTenant: express.RequestHandler = (req, res, next) => {
     const s = getSess(req);
     if (!s) {
@@ -266,7 +327,8 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
             basePath,
             labId: spec.id,
             labTitle: spec.title,
-            topicLabel: spec.tags[0] ?? 'Web Security',
+            topicLabel:
+              spec.mode === 'capstone' ? 'Capstone Assessment' : (spec.tags[0] ?? 'Web Security'),
             theme,
             actor: null,
             activeNav: '',
@@ -409,10 +471,14 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     cookieName,
     theme,
     tenants,
-    topicLabel: spec.topic ?? (spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB'),
-    difficulty,
+    topicLabel:
+      spec.mode === 'capstone'
+        ? 'Capstone Assessment'
+        : (spec.topic ?? (spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB')),
+    difficulty: spec.mode === 'capstone' ? 'Capstone' : difficulty,
     briefSummary,
     extraNav: getModuleNavItems(enabledModules, basePath),
+    reportCapstoneStep,
     getSess,
     setSess,
     clearSess,
@@ -442,7 +508,10 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         basePath,
         labId: spec.id,
         labTitle: spec.title,
-        topicLabel: pageOpts.topicLabel ?? ctx.topicLabel,
+        topicLabel:
+          spec.mode === 'capstone'
+            ? 'Capstone Assessment'
+            : (pageOpts.topicLabel ?? ctx.topicLabel),
         theme,
         actor,
         activeNav: pageOpts.activeNav,

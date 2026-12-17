@@ -1,6 +1,7 @@
 version: 1
 id: ch01-info-errors
 chapter: 1
+order: 2
 class: A
 template: shop
 theme: bookstore

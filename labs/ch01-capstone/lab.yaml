@@ -1,0 +1,25 @@
+version: 1
+id: ch01-capstone
+chapter: 1
+order: 6
+class: A
+template: shop
+theme: marketplace
+mode: capstone
+title: Chapter 1 Capstone Assessment
+difficulty: expert
+tags: []
+modules: [approvals, wallet]
+prerequisites:
+  - ch01-orders-idor
+  - ch01-info-errors
+  - ch01-admin-access
+  - ch01-checkout-workflow
+  - ch01-price-trust
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

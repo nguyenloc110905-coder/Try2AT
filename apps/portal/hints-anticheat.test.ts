@@ -67,10 +67,18 @@ describe('HNT-002..003 / HNT-045..047: hints.md parser & anti-spoiler linter', (
     );
     assert.ok(payloadIssues.some((i) => i.severity === 'error' && i.code === 'spoiler_payload'));
 
-    // All real labs must pass lint with zero errors
+    // All real labs must pass lint with zero errors (capstone labs enforce zero guided L1..L4 hints)
     for (const id of listLabIds()) {
       const spec = loadLab(id);
       const raw = readFileSync(join(spec.dir, spec.hints), 'utf8');
+      if (spec.mode === 'capstone') {
+        assert.equal(
+          /^##\s+L[1-4]\b/im.test(raw),
+          false,
+          `Capstone lab ${id} hints.md must not include guided L1..L4 hints`,
+        );
+        continue;
+      }
       const errors = lintHintsContent(raw, id).filter((i) => i.severity === 'error');
       assert.deepEqual(errors, [], `Lab ${id} hints.md must have zero lint errors`);
     }

@@ -52,35 +52,42 @@ const LEVEL_TITLES = [
   'Solution',
 ];
 
-/** Sắp xếp lab theo chương tăng dần, guided trước capstone, rồi theo id. */
-export function sortLabs<T extends Pick<LabSpec, 'id' | 'chapter' | 'mode'>>(
+/** Sắp xếp lab theo chương tăng dần, guided trước capstone, rồi theo order và id. */
+export function sortLabs<T extends Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { order?: number }>(
   labs: ReadonlyArray<T>,
 ): T[] {
   return [...labs].sort(
     (a, b) =>
       a.chapter - b.chapter ||
       (a.mode === b.mode ? 0 : a.mode === 'guided' ? -1 : 1) ||
+      (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
       a.id.localeCompare(b.id),
   );
 }
 
 /**
- * Tính trạng thái khoá cho từng lab: lab ở chương sau bị khoá tới khi qua hết
- * các capstone của chương trước. Chương không có capstone không chặn chương sau.
+ * Tính trạng thái khoá cho từng lab:
+ * - Lab ở chương sau bị khoá tới khi qua hết các capstone của chương trước.
+ * - Lab có khai báo `prerequisites` bị khoá tới khi qua hết các bài tiên quyết đang hiển thị.
  */
 export function computeLabLocks(
-  labs: ReadonlyArray<Pick<LabSpec, 'id' | 'chapter' | 'mode'>>,
+  labs: ReadonlyArray<Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] }>,
   solvedIds: ReadonlySet<string>,
 ): Map<string, boolean> {
   const chapters = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
+  const visibleIds = new Set(labs.map((l) => l.id));
   const locks = new Map<string, boolean>();
-  let unlocked = true;
+  let chapterUnlocked = true;
   for (const ch of chapters) {
     const inChapter = labs.filter((l) => l.chapter === ch);
-    for (const l of inChapter) locks.set(l.id, !unlocked);
+    for (const l of inChapter) {
+      const prereqs = (l.prerequisites ?? []).filter((pid) => visibleIds.has(pid));
+      const prereqsMet = prereqs.every((pid) => solvedIds.has(pid));
+      locks.set(l.id, !chapterUnlocked || !prereqsMet);
+    }
     const capstones = inChapter.filter((l) => l.mode === 'capstone');
     if (capstones.length > 0) {
-      unlocked = unlocked && capstones.every((l) => solvedIds.has(l.id));
+      chapterUnlocked = chapterUnlocked && capstones.every((l) => solvedIds.has(l.id));
     }
   }
   return locks;
@@ -164,6 +171,8 @@ export class LabsService {
   private instanceStates = new Map<string, StoredInstanceState>();
   /** ADM-030: Manual instructor publish/unpublish overrides per labId. */
   private publishOverrides = new Map<string, boolean>();
+  /** Staff-controlled per-(uid, labId) prerequisite/capstone unlock overrides. */
+  private capstoneUnlockOverrides = new Map<string, boolean>();
   /** ADM-033: On-demand refreshed verifier results per labId (merges over health.json). */
   private liveHealthChecks = new Map<string, VerifierCheckRecord>();
   /** Platform maintenance banner & mode toggle managed by staff. */
@@ -299,11 +308,31 @@ export class LabsService {
     return l;
   }
 
-  /** API-026: Returns 403 `lab_locked` when a published lab is gated by an unsolved earlier-chapter capstone. */
+  /** Staff override to manually unlock or re-lock a gated lab/capstone for a specific learner. */
+  setCapstoneUnlockOverride(uid: string, labId: string, unlocked: boolean) {
+    const key = `${uid}_${labId}`;
+    if (unlocked) {
+      this.capstoneUnlockOverrides.set(key, true);
+    } else {
+      this.capstoneUnlockOverrides.delete(key);
+    }
+    return { uid, labId, unlocked };
+  }
+
+  /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override bypasses). */
   private async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
+    if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
+    const caller = await this.store.getUser(uid);
+    if (caller?.role === 'staff') return;
+
     const all = sortLabs(this.visible());
-    const hasCapstones = all.some((l) => l.mode === 'capstone' && l.chapter < target.chapter);
-    if (!hasCapstones) return;
+    const visibleIds = new Set(all.map((l) => l.id));
+    const hasEarlierCapstones = all.some(
+      (l) => l.mode === 'capstone' && l.chapter < target.chapter,
+    );
+    const activePrereqs = (target.prerequisites ?? []).filter((pid) => visibleIds.has(pid));
+    if (!hasEarlierCapstones && activePrereqs.length === 0) return;
+
     const progresses = await Promise.all(all.map((l) => this.store.getProgress(uid, l.id)));
     const solvedIds = new Set<string>();
     all.forEach((l, i) => {
@@ -314,12 +343,29 @@ export class LabsService {
       const requiredCapstones = all
         .filter((l) => l.mode === 'capstone' && l.chapter < target.chapter && !solvedIds.has(l.id))
         .map((l) => ({ id: l.id, chapter: l.chapter, title: l.title }));
-      const chaptersList = [...new Set(requiredCapstones.map((c) => c.chapter))].join(', ');
+      const requiredPrerequisites = activePrereqs
+        .filter((pid) => !solvedIds.has(pid))
+        .map((pid) => {
+          const dep = all.find((x) => x.id === pid);
+          return { id: pid, chapter: dep?.chapter ?? target.chapter, title: dep?.title ?? pid };
+        });
+      if (requiredCapstones.length > 0) {
+        const chaptersList = [...new Set(requiredCapstones.map((c) => c.chapter))].join(', ');
+        throw new HttpError(
+          403,
+          `Lab này đang bị khoá. Hoàn thành capstone chương ${chaptersList} trước để mở khoá.`,
+          'lab_locked',
+          {
+            requiredCapstones,
+            ...(requiredPrerequisites.length ? { requiredPrerequisites } : {}),
+          },
+        );
+      }
       throw new HttpError(
         403,
-        `Lab này đang bị khoá. Hoàn thành capstone chương ${chaptersList} trước để mở khoá.`,
+        `Bài đánh giá này đang bị khoá. Hoàn thành các bài tiên quyết trước để mở khoá (${requiredPrerequisites.length} bài còn lại).`,
         'lab_locked',
-        { requiredCapstones },
+        { requiredPrerequisites },
       );
     }
   }
@@ -367,28 +413,44 @@ export class LabsService {
 
   async list(uid: string) {
     const labs = sortLabs(this.visible());
-    const pairs = await Promise.all(
-      labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })),
-    );
+    const [caller, pairs] = await Promise.all([
+      this.store.getUser(uid),
+      Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) }))),
+    ]);
+    const isStaff = caller?.role === 'staff';
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
     const locks = computeLabLocks(labs, solvedIds);
-    return pairs.map(({ l, p }) => this.summary(l, p, locks.get(l.id) ?? false));
+    return pairs.map(({ l, p }) => {
+      const locked =
+        isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
+          ? false
+          : (locks.get(l.id) ?? false);
+      return this.summary(l, p, locked);
+    });
   }
 
   /** Tiến độ chi tiết của chính người gọi cho mọi lab hiển thị. */
   async myProgress(uid: string) {
     const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
-    const pairs = await Promise.all(
-      labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })),
-    );
+    const [caller, pairs] = await Promise.all([
+      this.store.getUser(uid),
+      Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) }))),
+    ]);
+    const isStaff = caller?.role === 'staff';
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
     const locks = computeLabLocks(labs, solvedIds);
-    const items = pairs.map(({ l, p }) => ({
-      ...this.summary(l, p, locks.get(l.id) ?? false),
-      activeMinutes: p.activeMinutes,
-      wrongSubmits: p.wrongSubmits,
-      solvedAt: p.solvedAt ?? null,
-    }));
+    const items = pairs.map(({ l, p }) => {
+      const locked =
+        isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
+          ? false
+          : (locks.get(l.id) ?? false);
+      return {
+        ...this.summary(l, p, locked),
+        activeMinutes: p.activeMinutes,
+        wrongSubmits: p.wrongSubmits,
+        solvedAt: p.solvedAt ?? null,
+      };
+    });
     return { uid, labs: items };
   }
 
@@ -1075,6 +1137,14 @@ export class LabsService {
     return { capstone: false, level, levels };
   }
 
+  private readOfficialWriteup(l: LabSpec): string {
+    const fromHints = existsSync(join(l.dir, l.hints)) ? parseHints(join(l.dir, l.hints))[4] : '';
+    if (fromHints && fromHints.trim()) return fromHints;
+    const standalone = join(l.dir, 'writeup.md');
+    if (existsSync(standalone)) return readFileSync(standalone, 'utf8').trim();
+    return '';
+  }
+
   /** API-046 / API-047 / API-048 / HNT-023..025 / HNT-032..033: Server-enforced single hint level unlock with audit log. */
   async unlockHint(uid: string, id: string, level: number) {
     const l = this.get(id);
@@ -1086,7 +1156,7 @@ export class LabsService {
     const now = Date.now();
     const p = await this.store.getProgress(uid, id);
     if (l.mode === 'capstone') {
-      // HNT-023: Capstone only allows L4 writeup after solve; L0..L3 are strictly forbidden.
+      // HNT-023 / CAP-028: Capstone only allows L4 writeup after solve; L0..L3 are strictly forbidden.
       if (level !== 4) {
         throw new HttpError(403, 'Bài capstone không hỗ trợ gợi ý.', 'capstone_no_hints');
       }
@@ -1097,7 +1167,7 @@ export class LabsService {
           'writeup_locked',
         );
       }
-      const text = parseHints(join(l.dir, l.hints));
+      const writeupText = this.readOfficialWriteup(l);
       this.recordHintUnlockOnce(uid, id, 4, 'solved', now);
       await this.store.addAuditLog?.({
         uid,
@@ -1110,7 +1180,7 @@ export class LabsService {
         level: 4,
         title: LEVEL_TITLES[4],
         unlocked: true,
-        text: text[4],
+        text: writeupText,
       };
     }
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
@@ -1163,11 +1233,11 @@ export class LabsService {
         'writeup_locked',
       );
     }
-    const text = parseHints(join(l.dir, l.hints));
+    const writeupText = this.readOfficialWriteup(l);
     return {
       labId: id,
       title: l.title,
-      writeup: text[4],
+      writeup: writeupText,
     };
   }
 

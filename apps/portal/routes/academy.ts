@@ -129,8 +129,16 @@ function buildAchievementBadges(params: {
   uniqueTopicsSolved: number;
   longestStreak: number;
   certificateCount: number;
+  capstonesSolved?: number;
 }) {
-  const { solvedCount, tierCounts, uniqueTopicsSolved, longestStreak, certificateCount } = params;
+  const {
+    solvedCount,
+    tierCounts,
+    uniqueTopicsSolved,
+    longestStreak,
+    certificateCount,
+    capstonesSolved = 0,
+  } = params;
   return [
     {
       id: 'first-blood',
@@ -180,6 +188,13 @@ function buildAchievementBadges(params: {
       description: 'Complete any structured Learning Path and earn a certificate.',
       unlocked: certificateCount >= 1,
       progress: `${Math.min(certificateCount, 1)}/1`,
+    },
+    {
+      id: 'capstone-champion',
+      title: 'Capstone Graduate',
+      description: 'Complete a chapter capstone assessment with zero guided hints.',
+      unlocked: capstonesSolved >= 1,
+      progress: `${Math.min(capstonesSolved, 1)}/1`,
     },
     {
       id: 'academy-finisher',
@@ -449,6 +464,26 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
         });
       }
 
+      // Auto-issue Capstone Completion Certificate whenever a learner solves a capstone assessment
+      let capstonesSolved = 0;
+      for (const { l, p } of pairs) {
+        if (l.mode !== 'capstone' || !p.solvedAt) continue;
+        capstonesSolved += 1;
+        const capPathId = `capstone-${l.id}`;
+        if (!certMap.has(capPathId)) {
+          const capCert: Certificate = {
+            id: certCode(uid, capPathId),
+            uid,
+            pathId: capPathId,
+            pathTitle: l.title,
+            issuedAt: p.solvedAt,
+            solvedLabIds: [l.id],
+          };
+          await store.putCertificate(capCert);
+          certMap.set(capPathId, capCert);
+        }
+      }
+
       // Achievement Badges
       const uniqueTopicsSolved = [...topicAgg.values()].filter((t) => t.solved > 0).length;
       const badges = buildAchievementBadges({
@@ -461,6 +496,7 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
         uniqueTopicsSolved,
         longestStreak,
         certificateCount: certMap.size,
+        capstonesSolved,
       });
 
       // Compute rank position & competitive metadata using the unified ranking engine
@@ -785,12 +821,16 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
       });
       const rankTier = tierForPoints(xp).current;
 
+      const capstonesSolvedPublic = visible.filter(
+        (l) => l.mode === 'capstone' && Boolean(progressByLab.get(l.id)?.solvedAt),
+      ).length;
       const badges = buildAchievementBadges({
         solvedCount,
         tierCounts,
         uniqueTopicsSolved: solvedTopics.size,
         longestStreak,
         certificateCount: certificates.length,
+        capstonesSolved: capstonesSolvedPublic,
       });
 
       const safeSocialLinks: { github?: string; linkedin?: string; website?: string } = {};

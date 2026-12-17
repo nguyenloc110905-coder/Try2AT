@@ -48,6 +48,13 @@ export interface StructuredLabLog {
   durationMs: number;
 }
 
+export interface CapstoneStepPayload {
+  uid: string;
+  labId: string;
+  stepIndex: number;
+  totalSteps: number;
+}
+
 export interface LabContext {
   spec: LabSpec;
   secret: string;
@@ -62,6 +69,7 @@ export interface LabContext {
   navItems?: { href: string; label: string; key: string }[];
   extraNav: { href: string; label: string; key: string }[];
   onSandboxSimulate?: (ev: SandboxRequestEvent) => void | Promise<void>;
+  reportCapstoneStep: (tenantId: string, stepIndex: number, totalSteps: number) => void;
   getSess: (req: express.Request) => Sess | null;
   setSess: (res: express.Response, s: Sess) => void;
   clearSess: (res: express.Response) => void;

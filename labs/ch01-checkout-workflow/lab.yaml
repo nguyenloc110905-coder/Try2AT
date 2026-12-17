@@ -1,6 +1,7 @@
 version: 1
 id: ch01-checkout-workflow
 chapter: 1
+order: 4
 class: A
 template: shop
 theme: fashion
