@@ -30,6 +30,8 @@ export const config = {
     '/home/:path*',
     '/lab/:path*',
     '/labs/:path*',
+    '/topics',
+    '/topics/:path*',
     '/progress/:path*',
     '/leaderboard/:path*',
     '/profile/:path*',

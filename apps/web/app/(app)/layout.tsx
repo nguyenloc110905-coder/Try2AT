@@ -74,6 +74,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   const navItems = [
     { href: '/home', label: 'Dashboard' },
+    { href: '/topics', label: 'Learn' },
     { href: '/labs', label: 'All labs' },
     { href: '/progress', label: 'Progress' },
     { href: '/leaderboard', label: 'Ranking' },
