@@ -85,7 +85,7 @@ describe('API standards: healthz, X-Request-Id, security headers, logging, body 
     assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(r.headers.get('cache-control'), 'no-store');
     assert.equal(r.headers.get('x-frame-options'), 'DENY');
-    assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(r.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
 
     const log = capturedLogs.find((l) => l.requestId === customRid);
     assert.ok(log, 'structured log must carry the exact X-Request-Id');

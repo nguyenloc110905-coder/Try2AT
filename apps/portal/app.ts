@@ -1,6 +1,8 @@
 import express from 'express';
 import type { LabSpec } from '@try2at/lab-contract';
+import { getFirebaseHealth } from '../../core/firebase.ts';
 import type { IdentityVerifier } from '../../core/identity.ts';
+import { PlatformMetrics, PROMETHEUS_CONTENT_TYPE } from '../../core/metrics.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PortalStore } from '../../core/store.ts';
@@ -15,9 +17,10 @@ import {
   requestLogger,
   requireAuth,
   requireStaff,
-  securityHeaders,
+  requireStaffOrInternalKey,
   wrap,
 } from './http.ts';
+import { createSecurityHeadersMiddleware } from './security-headers.ts';
 import { LabsService } from './labs-service.ts';
 import { academyRoutes } from './routes/academy.ts';
 import { adminRoutes } from './routes/admin.ts';
@@ -29,6 +32,7 @@ import { staffRoutes } from './routes/staff.ts';
 export interface CreateAppOptions {
   logSink?: (entry: StructuredRequestLog) => void;
   catalogOverride?: () => LabSpec[];
+  metrics?: PlatformMetrics;
 }
 
 export function createApp(
@@ -41,7 +45,7 @@ export function createApp(
   const startedAt = Date.now();
   app.disable('x-powered-by');
   if (cfg.trustProxy) app.set('trust proxy', 1);
-  app.use(securityHeaders());
+  app.use(createSecurityHeadersMiddleware({ enableHsts: cfg.secureCookies }));
   app.use(
     requestLogger(opts?.logSink, [
       cfg.master,
@@ -51,7 +55,7 @@ export function createApp(
     ]),
   );
 
-  // API-011: Early body-size enforcement: 16 KB for lab notes, 32 KB default for all other JSON bodies.
+  // API-011 / SEC-013: Early body-size enforcement: 16 KB for lab notes, 32 KB default for all other JSON bodies.
   const json32kb = express.json({ limit: '32kb' });
   const json16kb = express.json({ limit: '16kb' });
   app.use((req, res, next) => {
@@ -68,9 +72,48 @@ export function createApp(
 
   const auth = requireAuth(cfg, store);
   const metrics = new PortalMetrics();
-  app.use((_req, res, next) => {
+  const platformMetrics = opts?.metrics ?? new PlatformMetrics({ startedAtMs: startedAt });
+  app.use((req, res, next) => {
     const start = performance.now();
-    res.on('finish', () => metrics.recordRequest(performance.now() - start));
+    const cleanPath = (req.originalUrl || req.path || '/').split('?')[0] || '/';
+    // Capture structured flag submit outcomes when JSON response is emitted.
+    const origJson = res.json.bind(res);
+    let submitPayload: { correct?: boolean } | null = null;
+    if (req.method === 'POST' && /^\/api\/labs\/[^/]+\/submit\/?$/.test(cleanPath)) {
+      res.json = ((body: unknown) => {
+        if (body && typeof body === 'object' && 'correct' in body) {
+          submitPayload = body as { correct?: boolean };
+        }
+        return origJson(body);
+      }) as typeof res.json;
+    }
+
+    res.on('finish', () => {
+      const durationMs = performance.now() - start;
+      metrics.recordRequest(durationMs);
+      platformMetrics.recordHttpRequest(req.method, cleanPath, res.statusCode, durationMs);
+
+      const launchMatch = /^\/api\/labs\/([^/]+)\/launch\/?$/.exec(cleanPath);
+      if (req.method === 'POST' && launchMatch) {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          platformMetrics.recordLabLaunch(launchMatch[1]);
+        } else if (res.statusCode >= 500) {
+          platformMetrics.recordLabLaunchFailure(`http_${res.statusCode}`);
+        }
+      }
+
+      const submitMatch = /^\/api\/labs\/([^/]+)\/submit\/?$/.exec(cleanPath);
+      if (req.method === 'POST' && submitMatch) {
+        if (res.statusCode === 429) {
+          platformMetrics.recordFlagSubmit(submitMatch[1], 'rate_limited');
+        } else if (res.statusCode >= 200 && res.statusCode < 300 && submitPayload) {
+          platformMetrics.recordFlagSubmit(
+            submitMatch[1],
+            submitPayload.correct ? 'correct' : 'incorrect',
+          );
+        }
+      }
+    });
     next();
   });
   const pkgVersion = (() => {
@@ -85,25 +128,44 @@ export function createApp(
   })();
   const buildCommit = (process.env.BUILD_COMMIT || process.env.GITHUB_SHA || 'dev').slice(0, 12);
   const labs = new LabsService(store, cfg, opts?.catalogOverride);
+  const storeMode =
+    store.constructor?.name === 'FirestoreStore' || process.env.STORE === 'firestore'
+      ? 'firestore'
+      : 'memory';
 
   app.get('/healthz', (_q, r) => void r.send('ok'));
 
-  /** API-017: Unauthenticated liveness/readiness health endpoint with version & checks. */
-  app.get('/api/healthz', (_q, r) => {
-    const labsLoaded = labs.visible().length;
-    r.status(200).json({
-      ok: true,
-      status: 'ok',
-      version: pkgVersion,
-      commit: buildCommit,
-      uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
-      ts: Date.now(),
-      checks: {
-        store: 'ok',
+  /** API-017 / OBS-023: Unauthenticated liveness & deep readiness health endpoint (zero secret leakage). */
+  app.get(
+    '/api/healthz',
+    wrap(async (_q, r) => {
+      const labsLoaded = labs.visible().length;
+      const uptimeSeconds = Math.floor((Date.now() - startedAt) / 1000);
+      const fb = await getFirebaseHealth();
+      r.status(200).json({
+        ok: true,
+        status: 'ok',
+        version: pkgVersion,
+        commit: buildCommit,
+        uptimeSec: uptimeSeconds,
+        uptimeSeconds,
+        storeMode,
         labsLoaded,
-      },
-    });
-  });
+        firebaseHealth: {
+          initialized: fb.initialized,
+          mode: fb.mode,
+          configured: Boolean(fb.projectId),
+          hasAuth: fb.hasAuth,
+          hasFirestore: fb.hasFirestore,
+        },
+        ts: Date.now(),
+        checks: {
+          store: 'ok',
+          labsLoaded,
+        },
+      });
+    }),
+  );
 
   /** INF-017 / CID-038: Hiển thị phiên bản & mã commit đang chạy trên portal. */
   app.get(
@@ -122,6 +184,19 @@ export function createApp(
     r.json({ enabled: m.enabled, message: m.message, eta: m.eta, updatedAt: m.updatedAt });
   });
 
+  /**
+   * OBS-016 / OBS-017 / OBS-023 / OBS-026:
+   * Prometheus-compatible metrics endpoint guarded by `requireStaff` OR valid `X-Internal-Key`.
+   * Returns `text/plain; version=0.0.4` by default, or structured JSON via `?format=json`.
+   */
+  app.get('/api/metrics', requireStaffOrInternalKey(cfg, auth), (req, res) => {
+    if (req.query.format === 'json') {
+      return void res.json(platformMetrics.snapshot());
+    }
+    res.setHeader('Content-Type', PROMETHEUS_CONTENT_TYPE);
+    res.status(200).end(platformMetrics.toPrometheusText());
+  });
+
   /** OBS-017: Điểm đo hiệu năng nội bộ cho staff. */
   app.get(
     '/api/admin/metrics',
@@ -131,7 +206,17 @@ export function createApp(
       const events = await store.listEvents(500);
       const launches = events.filter((e) => e.type === 'launch').length;
       const solves = events.filter((e) => e.type === 'solve').length;
-      res.json({ ...metrics.snapshot(), launches, solves });
+      const snap = platformMetrics.snapshot();
+      res.json({
+        ...metrics.snapshot(),
+        p50Ms: snap.latency.p50Ms,
+        p95Ms: snap.latency.p95Ms,
+        p99Ms: snap.latency.p99Ms,
+        errorRate: snap.requests.errorRate,
+        rateLimitHits: snap.rateLimitHits.total,
+        launches,
+        solves,
+      });
     }),
   );
 

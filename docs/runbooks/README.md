@@ -1,15 +1,19 @@
-# Runbook vận hành sự cố (`docs/runbooks/`)
+# Runbook Index (`docs/runbooks/`)
 
-Khung chuẩn cho mọi runbook vận hành Try2AT:
+All Try2AT operational incident playbooks follow the standard 4-stage framework (`OBS-038`):
+**Symptoms → Diagnosis → Mitigation & Recovery → Verification & Prevention**.
 
-1. **Dấu hiệu nhận biết:** triệu chứng / cảnh báo / mã lỗi quan sát được.
-2. **Kiểm tra nhanh:** câu lệnh chẩn đoán để khoanh vùng nguyên nhân.
-3. **Khắc phục ngay:** các bước xử lý an toàn, không mất dữ liệu học tập.
-4. **Hậu kiểm & phòng ngừa:** xác minh hệ thống xanh lại và ghi rút kinh nghiệm.
+Find any runbook in under 60 seconds (`OBS-048`):
 
-Danh sách runbook:
-
-- [DEPLOYMENT.md](DEPLOYMENT.md) — Triển khai Firebase / Cloud Run / Hybrid VPS, dựng lại máy từ đầu và rollback một lệnh.
-- [BACKUP-RESTORE.md](BACKUP-RESTORE.md) — Sao lưu Firestore định kỳ ra dự án ngoài và diễn tập khôi phục.
-- [SECRET-LEAK.md](SECRET-LEAK.md) — Xử lý khi nghi lộ `MASTER_SECRET`, `LAB_SECRET` hoặc khoá Firebase Service Account.
-- [DISK-FULL.md](DISK-FULL.md) — Xử lý khi hết đĩa trên VPS.
+| Scenario / Alert                                                                  | Runbook                                                                                                                        | Covers                          |
+| :-------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- | :------------------------------ |
+| Incident triage, severity levels, on-call roster, rollback & postmortem template  | [INCIDENT-RESPONSE.md](INCIDENT-RESPONSE.md)                                                                                   | `OBS-038`, `OBS-049`, `OBS-050` |
+| Portal unreachable / 5xx spike / `/api/healthz` failure                           | [INCIDENT-RESPONSE.md#portal-unreachable](INCIDENT-RESPONSE.md#portal-unreachable)                                             | `OBS-039`                       |
+| Lab fails to launch / `verify --all` failure                                      | [INCIDENT-RESPONSE.md#lab-launch-failure](INCIDENT-RESPONSE.md#lab-launch-failure)                                             | `OBS-040`                       |
+| Orchestrator queue backlog / high RAM                                             | [INCIDENT-RESPONSE.md#queue-backlog](INCIDENT-RESPONSE.md#queue-backlog)                                                       | `OBS-041`                       |
+| VPS disk full / Docker image cleanup                                              | [DISK-FULL.md](DISK-FULL.md)                                                                                                   | `OBS-042`                       |
+| Backup & Firestore disaster recovery drill                                        | [BACKUP-RESTORE.md](BACKUP-RESTORE.md)                                                                                         | `OBS-043`                       |
+| Suspected secret leak (`MASTER_SECRET`, `LAB_SECRET`, `INTERNAL_API_KEY`, SA key) | [SECRET-LEAK.md](SECRET-LEAK.md)                                                                                               | `OBS-044`                       |
+| Suspected container compromise / escape (P0)                                      | [INCIDENT-RESPONSE.md#container-compromise](INCIDENT-RESPONSE.md#container-compromise)                                         | `OBS-045`                       |
+| Suspected host VPS compromise (P0)                                                | [INCIDENT-RESPONSE.md#38-suspected-host-vps-compromise-obs-046](INCIDENT-RESPONSE.md#38-suspected-host-vps-compromise-obs-046) | `OBS-046`                       |
+| Deployment, rollback & full infrastructure rebuild from scratch                   | [DEPLOYMENT.md](DEPLOYMENT.md)                                                                                                 | `OBS-047`                       |

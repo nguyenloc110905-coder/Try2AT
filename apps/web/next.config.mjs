@@ -1,4 +1,25 @@
 const portal = process.env.PORTAL_API_URL ?? process.env.PORTAL_URL ?? 'http://localhost:3000';
+
+// SEC-005 / SEC-006 / SEC-007: Production CSP compatible with Next.js App Router and Firebase Auth popups.
+const webCsp = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: https: blob:",
+  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseio.com https://*.googleapis.com",
+  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
+
+const cspHeaderKey =
+  process.env.CSP_REPORT_ONLY === '1'
+    ? 'Content-Security-Policy-Report-Only'
+    : 'Content-Security-Policy';
+
 /** @type {import('next').NextConfig} */
 export default {
   reactStrictMode: true,
@@ -14,7 +35,11 @@ export default {
         headers: [
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+          { key: cspHeaderKey, value: webCsp },
         ],
       },
     ];

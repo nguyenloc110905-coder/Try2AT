@@ -1,12 +1,17 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError, type ZodTypeAny, type z } from 'zod';
 import { parseCookies } from '@try2at/shared';
 import { redactSecrets, safeEqual, verify } from '../../core/crypto.ts';
 import { normalizePortalRole, type AnyRole } from '../../core/identity.ts';
 import { INTERNAL_KEY_HEADER, isPrivateOrLoopbackIp } from '../../core/internal-contract.ts';
+import { redactLogText } from '../../core/logger.ts';
 import type { PortalStore, RateLimitResult, User } from '../../core/store.ts';
 import type { Config } from './config.ts';
+import {
+  createSecurityHeadersMiddleware,
+  type SecurityHeadersOptions,
+} from './security-headers.ts';
 
 /**
  * API-007: Canonical error code catalog for client localization & contract enforcement.
@@ -82,13 +87,16 @@ export interface Authed extends Request {
   authMethod?: 'session' | 'token';
   apiTokenId?: string;
   requestId?: string;
+  traceId?: string;
 }
 
 export interface StructuredRequestLog {
   ts: string;
   level: 'info' | 'warn' | 'error';
+  service?: string;
   event: 'http_request';
   requestId: string;
+  traceId?: string;
   method: string;
   path: string;
   status: number;
@@ -114,25 +122,14 @@ export const parse = <T extends ZodTypeAny>(schema: T, data: unknown): z.infer<T
   return r.data;
 };
 
-export function securityHeaders(): RequestHandler {
-  return (req, res, next) => {
-    const rawId = req.headers['x-request-id'];
-    const rid =
-      typeof rawId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(rawId) ? rawId : randomUUID();
-    res.locals.requestId = rid;
-    (req as Authed).requestId = rid;
-    res.setHeader('X-Request-Id', rid);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Cache-Control', 'no-store');
-    next();
-  };
+export function securityHeaders(opts?: SecurityHeadersOptions): RequestHandler {
+  return createSecurityHeadersMiddleware(opts);
 }
 
 /**
- * API-014 / API-015 / API-016: Structured per-request JSON logger carrying requestId, uid, labId,
- * status, and durationMs. Never logs bodies, auth headers, cookies, internal keys, or flags.
+ * API-014 / API-015 / API-016 / OBS-002 / OBS-005 / OBS-008:
+ * Structured per-request JSON logger carrying service, requestId, traceId, uid, labId,
+ * status, and durationMs. Automatically redacts flags, tokens, cookies, passwords, and secrets.
  */
 export function requestLogger(
   sink?: (entry: StructuredRequestLog) => void,
@@ -142,7 +139,7 @@ export function requestLogger(
     sink ??
     (process.env.PORTAL_REQUEST_LOG === '1'
       ? (entry: StructuredRequestLog) => {
-          console.log(redactSecrets(JSON.stringify(entry), secrets));
+          console.log(redactLogText(JSON.stringify(entry), secrets));
         }
       : undefined);
 
@@ -157,7 +154,7 @@ export function requestLogger(
       } catch {
         // keep rawPath if malformed percent-encoding
       }
-      const cleanPath = redactSecrets(decodedPath, secrets);
+      const cleanPath = redactLogText(decodedPath, secrets);
       const labMatch =
         /^\/api\/labs\/([^/]+)/.exec(cleanPath) ??
         /^\/api\/internal\/lab-manifest\/([^/]+)/.exec(cleanPath);
@@ -167,8 +164,10 @@ export function requestLogger(
       const entry: StructuredRequestLog = {
         ts: new Date().toISOString(),
         level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info',
+        service: 'portal',
         event: 'http_request',
         requestId: String(res.locals.requestId ?? ''),
+        traceId: String(res.locals.traceId ?? res.locals.requestId ?? ''),
         method: req.method,
         path: cleanPath,
         status,
@@ -395,6 +394,25 @@ export function requireRole(...allowedRoles: AnyRole[]): RequestHandler {
 }
 
 export const requireStaff: RequestHandler = requireRole('staff');
+
+/**
+ * OBS-026: Gate operational observability endpoints (`/api/metrics`) behind EITHER
+ * a valid `X-Internal-Key` (for Prometheus/Cloud Monitoring scrapers) OR an authenticated
+ * `staff` session/token. Anonymous callers receive 401; non-staff students receive 403.
+ */
+export function requireStaffOrInternalKey(cfg: Config, auth: RequestHandler): RequestHandler {
+  const internalGuard = requireInternalKey(cfg);
+  return (req, res, next) => {
+    const rawHeader = req.headers[INTERNAL_KEY_HEADER];
+    if (typeof rawHeader === 'string' && rawHeader.trim().length > 0) {
+      return internalGuard(req, res, next);
+    }
+    return auth(req, res, (err?: unknown) => {
+      if (err) return next(err);
+      return requireStaff(req, res, next);
+    });
+  };
+}
 
 export const notFound: RequestHandler = (_q, _r, next) =>
   next(new HttpError(404, 'không tìm thấy', 'not_found'));
