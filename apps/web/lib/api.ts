@@ -2,8 +2,12 @@ import type {
   ActivityFilterType,
   ActivityTimelineResponse,
   ApiTokenItem,
+  CapstoneStepsResponse,
+  CommunityWriteupItem,
   CreatedApiTokenResponse,
   FirstBloodsResponse,
+  InstanceStatusResponse,
+  LabNoteItem,
   LeaderboardResponse,
   LeaderboardWindow,
   LeagueName,
@@ -22,9 +26,29 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public code?: string,
+    public traceId?: string,
+    public retryAfterSec?: number,
   ) {
     super(message);
   }
+}
+
+function parseRetryAfter(res: Response): number | undefined {
+  const ra = res.headers.get('retry-after');
+  if (ra) {
+    const asNum = Number(ra);
+    if (Number.isFinite(asNum) && asNum > 0) return Math.ceil(asNum);
+  }
+  const reset = res.headers.get('x-ratelimit-reset');
+  if (reset) {
+    const asNum = Number(reset);
+    if (Number.isFinite(asNum) && asNum > 0) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const diff = asNum > 1_000_000_000 ? asNum - nowSec : asNum;
+      if (diff > 0) return Math.ceil(diff);
+    }
+  }
+  return undefined;
 }
 
 /** Mọi lời gọi đi qua đây: cùng origin (rewrite sang portal), kèm header chống CSRF. */
@@ -44,10 +68,20 @@ export async function api<T>(
       cache: 'no-store',
     });
   } catch {
-    throw new ApiError(0, 'Không kết nối được tới máy chủ.');
+    throw new ApiError(0, 'Unable to connect to the academy server.', 'network_error');
   }
+  const traceId = res.headers.get('x-request-id') ?? undefined;
+  const retryAfterSec = res.status === 429 ? parseRetryAfter(res) : undefined;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? 'Có lỗi xảy ra.', data.code);
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      data.error ?? 'The request could not be completed.',
+      data.code,
+      traceId,
+      retryAfterSec,
+    );
+  }
   return data as T;
 }
 
@@ -172,4 +206,54 @@ export function revokeOtherSessions(): Promise<{ ok: boolean; revokedCount: numb
 
 export function fetchSecurityOverview(): Promise<SecurityOverviewResponse> {
   return api<SecurityOverviewResponse>('/me/security');
+}
+
+export function acceptRules(
+  version = '2026.1',
+): Promise<{ ok: boolean; rulesAcceptedAt: number; rulesVersion: string }> {
+  return api<{ ok: boolean; rulesAcceptedAt: number; rulesVersion: string }>('/me/accept-rules', {
+    method: 'POST',
+    body: { version },
+  });
+}
+
+export function fetchInstanceStatus(labId: string): Promise<InstanceStatusResponse> {
+  return api<InstanceStatusResponse>(`/labs/${encodeURIComponent(labId)}/instance`);
+}
+
+export function resetLab(labId: string): Promise<{ ok: boolean }> {
+  return api<{ ok: boolean }>(`/labs/${encodeURIComponent(labId)}/reset`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function fetchCapstoneSteps(labId: string): Promise<CapstoneStepsResponse> {
+  return api<CapstoneStepsResponse>(`/labs/${encodeURIComponent(labId)}/steps`);
+}
+
+export function fetchLabNotes(labId: string): Promise<{ notes: LabNoteItem[] } | LabNoteItem[]> {
+  return api<{ notes: LabNoteItem[] } | LabNoteItem[]>(`/labs/${encodeURIComponent(labId)}/notes`);
+}
+
+export function fetchVersion(): Promise<{ version: string; commit?: string }> {
+  return api<{ version: string; commit?: string }>('/version');
+}
+
+export function fetchCommunityWriteups(
+  labId: string,
+): Promise<
+  { items?: CommunityWriteupItem[]; writeups?: CommunityWriteupItem[] } | CommunityWriteupItem[]
+> {
+  return api(`/labs/${encodeURIComponent(labId)}/community-writeups`);
+}
+
+export function submitCommunityWriteup(
+  labId: string,
+  payload: { title: string; content: string },
+): Promise<CommunityWriteupItem> {
+  return api<CommunityWriteupItem>(`/labs/${encodeURIComponent(labId)}/community-writeups`, {
+    method: 'POST',
+    body: payload,
+  });
 }

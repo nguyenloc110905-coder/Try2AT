@@ -1,8 +1,12 @@
 'use client';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useMemo, useState } from 'react';
+import EmptyState from '@/components/EmptyState';
+import InlineError from '@/components/InlineError';
+import Skeleton from '@/components/Skeleton';
 import { api } from '@/lib/api';
+import { formatActionableError } from '@/lib/error-messages';
 import { DIFFICULTY_LABEL, type Difficulty, mergeTopicsWithLiveLabs } from '@/lib/topics';
 import type { AnalyticsResponse, LabSummary } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
@@ -10,22 +14,59 @@ import styles from './labs.module.css';
 
 type StatusFilter = 'all' | 'live' | 'unsolved' | 'solved' | 'saved';
 
+const VALID_DIFFS = new Set(['all', 'apprentice', 'practitioner', 'expert']);
+const VALID_STATUS = new Set(['all', 'live', 'unsolved', 'solved', 'saved']);
+
 const DIFF_CLASS: Record<Difficulty, string> = {
   apprentice: styles.diffApprentice,
   practitioner: styles.diffPractitioner,
   expert: styles.diffExpert,
 };
 
-export default function LabsPage() {
+function LabsCatalogInner() {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
   const { data, error, loading, reload } = useApi<LabSummary[]>('/labs');
   const analytics = useApi<AnalyticsResponse>('/me/analytics');
-  const [query, setQuery] = useState('');
-  const [difficulty, setDifficulty] = useState<'all' | Difficulty>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+  const urlQ = searchParams.get('q') ?? '';
+  const rawDiff = searchParams.get('difficulty') ?? 'all';
+  const rawStatus = searchParams.get('status') ?? 'all';
+
+  const [query, setQuery] = useState(urlQ);
+  const difficulty: 'all' | Difficulty = VALID_DIFFS.has(rawDiff)
+    ? (rawDiff as 'all' | Difficulty)
+    : 'all';
+  const statusFilter: StatusFilter = VALID_STATUS.has(rawStatus)
+    ? (rawStatus as StatusFilter)
+    : 'all';
   const [localBookmarks, setLocalBookmarks] = useState<Set<string> | null>(null);
 
+  const updateUrlParams = useCallback(
+    (patch: { q?: string; difficulty?: 'all' | Difficulty; status?: StatusFilter }) => {
+      const next = new URLSearchParams(searchParams.toString());
+      const nextQ = patch.q !== undefined ? patch.q : query;
+      const nextDiff = patch.difficulty !== undefined ? patch.difficulty : difficulty;
+      const nextStatus = patch.status !== undefined ? patch.status : statusFilter;
+
+      if (nextQ.trim()) next.set('q', nextQ.trim());
+      else next.delete('q');
+      if (nextDiff !== 'all') next.set('difficulty', nextDiff);
+      else next.delete('difficulty');
+      if (nextStatus !== 'all') next.set('status', nextStatus);
+      else next.delete('status');
+
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [difficulty, pathname, query, router, searchParams, statusFilter],
+  );
+
   const liveLabs = useMemo(() => data ?? [], [data]);
+  const liveLabById = useMemo(() => new Map(liveLabs.map((l) => [l.id, l])), [liveLabs]);
+
   const bookmarkedSet = useMemo(() => {
     if (localBookmarks) return localBookmarks;
     return new Set(analytics.data?.bookmarks ?? []);
@@ -83,27 +124,46 @@ export default function LabsPage() {
 
   function launchMysteryLab() {
     if (liveLabs.length === 0) return;
-    const pool = liveLabs.filter((l) => !l.solved);
-    const candidates = pool.length > 0 ? pool : liveLabs;
+    const pool = liveLabs.filter((l) => !l.solved && !l.locked);
+    const candidates = pool.length > 0 ? pool : liveLabs.filter((l) => !l.locked);
+    if (candidates.length === 0) return;
     const pick = candidates[Math.floor(Math.random() * candidates.length)]!;
     router.push(`/labs/${pick.id}?mystery=1`);
   }
 
-  if (loading)
+  function clearFilters() {
+    setQuery('');
+    updateUrlParams({ q: '', difficulty: 'all', status: 'all' });
+  }
+
+  if (loading) {
     return (
-      <p className="muted" role="status">
-        Loading security topics and labs…
-      </p>
+      <section aria-busy="true" aria-label="Loading lab catalog">
+        <div className="page-head">
+          <h1 className="h-page">All labs</h1>
+        </div>
+        <div className="stack">
+          <Skeleton lines={4} />
+          <Skeleton lines={6} />
+        </div>
+      </section>
     );
-  if (error)
+  }
+
+  if (error) {
     return (
-      <div className="notice err" role="alert">
-        {error.message}{' '}
-        <button className="link" onClick={reload}>
-          Retry
-        </button>
-      </div>
+      <InlineError
+        message={error.message}
+        actionable={formatActionableError({
+          status: error.status,
+          code: error.code,
+          message: error.message,
+          traceId: error.traceId,
+        })}
+        onRetry={reload}
+      />
     );
+  }
 
   const solvedCount = liveLabs.filter((l) => l.solved).length;
   const totalCatalogLabs = allSections.reduce((sum, s) => sum + s.labs.length, 0);
@@ -165,10 +225,15 @@ export default function LabsPage() {
       <div className={styles.toolbar} role="search" aria-label="Filter labs">
         <input
           type="search"
+          data-shortcut-search="true"
           className={styles.searchInput}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search topics or labs (e.g. SQL injection, XSS, SSRF, JWT, MCP…)"
+          onChange={(e) => {
+            const val = e.target.value;
+            setQuery(val);
+            updateUrlParams({ q: val });
+          }}
+          placeholder="Search topics or labs (press / to focus — e.g. SQLi, XSS, SSRF, JWT…)"
           aria-label="Search topics or labs"
         />
 
@@ -177,8 +242,9 @@ export default function LabsPage() {
             <button
               key={level}
               type="button"
+              aria-pressed={difficulty === level}
               className={`${styles.filterBtn} ${difficulty === level ? styles.filterBtnActive : ''}`}
-              onClick={() => setDifficulty(level)}
+              onClick={() => updateUrlParams({ difficulty: level })}
             >
               {level === 'all' ? 'All levels' : DIFFICULTY_LABEL[level]}
             </button>
@@ -198,8 +264,9 @@ export default function LabsPage() {
             <button
               key={val}
               type="button"
+              aria-pressed={statusFilter === val}
               className={`${styles.filterBtn} ${statusFilter === val ? styles.filterBtnActive : ''}`}
-              onClick={() => setStatusFilter(val)}
+              onClick={() => updateUrlParams({ status: val })}
             >
               {label}
             </button>
@@ -217,9 +284,12 @@ export default function LabsPage() {
       </nav>
 
       {filteredSections.length === 0 ? (
-        <div className="notice">
-          No labs match your current filter. Clear the search query or switch back to All levels.
-        </div>
+        <EmptyState
+          title="No labs match your current filter"
+          description="Try clearing the search query or switching back to All levels and All statuses."
+          actionLabel="Clear filters"
+          onAction={clearFilters}
+        />
       ) : (
         filteredSections.map((sec) => (
           <section
@@ -245,6 +315,33 @@ export default function LabsPage() {
             <ul className={styles.labList}>
               {sec.labs.map((lab) => {
                 const diffClass = DIFF_CLASS[lab.difficulty];
+                const liveMeta = liveLabById.get(lab.id);
+                const isLocked = Boolean(liveMeta?.locked);
+
+                if (lab.live && isLocked) {
+                  return (
+                    <li key={lab.id}>
+                      <div
+                        className={`${styles.labRow} ${styles.labRowUpcoming}`}
+                        aria-disabled="true"
+                      >
+                        <span className={`${styles.diffPill} ${diffClass}`}>
+                          {DIFFICULTY_LABEL[lab.difficulty]}
+                        </span>
+                        <div className={styles.labBody}>
+                          <strong className={styles.labTitle}>Lab: {lab.title}</strong>
+                          <p className={styles.labDesc}>
+                            Locked — complete the prerequisite chapter capstone to unlock this lab.
+                          </p>
+                        </div>
+                        <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
+                          🔒 Locked
+                        </span>
+                      </div>
+                    </li>
+                  );
+                }
+
                 if (lab.live) {
                   const saved = bookmarkedSet.has(lab.id);
                   return (
@@ -302,5 +399,22 @@ export default function LabsPage() {
         ))
       )}
     </>
+  );
+}
+
+export default function LabsPage() {
+  return (
+    <Suspense
+      fallback={
+        <section aria-busy="true" aria-label="Loading lab catalog">
+          <div className="page-head">
+            <h1 className="h-page">All labs</h1>
+          </div>
+          <Skeleton lines={8} />
+        </section>
+      }
+    >
+      <LabsCatalogInner />
+    </Suspense>
   );
 }

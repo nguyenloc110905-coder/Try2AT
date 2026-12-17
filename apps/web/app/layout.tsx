@@ -15,12 +15,17 @@ export const metadata: Metadata = {
     locale: 'en_US',
   },
 };
-export const viewport: Viewport = { themeColor: '#0a0c10', colorScheme: 'dark' };
+export const viewport: Viewport = { themeColor: '#0a0c10', colorScheme: 'dark light' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" data-theme="dark">
+      <body>
+        <a href="#main-content" className="skip">
+          Skip to main content
+        </a>
+        {children}
+      </body>
     </html>
   );
 }

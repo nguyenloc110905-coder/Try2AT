@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { formatActionableError, formatWrongFlagMessage } from './lib/error-messages.ts';
+import {
+  GO_SHORTCUT_ROUTES,
+  KEYBOARD_SHORTCUTS,
+  isEditableTarget,
+  resolveShortcutAction,
+} from './lib/shortcuts.ts';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
+const WEB_ROOT = path.join(REPO_ROOT, 'apps', 'web');
+
+function readWeb(relPath: string): string {
+  return fs.readFileSync(path.join(WEB_ROOT, relPath), 'utf8');
+}
+
+describe('DSN — Design System tokens & CSS invariants', () => {
+  const css = readWeb('app/globals.css');
+
+  it('defines matching semantic color tokens for both dark and light modes (DSN-002..004)', () => {
+    assert.match(css, /:root\[data-theme='dark'\]/);
+    assert.match(css, /:root\[data-theme='light'\]/);
+    for (const token of [
+      '--bg:',
+      '--bg2:',
+      '--card:',
+      '--line:',
+      '--fg:',
+      '--muted:',
+      '--accent:',
+      '--accent-ink:',
+      '--warn:',
+      '--danger:',
+      '--success:',
+      '--info:',
+    ]) {
+      const occurrences = css.split(token).length - 1;
+      assert.ok(occurrences >= 2, `Expected ${token} in both dark and light themes`);
+    }
+  });
+
+  it('defines 6-step typography, spacing, 3-level radius/shadow, and 3-level motion scales', () => {
+    for (const token of [
+      '--text-xs:',
+      '--text-sm:',
+      '--text-base:',
+      '--text-lg:',
+      '--text-xl:',
+      '--text-2xl:',
+      '--space-1:',
+      '--space-4:',
+      '--space-8:',
+      '--radius-sm:',
+      '--radius-md:',
+      '--radius-lg:',
+      '--shadow-sm:',
+      '--shadow-md:',
+      '--shadow-lg:',
+      '--dur-fast:',
+      '--dur-base:',
+      '--dur-slow:',
+    ]) {
+      assert.ok(css.includes(token), `Missing design token ${token}`);
+    }
+  });
+
+  it('includes focus-visible ring, skip-to-content style, and prefers-reduced-motion media query', () => {
+    assert.match(css, /:focus-visible\s*\{/);
+    assert.match(css, /\.skip\s*\{/);
+    assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  });
+});
+
+describe('PAG — Required portal routes & global states', () => {
+  const requiredRoutes = [
+    'app/error.tsx',
+    'app/not-found.tsx',
+    'app/(app)/welcome/page.tsx',
+    'app/rules/page.tsx',
+    'app/(app)/labs/page.tsx',
+    'app/(app)/labs/[id]/page.tsx',
+    'app/(app)/labs/[id]/writeup/page.tsx',
+    'app/(app)/progress/page.tsx',
+    'app/(app)/leaderboard/page.tsx',
+    'app/(app)/profile/page.tsx',
+    'app/(app)/paths/[pathId]/page.tsx',
+    'app/verify/[certId]/page.tsx',
+    'app/u/[handle]/page.tsx',
+    'app/maintenance/page.tsx',
+    'app/(app)/design-system/page.tsx',
+  ];
+
+  it('has every required Next.js route file present', () => {
+    for (const rel of requiredRoutes) {
+      const full = path.join(WEB_ROOT, rel);
+      assert.ok(fs.existsSync(full), `Missing route file: apps/web/${rel}`);
+    }
+  });
+
+  it('global error boundary displays trace ID without leaking stack traces', () => {
+    const errPage = readWeb('app/error.tsx');
+    assert.match(errPage, /traceId/);
+    assert.match(errPage, /error\.digest/);
+    assert.match(errPage, /role="alert"/);
+    assert.doesNotMatch(errPage, /error\.stack/);
+  });
+
+  it('markdown renderer never uses dangerouslySetInnerHTML (PAG-016)', () => {
+    const md = readWeb('components/Markdown.tsx').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(md, /dangerouslySetInnerHTML/);
+  });
+
+  it('labs catalog persists filters in URL and lab detail supports draft auto-save & capstone isolation', () => {
+    const labsPage = readWeb('app/(app)/labs/page.tsx');
+    assert.match(labsPage, /useSearchParams/);
+    assert.match(labsPage, /data-shortcut-search="true"/);
+    assert.match(labsPage, /Skeleton/);
+    assert.match(labsPage, /EmptyState/);
+
+    const detailPage = readWeb('app/(app)/labs/[id]/page.tsx');
+    assert.match(detailPage, /localStorage\.setItem\(draftKey/);
+    assert.match(detailPage, /ConfirmDialog/);
+    assert.match(detailPage, /HintConfirmModal/);
+    assert.match(detailPage, /fetchCapstoneSteps/);
+    assert.match(detailPage, /!isCapstone && \(/);
+  });
+
+  it('rules page implements scroll-to-bottom acceptance wired to /me/accept-rules (PAG-065)', () => {
+    const rulesPage = readWeb('app/rules/page.tsx');
+    assert.match(rulesPage, /scrolledToBottom/);
+    assert.match(rulesPage, /acceptRules/);
+  });
+});
+
+describe('UXP — Accessibility attributes, keyboard shortcuts & 3-part error messages', () => {
+  it('layouts and shared components expose skip-to-content, aria-live, dialog semantics, and offline detection', () => {
+    const rootLayout = readWeb('app/layout.tsx');
+    assert.match(rootLayout, /href="#main-content"/);
+    assert.match(rootLayout, /className="skip"/);
+
+    const appLayout = readWeb('app/(app)/layout.tsx');
+    assert.match(appLayout, /id="main-content"/);
+    assert.match(appLayout, /navigator\.onLine/);
+    assert.match(appLayout, /aria-live="polite"/);
+    assert.match(appLayout, /KeyboardShortcutsModal/);
+    assert.match(appLayout, /ThemeSync/);
+    assert.match(appLayout, /fetchVersion/);
+
+    const modal = readWeb('components/Modal.tsx');
+    assert.match(modal, /role="dialog"/);
+    assert.match(modal, /aria-modal="true"/);
+
+    const countdown = readWeb('components/Countdown.tsx');
+    assert.match(countdown, /warnThresholdSec\s*=\s*300/);
+    assert.match(countdown, /aria-live="assertive"/);
+  });
+
+  it('resolves global keyboard shortcuts (?, /, Esc, g l/p/r/a/h) and suppresses inside inputs', () => {
+    assert.ok(KEYBOARD_SHORTCUTS.length >= 7);
+    assert.equal(GO_SHORTCUT_ROUTES.l, '/labs');
+    assert.equal(GO_SHORTCUT_ROUTES.p, '/progress');
+    assert.equal(GO_SHORTCUT_ROUTES.r, '/leaderboard');
+    assert.equal(GO_SHORTCUT_ROUTES.a, '/profile');
+
+    assert.deepEqual(resolveShortcutAction({ key: '?' }, { editable: false, chordPrefix: null }), {
+      type: 'toggle-help',
+    });
+    assert.deepEqual(resolveShortcutAction({ key: '/' }, { editable: false, chordPrefix: null }), {
+      type: 'focus-search',
+    });
+    assert.deepEqual(
+      resolveShortcutAction({ key: 'Escape' }, { editable: true, chordPrefix: null }),
+      { type: 'close' },
+    );
+    assert.deepEqual(resolveShortcutAction({ key: 'g' }, { editable: false, chordPrefix: null }), {
+      type: 'chord-g',
+    });
+    assert.deepEqual(resolveShortcutAction({ key: 'l' }, { editable: false, chordPrefix: 'g' }), {
+      type: 'navigate',
+      href: '/labs',
+    });
+    assert.deepEqual(resolveShortcutAction({ key: 'p' }, { editable: false, chordPrefix: 'g' }), {
+      type: 'navigate',
+      href: '/progress',
+    });
+    assert.deepEqual(resolveShortcutAction({ key: 'r' }, { editable: false, chordPrefix: 'g' }), {
+      type: 'navigate',
+      href: '/leaderboard',
+    });
+    assert.deepEqual(resolveShortcutAction({ key: 'a' }, { editable: false, chordPrefix: 'g' }), {
+      type: 'navigate',
+      href: '/profile',
+    });
+
+    // Suppressed inside input/textarea/select/contentEditable
+    assert.equal(isEditableTarget({ tagName: 'INPUT' }), true);
+    assert.equal(isEditableTarget({ tagName: 'TEXTAREA' }), true);
+    assert.equal(isEditableTarget({ tagName: 'SELECT' }), true);
+    assert.equal(isEditableTarget({ tagName: 'DIV', isContentEditable: true }), true);
+    assert.equal(isEditableTarget({ tagName: 'BUTTON' }), false);
+    assert.deepEqual(resolveShortcutAction({ key: '?' }, { editable: true, chordPrefix: null }), {
+      type: 'none',
+    });
+  });
+
+  it('formats 3-part actionable errors (what / why / nextStep) without leaking flag proximity hints', () => {
+    const offline = formatActionableError({ status: 0 });
+    assert.ok(offline.what && offline.why && offline.nextStep);
+    assert.match(offline.nextStep, /saved locally/i);
+
+    const rateLimited = formatActionableError({ status: 429, retryAfterSec: 42 });
+    assert.equal(rateLimited.retryAfterSec, 42);
+    assert.match(rateLimited.nextStep, /42 seconds/);
+
+    const serverErr = formatActionableError({ status: 500, traceId: 'trc-abc123' });
+    assert.equal(serverErr.traceId, 'trc-abc123');
+    assert.match(serverErr.nextStep, /trc-abc123/);
+
+    const locked = formatActionableError({ status: 403, code: 'lab_locked' });
+    assert.match(locked.why, /capstone/i);
+
+    const wrongFlag = formatWrongFlagMessage();
+    assert.ok(wrongFlag.what && wrongFlag.why && wrongFlag.nextStep);
+    assert.doesNotMatch(
+      `${wrongFlag.what} ${wrongFlag.why} ${wrongFlag.nextStep}`,
+      /almost|close|gần đúng/i,
+    );
+  });
+
+  it('includes Design System and UX/Accessibility documentation', () => {
+    const dsDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'DESIGN-SYSTEM.md'), 'utf8');
+    assert.match(dsDoc, /WCAG 2\.1 AA/);
+    assert.match(dsDoc, /Breakpoints/i);
+    assert.match(dsDoc, /data-theme="light"/);
+
+    const uxDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'UX-ACCESSIBILITY.md'), 'utf8');
+    assert.match(uxDoc, /Journey/i);
+    assert.match(uxDoc, /Keyboard Shortcuts/i);
+    assert.match(uxDoc, /WCAG 2\.1 AA/);
+  });
+});

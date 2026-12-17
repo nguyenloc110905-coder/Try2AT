@@ -29,6 +29,8 @@ export interface Me {
   };
   createdAt?: number;
   lastLoginAt?: number;
+  rulesAcceptedAt?: number;
+  rulesVersion?: string;
 }
 
 export interface AuthConfig {
@@ -153,6 +155,43 @@ export interface LabDetail extends LabSummary {
   brief: string;
   launchable: boolean;
   progress: { activeMinutes: number; wrongSubmits: number; solvedAt: number | null };
+}
+
+export interface InstanceStatusResponse {
+  labId: string;
+  class?: 'A' | 'B';
+  status: 'idle' | 'queued' | 'starting' | 'running' | 'expired' | 'error';
+  launchable: boolean;
+  instanceId?: string | null;
+  url?: string | null;
+  expiresAt?: number | null;
+  remainingSeconds?: number | null;
+  queuePosition?: number | null;
+  estimatedWaitSeconds?: number | null;
+  updatedAt?: number | null;
+}
+
+export interface CapstoneStepsResponse {
+  labId: string;
+  completedCount: number;
+  totalSteps: number;
+}
+
+export interface LabNoteItem {
+  id: string;
+  text: string;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface CommunityWriteupItem {
+  id: string;
+  uid: string;
+  authorName?: string;
+  title: string;
+  content: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: number;
 }
 
 export interface HintLevel {

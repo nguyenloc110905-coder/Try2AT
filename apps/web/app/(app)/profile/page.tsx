@@ -7,6 +7,7 @@ import DataTable, { type DataColumn } from '../../../components/DataTable';
 import InlineError from '../../../components/InlineError';
 import ProgressBar from '../../../components/ProgressBar';
 import Skeleton from '../../../components/Skeleton';
+import { applyThemePreference } from '../../../components/ThemeSync';
 import {
   ApiError,
   api,
@@ -235,6 +236,7 @@ export default function ProfilePage() {
           showOnLeaderboard,
         },
       });
+      applyThemePreference(themePref);
       await Promise.all([me.reload(), analytics.reload()]);
       window.dispatchEvent(new Event('try2at:me-updated'));
       setSaveMsg({ kind: 'ok', text: 'Public profile & showcase saved.' });
@@ -263,6 +265,7 @@ export default function ProfilePage() {
           },
         },
       });
+      applyThemePreference(themePref);
       await Promise.all([me.reload(), analytics.reload()]);
       window.dispatchEvent(new Event('try2at:me-updated'));
       setPrefMsg({ kind: 'ok', text: 'Lab & notification preferences updated.' });

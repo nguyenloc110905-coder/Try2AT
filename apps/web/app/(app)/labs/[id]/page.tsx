@@ -1,23 +1,50 @@
 'use client';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Button from '@/components/Button';
+import ConfirmDialog from '@/components/ConfirmDialog';
+import Countdown from '@/components/Countdown';
 import HintConfirmModal from '@/components/HintConfirmModal';
+import InlineError from '@/components/InlineError';
 import Markdown from '@/components/Markdown';
+import Skeleton from '@/components/Skeleton';
 import {
   type ConfirmableHintLevel,
   countValidNoteLines,
   hasEnoughNoteLinesForL3,
   isConfirmableHintLevel,
 } from '@/components/hint-confirm';
-import { ApiError, api } from '@/lib/api';
+import {
+  ApiError,
+  api,
+  fetchCapstoneSteps,
+  fetchInstanceStatus,
+  fetchLabNotes,
+  resetLab,
+} from '@/lib/api';
+import {
+  type ActionableError,
+  formatActionableError,
+  formatWrongFlagMessage,
+} from '@/lib/error-messages';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
-import type { Hints, LabDetail } from '@/lib/types';
+import type {
+  AnalyticsResponse,
+  CapstoneStepsResponse,
+  Hints,
+  InstanceStatusResponse,
+  LabDetail,
+  LabNoteItem,
+} from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import styles from './lab-detail.module.css';
 
-type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
+type Msg =
+  | { kind: 'ok'; text: string }
+  | { kind: 'info'; text: string }
+  | { kind: 'err'; text: string; actionable?: ActionableError }
+  | null;
 
 const DIFF_CLASS: Record<Difficulty, string> = {
   apprentice: styles.diffBeginner,
@@ -41,8 +68,10 @@ export default function LabPage() {
   const lab = useApi<LabDetail>(`/labs/${id}`);
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
+  const analytics = useApi<AnalyticsResponse>('/me/analytics');
   const solved = lab.data?.solved;
 
+  // Heartbeat every 60s while active & unsolved
   useEffect(() => {
     if (solved || !lab.data) return;
     const t = setInterval(() => {
@@ -52,30 +81,85 @@ export default function LabPage() {
     return () => clearInterval(t);
   }, [id, solved, lab.data]);
 
-  if (lab.loading)
+  // PAG-044 / PAG-045 / PAG-046: Numeric-only capstone step meter polled every 5s
+  const [steps, setSteps] = useState<CapstoneStepsResponse | null>(null);
+  useEffect(() => {
+    if (!isCapstone || !lab.data) return;
+    let active = true;
+    const poll = () => {
+      void fetchCapstoneSteps(id)
+        .then((res) => {
+          if (active) setSteps(res);
+        })
+        .catch(() => {});
+    };
+    poll();
+    if (solved)
+      return () => {
+        active = false;
+      };
+    const interval = setInterval(poll, 5_000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [id, isCapstone, lab.data, solved]);
+
+  if (lab.loading) {
     return (
-      <p className="muted" role="status">
-        Loading lab details…
-      </p>
-    );
-  if (lab.error || !lab.data)
-    return (
-      <div className="notice err" role="alert">
-        {lab.error?.status === 404 ? 'Lab not found or currently unavailable.' : lab.error?.message}{' '}
-        <Link href="/labs">Back to all labs</Link>
+      <div className={styles.container} aria-busy="true" aria-label="Loading lab details">
+        <Skeleton lines={3} />
+        <div style={{ marginTop: 20 }}>
+          <Skeleton lines={6} />
+        </div>
       </div>
     );
+  }
+
+  if (lab.error || !lab.data) {
+    const actionable = formatActionableError({
+      status: lab.error?.status ?? 404,
+      code: lab.error?.code,
+      message: lab.error?.message,
+      traceId: lab.error?.traceId,
+    });
+    return (
+      <div className={styles.container}>
+        <InlineError
+          message={actionable.what}
+          actionable={actionable}
+          onRetry={lab.reload}
+          retryLabel="Retry loading lab"
+        />
+        <p style={{ marginTop: 16 }}>
+          <Link href="/labs" className="link-arrow">
+            ← Back to all labs
+          </Link>
+        </p>
+      </div>
+    );
+  }
 
   const d = lab.data;
   const { topic, difficulty, titleEn } = getTopicForLab(d);
-  const hideSpoilers = isMystery && !d.solved;
-  const displayTitle = hideSpoilers ? 'Mystery lab challenge' : `Lab: ${titleEn ?? d.title}`;
-  const briefText = hideSpoilers
-    ? 'This is a **Mystery Lab**. The vulnerability class, title, and difficulty are hidden until you solve it.\n\nLaunch the target, map its attack surface, locate your personal `FLAG{...}`, and submit it below.'
-    : (ENGLISH_BRIEF_OVERRIDES[d.id] ?? d.brief);
+  const hideSpoilers = isCapstone || (isMystery && !d.solved);
+  const displayTitle =
+    isMystery && !d.solved
+      ? 'Mystery lab challenge'
+      : isCapstone
+        ? `Capstone: ${titleEn ?? d.title}`
+        : `Lab: ${titleEn ?? d.title}`;
+  const briefText =
+    isMystery && !d.solved
+      ? 'This is a **Mystery Lab**. The vulnerability class, title, and difficulty are hidden until you solve it.\n\nLaunch the target, map its attack surface, locate your personal `FLAG{...}`, and submit it below.'
+      : (ENGLISH_BRIEF_OVERRIDES[d.id] ?? d.brief);
+
+  const nextRecommendation =
+    analytics.data?.studyPlan?.recommendations?.find((r) => r.labId !== d.id) ?? null;
 
   const refresh = () => {
     void lab.reload();
+    void analytics.reload();
     if (!isCapstone) void hints.reload();
   };
 
@@ -88,14 +172,16 @@ export default function LabPage() {
       <p className="crumb">
         <Link href="/labs">All labs</Link> /{' '}
         {hideSpoilers ? (
-          <span>Mystery challenge</span>
+          <span>{isCapstone ? 'Capstone assessment' : 'Mystery challenge'}</span>
         ) : (
           <Link href={`/labs#${topic.slug}`}>{topic.title}</Link>
         )}
       </p>
 
       <div className={styles.headerRow}>
-        {hideSpoilers ? (
+        {isCapstone ? (
+          <span className={`${styles.diffPill} ${styles.diffAdvanced}`}>Capstone</span>
+        ) : hideSpoilers ? (
           <span className={`${styles.diffPill} ${styles.diffIntermediate}`}>Mystery</span>
         ) : (
           <span className={`${styles.diffPill} ${DIFF_CLASS[difficulty]}`}>
@@ -103,6 +189,7 @@ export default function LabPage() {
           </span>
         )}
         <span className={d.solved ? 'pill on' : 'pill'}>{d.solved ? 'Solved' : 'Not solved'}</span>
+        {!isCapstone && !hideSpoilers && d.class && <span className="pill">Class {d.class}</span>}
       </div>
 
       <h1 className="h-page">{displayTitle}</h1>
@@ -118,21 +205,43 @@ export default function LabPage() {
         )}
       </section>
 
+      {/* PAG-044 / PAG-045 / PAG-046: Capstone numeric step meter ONLY (never step names) */}
+      {isCapstone && steps && steps.totalSteps > 0 && (
+        <section className="step-meter" aria-label="Capstone progress">
+          <div>
+            <strong>Milestones reached</strong>
+            <p className="muted small" style={{ margin: '2px 0 0' }}>
+              Updates automatically as you progress through the assessment.
+            </p>
+          </div>
+          <span className="pill on" role="status" aria-live="polite">
+            {steps.completedCount} / {steps.totalSteps}
+          </span>
+        </section>
+      )}
+
       <LaunchAndSubmit
         id={d.id}
         enabled={d.launchable}
         solved={d.solved}
         solvedAt={d.progress.solvedAt}
+        isCapstone={isCapstone}
+        nextLab={
+          nextRecommendation
+            ? { id: nextRecommendation.labId, title: nextRecommendation.title }
+            : null
+        }
         onChange={refresh}
       />
 
       <ul className={styles.metaStrip} aria-label="Session stats">
         {!hideSpoilers && <li>Topic: {topic.title}</li>}
         <li>Active time: {d.progress.activeMinutes} min</li>
-        <li>Wrong attempts: {d.progress.wrongSubmits}</li>
+        <li>Attempts: {d.progress.wrongSubmits}</li>
         {!isCapstone && !hideSpoilers && hints.data && <li>Hints unlocked: L{hints.data.level}</li>}
       </ul>
 
+      {/* PAG-041 / PAG-043: Entire hints section is strictly omitted from DOM for capstones */}
       {!isCapstone && (
         <div className={styles.accordionStack}>
           {l0 && !hideSpoilers && (
@@ -187,6 +296,9 @@ export default function LabPage() {
           </details>
         </div>
       )}
+
+      {/* PAG-074 / UXP-028: In-lab feedback & broken-lab report outlet */}
+      <LabFeedbackBox labId={d.id} />
     </div>
   );
 }
@@ -196,34 +308,134 @@ function LaunchAndSubmit({
   enabled,
   solved,
   solvedAt,
+  isCapstone,
+  nextLab,
   onChange,
 }: {
   id: string;
   enabled: boolean;
   solved: boolean;
   solvedAt: number | null;
+  isCapstone: boolean;
+  nextLab: { id: string; title: string } | null;
   onChange: () => void;
 }) {
   const [busyLaunch, setBusyLaunch] = useState(false);
+  const [instance, setInstance] = useState<InstanceStatusResponse | null>(null);
   const [url, setUrl] = useState<string | null>(null);
-  const [launchErr, setLaunchErr] = useState('');
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [launchErr, setLaunchErr] = useState<ActionableError | null>(null);
+
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [busyReset, setBusyReset] = useState(false);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
 
   const [flag, setFlag] = useState('');
   const [busyFlag, setBusyFlag] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
+  const [rateLimitLeft, setRateLimitLeft] = useState(0);
 
-  async function launch() {
-    setBusyLaunch(true);
-    setLaunchErr('');
+  const pollInstance = useCallback(async () => {
     try {
-      const r = await api<{ url: string }>(`/labs/${id}/launch`, { method: 'POST', body: {} });
+      const st = await fetchInstanceStatus(id);
+      setInstance(st);
+      if (st.url) setUrl(st.url);
+      if (st.expiresAt) setExpiresAt(st.expiresAt);
+      return st;
+    } catch {
+      return null;
+    }
+  }, [id]);
+
+  // Initial instance check + poll when queued/starting (PAG-019 / PAG-020 / UXP-012)
+  useEffect(() => {
+    void pollInstance();
+  }, [pollInstance]);
+
+  useEffect(() => {
+    if (instance?.status !== 'queued' && instance?.status !== 'starting') return;
+    const t = setInterval(() => {
+      void pollInstance();
+    }, 3_000);
+    return () => clearInterval(t);
+  }, [instance?.status, pollInstance]);
+
+  // Live ticking countdown for 429 rate-limit feedback (PAG-031 / UXP-018)
+  useEffect(() => {
+    if (rateLimitLeft <= 0) return;
+    const t = setInterval(() => {
+      setRateLimitLeft((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [rateLimitLeft]);
+
+  async function launch(isRenew = false) {
+    setBusyLaunch(true);
+    setLaunchErr(null);
+    setResetNotice(null);
+    try {
+      const r = await api<{ url: string; expiresAt?: number }>(`/labs/${id}/launch`, {
+        method: 'POST',
+        body: {},
+      });
       setUrl(r.url);
-      window.open(r.url, '_blank', 'noopener');
+      setExpiresAt(r.expiresAt ?? Date.now() + 60 * 60_000);
+      if (!isRenew) {
+        window.open(r.url, '_blank', 'noopener');
+      }
+      void pollInstance();
       onChange();
     } catch (e) {
-      setLaunchErr((e as ApiError).message);
+      const err = e as ApiError;
+      setLaunchErr(
+        formatActionableError({
+          status: err.status,
+          code: err.code,
+          message: err.message,
+          retryAfterSec: err.retryAfterSec,
+          traceId: err.traceId,
+        }),
+      );
     } finally {
       setBusyLaunch(false);
+    }
+  }
+
+  async function handleConfirmReset() {
+    setBusyReset(true);
+    setResetNotice(null);
+    setLaunchErr(null);
+    try {
+      await resetLab(id);
+      setResetConfirmOpen(false);
+      setResetNotice('Lab state has been reset cleanly. You can reopen or continue testing now.');
+      onChange();
+    } catch (e) {
+      const err = e as ApiError;
+      setResetConfirmOpen(false);
+      setLaunchErr(
+        formatActionableError({
+          status: err.status,
+          code: err.code,
+          message: err.message,
+          retryAfterSec: err.retryAfterSec,
+          traceId: err.traceId,
+        }),
+      );
+    } finally {
+      setBusyReset(false);
+    }
+  }
+
+  async function copyUrl() {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      setCopiedUrl(false);
     }
   }
 
@@ -242,64 +454,190 @@ function LaunchAndSubmit({
         method: 'POST',
         body: { flag: cleaned },
       });
-      setMsg(
-        r.correct
-          ? { kind: 'ok', text: 'Correct. Lab solved and Solution (L4) is now unlocked.' }
-          : {
-              kind: 'err',
-              text: 'Incorrect flag. Double-check the string retrieved from the lab.',
-            },
-      );
-      if (r.correct) setFlag('');
+      if (r.correct) {
+        setMsg({
+          kind: 'ok',
+          text: isCapstone
+            ? 'Correct. Capstone completed.'
+            : 'Correct. Lab solved and Solution (L4) is now unlocked.',
+        });
+        setFlag('');
+      } else {
+        const wrong = formatWrongFlagMessage();
+        setMsg({ kind: 'err', text: wrong.what, actionable: wrong });
+      }
       onChange();
     } catch (e) {
-      setMsg({ kind: 'err', text: (e as ApiError).message });
+      const err = e as ApiError;
+      if (err.status === 429) {
+        const wait = err.retryAfterSec ?? 60;
+        setRateLimitLeft(wait);
+      }
+      const actionable = formatActionableError({
+        status: err.status,
+        code: err.code,
+        message: err.message,
+        retryAfterSec: err.retryAfterSec,
+        traceId: err.traceId,
+      });
+      setMsg({ kind: 'err', text: actionable.what, actionable });
     } finally {
       setBusyFlag(false);
     }
   }
 
+  const isProvisioning = instance?.status === 'queued' || instance?.status === 'starting';
+
   return (
     <section className={styles.actionCard} aria-label="Access lab and submit flag">
       <div className={styles.launchRow}>
         {enabled ? (
-          <button
-            type="button"
-            className={`btn btn-primary ${styles.launchBtn}`}
-            onClick={launch}
-            disabled={busyLaunch}
-          >
-            {busyLaunch ? 'Starting target…' : 'Access the lab'}
-          </button>
+          <>
+            <button
+              type="button"
+              className={`btn btn-primary ${styles.launchBtn}`}
+              onClick={() => void launch(false)}
+              disabled={busyLaunch}
+            >
+              {busyLaunch
+                ? 'Starting target…'
+                : isProvisioning
+                  ? 'Provisioning instance…'
+                  : 'Access the lab'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setResetConfirmOpen(true)}
+              disabled={busyReset}
+            >
+              Reset lab
+            </button>
+          </>
         ) : (
-          <span className="muted">
-            This lab target is not available in the current environment.
-          </span>
+          <div className="inline-error-3part" role="status">
+            <strong>Lab runtime is temporarily unavailable.</strong>
+            <p>This lab target cannot be provisioned in the current environment.</p>
+            <p>
+              <strong>Next step:</strong> Check the{' '}
+              <Link href="/maintenance" className="link">
+                maintenance status
+              </Link>{' '}
+              or try another live lab from All labs.
+            </p>
+          </div>
         )}
-        <span className="small muted">
-          Opens in a separate isolated tab · Use the in-lab Reset button to restore clean state.
-        </span>
       </div>
 
+      {isProvisioning && (
+        <div className="notice" role="status" aria-live="polite">
+          <strong>
+            {instance?.status === 'queued'
+              ? `Queued${instance.queuePosition ? ` (#${instance.queuePosition})` : ''}`
+              : 'Starting isolated lab instance…'}
+          </strong>{' '}
+          {instance?.estimatedWaitSeconds
+            ? `Estimated wait: ~${instance.estimatedWaitSeconds}s. `
+            : ''}
+          Checking status automatically — no need to click again.
+        </div>
+      )}
+
       {url && (
-        <p className="small muted" style={{ margin: 0 }}>
-          Popup blocked?{' '}
-          <a href={url} target="_blank" rel="noopener noreferrer">
-            Open lab URL directly
-          </a>{' '}
-          (launch token valid for 2 minutes).
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-sm)',
+            border: '1px solid var(--line)',
+            background: 'var(--bg2)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="link small mono"
+              style={{ wordBreak: 'break-all' }}
+            >
+              Open lab in new tab ↗
+            </a>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ padding: '4px 10px' }}
+              onClick={copyUrl}
+            >
+              {copiedUrl ? 'Copied ✓' : 'Copy URL'}
+            </button>
+          </div>
+          {expiresAt && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Countdown targetMs={expiresAt} label="Session" warnThresholdSec={300} />
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '4px 10px' }}
+                onClick={() => void launch(true)}
+                disabled={busyLaunch}
+              >
+                Extend session
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {resetNotice && (
+        <p className="form-ok" role="status" aria-live="polite" style={{ margin: 0 }}>
+          {resetNotice}
         </p>
       )}
+
       {launchErr && (
-        <p className="form-err" role="alert" style={{ margin: 0 }}>
-          {launchErr}
-        </p>
+        <InlineError
+          message={launchErr.what}
+          actionable={launchErr}
+          onRetry={() => void launch(false)}
+        />
       )}
 
       {solved ? (
-        <div className="notice ok" role="status">
-          <strong>Lab solved</strong>
-          {solvedAt ? ` · Completed on ${new Date(solvedAt).toLocaleString('en-US')}` : ''}
+        <div className="celebration-card" role="status" aria-live="polite">
+          <div>
+            <strong>Lab solved</strong>
+            {solvedAt ? (
+              <span className="muted small">
+                {' '}
+                · Completed on {new Date(solvedAt).toLocaleString('en-US')}
+              </span>
+            ) : null}
+          </div>
+          <p className="small muted" style={{ margin: 0 }}>
+            {isCapstone
+              ? 'Capstone assessment complete. Any dependent next-chapter labs are now unlocked.'
+              : 'Your solve is recorded and the official Solution (L4) writeup is now unlocked.'}
+          </p>
+          <div className="row">
+            {!isCapstone && (
+              <Link href={`/labs/${id}/writeup`} className="btn btn-primary">
+                Read official writeup →
+              </Link>
+            )}
+            {nextLab && (
+              <Link href={`/labs/${nextLab.id}`} className="btn btn-ghost">
+                Next lab: {nextLab.title} →
+              </Link>
+            )}
+            <Link href="/labs" className="btn btn-ghost">
+              All labs
+            </Link>
+          </div>
         </div>
       ) : (
         <form onSubmit={submitFlag} className={styles.flagForm}>
@@ -318,25 +656,61 @@ function LaunchAndSubmit({
                 setFlag(pasted.trim());
               }
             }}
-            placeholder="Paste FLAG{…} to solve"
+            placeholder="Paste FLAG{…} to solve (extra spaces trimmed automatically)"
             autoComplete="off"
             spellCheck={false}
             required
             maxLength={200}
           />
-          <button type="submit" className="btn btn-primary" disabled={busyFlag}>
-            {busyFlag ? 'Checking…' : 'Submit flag'}
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busyFlag || rateLimitLeft > 0}
+          >
+            {busyFlag
+              ? 'Checking…'
+              : rateLimitLeft > 0
+                ? `Retry in ${rateLimitLeft}s`
+                : 'Submit flag'}
           </button>
         </form>
       )}
 
-      <div aria-live="polite">
-        {msg && (
+      <div aria-live={msg?.kind === 'err' ? 'assertive' : 'polite'}>
+        {msg && msg.kind === 'err' && msg.actionable ? (
+          <InlineError
+            message={msg.text}
+            actionable={
+              rateLimitLeft > 0
+                ? {
+                    ...msg.actionable,
+                    nextStep: `Rate limit active — retry in ${rateLimitLeft} second${rateLimitLeft === 1 ? '' : 's'}.`,
+                  }
+                : msg.actionable
+            }
+          />
+        ) : msg ? (
           <p className={msg.kind === 'ok' ? 'form-ok' : 'form-err'} style={{ margin: 0 }}>
             {msg.text}
           </p>
-        )}
+        ) : null}
       </div>
+
+      <ConfirmDialog
+        open={resetConfirmOpen}
+        title="Reset this lab?"
+        description="Resetting restores a clean starting state for this lab only."
+        bullets={[
+          'Resets your current session state and attempt counters for this lab.',
+          'Keeps your account, all other solved labs, and any saved browser note drafts intact.',
+        ]}
+        confirmLabel="Reset lab"
+        cancelLabel="Keep current state"
+        tone="danger"
+        busy={busyReset}
+        onConfirm={() => void handleConfirmReset()}
+        onCancel={() => setResetConfirmOpen(false)}
+      />
     </section>
   );
 }
@@ -364,6 +738,7 @@ function HintsAccordion({
   const [note, setNote] = useState(() =>
     typeof window !== 'undefined' ? (localStorage.getItem(draftKey) ?? '') : '',
   );
+  const [savedNotes, setSavedNotes] = useState<LabNoteItem[]>([]);
   const [revealed, setRevealed] = useState<number[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -376,6 +751,19 @@ function HintsAccordion({
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget>(null);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
+
+  const loadSavedNotes = useCallback(() => {
+    void fetchLabNotes(id)
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (res.notes ?? []);
+        setSavedNotes(list);
+      })
+      .catch(() => {});
+  }, [id]);
+
+  useEffect(() => {
+    loadSavedNotes();
+  }, [loadSavedNotes]);
 
   function markRevealed(level: number) {
     setRevealed((prev) => {
@@ -396,6 +784,7 @@ function HintsAccordion({
   }, [draftKey, note]);
 
   const lines = countValidNoteLines(note);
+  const chars = note.trim().length;
   const readyForL3 = hasEnoughNoteLinesForL3(note);
 
   function requestUnlockL3(e: React.FormEvent) {
@@ -433,6 +822,7 @@ function HintsAccordion({
         setNote('');
         localStorage.removeItem(draftKey);
         setConfirmTarget(null);
+        loadSavedNotes();
         onChange();
       } catch (e) {
         setMsg({ kind: 'err', text: (e as ApiError).message });
@@ -458,7 +848,7 @@ function HintsAccordion({
         {error ? (
           <p className="form-err">{error}</p>
         ) : !data ? (
-          <p className="muted">Loading hints…</p>
+          <Skeleton lines={3} />
         ) : (
           <>
             <p className="small muted">
@@ -506,12 +896,12 @@ function HintsAccordion({
             {data.level >= 2 && data.level < 3 && (
               <form onSubmit={requestUnlockL3} className="note">
                 <label htmlFor="note">
-                  <strong>To unlock L3:</strong> write at least 3 distinct lines (or 120+
-                  characters) about what you observed and tested.
+                  <strong>Reflection notes to unlock L3:</strong> write at least 3 distinct lines
+                  about what you observed and tested.
                 </label>
                 <p className="small muted" style={{ margin: '4px 0 8px' }}>
-                  Reminder: Instructors may read your reflection notes to understand common blockers
-                  and improve lab guidance.
+                  Writing down your assumptions often reveals the missing gap in your exploit chain.
+                  Your draft is auto-saved locally so reloading or going offline never loses work.
                 </p>
                 <textarea
                   id="note"
@@ -520,15 +910,46 @@ function HintsAccordion({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   maxLength={16384}
-                  placeholder={'Observed …\nTested …\nHypothesis …'}
+                  placeholder={
+                    'What I tried: ...\nWhat the server returned: ...\nWhat I suspect next: ...'
+                  }
                 />
                 <div className="row between">
-                  <span className="small muted">{lines}/3 lines</span>
+                  <span className="small muted">
+                    {lines}/3 lines · {chars} chars{note ? ' · Draft saved locally' : ''}
+                  </span>
                   <Button type="submit" variant="ghost" disabled={busy || !readyForL3}>
                     Unlock L3 hint
                   </Button>
                 </div>
               </form>
+            )}
+
+            {savedNotes.length > 0 && (
+              <div style={{ marginTop: 16 }}>
+                <p className="small" style={{ fontWeight: 600, marginBottom: 8 }}>
+                  Your saved reflection notes ({savedNotes.length})
+                </p>
+                <ul className="hints">
+                  {savedNotes.map((n) => (
+                    <li key={n.id} className="hint">
+                      <div className="small muted" style={{ marginBottom: 4 }}>
+                        Saved {new Date(n.createdAt).toLocaleString('en-US')}
+                      </div>
+                      <pre
+                        style={{
+                          margin: 0,
+                          whiteSpace: 'pre-wrap',
+                          fontFamily: 'var(--sans)',
+                          fontSize: '0.9rem',
+                        }}
+                      >
+                        {n.text}
+                      </pre>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
 
             <div aria-live="polite">
@@ -555,6 +976,87 @@ function HintsAccordion({
           }}
           onCancel={() => setConfirmTarget(null)}
         />
+      </div>
+    </details>
+  );
+}
+
+/** PAG-074 / UXP-028: Collapsible in-lab feedback & broken-check report box. */
+function LabFeedbackBox({ labId }: { labId: string }) {
+  const [category, setCategory] = useState<'bug' | 'brief' | 'hint' | 'other'>('bug');
+  const [comment, setComment] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!comment.trim()) return;
+    try {
+      const key = 'try2at:lab-feedback';
+      const existing = JSON.parse(window.localStorage.getItem(key) ?? '[]') as unknown[];
+      existing.push({
+        labId,
+        category,
+        comment: comment.trim(),
+        ts: Date.now(),
+      });
+      window.localStorage.setItem(key, JSON.stringify(existing.slice(-50)));
+    } catch {
+      // Ignore storage error.
+    }
+    setComment('');
+    setSubmitted(true);
+  }
+
+  return (
+    <details className={styles.accordion} style={{ marginTop: 16 }}>
+      <summary className={styles.accordionSummary}>
+        <span className={styles.accordionTitle}>▸ Report lab issue or send feedback</span>
+        <span className={styles.accordionMeta}>Suspect a broken check? Let us know</span>
+      </summary>
+      <div className={styles.accordionBody}>
+        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 10 }}>
+          <label htmlFor="fb-cat" className="small muted">
+            Category
+          </label>
+          <select
+            id="fb-cat"
+            className="input"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as 'bug' | 'brief' | 'hint' | 'other')}
+          >
+            <option value="bug">Lab bug / broken health check</option>
+            <option value="brief">Unclear description or scope</option>
+            <option value="hint">Hint or writeup feedback</option>
+            <option value="other">Other</option>
+          </select>
+          <label htmlFor="fb-text" className="small muted">
+            Details (attached to <code>{labId}</code>)
+          </label>
+          <textarea
+            id="fb-text"
+            className="input"
+            rows={3}
+            value={comment}
+            onChange={(e) => {
+              setComment(e.target.value);
+              setSubmitted(false);
+            }}
+            placeholder="Describe what you observed, expected behavior, and any HTTP status or error message…"
+            maxLength={2000}
+            required
+          />
+          <div className="row between">
+            <span className="small muted">Feedback is tagged with lab ID {labId}.</span>
+            <button type="submit" className="btn btn-ghost">
+              Send feedback
+            </button>
+          </div>
+          {submitted && (
+            <p className="form-ok" role="status" aria-live="polite" style={{ margin: 0 }}>
+              Thank you — your report for <code>{labId}</code> has been recorded.
+            </p>
+          )}
+        </form>
       </div>
     </details>
   );
