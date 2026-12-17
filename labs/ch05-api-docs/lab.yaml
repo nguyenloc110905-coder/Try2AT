@@ -1,6 +1,7 @@
 version: 1
 id: ch05-api-docs
 chapter: 5
+order: 1
 class: A
 template: shop
 theme: marketplace

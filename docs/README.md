@@ -77,6 +77,8 @@ Central index for all architecture specs, security boundaries, guides, legal pol
 - [curriculum/ch01-foundations.md](curriculum/ch01-foundations.md) — Chapter 1 foundations curriculum map
 - [curriculum/ch02-auth-and-logic.md](curriculum/ch02-auth-and-logic.md) — Chapter 2 authentication, MFA state machines, OAuth & atomic logic guide
 - [curriculum/ch03-data-and-query-safety.md](curriculum/ch03-data-and-query-safety.md) — Chapter 3 parameterized queries, filter scope authorization & data safety guide
+- [curriculum/ch04-client-and-browser-defense.md](curriculum/ch04-client-and-browser-defense.md) — Chapter 4 Same-Origin Policy, CORS allowlists, CSP, cookies, encoding & CSRF defense guide
+- [curriculum/ch05-api-and-modern-apps.md](curriculum/ch05-api-and-modern-apps.md) — Chapter 5 REST/GraphQL authorization, OpenAPI hygiene, file uploads & AI tool-gateway defense guide
 - Formal specs: [specs/LAB-APP-CONTRACT.md](specs/LAB-APP-CONTRACT.md) · [specs/LAB-ISOLATION-BOUNDARY.md](specs/LAB-ISOLATION-BOUNDARY.md) · [specs/TEMPLATE-SHOP.md](specs/TEMPLATE-SHOP.md) · [specs/TEMPLATE-HR.md](specs/TEMPLATE-HR.md) · [specs/TEMPLATE-BLOG.md](specs/TEMPLATE-BLOG.md)
 
 ---
