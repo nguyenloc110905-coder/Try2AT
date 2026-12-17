@@ -97,6 +97,16 @@ a:hover { text-decoration: underline; }
   position: relative;
   z-index: 40;
 }
+html.try2at-embedded .academy-bar {
+  display: none !important;
+}
+html.try2at-embedded .store-header-inner {
+  padding-top: 0.6rem;
+  padding-bottom: 0.6rem;
+}
+html.try2at-embedded .container {
+  padding-top: 1rem;
+}
 .academy-bar-inner {
   max-width: 1200px;
   margin: 0 auto;
@@ -990,6 +1000,17 @@ export function renderPage(opts: LayoutOpts): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escHtml(opts.theme.brand)} — ${escHtml(opts.labTitle)}</title>
   <link rel="stylesheet" href="${escHtml(bp)}/theme.css" />
+  <script>
+    (function(){
+      try {
+        if (window.self !== window.top || window.location.search.indexOf('embed=1') !== -1) {
+          document.documentElement.classList.add('try2at-embedded');
+        }
+      } catch (e) {
+        document.documentElement.classList.add('try2at-embedded');
+      }
+    })();
+  </script>
 </head>
 <body data-theme-id="${escHtml(opts.theme.id ?? 'custom')}" data-hero-layout="${escHtml(opts.theme.heroLayout ?? 'split')}">
   <div class="academy-bar" data-lab-id="${escHtml(opts.labId)}" data-solved="${solved ? '1' : '0'}" data-session-exp="${sessionExp}">
