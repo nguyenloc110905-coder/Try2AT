@@ -28,24 +28,36 @@ before(() => {
 after(() => srv.close());
 
 describe('API-033 & API-034: POST /api/labs/:id/reset', () => {
-  it('chỉ reset tiến độ của người gọi và không ảnh hưởng người khác', async () => {
+  it('chỉ reset tiến độ làm việc của người gọi, giữ nguyên solvedAt nếu đã giải và không ảnh hưởng người khác', async () => {
     const a = new Client(base);
     const b = new Client(base);
     assert.equal((await a.post('/api/login', { code: 'a' })).status, 200);
     assert.equal((await b.post('/api/login', { code: 'b' })).status, 200);
 
+    // A makes a wrong attempt before solving; B solves cleanly
+    await a.post('/api/labs/ch01-orders-idor/submit', { flag: 'FLAG{wrong-attempt}' });
     const flagA = flagFor(labSecret(MASTER, 'ch01-orders-idor'), 'u_a');
     const flagB = flagFor(labSecret(MASTER, 'ch01-orders-idor'), 'u_b');
     await a.post('/api/labs/ch01-orders-idor/submit', { flag: flagA });
     await b.post('/api/labs/ch01-orders-idor/submit', { flag: flagB });
 
+    const beforeA = (await a.get('/api/labs/ch01-orders-idor')).json();
+    assert.equal(beforeA.solved, true);
+    assert.equal(beforeA.progress.wrongSubmits, 1);
+
     const res = await a.post('/api/labs/ch01-orders-idor/reset', {});
     assert.equal(res.status, 200);
     assert.equal(res.json().ok, true);
+    assert.equal(res.json().solvedPreserved, true);
 
     const detailA = (await a.get('/api/labs/ch01-orders-idor')).json();
     const detailB = (await b.get('/api/labs/ch01-orders-idor')).json();
-    assert.equal(detailA.solved, false);
+    // Working counters reset for A while earned completion (solvedAt) is preserved
+    assert.equal(detailA.solved, true);
+    assert.equal(detailA.progress.solvedAt, beforeA.progress.solvedAt);
+    assert.equal(detailA.progress.wrongSubmits, 0);
+    assert.equal(detailA.progress.activeMinutes, 0);
+    // B is completely unaffected
     assert.equal(detailB.solved, true);
   });
 

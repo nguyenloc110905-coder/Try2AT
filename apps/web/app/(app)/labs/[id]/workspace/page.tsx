@@ -15,6 +15,7 @@ import {
   fetchLabTraffic,
   resetLab,
   sendLabProxyRequest,
+  submitExamFlag,
 } from '@/lib/api';
 import {
   computeLineDiff,
@@ -264,9 +265,26 @@ function headerMapToRows(map: Record<string, string>): HeaderRow[] {
 export default function LabWorkspacePage() {
   const { id } = useParams<{ id: string }>();
 
+  // Active exam context parsed from query params (?exam=1&examAttempt=<id>&stage=<n>)
+  const [examContext, setExamContext] = useState<{
+    attemptId: string | null;
+    stageIndex: number | null;
+  }>({ attemptId: null, stageIndex: null });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const attemptId = params.get('examAttempt')?.trim() || null;
+    const rawStage = params.get('stage')?.trim() ?? '';
+    const parsedStage = /^\d+$/.test(rawStage) ? Number.parseInt(rawStage, 10) : null;
+    setExamContext({ attemptId, stageIndex: parsedStage });
+  }, []);
+
+  const hasExamSubmitContext = Boolean(examContext.attemptId && examContext.stageIndex !== null);
+
   const lab = useApi<LabDetail>(`/labs/${id}`);
   const isCapstone = lab.data?.mode === 'capstone';
-  const isExamMode = Boolean(lab.data?.examMode);
+  const isExamMode = Boolean(lab.data?.examMode) || hasExamSubmitContext;
   const hints = useApi<Hints>(lab.data && !isCapstone && !isExamMode ? `/labs/${id}/hints` : null);
 
   // Split & Bottom-Dock layout + smooth drag state
@@ -291,7 +309,13 @@ export default function LabWorkspacePage() {
   // Quick flag submit & celebration state
   const [flagInput, setFlagInput] = useState('');
   const [submittingFlag, setSubmittingFlag] = useState(false);
-  const [flagBanner, setFlagBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [flagBanner, setFlagBanner] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+    linkHref?: string;
+    linkLabel?: string;
+    external?: boolean;
+  } | null>(null);
 
   // Reset confirmation
   const [resetOpen, setResetOpen] = useState(false);
@@ -691,6 +715,42 @@ export default function LabWorkspacePage() {
       setSubmittingFlag(true);
       setFlagBanner(null);
       try {
+        if (examContext.attemptId && examContext.stageIndex !== null) {
+          const examRes = await submitExamFlag(examContext.attemptId, {
+            stageIndex: examContext.stageIndex,
+            flag: cleaned,
+          });
+          if (examRes.correct) {
+            const roomHref = `/exam/${encodeURIComponent(examContext.attemptId)}`;
+            if (examRes.passed) {
+              setFlagBanner({
+                kind: 'ok',
+                text: 'Exam Passed! Download Official Certificate',
+                linkHref: examRes.attempt.pdfUrl ?? roomHref,
+                linkLabel: examRes.attempt.pdfUrl
+                  ? 'Download Official Certificate ↗'
+                  : 'Return to Exam Room →',
+                external: Boolean(examRes.attempt.pdfUrl),
+              });
+            } else {
+              setFlagBanner({
+                kind: 'ok',
+                text: `Stage ${examContext.stageIndex + 1} Passed ✓ — Return to Exam Room`,
+                linkHref: roomHref,
+                linkLabel: 'Return to Exam Room →',
+              });
+            }
+            setFlagInput('');
+            void lab.reload();
+          } else {
+            setFlagBanner({
+              kind: 'err',
+              text: 'Incorrect exam flag for this stage. Verify you captured the unique flag from this target.',
+            });
+          }
+          return;
+        }
+
         const res = await api<{ correct: boolean }>(`/labs/${id}/submit`, {
           method: 'POST',
           body: { flag: cleaned },
@@ -698,13 +758,15 @@ export default function LabWorkspacePage() {
         if (res.correct) {
           setFlagBanner({
             kind: 'ok',
-            text: isCapstone
-              ? 'Correct! Capstone assessment solved.'
-              : 'Correct! Lab solved — official Solution (L4) writeup is now unlocked.',
+            text: isExamMode
+              ? 'Flag verified for this target. Return to the Exam Command Room to submit your stage flag.'
+              : isCapstone
+                ? 'Correct! Capstone assessment solved.'
+                : 'Correct! Lab solved — official Solution (L4) writeup is now unlocked.',
           });
           setFlagInput('');
           void lab.reload();
-          if (!isCapstone) void hints.reload();
+          if (!isCapstone && !isExamMode) void hints.reload();
         } else {
           const wrong = formatWrongFlagMessage();
           setFlagBanner({ kind: 'err', text: wrong.what });
@@ -723,7 +785,7 @@ export default function LabWorkspacePage() {
         setSubmittingFlag(false);
       }
     },
-    [id, isCapstone, lab, hints],
+    [id, isCapstone, isExamMode, examContext, lab, hints],
   );
 
   async function handleSubmitFlag(e: React.FormEvent) {
@@ -967,8 +1029,17 @@ export default function LabWorkspacePage() {
       {/* Single Ultra-Compact 46px Top Workspace Bar */}
       <header className={styles.toolbar}>
         <div className={styles.toolbarLeft}>
-          <Link href={isExamMode ? '/exam' : `/labs/${id}`} className={styles.backLink}>
-            {isExamMode ? '← Exam' : '← Lab'}
+          <Link
+            href={
+              examContext.attemptId
+                ? `/exam/${encodeURIComponent(examContext.attemptId)}`
+                : isExamMode
+                  ? '/exam'
+                  : `/labs/${id}`
+            }
+            className={styles.backLink}
+          >
+            {examContext.attemptId ? '← Exam Room' : isExamMode ? '← Exam' : '← Lab'}
           </Link>
           <h1
             className={styles.labTitle}
@@ -1070,7 +1141,28 @@ export default function LabWorkspacePage() {
           role="status"
           aria-live="polite"
         >
-          <span>{flagBanner.text}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>{flagBanner.text}</span>
+            {flagBanner.linkHref &&
+              flagBanner.linkLabel &&
+              (flagBanner.external ? (
+                <a
+                  href={flagBanner.linkHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                >
+                  {flagBanner.linkLabel}
+                </a>
+              ) : (
+                <Link
+                  href={flagBanner.linkHref}
+                  className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                >
+                  {flagBanner.linkLabel}
+                </Link>
+              ))}
+          </span>
           <button
             type="button"
             className={styles.toolBtn}

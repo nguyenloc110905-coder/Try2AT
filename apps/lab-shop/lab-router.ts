@@ -191,14 +191,18 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     return payload;
   };
 
-  const setSess = (res: express.Response, s: Sess): void => {
+  const setSess = (res: express.Response, s: Sess, ttlSec = 3600): void => {
     const validTenant = assertValidTenantId(s.tenant);
-    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const safeTtlSec =
+      typeof ttlSec === 'number' && Number.isFinite(ttlSec)
+        ? Math.max(15 * 60, Math.min(240 * 60, Math.floor(ttlSec)))
+        : 3600;
+    const exp = Math.floor(Date.now() / 1000) + safeTtlSec;
     const bound: Sess = { ...s, tenant: validTenant, lab: spec.id, exp };
     const secureFlag = process.env.LAB_COOKIE_SECURE === '1' ? '; Secure' : '';
     res.setHeader(
       'Set-Cookie',
-      `${cookieName}=${sign(secret, bound, 3600)}; HttpOnly; Path=${cookiePath}; SameSite=Lax${secureFlag}`,
+      `${cookieName}=${sign(secret, bound, safeTtlSec)}; HttpOnly; Path=${cookiePath}; SameSite=Lax${secureFlag}`,
     );
   };
 
@@ -582,11 +586,18 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
 
   // Launch entry: verify signed launch token and sanitize tenant ID
   router.get('/enter', (req, res) => {
-    const t = verify<{ uid: string; lab: string }>(secret, String(req.query.token ?? ''));
+    const t = verify<{ uid: string; lab: string; ttlMinutes?: number }>(
+      secret,
+      String(req.query.token ?? ''),
+    );
     if (!t || t.lab !== spec.id || !isValidTenantId(t.uid)) {
       return void res.status(401).send('Invalid launch token');
     }
-    setSess(res, { tenant: t.uid, lab: spec.id });
+    const ttlMinutes =
+      typeof t.ttlMinutes === 'number' && Number.isFinite(t.ttlMinutes)
+        ? Math.max(15, Math.min(240, Math.round(t.ttlMinutes)))
+        : 60;
+    setSess(res, { tenant: t.uid, lab: spec.id }, ttlMinutes * 60);
     res.redirect(`${basePath}/`);
   });
 
@@ -622,10 +633,13 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     res.json({ ok: true, labId: spec.id, stats: tenants.getTenantStats() });
   });
 
-  // Per-tenant real-time HTTP traffic inspection endpoints (authenticated via tenant cookie, signed lab token, or internal key + X-Tenant-Id)
-  const resolveTrafficAuthTenant = (req: express.Request): string | null => {
+  // Per-tenant real-time HTTP traffic inspection & reset endpoints (authenticated via tenant cookie, signed lab token, or internal key + X-Tenant-Id)
+  const resolveRuntimeAuthTenant = (
+    req: express.Request,
+    allowedScopes: ReadonlySet<string>,
+  ): { tenantId: string; fromCookie: boolean } | null => {
     const sess = getSess(req);
-    if (sess) return sess.tenant;
+    if (sess) return { tenantId: sess.tenant, fromCookie: true };
     const providedKey = String(req.headers[INTERNAL_KEY_HEADER] ?? '').trim();
     const headerTenant = String(req.headers['x-tenant-id'] ?? '').trim();
     if (
@@ -634,7 +648,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       safeEqual(providedKey, internalApiKey) &&
       isValidTenantId(headerTenant)
     ) {
-      return headerTenant;
+      return { tenantId: headerTenant, fromCookie: false };
     }
     const signedHeader = String(req.headers['x-lab-auth'] ?? '').trim();
     if (signedHeader) {
@@ -642,35 +656,51 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       if (
         parsed &&
         parsed.lab === spec.id &&
-        parsed.scope === 'traffic' &&
+        typeof parsed.scope === 'string' &&
+        allowedScopes.has(parsed.scope) &&
         isValidTenantId(parsed.uid)
       ) {
-        return parsed.uid;
+        return { tenantId: parsed.uid, fromCookie: false };
       }
     }
     return null;
   };
 
+  const TRAFFIC_SCOPES = new Set(['traffic']);
+  const RESET_SCOPES = new Set(['reset', 'traffic']);
+
   router.get('/api/traffic', (req, res) => {
-    const tenantId = resolveTrafficAuthTenant(req);
-    if (!tenantId) {
+    const authTenant = resolveRuntimeAuthTenant(req, TRAFFIC_SCOPES);
+    if (!authTenant) {
       return void res
         .status(401)
         .json({ error: 'Authentication required to inspect lab traffic.' });
     }
     const rawAfter = String(req.query.after ?? '0').trim();
     const afterId = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
-    const result = trafficStore.list(tenantId, afterId);
+    const result = trafficStore.list(authTenant.tenantId, afterId);
     res.json({ ok: true, labId: spec.id, ...result });
   });
 
   router.post('/api/traffic/clear', (req, res) => {
-    const tenantId = resolveTrafficAuthTenant(req);
-    if (!tenantId) {
+    const authTenant = resolveRuntimeAuthTenant(req, TRAFFIC_SCOPES);
+    if (!authTenant) {
       return void res.status(401).json({ error: 'Authentication required to clear lab traffic.' });
     }
-    const latestId = trafficStore.clear(tenantId);
+    const latestId = trafficStore.clear(authTenant.tenantId);
     res.json({ ok: true, labId: spec.id, cleared: true, latestId });
+  });
+
+  router.post('/api/reset', (req, res) => {
+    const authTenant = resolveRuntimeAuthTenant(req, RESET_SCOPES);
+    if (!authTenant) {
+      return void res.status(401).json({ error: 'Please launch this lab from the portal first.' });
+    }
+    tenants.reset(authTenant.tenantId);
+    if (authTenant.fromCookie) {
+      setSess(res, { tenant: authTenant.tenantId, lab: spec.id });
+    }
+    res.json({ ok: true, labId: spec.id, reset: true });
   });
 
   // Load optional lab-specific routes before defaults so a lab can define its own route behavior.

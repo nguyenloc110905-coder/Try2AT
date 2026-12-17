@@ -2,7 +2,7 @@ import type { LabSpec } from '@try2at/lab-contract';
 import type { PortalStore } from '../../core/store.ts';
 import { HttpError } from './http.ts';
 import type { LabsService } from './labs-service.ts';
-import { computeStreaks, dayKeyUtc } from './ranking.ts';
+import { buildActivityDayCounts, computeStreaks, dayKeyUtc } from './ranking.ts';
 
 export type MissionCadence = 'daily' | 'weekly';
 
@@ -150,6 +150,10 @@ export class MissionsService {
     return this.claimedXpByUser.get(uid) ?? 0;
   }
 
+  getAllBonusXp(): ReadonlyMap<string, number> {
+    return this.claimedXpByUser;
+  }
+
   async getMissions(uid: string): Promise<MissionsStateResponse> {
     const nowMs = this.now();
     const dayStart = startOfDayUtc(nowMs);
@@ -170,25 +174,15 @@ export class MissionsService {
 
     const userEvents = events.filter((e) => e.uid === uid);
 
-    // Activity dayCounts for streak computation (consistent with /api/me/analytics)
-    const dayCounts = new Map<string, number>();
-    for (const { labId, progress } of userProgress) {
-      if (!visibleMap.has(labId)) continue;
-      if (progress.solvedAt) {
-        const dk = dayKeyUtc(progress.solvedAt);
-        dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 2);
-      }
-    }
-    for (const sub of submissions) {
-      const dk = dayKeyUtc(sub.ts);
-      dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 1);
-    }
-    for (const ev of userEvents) {
-      if (ev.type === 'launch' || ev.type === 'solve') {
-        const dk = dayKeyUtc(ev.ts);
-        dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 1);
-      }
-    }
+    // Unified activity dayCounts for streak computation across all Academy views
+    const visibleIds = new Set<string>(visible.map((l) => l.id));
+    const dayCounts = buildActivityDayCounts({
+      progressEntries: userProgress,
+      visibleLabIds: visibleIds,
+      submissions,
+      events: userEvents,
+      uid,
+    });
     const { currentStreak } = computeStreaks(dayCounts, nowMs);
 
     // 1. daily-launch: launched or opened any live lab today

@@ -84,6 +84,7 @@ export interface ProcessingAnalyticsInput {
   events: ActivityEvent[];
   learningPaths: LearningPathCatalogItem[];
   firstBloodMap?: Map<string, FirstBloodAchievement>;
+  lockedLabIds?: ReadonlySet<string>;
   nowMs?: number;
 }
 
@@ -121,6 +122,7 @@ export interface LearningPathDetail {
   solvedSteps: number;
   percent: number;
   estimatedTotalMinutes: number;
+  liveEstimatedMinutes: number;
   totalXp: number;
   earnedXp: number;
   completed: boolean;
@@ -191,7 +193,7 @@ export const SKILL_DOMAINS: SkillDomainDef[] = [
     key: 'client-side',
     label: 'Client-Side Defense',
     shortLabel: 'Client-Side',
-    topicSlugs: ['cross-site-scripting', 'csrf', 'cors', 'clickjacking', 'dom-based'],
+    topicSlugs: ['xss', 'cross-site-scripting', 'csrf', 'cors', 'clickjacking', 'dom-based'],
   },
   {
     key: 'api-cloud',
@@ -467,6 +469,7 @@ export function computeAdaptiveStudyPlan(
   skillRadar: SkillRadarAxis[],
   learningPaths: LearningPathCatalogItem[],
   nowMs = Date.now(),
+  lockedLabIds?: ReadonlySet<string>,
 ): AdaptiveStudyPlan {
   const rawGoal = user?.preferences?.weeklyGoalLabs;
   const weeklyGoalLabs =
@@ -500,7 +503,7 @@ export function computeAdaptiveStudyPlan(
   const diffDistance = (d: Difficulty) =>
     Math.abs(DIFFICULTY_ORDER[d] - DIFFICULTY_ORDER[preferredDiff]);
 
-  const unsolved = pairs.filter((x) => !x.progress.solvedAt);
+  const unsolved = pairs.filter((x) => !x.progress.solvedAt && !lockedLabIds?.has(x.lab.id));
   const picked = new Map<string, StudyRecommendation>();
 
   const toRec = (pair: LabProgressPair, reasonTag: string): StudyRecommendation => {
@@ -567,7 +570,12 @@ export function computeAdaptiveStudyPlan(
       for (const labId of path.labIds) {
         if (picked.size >= 3) break;
         const candidate = pairById.get(labId);
-        if (candidate && !candidate.progress.solvedAt && !picked.has(labId)) {
+        if (
+          candidate &&
+          !candidate.progress.solvedAt &&
+          !lockedLabIds?.has(labId) &&
+          !picked.has(labId)
+        ) {
           picked.set(labId, toRec(candidate, `Next step in ${path.title}`));
           break;
         }
@@ -622,6 +630,7 @@ export function computeProcessingAnalytics(
     skillRadar,
     input.learningPaths,
     nowMs,
+    input.lockedLabIds,
   );
 
   return {
@@ -653,6 +662,7 @@ export function buildLearningPathDetail(params: {
   let upcomingSteps = 0;
   let solvedSteps = 0;
   let estimatedTotalMinutes = 0;
+  let liveEstimatedMinutes = 0;
   let totalXp = 0;
   let earnedXp = 0;
   let nextLabId: string | null = null;
@@ -678,6 +688,7 @@ export function buildLearningPathDetail(params: {
 
     if (availability === 'live') {
       liveSteps += 1;
+      liveEstimatedMinutes += estimatedMinutes;
       totalXp += xpValue;
       prevLiveLabId = labId;
       if (status === 'solved') {
@@ -721,6 +732,7 @@ export function buildLearningPathDetail(params: {
     solvedSteps,
     percent,
     estimatedTotalMinutes,
+    liveEstimatedMinutes,
     totalXp,
     earnedXp,
     completed,

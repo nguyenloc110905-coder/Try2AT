@@ -17,6 +17,7 @@ import {
   RANK_TIERS,
   SEASONS,
   activeSeasonMeta,
+  buildActivityDayCounts,
   buildSeasonMeta,
   computeEloRating,
   computeFirstBloodMap,
@@ -59,60 +60,34 @@ export const LEARNING_PATHS: LearningPathDef[] = [
   {
     id: 'owasp-core',
     title: 'OWASP Web Security Core',
-    subtitle: 'Master access control, SQL injection, XSS, CSRF, and authentication fundamentals.',
+    subtitle:
+      'Master object-level authorization, diagnostic exposure, and administrative access control.',
     difficulty: 'apprentice',
-    labIds: [
-      'ch01-orders-idor',
-      'ch01-admin-access',
-      'ch03-sqli-filter',
-      'ch03-sqli-login',
-      'ch04-xss-reflected',
-      'ch04-csrf-basic',
-    ],
+    labIds: ['ch01-orders-idor', 'ch01-info-errors', 'ch01-admin-access'],
   },
   {
     id: 'auth-business-logic',
     title: 'Authentication & Business Logic',
-    subtitle: 'Break session handling, MFA, JWT signatures, OAuth state, and checkout workflows.',
+    subtitle:
+      'Break multi-step checkout state machines, client-side price trust, and two-step MFA enforcement.',
     difficulty: 'practitioner',
-    labIds: [
-      'ch01-checkout-workflow',
-      'ch01-price-trust',
-      'ch02-session-fixation',
-      'ch02-mfa-bypass',
-      'ch02-jwt-unverified',
-      'ch02-oauth-state',
-      'ch02-race-coupon',
-    ],
+    labIds: ['ch01-checkout-workflow', 'ch01-price-trust', 'ch02-mfa-step'],
   },
   {
     id: 'api-injection',
-    title: 'API, GraphQL & Injection Mastery',
+    title: 'Data, File & API Security',
     subtitle:
-      'Exploit UNION SQLi, NoSQL operators, GraphQL exposure, REST APIs, and path traversal.',
+      'Audit query visibility scopes, virtual file containment boundaries, and undocumented OpenAPI routes.',
     difficulty: 'practitioner',
-    labIds: [
-      'ch03-sqli-union',
-      'ch03-nosql-auth',
-      'ch05-path-simple',
-      'ch05-upload-mime',
-      'ch05-graphql-private',
-      'ch05-api-docs',
-    ],
+    labIds: ['ch03-filter-scope', 'ch03-file-viewer', 'ch05-api-docs'],
   },
   {
     id: 'client-ai-frontier',
-    title: 'Client-Side & AI/MCP Security',
+    title: 'Client-Side & Capstone Mastery',
     subtitle:
-      'Defend against stored/DOM XSS, CORS misconfigurations, LLM excessive agency, and MCP flaws.',
+      'Exploit credentialed CORS origin reflection and conquer the multi-control Chapter 1 Capstone.',
     difficulty: 'expert',
-    labIds: [
-      'ch04-xss-stored',
-      'ch04-xss-dom',
-      'ch04-cors-reflect',
-      'ch06-llm-agency',
-      'ch06-mcp-authz',
-    ],
+    labIds: ['ch04-cors-config', 'ch01-capstone'],
   },
 ];
 
@@ -131,6 +106,7 @@ function buildAchievementBadges(params: {
   longestStreak: number;
   certificateCount: number;
   capstonesSolved?: number;
+  totalLiveLabs?: number;
 }) {
   const {
     solvedCount,
@@ -139,7 +115,9 @@ function buildAchievementBadges(params: {
     longestStreak,
     certificateCount,
     capstonesSolved = 0,
+    totalLiveLabs = 11,
   } = params;
+  const finisherTarget = Math.max(1, Math.min(11, totalLiveLabs));
   return [
     {
       id: 'first-blood',
@@ -200,9 +178,9 @@ function buildAchievementBadges(params: {
     {
       id: 'academy-finisher',
       title: 'Academy Completionist',
-      description: 'Solve 15 or more live Try2AT labs.',
-      unlocked: solvedCount >= 15,
-      progress: `${Math.min(solvedCount, 15)}/15`,
+      description: `Solve all ${finisherTarget} live Try2AT labs.`,
+      unlocked: solvedCount >= finisherTarget,
+      progress: `${Math.min(solvedCount, finisherTarget)}/${finisherTarget}`,
     },
   ];
 }
@@ -262,7 +240,12 @@ export function academyRoutes(
       const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, rawLimit) : 25;
 
       const visible = labs.visible();
-      const [users, allProgress] = await Promise.all([store.listUsers(), store.listAllProgress()]);
+      const [users, allProgress, allEvents, allSubmissions] = await Promise.all([
+        store.listUsers(),
+        store.listAllProgress(),
+        store.listEvents(500),
+        store.listSubmissions({ limit: 500 }),
+      ]);
 
       const result = computeLeaderboard({
         users,
@@ -275,6 +258,9 @@ export function academyRoutes(
         q: searchQ,
         page,
         limit,
+        missionBonusXpByUser: missions.getAllBonusXp(),
+        allEvents,
+        allSubmissions,
       });
 
       res.json(result);
@@ -355,16 +341,25 @@ export function academyRoutes(
       const visible = labs.visible();
       const visibleIds = new Set(visible.map((l) => l.id));
 
-      const [pairs, bookmarks, existingCerts, submissions, events, allUsers, allProgress] =
-        await Promise.all([
-          Promise.all(visible.map(async (l) => ({ l, p: await store.getProgress(uid, l.id) }))),
-          store.listBookmarks(uid),
-          store.listCertificates(uid),
-          store.listSubmissions({ uid, limit: 200 }),
-          store.listEvents(500),
-          store.listUsers(),
-          store.listAllProgress(),
-        ]);
+      const [
+        pairs,
+        bookmarks,
+        existingCerts,
+        submissions,
+        allSubmissions,
+        events,
+        allUsers,
+        allProgress,
+      ] = await Promise.all([
+        Promise.all(visible.map(async (l) => ({ l, p: await store.getProgress(uid, l.id) }))),
+        store.listBookmarks(uid),
+        store.listCertificates(uid),
+        store.listSubmissions({ uid, limit: 200 }),
+        store.listSubmissions({ limit: 500 }),
+        store.listEvents(500),
+        store.listUsers(),
+        store.listAllProgress(),
+      ]);
 
       let totalPoints = 0;
       let solvedCount = 0;
@@ -429,22 +424,14 @@ export function academyRoutes(
       }
       solveHistory.sort((a, b) => b.solvedAt - a.solvedAt);
 
-      // Build 84-day (12-week) activity heatmap from solve events + submissions + launches
-      const dayCounts = new Map<string, number>();
-      for (const s of solveHistory) {
-        const dk = dayKeyUtc(s.solvedAt);
-        dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 2);
-      }
-      for (const sub of submissions) {
-        const dk = dayKeyUtc(sub.ts);
-        dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 1);
-      }
-      for (const ev of events) {
-        if (ev.uid === uid && (ev.type === 'launch' || ev.type === 'solve')) {
-          const dk = dayKeyUtc(ev.ts);
-          dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 1);
-        }
-      }
+      // Build 84-day (12-week) activity heatmap & unified streak from shared helper
+      const dayCounts = buildActivityDayCounts({
+        progressEntries: pairs.map(({ l, p }) => ({ labId: l.id, progress: p })),
+        visibleLabIds: visibleIds,
+        submissions,
+        events,
+        uid,
+      });
 
       const now = Date.now();
       const heatmap84Days: { date: string; count: number; level: 0 | 1 | 2 | 3 | 4 }[] = [];
@@ -525,9 +512,10 @@ export function academyRoutes(
         longestStreak,
         certificateCount: certMap.size,
         capstonesSolved,
+        totalLiveLabs: visible.length,
       });
 
-      // Compute rank position & competitive metadata using the unified ranking engine
+      // Compute rank position & competitive metadata using the unified ranking engine (including missionBonusXp & unified streaks)
       const lb = computeLeaderboard({
         users: allUsers,
         allProgress,
@@ -535,17 +523,30 @@ export function academyRoutes(
         meUid: uid,
         window: 'all',
         nowMs: now,
+        missionBonusXpByUser: missions.getAllBonusXp(),
+        allEvents: events,
+        allSubmissions,
       });
       const rankPosition = lb.myEntry?.rank ?? null;
 
-      // Deterministic Daily Featured Lab (rotates daily across live labs)
+      // Filter locked labs before choosing Daily Featured Lab and Adaptive Study Plan recommendations
+      const locks = await labs.computeLocksForUser(uid, visible, solvedSet);
+      const lockedLabIds = new Set(
+        [...locks.entries()].filter(([, isLocked]) => isLocked).map(([id]) => id),
+      );
+      const unlockedVisible = visible.filter((l) => !lockedLabIds.has(l.id));
+      const featuredPool = unlockedVisible.length > 0 ? unlockedVisible : visible;
+
+      // Deterministic Daily Featured Lab (rotates daily across unlocked live labs)
       const dayNum = Math.floor(now / 86_400_000);
-      const dailyFeaturedLab = visible.length > 0 ? visible[dayNum % visible.length] : null;
+      const dailyFeaturedLab =
+        featuredPool.length > 0 ? featuredPool[dayNum % featuredPool.length] : null;
 
       const missionBonusXp = missions.getBonusXp(uid);
       totalPoints += missionBonusXp;
 
       const { current: rankTier, next: nextTier, pointsToNext } = tierForPoints(totalPoints);
+      const leagueInfo = leagueForPoints(totalPoints);
 
       const meUser = allUsers.find((u) => u.id === uid) ?? (req as Authed).user;
       const processing = computeProcessingAnalytics({
@@ -555,6 +556,7 @@ export function academyRoutes(
         events,
         learningPaths: LEARNING_PATHS,
         firstBloodMap,
+        lockedLabIds,
         nowMs: now,
       });
 
@@ -569,7 +571,7 @@ export function academyRoutes(
         totalRankedUsers: lb.totalRanked,
         eloRating: lb.myEntry?.eloRating ?? 1000,
         eloTier: lb.myEntry?.eloTier ?? 'Initiate',
-        league: lb.myEntry?.league ?? 'Bronze',
+        league: lb.myEntry?.league ?? leagueInfo.current.name,
         firstBloods: lb.myEntry?.firstBloods ?? 0,
         solvedCount,
         totalLiveLabs: visible.length,
@@ -759,11 +761,23 @@ export function academyRoutes(
 
       const now = Date.now();
       const visible = labs.visible();
-      const [allUsers, allProgress, userProgress, certificates] = await Promise.all([
+      const visibleIds = new Set(visible.map((l) => l.id));
+      const [
+        allUsers,
+        allProgress,
+        userProgress,
+        certificates,
+        userSubmissions,
+        allSubmissions,
+        events,
+      ] = await Promise.all([
         store.listUsers(),
         store.listAllProgress(),
         store.listUserProgress(user.id),
         store.listCertificates(user.id),
+        store.listSubmissions({ uid: user.id, limit: 200 }),
+        store.listSubmissions({ limit: 500 }),
+        store.listEvents(500),
       ]);
 
       const firstBloodMap = computeFirstBloodMap(allUsers, allProgress, visible);
@@ -775,7 +789,6 @@ export function academyRoutes(
         expert: 0,
       };
       const solvedTopics = new Set<string>();
-      const dayCounts = new Map<string, number>();
       let xp = 0;
       let solvedCount = 0;
       let firstBloods = 0;
@@ -813,9 +826,6 @@ export function academyRoutes(
         if (scored.isCleanSolve) cleanSolves += 1;
         if (scored.isFastSolve) fastSolves += 1;
 
-        const dk = dayKeyUtc(prog.solvedAt);
-        dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 1);
-
         recentSolves.push({
           labId: lab.id,
           title: lab.title,
@@ -829,6 +839,16 @@ export function academyRoutes(
 
       recentSolves.sort((a, b) => b.solvedAt - a.solvedAt);
 
+      const missionBonusXp = missions.getBonusXp(user.id);
+      xp += missionBonusXp;
+
+      const dayCounts = buildActivityDayCounts({
+        progressEntries: userProgress,
+        visibleLabIds: visibleIds,
+        submissions: userSubmissions,
+        events,
+        uid: user.id,
+      });
       const { currentStreak, longestStreak } = computeStreaks(dayCounts, now);
       const lb = computeLeaderboard({
         users: allUsers,
@@ -837,6 +857,9 @@ export function academyRoutes(
         meUid: user.id,
         window: 'all',
         nowMs: now,
+        missionBonusXpByUser: missions.getAllBonusXp(),
+        allEvents: events,
+        allSubmissions,
       });
 
       const ranked = isUserRanked(user);
@@ -863,6 +886,7 @@ export function academyRoutes(
         longestStreak,
         certificateCount: certificates.length,
         capstonesSolved: capstonesSolvedPublic,
+        totalLiveLabs: visible.length,
       });
 
       const safeSocialLinks: { github?: string; linkedin?: string; website?: string } = {};

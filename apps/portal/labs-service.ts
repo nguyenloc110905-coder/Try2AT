@@ -960,20 +960,54 @@ export class LabsService {
     };
   }
 
+  /** Compute per-lab lock map for a user (respecting staff role, overrides, and active exams). */
+  async computeLocksForUser(
+    uid: string,
+    visibleLabs?: LabSpec[],
+    solvedIds?: ReadonlySet<string>,
+  ): Promise<Map<string, boolean>> {
+    const ordered = sortLabs(visibleLabs ?? this.visible());
+    const caller = await this.store.getUser(uid);
+    if (caller?.role === 'staff') {
+      return new Map(ordered.map((l) => [l.id, false]));
+    }
+    let solved = solvedIds;
+    if (!solved) {
+      const progresses = await Promise.all(ordered.map((l) => this.store.getProgress(uid, l.id)));
+      const set = new Set<string>();
+      ordered.forEach((l, i) => {
+        if (progresses[i].solvedAt) set.add(l.id);
+      });
+      solved = set;
+    }
+    const baseLocks = computeLabLocks(ordered, solved);
+    const locks = new Map<string, boolean>();
+    for (const l of ordered) {
+      const isLocked =
+        this.capstoneUnlockOverrides.get(`${uid}_${l.id}`) || this.isLabInActiveExam(uid, l.id)
+          ? false
+          : (baseLocks.get(l.id) ?? false);
+      locks.set(l.id, isLocked);
+    }
+    return locks;
+  }
+
   /** Dữ liệu cho trang chủ sau đăng nhập: tiến độ tổng, tiến độ từng chương, bài nên làm tiếp. */
   async home(uid: string) {
-    const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
+    const labs = sortLabs(this.visible());
     const rows = await Promise.all(
       labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })),
     );
-    const solved = rows.filter((r) => r.p.solvedAt).length;
+    const solvedIds = new Set(rows.filter((r) => r.p.solvedAt).map((r) => r.l.id));
+    const solved = solvedIds.size;
+    const locks = await this.computeLocksForUser(uid, labs, solvedIds);
     const chapters = [...new Set(labs.map((l) => l.chapter))].map((c) => ({
       chapter: c,
       total: rows.filter((r) => r.l.chapter === c).length,
       solved: rows.filter((r) => r.l.chapter === c && r.p.solvedAt).length,
     }));
-    // Ưu tiên bài đang làm dở gần nhất; không có thì bài chưa giải đầu tiên theo thứ tự chương.
-    const open = rows.filter((r) => !r.p.solvedAt);
+    // Ưu tiên bài đang làm dở gần nhất (đã mở khoá); không có thì bài chưa giải đầu tiên đã mở khoá theo sortLabs().
+    const open = rows.filter((r) => !r.p.solvedAt && !locks.get(r.l.id));
     const started = open
       .filter((r) => r.p.firstOpenAt)
       .sort((a, b) => (b.p.lastActivityAt ?? 0) - (a.p.lastActivityAt ?? 0));
@@ -999,6 +1033,16 @@ export class LabsService {
     };
   }
 
+  private resolveLabTtlMinutes(
+    user: { preferences?: { defaultLabTtlMinutes?: number } } | null | undefined,
+  ): number {
+    const raw = user?.preferences?.defaultLabTtlMinutes;
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return Math.max(15, Math.min(240, Math.round(raw)));
+    }
+    return 60;
+  }
+
   private isLaunchable(l: LabSpec): boolean {
     if (l.class === 'B') return Boolean(this.cfg.orchestratorUrl || this.cfg.labUrlTemplate);
     return Boolean(this.cfg.labUrlTemplate);
@@ -1015,36 +1059,55 @@ export class LabsService {
   private buildLaunchUrl(
     uid: string,
     l: LabSpec,
+    ttlMinutes = 60,
   ): {
     url: string;
     runtime: 'hub' | 'sandbox' | 'orchestrator';
+    ttlMinutes: number;
   } {
+    const safeTtlMinutes = Math.max(15, Math.min(240, Math.round(ttlMinutes)));
+    const ttlSec = safeTtlMinutes * 60;
     const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
     const base = this.resolveLabBaseUrl(l);
     if (l.class === 'B' && this.cfg.orchestratorUrl) {
-      const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
+      const token = sign(
+        secret,
+        { uid, lab: l.id, sandbox: true, ttlMinutes: safeTtlMinutes },
+        ttlSec,
+      );
       return {
         url: `${base}/enter?token=${token}`,
         runtime: 'orchestrator',
+        ttlMinutes: safeTtlMinutes,
       };
     }
     if (l.class === 'B') {
-      const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
+      const token = sign(
+        secret,
+        { uid, lab: l.id, sandbox: true, ttlMinutes: safeTtlMinutes },
+        ttlSec,
+      );
       return {
         url: `${base}/enter?token=${token}&sandbox=1`,
         runtime: 'sandbox',
+        ttlMinutes: safeTtlMinutes,
       };
     }
-    const token = sign(secret, { uid, lab: l.id }, 120);
+    const token = sign(secret, { uid, lab: l.id, ttlMinutes: safeTtlMinutes }, ttlSec);
     return {
       url: `${base}/enter?token=${token}`,
       runtime: 'hub',
+      ttlMinutes: safeTtlMinutes,
     };
   }
 
-  private buildLabTrafficHeaders(uid: string, l: LabSpec): Record<string, string> {
+  private buildLabRuntimeHeaders(
+    uid: string,
+    l: LabSpec,
+    scope: 'traffic' | 'reset' = 'traffic',
+  ): Record<string, string> {
     const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
-    const token = sign(secret, { uid, lab: l.id, scope: 'traffic' }, 60);
+    const token = sign(secret, { uid, lab: l.id, scope }, 60);
     const headers: Record<string, string> = {
       'x-lab-auth': token,
       'x-tenant-id': uid,
@@ -1053,6 +1116,10 @@ export class LabsService {
       headers['x-internal-key'] = this.cfg.internalApiKey;
     }
     return headers;
+  }
+
+  private buildLabTrafficHeaders(uid: string, l: LabSpec): Record<string, string> {
+    return this.buildLabRuntimeHeaders(uid, l, 'traffic');
   }
 
   /**
@@ -1409,8 +1476,13 @@ export class LabsService {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
     const inExam = this.isLabInActiveExam(uid, id);
-    const p = await this.store.getProgress(uid, id);
-    const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
+    const [caller, p, notesList] = await Promise.all([
+      this.store.getUser(uid),
+      this.store.getProgress(uid, id),
+      this.store.listNotes(uid, id),
+    ]);
+    const valid = notesList.filter(noteIsValid).length;
+    const mysteryActive = Boolean(caller?.preferences?.mysteryMode && !p.solvedAt && !inExam);
     const brief =
       !inExam && l.brief && existsSync(join(l.dir, l.brief))
         ? readFileSync(join(l.dir, l.brief), 'utf8')
@@ -1437,6 +1509,7 @@ export class LabsService {
     }
     return {
       ...baseSummary,
+      ...(mysteryActive ? { tags: [], mysteryMode: true } : {}),
       brief,
       launchable: this.isLaunchable(l),
       unlockedHintLevel:
@@ -1464,18 +1537,25 @@ export class LabsService {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
     this.trackActiveLabUid(id, uid);
-    const prev = await this.store.getProgress(uid, id);
+    const [user, prev] = await Promise.all([
+      this.store.getUser(uid),
+      this.store.getProgress(uid, id),
+    ]);
     const next = touch(prev);
     await this.store.putProgress(uid, id, next);
     await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
-    const { url, runtime } = this.buildLaunchUrl(uid, l);
-    return { url, runtime, class: l.class };
+    const { url, runtime, ttlMinutes } = this.buildLaunchUrl(
+      uid,
+      l,
+      this.resolveLabTtlMinutes(user),
+    );
+    return { url, runtime, class: l.class, ttlMinutes };
   }
 
   async launch(uid: string, id: string, res?: Response) {
     const l = this.get(id);
+    const user = await this.store.getUser(uid);
     if (this.cfg.requireRulesAcceptance) {
-      const user = await this.store.getUser(uid);
       if (!user?.rulesAcceptedAt) {
         throw new HttpError(
           403,
@@ -1502,8 +1582,12 @@ export class LabsService {
     const next = touch(prev);
     await this.store.putProgress(uid, id, next);
     await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
-    const { url, runtime } = this.buildLaunchUrl(uid, l);
-    return { url, runtime, class: l.class };
+    const { url, runtime, ttlMinutes } = this.buildLaunchUrl(
+      uid,
+      l,
+      this.resolveLabTtlMinutes(user),
+    );
+    return { url, runtime, class: l.class, ttlMinutes };
   }
 
   /** API-027 / API-028 / API-029: Idempotent open endpoint preserving firstOpenAt. */
@@ -1522,18 +1606,26 @@ export class LabsService {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
     this.trackActiveLabUid(id, uid);
-    const prev = await this.store.getProgress(uid, id);
+    const [user, prev] = await Promise.all([
+      this.store.getUser(uid),
+      this.store.getProgress(uid, id),
+    ]);
     const alreadyOpened = Boolean(prev.firstOpenAt);
     const next = touch(prev);
     await this.store.putProgress(uid, id, next);
     if (!alreadyOpened) {
       await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
     }
-    const { url, runtime } = this.buildLaunchUrl(uid, l);
+    const { url, runtime, ttlMinutes } = this.buildLaunchUrl(
+      uid,
+      l,
+      this.resolveLabTtlMinutes(user),
+    );
     return {
       url,
       runtime,
       class: l.class,
+      ttlMinutes,
       firstOpenAt: next.firstOpenAt ?? Date.now(),
       alreadyOpened,
     };
@@ -1840,20 +1932,32 @@ export class LabsService {
       'Reset quá nhanh. Thử lại sau vài phút.',
     );
     this.proxyCookieJars.delete(`${uid}_${id}`);
+    this.capstoneSteps.delete(`${uid}_${id}`);
+    let runtimeReset = false;
     if (this.isLaunchable(l)) {
       const labBaseUrl = this.resolveLabBaseUrl(l);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 1500);
-      await fetch(`${labBaseUrl}/api/traffic/clear`, {
+      await fetch(`${labBaseUrl}/api/reset`, {
         method: 'POST',
-        headers: this.buildLabTrafficHeaders(uid, l),
+        headers: this.buildLabRuntimeHeaders(uid, l, 'reset'),
         signal: controller.signal,
       })
+        .then((upstream) => {
+          runtimeReset = upstream.ok;
+        })
         .catch(() => {})
         .finally(() => clearTimeout(timer));
     }
-    await this.store.putProgress(uid, id, emptyProgress());
-    return { ok: true };
+    // Preserve solvedAt if already solved so resetting the sandbox never wipes earned XP/certificates.
+    const prev = await this.store.getProgress(uid, id);
+    const resetProg = emptyProgress();
+    await this.store.putProgress(
+      uid,
+      id,
+      prev.solvedAt ? { ...resetProg, solvedAt: prev.solvedAt } : resetProg,
+    );
+    return { ok: true, runtimeReset, solvedPreserved: Boolean(prev.solvedAt) };
   }
 
   async submit(uid: string, id: string, raw: string, res?: Response) {

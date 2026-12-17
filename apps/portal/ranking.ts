@@ -1,5 +1,6 @@
 import type { LabSpec } from '@try2at/lab-contract';
-import type { ProgressEntry, User } from '../../core/store.ts';
+import type { ActivityEvent } from '../../core/schema.ts';
+import type { ProgressEntry, Submission, User } from '../../core/store.ts';
 
 export type Difficulty = 'apprentice' | 'practitioner' | 'expert';
 export type LeaderboardWindow = 'all' | 'season' | '30d' | '7d';
@@ -179,7 +180,7 @@ const TOPIC_BY_TAG: Record<string, { slug: string; title: string }> = {
   'race-condition': { slug: 'race-conditions', title: 'Race conditions' },
   sqli: { slug: 'sql-injection', title: 'SQL injection' },
   nosqli: { slug: 'nosql-injection', title: 'NoSQL injection' },
-  xss: { slug: 'cross-site-scripting', title: 'Cross-site scripting (XSS)' },
+  xss: { slug: 'xss', title: 'Cross-site scripting (XSS)' },
   csrf: { slug: 'csrf', title: 'Cross-site request forgery (CSRF)' },
   cors: { slug: 'cors', title: 'Cross-origin resource sharing (CORS)' },
   'path-traversal': { slug: 'path-traversal', title: 'Path traversal' },
@@ -200,11 +201,12 @@ const EXPERT_LAB_IDS = new Set([
 
 const APPRENTICE_LAB_IDS = new Set([
   'ch01-orders-idor',
-  'ch01-admin-access',
   'ch01-price-trust',
   'ch01-info-errors',
   'ch02-mfa-bypass',
   'ch02-jwt-unverified',
+  'ch03-file-viewer',
+  'ch03-filter-scope',
   'ch03-sqli-filter',
   'ch03-sqli-login',
   'ch03-nosql-auth',
@@ -219,7 +221,16 @@ const APPRENTICE_LAB_IDS = new Set([
   'ch05-api-docs',
 ]);
 
-export function difficultyForLab(spec: Pick<LabSpec, 'id' | 'mode' | 'tags'>): Difficulty {
+export function difficultyForLab(
+  spec: Pick<LabSpec, 'id' | 'mode' | 'tags'> & { difficulty?: LabSpec['difficulty'] },
+): Difficulty {
+  if (
+    spec.difficulty === 'apprentice' ||
+    spec.difficulty === 'practitioner' ||
+    spec.difficulty === 'expert'
+  ) {
+    return spec.difficulty;
+  }
   if (spec.mode === 'capstone' || EXPERT_LAB_IDS.has(spec.id)) return 'expert';
   if (APPRENTICE_LAB_IDS.has(spec.id)) return 'apprentice';
   if (spec.tags.includes('expert')) return 'expert';
@@ -337,6 +348,44 @@ export function dayKeyUtc(ts: number): string {
   return new Date(ts).toISOString().slice(0, 10);
 }
 
+/**
+ * Single source of truth for per-day activity counts used by heatmap & streak calculations
+ * across /api/me/analytics, /api/leaderboard, /api/public/users/:handle, and /api/me/missions.
+ */
+export function buildActivityDayCounts(params: {
+  progressEntries: ReadonlyArray<{ labId: string; progress: { solvedAt?: number } }>;
+  visibleLabIds: ReadonlySet<string>;
+  submissions?: ReadonlyArray<{ uid?: string; ts: number }>;
+  events?: ReadonlyArray<{ uid: string; type: string; ts: number }>;
+  uid?: string;
+}): Map<string, number> {
+  const dayCounts = new Map<string, number>();
+  for (const entry of params.progressEntries) {
+    if (!params.visibleLabIds.has(entry.labId)) continue;
+    if (entry.progress.solvedAt) {
+      const dk = dayKeyUtc(entry.progress.solvedAt);
+      dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 2);
+    }
+  }
+  if (params.submissions) {
+    for (const sub of params.submissions) {
+      if (params.uid && sub.uid && sub.uid !== params.uid) continue;
+      const dk = dayKeyUtc(sub.ts);
+      dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 1);
+    }
+  }
+  if (params.events) {
+    for (const ev of params.events) {
+      if (params.uid && ev.uid !== params.uid) continue;
+      if (ev.type === 'launch' || ev.type === 'solve') {
+        const dk = dayKeyUtc(ev.ts);
+        dayCounts.set(dk, (dayCounts.get(dk) ?? 0) + 1);
+      }
+    }
+  }
+  return dayCounts;
+}
+
 export function computeStreaks(dayCounts: Map<string, number>, nowMs = Date.now()) {
   const activeDays = [...dayCounts.entries()]
     .filter(([, count]) => count > 0)
@@ -446,7 +495,9 @@ export interface FirstBloodAchievement {
 export function computeFirstBloodMap(
   users: User[],
   allProgress: ProgressEntry[],
-  visibleLabs: Pick<LabSpec, 'id' | 'title' | 'mode' | 'tags'>[],
+  visibleLabs: Array<
+    Pick<LabSpec, 'id' | 'title' | 'mode' | 'tags'> & { difficulty?: LabSpec['difficulty'] }
+  >,
 ): Map<string, FirstBloodAchievement> {
   const rankedUsers = new Map<string, User>();
   for (const u of users) {
@@ -501,6 +552,7 @@ export interface RankedLearner {
   firstBloodBonus: number;
   precisionBonus: number;
   speedBonus: number;
+  missionBonusXp: number;
   firstBloods: number;
   cleanSolves: number;
   fastSolves: number;
@@ -545,7 +597,9 @@ export interface TopicOption {
 export interface LeaderboardComputeInput {
   users: User[];
   allProgress: ProgressEntry[];
-  visibleLabs: Pick<LabSpec, 'id' | 'title' | 'mode' | 'tags'>[];
+  visibleLabs: Array<
+    Pick<LabSpec, 'id' | 'title' | 'mode' | 'tags'> & { difficulty?: LabSpec['difficulty'] }
+  >;
   meUid?: string | null;
   window?: LeaderboardWindow;
   topic?: string;
@@ -554,6 +608,9 @@ export interface LeaderboardComputeInput {
   page?: number;
   limit?: number;
   nowMs?: number;
+  missionBonusXpByUser?: ReadonlyMap<string, number> | Record<string, number>;
+  allEvents?: ActivityEvent[];
+  allSubmissions?: Submission[];
 }
 
 export interface LeaderboardComputeResult {
@@ -685,16 +742,62 @@ export function computeLeaderboard(input: LeaderboardComputeInput): LeaderboardC
     agg.dayCounts.set(dk, (agg.dayCounts.get(dk) ?? 0) + 1);
   }
 
+  const getMissionBonusXp = (uid: string): number => {
+    if (windowMode !== 'all' || topicFilter) return 0;
+    const src = input.missionBonusXpByUser;
+    if (!src) return 0;
+    const raw = src instanceof Map ? src.get(uid) : (src as Record<string, number>)[uid];
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  };
+
+  // Pre-group optional events & submissions by uid for unified streak calculation in overall view
+  const eventsByUser = new Map<string, Array<{ uid: string; type: string; ts: number }>>();
+  if (windowMode === 'all' && !topicFilter && input.allEvents) {
+    for (const ev of input.allEvents) {
+      if (ev.type !== 'launch' && ev.type !== 'solve') continue;
+      let list = eventsByUser.get(ev.uid);
+      if (!list) {
+        list = [];
+        eventsByUser.set(ev.uid, list);
+      }
+      list.push(ev);
+    }
+  }
+  const subsByUser = new Map<string, Array<{ uid: string; ts: number }>>();
+  if (windowMode === 'all' && !topicFilter && input.allSubmissions) {
+    for (const sub of input.allSubmissions) {
+      let list = subsByUser.get(sub.uid);
+      if (!list) {
+        list = [];
+        subsByUser.set(sub.uid, list);
+      }
+      list.push(sub);
+    }
+  }
+  const progressByUser = new Map<string, ProgressEntry[]>();
+  const visibleIds = new Set(input.visibleLabs.map((l) => l.id));
+  if (windowMode === 'all' && !topicFilter) {
+    for (const entry of input.allProgress) {
+      let list = progressByUser.get(entry.uid);
+      if (!list) {
+        list = [];
+        progressByUser.set(entry.uid, list);
+      }
+      list.push(entry);
+    }
+  }
+
   const rankedRaw = input.users
     .filter((u) => isUserRanked(u))
     .map((u) => {
       const agg = byUser.get(u.id);
-      const points = agg?.points ?? 0;
+      const missionBonusXp = getMissionBonusXp(u.id);
       const basePoints = agg?.basePoints ?? 0;
       const firstBloodBonus = agg?.firstBloodBonus ?? 0;
       const precisionBonus = agg?.precisionBonus ?? 0;
       const speedBonus = agg?.speedBonus ?? 0;
-      const bonusPoints = firstBloodBonus + precisionBonus + speedBonus;
+      const bonusPoints = firstBloodBonus + precisionBonus + speedBonus + missionBonusXp;
+      const points = (agg?.points ?? 0) + missionBonusXp;
       const firstBloods = agg?.firstBloods ?? 0;
       const cleanSolves = agg?.cleanSolves ?? 0;
       const fastSolves = agg?.fastSolves ?? 0;
@@ -702,7 +805,17 @@ export function computeLeaderboard(input: LeaderboardComputeInput): LeaderboardC
       const apprenticeSolved = agg?.apprenticeSolved ?? 0;
       const practitionerSolved = agg?.practitionerSolved ?? 0;
       const expertSolved = agg?.expertSolved ?? 0;
-      const { currentStreak } = computeStreaks(agg?.dayCounts ?? new Map(), nowMs);
+      const dayCounts =
+        windowMode === 'all' && !topicFilter
+          ? buildActivityDayCounts({
+              progressEntries: progressByUser.get(u.id) ?? [],
+              visibleLabIds: visibleIds,
+              submissions: subsByUser.get(u.id),
+              events: eventsByUser.get(u.id),
+              uid: u.id,
+            })
+          : (agg?.dayCounts ?? new Map());
+      const { currentStreak } = computeStreaks(dayCounts, nowMs);
       const { rating: eloRating, tier: eloTier } = computeEloRating({
         apprenticeSolved,
         practitionerSolved,
@@ -726,6 +839,7 @@ export function computeLeaderboard(input: LeaderboardComputeInput): LeaderboardC
         firstBloodBonus,
         precisionBonus,
         speedBonus,
+        missionBonusXp,
         firstBloods,
         cleanSolves,
         fastSolves,

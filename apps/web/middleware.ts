@@ -3,19 +3,24 @@ import { NextResponse, type NextRequest } from 'next/server';
 /**
  * Early session-cookie gate for authenticated Try2AT Academy routes.
  * Cryptographic session verification is enforced by the Portal API; this gate prevents
- * unauthenticated flashes while leaving public routes (/login, /welcome, /rules, /privacy,
+ * unauthenticated flashes while leaving public routes (/, /login, /welcome, /rules, /privacy,
  * /terms, /verify/*, /u/*, /api/*) directly accessible.
+ * Logged-in learners visiting `/` are redirected straight to `/home`.
  */
 export function middleware(req: NextRequest) {
-  if (!req.cookies.has('psess')) {
+  const { pathname, search } = req.nextUrl;
+  const hasSession = req.cookies.has('psess');
+
+  if (pathname === '/') {
+    if (hasSession) {
+      return NextResponse.redirect(new URL('/home', req.url));
+    }
+    return NextResponse.next();
+  }
+
+  if (!hasSession) {
     const loginUrl = new URL('/login', req.url);
-    const { pathname, search } = req.nextUrl;
-    if (
-      pathname !== '/' &&
-      pathname.startsWith('/') &&
-      !pathname.startsWith('//') &&
-      !pathname.includes('\\')
-    ) {
+    if (pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\')) {
       loginUrl.searchParams.set('next', `${pathname}${search}`);
     }
     return NextResponse.redirect(loginUrl);
