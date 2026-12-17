@@ -6,6 +6,7 @@ import { noteIsValid, unlockedLevel } from '../../../core/hints.ts';
 import { mapPortalRoleToFirebaseClaim, normalizePortalRole } from '../../../core/identity.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { PortalStore } from '../../../core/store.ts';
+import { detectSharedSessionAccounts, resolveReviewItem } from '../anti-cheat.ts';
 import type { LabsService } from '../labs-service.ts';
 import { paginateItems } from '../pagination.ts';
 
@@ -28,6 +29,14 @@ const DisableUserSchema = z.object({
 });
 const UpdateRoleSchema = z.object({
   role: z.enum(['student', 'staff', 'instructor', 'admin']),
+});
+const ResolveReviewSchema = z.object({
+  status: z.enum(['reviewed', 'dismissed', 'confirmed']),
+  resolutionNote: z.string().trim().max(2000).optional(),
+});
+const ModerateWriteupSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
+  reviewNote: z.string().trim().max(1000).optional(),
 });
 
 /** Nhóm endpoint giảng viên (`/api/admin/*`), bắt buộc đã đăng nhập với vai trò `staff`. */
@@ -101,17 +110,103 @@ export function adminRoutes(
     }),
   );
 
-  // API-059: GET /api/admin/suspicious — hàng chờ nộp đáng ngờ (sắp theo thời gian, hỗ trợ phân trang cursor).
+  // API-059: GET /api/admin/suspicious — hàng chờ xem xét (sắp theo thời gian, hỗ trợ phân trang cursor).
   r.get(
     '/suspicious',
     wrap(async (req, res) => {
-      const reviews = (await store.listReviews()).sort((a, b) => b.ts - a.ts);
+      const statusFilter =
+        typeof req.query.status === 'string' ? req.query.status.trim() : undefined;
+      let reviews = (await store.listReviews()).sort((a, b) => b.ts - a.ts);
+      if (statusFilter) {
+        reviews = reviews.filter((item) => (item.status ?? 'pending') === statusFilter);
+      }
       const { page, wantsEnvelope } = paginateItems(
         reviews,
         req.query as Record<string, unknown>,
         res,
       );
       res.json(wantsEnvelope ? page : reviews);
+    }),
+  );
+
+  // CHT-032: PATCH /api/admin/suspicious/:id — giảng viên xử lý mục xem xét với trạng thái & ghi chú trung lập.
+  r.patch(
+    '/suspicious/:id',
+    wrap(async (req, res) => {
+      const actor = (req as Authed).user;
+      const body = parse(ResolveReviewSchema, req.body ?? {});
+      const resolved = await resolveReviewItem(
+        store,
+        String(req.params.id),
+        actor.id,
+        body.status,
+        body.resolutionNote,
+      );
+      if (!resolved) {
+        throw new HttpError(404, 'Không tìm thấy mục xem xét này.', 'not_found');
+      }
+      res.json(resolved);
+    }),
+  );
+
+  // CHT-016..020: GET /api/admin/anti-cheat/signals — tổng hợp tín hiệu bất thường (chỉ tham khảo, không tự phạt).
+  r.get(
+    '/anti-cheat/signals',
+    wrap(async (_req, res) => {
+      const users = await store.listUsers();
+      const allSessions = (await Promise.all(users.map((u) => store.listSessions(u.id)))).flat();
+      const sharedSessions = detectSharedSessionAccounts(allSessions);
+      res.json({
+        signals: labs.getAntiCheatSignals(),
+        fastSolves: labs.getFastSolves(),
+        sharedSessions,
+      });
+    }),
+  );
+
+  // HNT-043 / CHT-029: Kiểm duyệt writeup của người học trước khi hiển thị trong nhóm.
+  r.get(
+    '/writeups',
+    wrap(async (req, res) => {
+      const status =
+        req.query.status === 'pending' ||
+        req.query.status === 'approved' ||
+        req.query.status === 'rejected'
+          ? req.query.status
+          : undefined;
+      const labId = typeof req.query.labId === 'string' ? req.query.labId : undefined;
+      const list = store.listCommunityWriteups
+        ? await store.listCommunityWriteups({ status, labId })
+        : [];
+      res.json(list);
+    }),
+  );
+
+  r.patch(
+    '/writeups/:id',
+    wrap(async (req, res) => {
+      const actor = (req as Authed).user;
+      const body = parse(ModerateWriteupSchema, req.body ?? {});
+      if (!store.moderateCommunityWriteup) {
+        throw new HttpError(501, 'Kho dữ liệu chưa hỗ trợ kiểm duyệt writeup.', 'not_implemented');
+      }
+      const updated = await store.moderateCommunityWriteup(String(req.params.id), {
+        status: body.status,
+        reviewedBy: actor.id,
+        reviewedAt: Date.now(),
+        reviewNote: body.reviewNote,
+      });
+      if (!updated) {
+        throw new HttpError(404, 'Không tìm thấy writeup này.', 'not_found');
+      }
+      await store.addAuditLog?.({
+        uid: actor.id,
+        action: 'community_writeup_moderated',
+        targetId: updated.id,
+        metadata: { labId: updated.labId, authorUid: updated.uid, status: body.status },
+        createdAt: Date.now(),
+      });
+      res.json(updated);
     }),
   );
 
@@ -349,6 +444,17 @@ export function adminRoutes(
   r.get('/hints-history', (_req, res) => {
     res.json({ history: labs.getHintHistory(), fastSolves: labs.getFastSolves() });
   });
+
+  /** HNT-034..HNT-037: Thống kê mức gợi ý trung bình, tỉ lệ mở L3 và cảnh báo lab vượt ngưỡng. */
+  r.get(
+    '/hints-analytics',
+    wrap(async (req, res) => {
+      const rawThreshold = Number(req.query.threshold);
+      const threshold =
+        Number.isFinite(rawThreshold) && rawThreshold > 0 && rawThreshold <= 1 ? rawThreshold : 0.5;
+      res.json(await labs.hintAnalytics(threshold));
+    }),
+  );
 
   /** ADM-003 / OBS-009: Lab verification health status from health.json. */
   r.get('/health', (_req, res) => {

@@ -142,7 +142,7 @@ export interface LabSummary {
   chapter: number;
   title: string;
   mode: 'guided' | 'capstone';
-  class: 'A' | 'B';
+  class?: 'A' | 'B';
   tags: string[];
   solved: boolean;
   started: boolean;
@@ -170,11 +170,19 @@ export interface Hints {
 }
 
 export interface Review {
+  id?: string;
   uid: string;
   labId: string;
   value: string;
   ownerUid: string;
   ts: number;
+  signalType?: string;
+  summary?: string;
+  status?: 'pending' | 'reviewed' | 'dismissed' | 'confirmed';
+  resolutionNote?: string;
+  resolvedBy?: string;
+  resolvedAt?: number;
+  signals?: { type: string; summary: string; ts: number }[];
   submitter: string;
   owner: string;
 }

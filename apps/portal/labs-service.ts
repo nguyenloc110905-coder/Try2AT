@@ -12,14 +12,24 @@ import {
   verifyFlag,
 } from '../../core/crypto.ts';
 import {
+  DEFAULT_HINT_THRESHOLDS,
+  type HintThresholds,
   type Progress,
   conditions,
   emptyProgress,
   noteIsValid,
   parseHints,
   touch,
+  unlockReason,
   unlockedLevel,
+  validateNote,
 } from '../../core/hints.ts';
+import {
+  detectIdenticalWrongSequence,
+  evaluateSolveVelocity,
+  evaluateSubmissionBurst,
+  recordReviewSignal,
+} from './anti-cheat.ts';
 import {
   INTERNAL_HTTP_POLICY,
   type ActivityPingResponse,
@@ -90,7 +100,26 @@ export interface StoredInstanceState {
 export class LabsService {
   private hintHistory: { uid: string; labId: string; level: number; reason: string; ts: number }[] =
     [];
-  private fastSolves: { uid: string; labId: string; elapsedMs: number; ts: number }[] = [];
+  /** Track highest recorded hint level per (uid, labId) to avoid inflating history on page reloads. */
+  private recordedHintLevels = new Map<string, Set<number>>();
+  private fastSolves: {
+    uid: string;
+    labId: string;
+    elapsedMs: number;
+    signalType?: string;
+    ts: number;
+  }[] = [];
+  /** CHT-016: Empirical solve durations (ms) per lab for median-relative velocity analysis. */
+  private labSolveDurations = new Map<string, number[]>();
+  /** Soft velocity/burst telemetry signals for staff review dashboard. */
+  private antiCheatSignals: {
+    uid: string;
+    labId: string;
+    type: string;
+    summary: string;
+    ts: number;
+    metadata?: Record<string, unknown>;
+  }[] = [];
   /**
    * FLG-017 / FLG-027: Track ONLY participant user IDs per lab (NEVER flag values) so peer-flag
    * detection checks active participants in O(active) with zero extra DB queries before falling back.
@@ -198,13 +227,40 @@ export class LabsService {
     }
   }
 
+  private hintThresholds(): HintThresholds {
+    return {
+      ...DEFAULT_HINT_THRESHOLDS,
+      ...(this.cfg.writeupUnlockDays ? { l4WriteupDays: this.cfg.writeupUnlockDays } : {}),
+    };
+  }
+
+  private recordHintUnlockOnce(
+    uid: string,
+    labId: string,
+    level: number,
+    reason: string,
+    ts: number,
+  ) {
+    const key = `${uid}_${labId}`;
+    let seen = this.recordedHintLevels.get(key);
+    if (!seen) {
+      seen = new Set<number>();
+      this.recordedHintLevels.set(key, seen);
+    }
+    if (!seen.has(level)) {
+      seen.add(level);
+      this.hintHistory.push({ uid, labId, level, reason, ts });
+    }
+  }
+
   private summary(l: LabSpec, p: Progress, locked = false) {
     return {
       id: l.id,
       chapter: l.chapter,
       title: l.title,
       mode: l.mode,
-      class: l.class,
+      // HNT-023: Capstone never leaks class or vulnerability tags.
+      ...(l.mode === 'capstone' ? {} : { class: l.class }),
       tags: l.mode === 'capstone' ? [] : l.tags,
       solved: !!p.solvedAt,
       started: !!p.firstOpenAt,
@@ -360,7 +416,8 @@ export class LabsService {
       ...this.summary(l, p),
       brief,
       launchable: this.isLaunchable(l),
-      unlockedHintLevel: l.mode === 'capstone' ? -1 : unlockedLevel(p, valid),
+      unlockedHintLevel:
+        l.mode === 'capstone' ? -1 : unlockedLevel(p, valid, Date.now(), this.hintThresholds()),
       progress: {
         activeMinutes: Math.floor(p.activeMinutes),
         wrongSubmits: p.wrongSubmits,
@@ -369,9 +426,18 @@ export class LabsService {
     };
   }
 
-  async launch(uid: string, id: string) {
+  async launch(uid: string, id: string, res?: Response) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
+    // CHT-010: Rate limit lab launches per user+lab to prevent instance thrashing.
+    await checkRateLimit(
+      this.store,
+      res,
+      `launch_${uid}_${id}`,
+      30,
+      5 * 60_000,
+      'Mở lab quá nhanh. Thử lại sau vài phút.',
+    );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
@@ -385,9 +451,17 @@ export class LabsService {
   }
 
   /** API-027 / API-028 / API-029: Idempotent open endpoint preserving firstOpenAt. */
-  async open(uid: string, id: string) {
+  async open(uid: string, id: string, res?: Response) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `launch_${uid}_${id}`,
+      30,
+      5 * 60_000,
+      'Mở lab quá nhanh. Thử lại sau vài phút.',
+    );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
@@ -431,6 +505,90 @@ export class LabsService {
 
   getFastSolves() {
     return [...this.fastSolves].reverse();
+  }
+
+  getAntiCheatSignals() {
+    return [...this.antiCheatSignals].reverse();
+  }
+
+  /** HNT-034..HNT-037: Per-lab hint progression statistics & high-L3 alert signals for staff. */
+  async hintAnalytics(l3AlertThreshold = 0.5) {
+    const users = (await this.store.listUsers()).filter((u) => u.role === 'student');
+    const visible = this.visible().filter((l) => l.mode !== 'capstone');
+    const thresholds = this.hintThresholds();
+    const now = Date.now();
+
+    const labs = await Promise.all(
+      visible.map(async (l) => {
+        let startedCount = 0;
+        let levelSum = 0;
+        let l3Count = 0;
+        const firstHintMinutes: number[] = [];
+
+        for (const u of users) {
+          const [p, notes] = await Promise.all([
+            this.store.getProgress(u.id, l.id),
+            this.store.listNotes(u.id, l.id),
+          ]);
+          const userHistory = this.hintHistory.filter((h) => h.uid === u.id && h.labId === l.id);
+          if (!p.firstOpenAt && userHistory.length === 0) continue;
+
+          startedCount += 1;
+          const valid = notes.filter(noteIsValid).length;
+          const currentLv = unlockedLevel(p, valid, now, thresholds);
+          const maxLogged = userHistory.reduce((m, h) => Math.max(m, h.level), 0);
+          const effectiveLv = Math.min(
+            3,
+            Math.max(currentLv === 4 ? 3 : currentLv, Math.min(3, maxLogged)),
+          );
+          levelSum += effectiveLv;
+          if (effectiveLv >= 3 || userHistory.some((h) => h.level === 3)) {
+            l3Count += 1;
+          }
+          const firstNonDefault = userHistory
+            .filter((h) => h.level >= 2)
+            .sort((a, b) => a.ts - b.ts)[0];
+          if (firstNonDefault && p.firstOpenAt && firstNonDefault.ts >= p.firstOpenAt) {
+            firstHintMinutes.push((firstNonDefault.ts - p.firstOpenAt) / 60_000);
+          }
+        }
+
+        const avgHintLevel =
+          startedCount > 0 ? Math.round((levelSum / startedCount) * 100) / 100 : 0;
+        const l3Rate = startedCount > 0 ? Math.round((l3Count / startedCount) * 100) / 100 : 0;
+        const avgTimeToFirstHintMinutes =
+          firstHintMinutes.length > 0
+            ? Math.round(
+                (firstHintMinutes.reduce((s, v) => s + v, 0) / firstHintMinutes.length) * 10,
+              ) / 10
+            : null;
+        const highL3Alert = startedCount > 0 && l3Rate >= l3AlertThreshold;
+
+        return {
+          labId: l.id,
+          chapter: l.chapter,
+          title: l.title,
+          startedCount,
+          avgHintLevel,
+          l3Count,
+          l3Rate,
+          avgTimeToFirstHintMinutes,
+          highL3Alert,
+        };
+      }),
+    );
+
+    const alerts = labs
+      .filter((x) => x.highL3Alert)
+      .map((x) => ({
+        labId: x.labId,
+        title: x.title,
+        l3Rate: x.l3Rate,
+        startedCount: x.startedCount,
+        message: `Lab ${x.labId} has ${Math.round(x.l3Rate * 100)}% of learners unlocking L3 hints (threshold ${Math.round(l3AlertThreshold * 100)}%). Review lab clarity or guidance.`,
+      }));
+
+    return { l3AlertThreshold, labs, alerts };
   }
 
   /** API-030 / API-031 / API-032: Tra trạng thái instance của lab (kèm trạng thái từ orchestrator nếu có). */
@@ -652,20 +810,62 @@ export class LabsService {
     let mismatchReason: 'other_user' | 'wrong_lab' | undefined;
     let matchedLabId: string | undefined;
 
-    let p = touch(await this.store.getProgress(uid, id));
+    const prevProgress = await this.store.getProgress(uid, id);
+    let p = touch(prevProgress, now);
     if (correct) {
       if (!p.solvedAt) {
         await this.store.addEvent({ uid, type: 'solve', labId: id, ts: now });
-        // CHT-016 / ADM-028: Ghi nhận giải nhanh bất thường (<30s) để giảng viên tham khảo, không tự động phạt.
-        if (p.firstOpenAt && now - p.firstOpenAt < 30_000) {
-          this.fastSolves.push({ uid, labId: id, elapsedMs: now - p.firstOpenAt, ts: now });
+        // CHT-016 / CHT-017 / CHT-033: Evaluate velocity & zero-activity anomalies cleanly as soft signals (NEVER auto-ban).
+        const durations = this.labSolveDurations.get(id) ?? [];
+        const velocitySignals = evaluateSolveVelocity({
+          uid,
+          labId: id,
+          progress: prevProgress,
+          labSolveDurationsMs: durations,
+          now,
+        });
+        if (prevProgress.firstOpenAt !== undefined) {
+          const elapsedMs = Math.max(0, now - prevProgress.firstOpenAt);
+          durations.push(elapsedMs);
+          this.labSolveDurations.set(id, durations);
+          if (elapsedMs < 30_000) {
+            this.fastSolves.push({
+              uid,
+              labId: id,
+              elapsedMs,
+              signalType: velocitySignals[0]?.type ?? 'fast_solve',
+              ts: now,
+            });
+          }
+        }
+        for (const sig of velocitySignals) {
+          this.antiCheatSignals.push({
+            uid,
+            labId: id,
+            type: sig.type,
+            summary: sig.summary,
+            ts: sig.ts,
+            metadata: sig.metadata,
+          });
+          // Queue into staff reviewQueue when the learner opened/launched the lab and triggered an impossible-speed / zero-activity signal.
+          if (prevProgress.firstOpenAt !== undefined) {
+            await recordReviewSignal(this.store, {
+              uid,
+              labId: id,
+              signalType: sig.type,
+              value: '',
+              ownerUid: '',
+              ts: now,
+              metadata: sig.metadata,
+            });
+          }
         }
       }
       p = { ...p, solvedAt: p.solvedAt ?? now };
     } else {
       p = { ...p, wrongSubmits: p.wrongSubmits + 1 };
       if (isValidFlagFormat(value)) {
-        // FLG-018: Phát hiện học viên nộp nhầm flag của lab khác (ghi nội bộ vào bản ghi nộp).
+        // FLG-018 / CHT-013: Phát hiện học viên nộp nhầm flag của lab khác (ghi nội bộ vào bản ghi nộp).
         const otherLab = detectCrossLabFlag(
           this.cfg.master,
           uid,
@@ -674,7 +874,7 @@ export class LabsService {
           value,
           this.cfg.labKeyVersions,
         );
-        // FLG-017: Phát hiện flag thuộc về người học khác cùng lab. Ưu tiên tập uid đang hoạt động (0 truy vấn DB).
+        // FLG-017 / CHT-012: Phát hiện flag thuộc về người học khác cùng lab. Ưu tiên tập uid đang hoạt động (0 truy vấn DB).
         const activeCandidates = [...(this.activeLabUids.get(id) ?? [])];
         let ownerUid = detectCrossUserFlag(secret, uid, activeCandidates, value);
         if (!ownerUid && !otherLab) {
@@ -683,7 +883,16 @@ export class LabsService {
         }
         if (ownerUid) {
           mismatchReason = 'other_user';
-          await this.store.addReview({ uid, labId: id, value, ownerUid, ts: now });
+          // CHT-014 / CHT-015 / CHT-020: Silent generic wrong response to learner; neutral aggregated item in staff reviewQueue.
+          await recordReviewSignal(this.store, {
+            uid,
+            labId: id,
+            signalType: 'cross_user_flag',
+            value,
+            ownerUid,
+            ts: now,
+            metadata: { ownerUid },
+          });
         } else if (otherLab) {
           mismatchReason = 'wrong_lab';
           matchedLabId = otherLab;
@@ -700,29 +909,62 @@ export class LabsService {
       ...(matchedLabId ? { matchedLabId } : {}),
     });
     await this.store.putProgress(uid, id, p);
-    // FLG-020: Mọi trường hợp sai (flag sai, flag người khác, flag lab khác) trả về cùng cấu trúc phản hồi.
+
+    // CHT-019 + burst soft telemetry on wrong submissions (never affects learner response).
+    if (!correct) {
+      const labSubs = await this.store.listSubmissions({ labId: id, limit: 200 });
+      const userLabSubs = labSubs.filter((s) => s.uid === uid);
+      const burst = evaluateSubmissionBurst(userLabSubs, now);
+      if (burst) {
+        this.antiCheatSignals.push({
+          uid,
+          labId: id,
+          type: burst.type,
+          summary: burst.summary,
+          ts: burst.ts,
+          metadata: burst.metadata,
+        });
+      }
+      const seqMatch = detectIdenticalWrongSequence(labSubs, uid, id, 3);
+      if (seqMatch) {
+        this.antiCheatSignals.push({
+          uid,
+          labId: id,
+          type: 'identical_wrong_sequence',
+          summary: 'Identical sequence of wrong attempts across accounts — needs verification',
+          ts: now,
+          metadata: { matchedUid: seqMatch.matchedUid, length: seqMatch.sequence.length },
+        });
+        await recordReviewSignal(this.store, {
+          uid,
+          labId: id,
+          signalType: 'identical_wrong_sequence',
+          value: '',
+          ownerUid: seqMatch.matchedUid,
+          ts: now,
+          metadata: { matchedUid: seqMatch.matchedUid, length: seqMatch.sequence.length },
+        });
+      }
+    }
+
+    // FLG-020 / CHT-014: Mọi trường hợp sai (flag sai, flag người khác, flag lab khác) trả về cùng cấu trúc phản hồi.
     return { correct, solved: !!p.solvedAt };
   }
 
   async hints(uid: string, id: string) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
-    if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] }; // capstone: không gợi ý nội dung nào
+    if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] }; // HNT-023: capstone strictly zero hints
+    const thresholds = this.hintThresholds();
+    const now = Date.now();
     const p = await this.store.getProgress(uid, id);
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
-    const level = unlockedLevel(p, valid);
-    const reason = p.solvedAt
-      ? 'solved'
-      : valid >= 3
-        ? 'notes>=3'
-        : p.activeMinutes >= 30
-          ? 'activeMinutes>=30'
-          : p.wrongSubmits >= 5
-            ? 'wrongSubmits>=5'
-            : 'default';
-    this.hintHistory.push({ uid, labId: id, level, reason, ts: Date.now() });
+    const level = unlockedLevel(p, valid, now, thresholds);
+    const reason = unlockReason(p, valid, now, thresholds);
+    this.recordHintUnlockOnce(uid, id, level, reason, now);
     const text = parseHints(join(l.dir, l.hints));
-    const cond = conditions(p, valid);
+    const cond = conditions(p, valid, thresholds);
+    // HNT-024 / HNT-025: Locked levels strictly omit content, length, and hash.
     const levels = LEVEL_TITLES.map((title, n) =>
       n <= level
         ? { level: n, title, unlocked: true, text: text[n] }
@@ -736,33 +978,63 @@ export class LabsService {
     return { capstone: false, level, levels };
   }
 
-  /** API-046 / API-047 / API-048: Explicitly unlock a single hint level with server-side condition check & audit log. */
+  /** API-046 / API-047 / API-048 / HNT-023..025 / HNT-032..033: Server-enforced single hint level unlock with audit log. */
   async unlockHint(uid: string, id: string, level: number) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
-    if (l.mode === 'capstone') {
-      throw new HttpError(403, 'Bài capstone không hỗ trợ gợi ý.', 'capstone_no_hints');
-    }
     if (!Number.isInteger(level) || level < 0 || level > 4) {
       throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
     }
+    const thresholds = this.hintThresholds();
+    const now = Date.now();
     const p = await this.store.getProgress(uid, id);
+    if (l.mode === 'capstone') {
+      // HNT-023: Capstone only allows L4 writeup after solve; L0..L3 are strictly forbidden.
+      if (level !== 4) {
+        throw new HttpError(403, 'Bài capstone không hỗ trợ gợi ý.', 'capstone_no_hints');
+      }
+      if (!p.solvedAt) {
+        throw new HttpError(
+          403,
+          'Bài giải capstone chỉ mở sau khi bạn hoàn thành thử thách.',
+          'writeup_locked',
+        );
+      }
+      const text = parseHints(join(l.dir, l.hints));
+      this.recordHintUnlockOnce(uid, id, 4, 'solved', now);
+      await this.store.addAuditLog?.({
+        uid,
+        action: 'hint_unlocked',
+        targetId: id,
+        metadata: { level: 4, reason: 'solved', capstone: true },
+        createdAt: now,
+      });
+      return {
+        level: 4,
+        title: LEVEL_TITLES[4],
+        unlocked: true,
+        text: text[4],
+      };
+    }
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
-    const maxLevel = unlockedLevel(p, valid);
+    const maxLevel = unlockedLevel(p, valid, now, thresholds);
     if (level > maxLevel) {
-      const cond = conditions(p, valid) as Record<string, { need: string; have: string }>;
+      const cond = conditions(p, valid, thresholds) as Record<
+        string,
+        { need: string; have: string }
+      >;
       throw new HttpError(403, 'Chưa đủ điều kiện mở mức gợi ý này.', 'hint_locked', {
         level,
         condition: cond[`L${level}`],
       });
     }
-    const now = Date.now();
-    this.hintHistory.push({ uid, labId: id, level, reason: `unlock_L${level}`, ts: now });
+    const reason = unlockReason(p, valid, now, thresholds);
+    this.recordHintUnlockOnce(uid, id, level, reason, now);
     await this.store.addAuditLog?.({
       uid,
       action: 'hint_unlocked',
       targetId: id,
-      metadata: { level },
+      metadata: { level, reason },
       createdAt: now,
     });
     const text = parseHints(join(l.dir, l.hints));
@@ -774,17 +1046,23 @@ export class LabsService {
     };
   }
 
-  /** API-051: Return full solution writeup ONLY when eligible (solved or >= 7d since open for guided; solved for capstone). */
+  /** API-051 / HNT-038..040 / CHT-027..028: Return full writeup ONLY when eligible. */
   async writeup(uid: string, id: string) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
+    const thresholds = this.hintThresholds();
     const p = await this.store.getProgress(uid, id);
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
-    const eligible = l.mode === 'capstone' ? Boolean(p.solvedAt) : unlockedLevel(p, valid) >= 4;
+    const eligible =
+      l.mode === 'capstone'
+        ? Boolean(p.solvedAt)
+        : unlockedLevel(p, valid, Date.now(), thresholds) >= 4;
     if (!eligible) {
       throw new HttpError(
         403,
-        'Chưa đủ điều kiện xem bài giải chi tiết (cần giải xong lab hoặc sau 7 ngày kể từ lần mở đầu).',
+        l.mode === 'capstone'
+          ? 'Bài giải capstone chỉ mở sau khi giải xong.'
+          : `Chưa đủ điều kiện xem bài giải chi tiết (cần giải xong lab hoặc sau ${thresholds.l4WriteupDays} ngày kể từ lần mở đầu).`,
         'writeup_locked',
       );
     }
@@ -796,22 +1074,152 @@ export class LabsService {
     };
   }
 
-  async addNote(uid: string, id: string, text: string) {
+  /** HNT-026..029 / CHT-011: Rate-limited, anti-spam validated learner reflection note with timestamp & revision history. */
+  async addNote(uid: string, id: string, text: string, res?: Response) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `note_${uid}_${id}`,
+      20,
+      5 * 60_000,
+      'Gửi ghi chú quá nhanh. Thử lại sau vài phút.',
+    );
     if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
       throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
     }
-    await this.store.addNote(uid, id, text);
-    return { valid: noteIsValid(text) };
+    const validation = validateNote(text);
+    const now = Date.now();
+    const entry = this.store.addNoteEntry
+      ? await this.store.addNoteEntry(uid, id, text, now)
+      : (await this.store.addNote(uid, id, text),
+        {
+          id: `note_${now}`,
+          text,
+          createdAt: now,
+          updatedAt: now,
+          revisions: [{ text, ts: now }],
+        });
+    return {
+      id: entry.id,
+      valid: validation.valid,
+      ...(validation.code ? { code: validation.code, reason: validation.reason } : {}),
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt,
+      revisions: entry.revisions,
+    };
+  }
+
+  /** HNT-030: Allow editing a previously saved reflection note while preserving full revision history. */
+  async updateNote(uid: string, id: string, noteId: string, text: string, res?: Response) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `note_${uid}_${id}`,
+      20,
+      5 * 60_000,
+      'Cập nhật ghi chú quá nhanh. Thử lại sau vài phút.',
+    );
+    if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
+      throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
+    }
+    if (!this.store.updateNoteEntry) {
+      throw new HttpError(
+        501,
+        'Chỉnh sửa ghi chú chưa khả dụng trên kho dữ liệu này.',
+        'not_implemented',
+      );
+    }
+    const updated = await this.store.updateNoteEntry(uid, id, noteId, text, Date.now());
+    if (!updated) {
+      throw new HttpError(404, 'Không tìm thấy ghi chú này.', 'not_found');
+    }
+    const validation = validateNote(text);
+    return {
+      id: updated.id,
+      text: updated.text,
+      valid: validation.valid,
+      ...(validation.code ? { code: validation.code, reason: validation.reason } : {}),
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+      revisions: updated.revisions,
+    };
   }
 
   async notes(uid: string, id: string) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
+    if (this.store.listNoteEntries) {
+      return (await this.store.listNoteEntries(uid, id)).map((entry) => {
+        const validation = validateNote(entry.text);
+        return {
+          id: entry.id,
+          text: entry.text,
+          valid: validation.valid,
+          ...(validation.code ? { code: validation.code, reason: validation.reason } : {}),
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
+          revisions: entry.revisions,
+        };
+      });
+    }
     return (await this.store.listNotes(uid, id)).map((text) => ({
       text,
       valid: noteIsValid(text),
     }));
+  }
+
+  /** HNT-042: Learners who have solved a lab can submit their own writeup for instructor moderation. */
+  async submitCommunityWriteup(uid: string, id: string, title: string, content: string) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    const p = await this.store.getProgress(uid, id);
+    if (!p.solvedAt) {
+      throw new HttpError(
+        403,
+        'Bạn cần giải xong bài lab trước khi gửi writeup của mình.',
+        'solve_required',
+      );
+    }
+    if (Buffer.byteLength(content, 'utf8') > 32 * 1024) {
+      throw new HttpError(413, 'Writeup vượt quá giới hạn 32 KB.', 'payload_too_large');
+    }
+    const now = Date.now();
+    const record = {
+      id: `wu_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      uid,
+      labId: id,
+      title: title.trim(),
+      content: content.trim(),
+      status: 'pending' as const,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (!this.store.addCommunityWriteup) {
+      return record;
+    }
+    return this.store.addCommunityWriteup(record);
+  }
+
+  /** HNT-043 / HNT-044 / CHT-029 / CHT-030: List moderated learner writeups (strictly gated on capstone). */
+  async listCommunityWriteups(uid: string, role: 'student' | 'staff', id: string) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    const p = await this.store.getProgress(uid, id);
+    if (l.mode === 'capstone' && role !== 'staff' && !p.solvedAt) {
+      throw new HttpError(
+        403,
+        'Writeup cộng đồng của bài capstone chỉ hiển thị sau khi bạn giải xong.',
+        'writeup_locked',
+      );
+    }
+    const all = this.store.listCommunityWriteups
+      ? await this.store.listCommunityWriteups({ labId: id })
+      : [];
+    if (role === 'staff') return all;
+    return all.filter((w) => w.status === 'approved' || w.uid === uid);
   }
 }

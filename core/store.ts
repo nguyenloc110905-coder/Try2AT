@@ -146,12 +146,65 @@ export interface Submission {
   matchedLabId?: string;
 }
 
+export type ReviewSignalType =
+  | 'cross_user_flag'
+  | 'zero_activity_solve'
+  | 'fast_solve'
+  | 'submission_burst'
+  | 'identical_wrong_sequence'
+  | 'shared_session_context';
+
+export type ReviewStatus = 'pending' | 'reviewed' | 'dismissed' | 'confirmed';
+
+export interface ReviewSignal {
+  type: ReviewSignalType;
+  summary: string;
+  ts: number;
+  metadata?: Record<string, unknown>;
+}
+
 export interface Review {
+  id?: string;
   uid: string;
   labId: string;
   value: string;
   ownerUid: string;
   ts: number;
+  signalType?: ReviewSignalType;
+  summary?: string;
+  signals?: ReviewSignal[];
+  status?: ReviewStatus;
+  resolutionNote?: string;
+  resolvedBy?: string;
+  resolvedAt?: number;
+  updatedAt?: number;
+}
+
+export interface NoteRevision {
+  text: string;
+  ts: number;
+}
+
+export interface NoteEntry {
+  id: string;
+  text: string;
+  createdAt: number;
+  updatedAt: number;
+  revisions: NoteRevision[];
+}
+
+export interface CommunityWriteup {
+  id: string;
+  uid: string;
+  labId: string;
+  title: string;
+  content: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: number;
+  updatedAt: number;
+  reviewedBy?: string;
+  reviewedAt?: number;
+  reviewNote?: string;
 }
 
 export interface UserExport {
@@ -160,7 +213,9 @@ export interface UserExport {
   progress: Record<string, Progress>;
   submissions: Submission[];
   notes: Record<string, string[]>;
+  noteEntries?: Record<string, NoteEntry[]>;
   reviews: Review[];
+  communityWriteups?: CommunityWriteup[];
   events: ActivityEvent[];
   identities: string[];
   bookmarks?: Bookmark[];
@@ -223,8 +278,45 @@ export interface PortalStore {
   addSubmission(s: Submission): Promise<void>;
   addNote(uid: string, labId: string, text: string): Promise<void>;
   listNotes(uid: string, labId: string): Promise<string[]>;
+  /** HNT-027 / HNT-030: Note records with timestamps & revision history. */
+  addNoteEntry?(uid: string, labId: string, text: string, now?: number): Promise<NoteEntry>;
+  listNoteEntries?(uid: string, labId: string): Promise<NoteEntry[]>;
+  updateNoteEntry?(
+    uid: string,
+    labId: string,
+    noteId: string,
+    text: string,
+    now?: number,
+  ): Promise<NoteEntry | null>;
   addReview(r: Review): Promise<void>;
+  /** CHT-020: Consolidate multiple signals for the same (uid, labId) into a single pending review item. */
+  upsertReview?(r: Review): Promise<Review>;
+  /** CHT-032: Staff resolution workflow (reviewed | dismissed | confirmed). */
+  resolveReview?(
+    id: string,
+    update: {
+      status: Exclude<ReviewStatus, 'pending'>;
+      resolutionNote?: string;
+      resolvedBy: string;
+      resolvedAt: number;
+    },
+  ): Promise<Review | null>;
   listReviews(): Promise<Review[]>;
+  /** HNT-042 / HNT-043 / CHT-029: Learner writeups with staff moderation. */
+  addCommunityWriteup?(w: CommunityWriteup): Promise<CommunityWriteup>;
+  listCommunityWriteups?(filter?: {
+    labId?: string;
+    status?: CommunityWriteup['status'];
+  }): Promise<CommunityWriteup[]>;
+  moderateCommunityWriteup?(
+    id: string,
+    update: {
+      status: 'approved' | 'rejected';
+      reviewedBy: string;
+      reviewedAt: number;
+      reviewNote?: string;
+    },
+  ): Promise<CommunityWriteup | null>;
   /** Log nộp flag, mới nhất trước. Lọc theo người và/hoặc bài. */
   listSubmissions(f: { uid?: string; labId?: string; limit?: number }): Promise<Submission[]>;
   addEvent(e: ActivityEvent): Promise<void>;
@@ -256,7 +348,9 @@ interface Data {
   progress: Record<string, StoredProgress>;
   submissions: Submission[];
   notes: Record<string, string[]>;
+  noteEntries?: Record<string, NoteEntry[]>;
   reviews: Review[];
+  communityWriteups?: CommunityWriteup[];
   rate: Record<string, { start: number; n: number }>;
   identities: Record<string, string>;
   claims: Record<string, string>;
@@ -505,18 +599,191 @@ export class MemoryStore implements PortalStore {
     this.save();
   }
   async addNote(u: string, l: string, t: string) {
-    (this.d.notes[`${u}_${l}`] ??= []).push(t);
+    await this.addNoteEntry(u, l, t);
+  }
+  async addNoteEntry(u: string, l: string, t: string, now = Date.now()): Promise<NoteEntry> {
+    const key = `${u}_${l}`;
+    const list = (this.d.noteEntries ??= {})[key] ?? [];
+    const entry: NoteEntry = {
+      id: `note_${now}_${list.length + 1}`,
+      text: t,
+      createdAt: now,
+      updatedAt: now,
+      revisions: [{ text: t, ts: now }],
+    };
+    list.push(entry);
+    this.d.noteEntries[key] = list;
+    (this.d.notes[key] ??= []).push(t);
     this.save();
+    return entry;
+  }
+  async listNoteEntries(u: string, l: string): Promise<NoteEntry[]> {
+    const key = `${u}_${l}`;
+    const existing = this.d.noteEntries?.[key];
+    if (existing && existing.length > 0)
+      return existing.map((e) => ({ ...e, revisions: [...e.revisions] }));
+    const legacy = this.d.notes[key] ?? [];
+    return legacy.map((text, idx) => ({
+      id: `note_legacy_${idx + 1}`,
+      text,
+      createdAt: 0,
+      updatedAt: 0,
+      revisions: [{ text, ts: 0 }],
+    }));
+  }
+  async updateNoteEntry(
+    u: string,
+    l: string,
+    noteId: string,
+    t: string,
+    now = Date.now(),
+  ): Promise<NoteEntry | null> {
+    const key = `${u}_${l}`;
+    const entries = (this.d.noteEntries ??= {})[key];
+    if (!entries) return null;
+    const idx = entries.findIndex((e) => e.id === noteId);
+    if (idx < 0) return null;
+    const prev = entries[idx];
+    const updated: NoteEntry = {
+      ...prev,
+      text: t,
+      updatedAt: now,
+      revisions: [...prev.revisions, { text: t, ts: now }],
+    };
+    entries[idx] = updated;
+    if (this.d.notes[key] && idx < this.d.notes[key].length) {
+      this.d.notes[key][idx] = t;
+    } else {
+      this.d.notes[key] = entries.map((e) => e.text);
+    }
+    this.save();
+    return { ...updated, revisions: [...updated.revisions] };
   }
   async listNotes(u: string, l: string) {
     return this.d.notes[`${u}_${l}`] ?? [];
   }
   async addReview(r: Review) {
-    this.d.reviews.push(r);
+    const id = r.id ?? `rev_${r.ts}_${this.d.reviews.length + 1}`;
+    this.d.reviews.push({
+      ...r,
+      id,
+      status: r.status ?? 'pending',
+    });
     this.save();
+  }
+  async upsertReview(r: Review): Promise<Review> {
+    const id = r.id ?? `rev_${r.ts}_${this.d.reviews.length + 1}`;
+    const signal: ReviewSignal = {
+      type: r.signalType ?? 'cross_user_flag',
+      summary: r.summary ?? 'Flag match across accounts — needs verification',
+      ts: r.ts,
+      ...(r.ownerUid ? { metadata: { ownerUid: r.ownerUid } } : {}),
+    };
+    // CHT-020: Consolidate multiple signals for the same (uid, labId) while still pending.
+    const existingIdx = this.d.reviews.findIndex(
+      (item) =>
+        item.uid === r.uid &&
+        item.labId === r.labId &&
+        (item.status === undefined || item.status === 'pending'),
+    );
+    if (existingIdx >= 0) {
+      const cur = this.d.reviews[existingIdx];
+      const existingSignals = cur.signals ? [...cur.signals] : [];
+      const incomingSignals = r.signals && r.signals.length > 0 ? r.signals : [signal];
+      const merged: Review = {
+        ...cur,
+        id: cur.id ?? id,
+        value: r.value || cur.value,
+        ownerUid: r.ownerUid && r.ownerUid !== r.uid ? r.ownerUid : cur.ownerUid,
+        signalType: cur.signalType ?? r.signalType ?? 'cross_user_flag',
+        summary: cur.summary ?? r.summary ?? signal.summary,
+        signals: [...existingSignals, ...incomingSignals],
+        status: cur.status ?? 'pending',
+        updatedAt: r.ts,
+      };
+      this.d.reviews[existingIdx] = merged;
+      this.save();
+      return merged;
+    }
+    const created: Review = {
+      ...r,
+      id,
+      signalType: r.signalType ?? 'cross_user_flag',
+      summary: r.summary ?? signal.summary,
+      signals: r.signals && r.signals.length > 0 ? [...r.signals] : [signal],
+      status: r.status ?? 'pending',
+      updatedAt: r.ts,
+    };
+    this.d.reviews.push(created);
+    this.save();
+    return created;
+  }
+  async resolveReview(
+    id: string,
+    update: {
+      status: Exclude<ReviewStatus, 'pending'>;
+      resolutionNote?: string;
+      resolvedBy: string;
+      resolvedAt: number;
+    },
+  ): Promise<Review | null> {
+    const idx = this.d.reviews.findIndex((r) => r.id === id);
+    if (idx < 0) return null;
+    const updated: Review = {
+      ...this.d.reviews[idx],
+      status: update.status,
+      ...(update.resolutionNote !== undefined ? { resolutionNote: update.resolutionNote } : {}),
+      resolvedBy: update.resolvedBy,
+      resolvedAt: update.resolvedAt,
+      updatedAt: update.resolvedAt,
+    };
+    this.d.reviews[idx] = updated;
+    this.save();
+    return updated;
   }
   async listReviews() {
     return [...this.d.reviews].reverse();
+  }
+  async addCommunityWriteup(w: CommunityWriteup): Promise<CommunityWriteup> {
+    (this.d.communityWriteups ??= []).push({ ...w });
+    this.save();
+    return { ...w };
+  }
+  async listCommunityWriteups(filter?: {
+    labId?: string;
+    status?: CommunityWriteup['status'];
+  }): Promise<CommunityWriteup[]> {
+    return [...(this.d.communityWriteups ?? [])]
+      .filter(
+        (w) =>
+          (!filter?.labId || w.labId === filter.labId) &&
+          (!filter?.status || w.status === filter.status),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async moderateCommunityWriteup(
+    id: string,
+    update: {
+      status: 'approved' | 'rejected';
+      reviewedBy: string;
+      reviewedAt: number;
+      reviewNote?: string;
+    },
+  ): Promise<CommunityWriteup | null> {
+    const list = this.d.communityWriteups ?? [];
+    const idx = list.findIndex((w) => w.id === id);
+    if (idx < 0) return null;
+    const updated: CommunityWriteup = {
+      ...list[idx],
+      status: update.status,
+      reviewedBy: update.reviewedBy,
+      reviewedAt: update.reviewedAt,
+      ...(update.reviewNote !== undefined ? { reviewNote: update.reviewNote } : {}),
+      updatedAt: update.reviewedAt,
+    };
+    list[idx] = updated;
+    this.save();
+    return { ...updated };
   }
   async listSubmissions(f: { uid?: string; labId?: string; limit?: number }) {
     return this.d.submissions
@@ -624,6 +891,11 @@ export class MemoryStore implements PortalStore {
       if (v.uid === uid || k.startsWith(prefix)) delete this.d.progress[k];
     }
     for (const k of Object.keys(this.d.notes)) if (k.startsWith(prefix)) delete this.d.notes[k];
+    for (const k of Object.keys(this.d.noteEntries ?? {}))
+      if (k.startsWith(prefix)) delete this.d.noteEntries![k];
+    if (this.d.communityWriteups) {
+      this.d.communityWriteups = this.d.communityWriteups.filter((w) => w.uid !== uid);
+    }
     for (const k of Object.keys(this.d.bookmarks ?? {}))
       if (k.startsWith(prefix)) delete this.d.bookmarks![k];
     for (const k of Object.keys(this.d.certificates ?? {}))
@@ -980,7 +1252,70 @@ export async function firestoreStore(): Promise<PortalStore> {
       ).map((n) => n.text);
     },
     async addReview(r) {
-      await db.collection(C.reviewQueue).add(serializeDoc(ReviewSchema, r));
+      const id = r.id ?? `rev_${r.ts}_${Math.random().toString(36).slice(2, 8)}`;
+      const doc: Review = {
+        ...r,
+        id,
+        status: r.status ?? 'pending',
+        signalType: r.signalType ?? 'cross_user_flag',
+      };
+      await db.doc(docPath.review(id)).set(serializeDoc(ReviewSchema, doc));
+    },
+    async upsertReview(r) {
+      const snap = await db.collection(C.reviewQueue).where('uid', '==', r.uid).get();
+      const existingDoc = snap.docs.find((d: any) => {
+        const data = d.data();
+        return data.labId === r.labId && (!data.status || data.status === 'pending');
+      });
+      const incomingSignal: ReviewSignal = {
+        type: r.signalType ?? 'cross_user_flag',
+        summary: r.summary ?? 'Flag match across accounts — needs verification',
+        ts: r.ts,
+      };
+      if (existingDoc) {
+        const cur = parseDoc(ReviewSchema, existingDoc.data(), docPath.review(existingDoc.id));
+        const merged: Review = {
+          ...(cur ?? r),
+          id: existingDoc.id,
+          value: r.value || cur?.value || '',
+          ownerUid: r.ownerUid && r.ownerUid !== r.uid ? r.ownerUid : (cur?.ownerUid ?? r.ownerUid),
+          signals: [...(cur?.signals ?? []), ...(r.signals ?? [incomingSignal])],
+          status: cur?.status ?? 'pending',
+          updatedAt: r.ts,
+        };
+        await existingDoc.ref.set(serializeDoc(ReviewSchema, merged), { merge: true });
+        return merged;
+      }
+      const id = r.id ?? `rev_${r.ts}_${Math.random().toString(36).slice(2, 8)}`;
+      const created: Review = {
+        ...r,
+        id,
+        signalType: r.signalType ?? 'cross_user_flag',
+        summary: r.summary ?? incomingSignal.summary,
+        signals: r.signals && r.signals.length > 0 ? r.signals : [incomingSignal],
+        status: r.status ?? 'pending',
+        updatedAt: r.ts,
+      };
+      await db.doc(docPath.review(id)).set(serializeDoc(ReviewSchema, created));
+      return created;
+    },
+    async resolveReview(id, update) {
+      const ref = db.doc(docPath.review(id));
+      const snap = await ref.get();
+      if (!snap.exists) return null;
+      const cur = parseDoc(ReviewSchema, snap.data(), docPath.review(id));
+      if (!cur) return null;
+      const updated: Review = {
+        ...cur,
+        id,
+        status: update.status,
+        ...(update.resolutionNote !== undefined ? { resolutionNote: update.resolutionNote } : {}),
+        resolvedBy: update.resolvedBy,
+        resolvedAt: update.resolvedAt,
+        updatedAt: update.resolvedAt,
+      };
+      await ref.set(serializeDoc(ReviewSchema, updated), { merge: true });
+      return updated;
     },
     async getIdentity(k) {
       const x = await db.doc(docPath.identity(k)).get();

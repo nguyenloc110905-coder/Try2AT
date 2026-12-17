@@ -28,3 +28,15 @@ Ghi chú kết quả chạy thực tế (số test pass/fail, kịch bản đã 
 - [ ] **Không** nới lỏng cách ly tenant (Class A SQLite) hoặc sandbox/container (Class B)
 - [ ] Nếu có thay đổi contract hoặc kiến trúc: đã ghi mục mới trong `docs/04-DECISIONS.md`
 - [ ] Chạm phạm vi bảo mật trọng yếu (`core/`, `firestore.rules`, `apps/portal/`, `apps/lab-shop/`, `apps/orchestrator/`, `deploy/`, `labs/`): đánh dấu rõ để kiểm duyệt kỹ trước khi merge
+
+## Checklist rà soát gợi ý & chống spoiler (`HNT-009` — bắt buộc nếu chạm `hints.md` hoặc `labs/`)
+
+Đối chiếu với [docs/HINT-SYSTEM.md](docs/HINT-SYSTEM.md):
+
+- [ ] `hints.md` đủ 5 mức `L0..L4` và vượt qua `npx tsx cli/lab.ts lint`
+- [ ] **L0** chỉ nêu nguyên lý lớp lỗ hổng chung, không nhắc tên app/endpoint cụ thể của bài
+- [ ] **L1** chỉ vùng chức năng cần quan sát, không lộ tên lỗ hổng hay đáp án
+- [ ] **L2** là câu hỏi dẫn (`?`), không phải câu trả lời trực tiếp
+- [ ] **L3** chỉ nêu tên kỹ thuật + 1 đường dẫn tham khảo ngoài, **tuyệt đối không có payload khai thác hay chuỗi flag**
+- [ ] **L4** đủ 5 phần: bối cảnh, quan sát, suy luận, khai thác, cách vá
+- [ ] Bài **capstone** không trả gợi ý L0–L3, không lộ `tags`/`class` và chỉ mở L4 sau khi giải xong

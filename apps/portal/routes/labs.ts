@@ -8,6 +8,10 @@ import { paginateItems } from '../pagination.ts';
 
 const Submit = z.object({ flag: z.string().min(1).max(200) });
 const Note = z.object({ text: z.string().min(1).max(16_384) });
+const CommunityWriteupBody = z.object({
+  title: z.string().trim().min(3).max(160),
+  content: z.string().trim().min(40).max(32_768),
+});
 const StepBody = z
   .object({
     uid: z.string().trim().min(1).max(64),
@@ -32,7 +36,12 @@ export function homeRoute(svc: LabsService, store: PortalStore, auth: any) {
       res.json({
         user: u,
         ...data,
-        pendingReviews: u.role === 'staff' ? (await store.listReviews()).length : null,
+        pendingReviews:
+          u.role === 'staff'
+            ? (await store.listReviews()).filter(
+                (item) => item.status === undefined || item.status === 'pending',
+              ).length
+            : null,
       });
     }),
   );
@@ -75,14 +84,14 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
     '/:id/instance',
     wrap(async (req, res) => res.json(await svc.instanceStatus(uid(req), req.params.id))),
   );
-  // API-027: Idempotent open endpoint recording firstOpenAt.
+  // API-027 / CHT-010: Idempotent open endpoint recording firstOpenAt (rate-limited).
   r.post(
     '/:id/open',
-    wrap(async (req, res) => res.json(await svc.open(uid(req), req.params.id))),
+    wrap(async (req, res) => res.json(await svc.open(uid(req), req.params.id, res))),
   );
   r.post(
     '/:id/launch',
-    wrap(async (req, res) => res.json(await svc.launch(uid(req), req.params.id))),
+    wrap(async (req, res) => res.json(await svc.launch(uid(req), req.params.id, res))),
   );
   r.post(
     '/:id/heartbeat',
@@ -105,6 +114,17 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
     '/:id/hints',
     wrap(async (req, res) => res.json(await svc.hints(uid(req), req.params.id))),
   );
+  // HNT-024 / HNT-025: Direct GET for a single hint level enforces identical server-side gating.
+  r.get(
+    '/:id/hints/:level',
+    wrap(async (req, res) => {
+      const rawLevel = String(req.params.level ?? '').trim();
+      if (!/^\d+$/.test(rawLevel)) {
+        throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
+      }
+      res.json(await svc.unlockHint(uid(req), req.params.id, Number.parseInt(rawLevel, 10)));
+    }),
+  );
   // API-046 / API-047 / API-048: Explicit hint level unlock with server-side condition enforcement.
   r.post(
     '/:id/hints/:level',
@@ -121,6 +141,23 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
     '/:id/writeup',
     wrap(async (req, res) => res.json(await svc.writeup(uid(req), req.params.id))),
   );
+  // HNT-042 / HNT-043 / HNT-044 / CHT-029 / CHT-030: Moderated community writeups.
+  r.get(
+    '/:id/community-writeups',
+    wrap(async (req, res) => {
+      const user = (req as Authed).user;
+      res.json(await svc.listCommunityWriteups(user.id, user.role, req.params.id));
+    }),
+  );
+  r.post(
+    '/:id/community-writeups',
+    wrap(async (req, res) => {
+      const body = parse(CommunityWriteupBody, req.body);
+      res
+        .status(201)
+        .json(await svc.submitCommunityWriteup(uid(req), req.params.id, body.title, body.content));
+    }),
+  );
   // API-055: Capstone completed step count ONLY (never step names or descriptions).
   r.get(
     '/:id/steps',
@@ -133,8 +170,22 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
   r.post(
     '/:id/notes',
     wrap(async (req, res) =>
-      res.json(await svc.addNote(uid(req), req.params.id, parse(Note, req.body).text)),
+      res.json(await svc.addNote(uid(req), req.params.id, parse(Note, req.body).text, res)),
     ),
   );
+  // HNT-030: Edit an existing reflection note while preserving full revision history.
+  const handleNoteUpdate = wrap(async (req, res) =>
+    res.json(
+      await svc.updateNote(
+        uid(req),
+        req.params.id,
+        String(req.params.noteId ?? ''),
+        parse(Note, req.body).text,
+        res,
+      ),
+    ),
+  );
+  r.put('/:id/notes/:noteId', handleNoteUpdate);
+  r.patch('/:id/notes/:noteId', handleNoteUpdate);
   return r;
 }

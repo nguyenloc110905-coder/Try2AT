@@ -157,21 +157,30 @@ export default function LabPage() {
             />
           )}
 
-          <details className={styles.accordion} open={d.solved}>
+          <details className={styles.accordion} open={d.solved || Boolean(solution?.unlocked)}>
             <summary className={styles.accordionSummary}>
               <span className={styles.accordionTitle}>▸ Solution (L4)</span>
               <span className={styles.accordionMeta}>
-                {d.solved ? 'Unlocked after solving' : 'Locked until you submit the flag'}
+                {solution?.unlocked
+                  ? d.solved
+                    ? 'Unlocked after solving'
+                    : 'Unlocked after 7 days'
+                  : 'Locked until you submit the flag (or 7 days)'}
               </span>
             </summary>
             <div className={styles.accordionBody}>
-              {d.solved && solution?.unlocked && solution.text ? (
-                <Markdown text={solution.text} />
+              {solution?.unlocked && solution.text ? (
+                <>
+                  <Markdown text={solution.text} />
+                  <p className="small muted" style={{ marginTop: 12 }}>
+                    <Link href={`/labs/${d.id}/writeup`}>Open full writeup reader →</Link>
+                  </p>
+                </>
               ) : (
                 <div className={styles.lockedSolution}>
-                  The full solution writeup unlocks automatically once you submit the correct flag.
-                  If you get stuck, use the <strong>Progressive hints (L1 – L3)</strong> section
-                  above.
+                  The full solution writeup unlocks automatically once you submit the correct flag
+                  (or 7 days after first opening the lab). If you get stuck, use the{' '}
+                  <strong>Progressive hints (L1 – L3)</strong> section above.
                 </div>
               )}
             </div>
@@ -497,16 +506,20 @@ function HintsAccordion({
             {data.level >= 2 && data.level < 3 && (
               <form onSubmit={requestUnlockL3} className="note">
                 <label htmlFor="note">
-                  <strong>To unlock L3:</strong> write at least 3 lines about what you observed and
-                  tested.
+                  <strong>To unlock L3:</strong> write at least 3 distinct lines (or 120+
+                  characters) about what you observed and tested.
                 </label>
+                <p className="small muted" style={{ margin: '4px 0 8px' }}>
+                  Reminder: Instructors may read your reflection notes to understand common blockers
+                  and improve lab guidance.
+                </p>
                 <textarea
                   id="note"
                   className="input"
                   rows={4}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  maxLength={4000}
+                  maxLength={16384}
                   placeholder={'Observed …\nTested …\nHypothesis …'}
                 />
                 <div className="row between">

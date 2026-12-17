@@ -110,12 +110,44 @@ export const SubmissionSchema: z.ZodType<Submission> = z.object({
   matchedLabId: z.string().min(1).max(128).optional(),
 });
 
+export const ReviewSignalSchema = z.object({
+  type: z.enum([
+    'cross_user_flag',
+    'zero_activity_solve',
+    'fast_solve',
+    'submission_burst',
+    'identical_wrong_sequence',
+    'shared_session_context',
+  ]),
+  summary: z.string().min(1).max(256),
+  ts: EpochMs,
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
 export const ReviewSchema: z.ZodType<Review> = z.object({
+  id: z.string().min(1).max(128).optional(),
   uid: z.string().min(1).max(128),
   labId: z.string().min(1).max(128),
   value: z.string().max(256),
-  ownerUid: z.string().min(1).max(128),
+  ownerUid: z.string().max(128),
   ts: EpochMs,
+  signalType: z
+    .enum([
+      'cross_user_flag',
+      'zero_activity_solve',
+      'fast_solve',
+      'submission_burst',
+      'identical_wrong_sequence',
+      'shared_session_context',
+    ])
+    .optional(),
+  summary: z.string().max(256).optional(),
+  signals: z.array(ReviewSignalSchema).max(50).optional(),
+  status: z.enum(['pending', 'reviewed', 'dismissed', 'confirmed']).optional(),
+  resolutionNote: z.string().max(2000).optional(),
+  resolvedBy: z.string().min(1).max(128).optional(),
+  resolvedAt: EpochMs.optional(),
+  updatedAt: EpochMs.optional(),
 });
 
 export const ActivityEventSchema: z.ZodType<ActivityEvent> = z.object({

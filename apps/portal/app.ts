@@ -55,7 +55,10 @@ export function createApp(
   const json32kb = express.json({ limit: '32kb' });
   const json16kb = express.json({ limit: '16kb' });
   app.use((req, res, next) => {
-    if (req.method === 'POST' && /^\/api\/labs\/[^/]+\/notes\/?$/.test(req.path)) {
+    if (
+      (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') &&
+      /^\/api\/labs\/[^/]+\/notes(?:\/[^/]+)?\/?$/.test(req.path)
+    ) {
       return json16kb(req, res, next);
     }
     return json32kb(req, res, next);
