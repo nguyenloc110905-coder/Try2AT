@@ -81,17 +81,83 @@ export interface EventRow {
   ts: number;
 }
 
+export type LeaderboardWindow = 'all' | 'season' | '30d' | '7d';
+export type LeagueName = 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond' | 'Master';
+export type LeagueZone = 'promotion' | 'safe';
+
+export interface SeasonMeta {
+  id: string;
+  number: number;
+  name: string;
+  shortName: string;
+  theme: string;
+  status: 'active' | 'archived';
+  startsAt: number;
+  endsAt: number;
+  highlights?: string;
+  remainingMs: number;
+  remainingDays: number;
+  progressPercent: number;
+  participantCount?: number;
+  totalSolves?: number;
+}
+
+export interface LeagueDef {
+  name: LeagueName;
+  tier: number;
+  minPoints: number;
+  color: string;
+  accentBg: string;
+  description: string;
+}
+
+export interface LeagueSummaryItem {
+  name: LeagueName;
+  tier: number;
+  minPoints: number;
+  color: string;
+  accentBg: string;
+  count: number;
+  promotionCutoffRank: number;
+}
+
+export interface TopicOption {
+  slug: string;
+  title: string;
+  labCount: number;
+}
+
 export interface LeaderboardEntry {
   rank: number;
   uid: string;
   name: string;
   handle: string | null;
+  country: string | null;
   points: number;
+  basePoints: number;
+  bonusPoints: number;
+  firstBloodBonus: number;
+  precisionBonus: number;
+  speedBonus: number;
+  firstBloods: number;
+  cleanSolves: number;
+  fastSolves: number;
   solvedCount: number;
   apprenticeSolved: number;
   practitionerSolved: number;
   expertSolved: number;
   streak: number;
+  eloRating: number;
+  eloTier: string;
+  league: LeagueName;
+  leagueColor: string;
+  leagueRank: number;
+  leagueSize: number;
+  zone: LeagueZone;
+  nextLeague: LeagueName | null;
+  nextLeaguePoints: number | null;
+  pointsToNextLeague: number;
+  leagueProgressPercent: number;
   rankTier: string;
   tierBadge: string;
   lastSolvedAt: number | null;
@@ -99,11 +165,49 @@ export interface LeaderboardEntry {
 }
 
 export interface LeaderboardResponse {
-  window: 'all' | '7d';
+  window: LeaderboardWindow;
   topic: string | null;
-  totalRanked: number;
+  league: LeagueName | null;
+  q: string | null;
+  items: LeaderboardEntry[];
   entries: LeaderboardEntry[];
+  top3: LeaderboardEntry[];
+  total: number;
+  totalRanked: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  season: SeasonMeta;
+  myEntry: LeaderboardEntry | null;
   me: LeaderboardEntry | null;
+  aroundMe: LeaderboardEntry[];
+  leagueSummary: LeagueSummaryItem[];
+  availableTopics: TopicOption[];
+}
+
+export interface FirstBloodItem {
+  labId: string;
+  labTitle: string;
+  difficulty: Difficulty;
+  topicSlug: string;
+  topicTitle: string;
+  uid: string;
+  name: string;
+  handle: string | null;
+  country: string | null;
+  solvedAt: number;
+  bonusXp: number;
+}
+
+export interface FirstBloodsResponse {
+  total: number;
+  items: FirstBloodItem[];
+}
+
+export interface SeasonsResponse {
+  active: SeasonMeta;
+  seasons: SeasonMeta[];
+  leagues: LeagueDef[];
 }
 
 export interface CertificateRecord {

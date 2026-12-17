@@ -129,8 +129,15 @@ describe('Commercial academy APIs (Ranking, Progress Analytics, Bookmarks, Profi
     assert.equal(lb.status, 200);
     assert.ok(lb.json.entries.length >= 2);
     assert.equal(lb.json.entries[0].uid, 'u_alice');
-    assert.equal(lb.json.entries[0].points, 100);
+    // 100 base + 75 First Blood + 25 Precision (0 wrongSubmits) + 20 Speed (<=15m) = 220 XP
+    assert.equal(lb.json.entries[0].points, 220);
+    assert.equal(lb.json.entries[0].firstBloods, 1);
+    assert.equal(lb.json.entries[0].league, 'Bronze');
+    assert.ok(lb.json.entries[0].eloRating > 1000);
     assert.equal(lb.json.me.rank, 1);
+    assert.equal(lb.json.myEntry.rank, 1);
+    assert.ok(Array.isArray(lb.json.aroundMe) && lb.json.aroundMe.length >= 1);
+    assert.equal(lb.json.season.id, 'season-1-2026-q4');
 
     // Bob opts out of leaderboard
     await req('/api/me', {
@@ -147,7 +154,10 @@ describe('Commercial academy APIs (Ranking, Progress Analytics, Bookmarks, Profi
 
     const analytics = await req('/api/me/analytics', { cookie: alice.cookie });
     assert.equal(analytics.status, 200);
-    assert.equal(analytics.json.totalPoints, 100);
+    assert.equal(analytics.json.totalPoints, 220);
+    assert.equal(analytics.json.firstBloods, 1);
+    assert.equal(analytics.json.league, 'Bronze');
+    assert.ok(analytics.json.eloRating > 1000);
     assert.equal(analytics.json.solvedCount, 1);
     assert.equal(analytics.json.heatmap84Days.length, 84);
     assert.ok(analytics.json.currentStreak >= 1);

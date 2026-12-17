@@ -1,32 +1,41 @@
 import { Router, type RequestHandler } from 'express';
 import { createHash } from 'node:crypto';
-import type { LabSpec } from '@try2at/lab-contract';
 import type { Certificate, PortalStore } from '../../../core/store.ts';
 import { HttpError, type Authed, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
+import {
+  DIFFICULTY_POINTS,
+  LEAGUES,
+  RANK_TIERS,
+  SEASONS,
+  activeSeasonMeta,
+  buildSeasonMeta,
+  computeFirstBloodMap,
+  computeLeaderboard,
+  computeStreaks,
+  dayKeyUtc,
+  difficultyForLab,
+  isUserRanked,
+  normalizeLeagueParam,
+  normalizeWindowParam,
+  scoreSolve,
+  tierForPoints,
+  topicForLab,
+  type Difficulty,
+  type RankTier,
+} from '../ranking.ts';
 
-export type Difficulty = 'apprentice' | 'practitioner' | 'expert';
-
-export const DIFFICULTY_POINTS: Record<Difficulty, number> = {
-  apprentice: 100,
-  practitioner: 250,
-  expert: 500,
+export {
+  DIFFICULTY_POINTS,
+  LEAGUES,
+  RANK_TIERS,
+  SEASONS,
+  difficultyForLab,
+  tierForPoints,
+  topicForLab,
+  type Difficulty,
+  type RankTier,
 };
-
-export interface RankTier {
-  name: string;
-  minPoints: number;
-  badge: string;
-}
-
-export const RANK_TIERS: RankTier[] = [
-  { name: 'Apprentice', minPoints: 0, badge: 'Tier I' },
-  { name: 'Practitioner', minPoints: 300, badge: 'Tier II' },
-  { name: 'Specialist', minPoints: 900, badge: 'Tier III' },
-  { name: 'Expert', minPoints: 1800, badge: 'Tier IV' },
-  { name: 'Master', minPoints: 3000, badge: 'Tier V' },
-  { name: 'Legend', minPoints: 4500, badge: 'Tier VI' },
-];
 
 export interface LearningPathDef {
   id: string;
@@ -97,132 +106,6 @@ export const LEARNING_PATHS: LearningPathDef[] = [
   },
 ];
 
-const TOPIC_BY_TAG: Record<string, { slug: string; title: string }> = {
-  idor: { slug: 'access-control', title: 'Access control vulnerabilities' },
-  'access-control': { slug: 'access-control', title: 'Access control vulnerabilities' },
-  bola: { slug: 'access-control', title: 'Access control vulnerabilities' },
-  'mass-assignment': { slug: 'access-control', title: 'Access control vulnerabilities' },
-  'business-logic': { slug: 'business-logic', title: 'Business logic vulnerabilities' },
-  'info-disclosure': { slug: 'information-disclosure', title: 'Information disclosure' },
-  authentication: { slug: 'authentication', title: 'Authentication' },
-  session: { slug: 'authentication', title: 'Authentication' },
-  mfa: { slug: 'authentication', title: 'Authentication' },
-  jwt: { slug: 'jwt', title: 'JWT attacks' },
-  oauth: { slug: 'oauth', title: 'OAuth authentication' },
-  'race-condition': { slug: 'race-conditions', title: 'Race conditions' },
-  sqli: { slug: 'sql-injection', title: 'SQL injection' },
-  nosqli: { slug: 'nosql-injection', title: 'NoSQL injection' },
-  xss: { slug: 'cross-site-scripting', title: 'Cross-site scripting (XSS)' },
-  csrf: { slug: 'csrf', title: 'Cross-site request forgery (CSRF)' },
-  cors: { slug: 'cors', title: 'Cross-origin resource sharing (CORS)' },
-  'path-traversal': { slug: 'path-traversal', title: 'Path traversal' },
-  'file-upload': { slug: 'file-upload', title: 'File upload vulnerabilities' },
-  graphql: { slug: 'graphql', title: 'GraphQL API vulnerabilities' },
-  'api-testing': { slug: 'api-testing', title: 'API testing' },
-  llm: { slug: 'web-llm-attacks', title: 'Web LLM attacks' },
-  mcp: { slug: 'mcp-security', title: 'MCP server vulnerabilities' },
-};
-
-const EXPERT_LAB_IDS = new Set([
-  'ch02-jwt-weak-secret',
-  'ch02-race-coupon',
-  'ch03-sqli-union',
-  'ch06-llm-agency',
-  'ch06-mcp-authz',
-]);
-
-const APPRENTICE_LAB_IDS = new Set([
-  'ch01-orders-idor',
-  'ch01-admin-access',
-  'ch01-price-trust',
-  'ch01-info-errors',
-  'ch02-mfa-bypass',
-  'ch02-jwt-unverified',
-  'ch03-sqli-filter',
-  'ch03-sqli-login',
-  'ch03-nosql-auth',
-  'ch04-xss-reflected',
-  'ch04-xss-stored',
-  'ch04-xss-dom',
-  'ch04-csrf-basic',
-  'ch04-cors-reflect',
-  'ch05-path-simple',
-  'ch05-upload-mime',
-  'ch05-graphql-private',
-  'ch05-api-docs',
-]);
-
-export function difficultyForLab(spec: Pick<LabSpec, 'id' | 'mode' | 'tags'>): Difficulty {
-  if (spec.mode === 'capstone' || EXPERT_LAB_IDS.has(spec.id)) return 'expert';
-  if (APPRENTICE_LAB_IDS.has(spec.id)) return 'apprentice';
-  if (spec.tags.includes('expert')) return 'expert';
-  if (spec.tags.includes('apprentice')) return 'apprentice';
-  return 'practitioner';
-}
-
-export function topicForLab(spec: Pick<LabSpec, 'id' | 'tags'>): { slug: string; title: string } {
-  for (const tag of spec.tags) {
-    const match = TOPIC_BY_TAG[tag.toLowerCase()];
-    if (match) return match;
-  }
-  return { slug: 'access-control', title: 'Access control vulnerabilities' };
-}
-
-export function tierForPoints(points: number): {
-  current: RankTier;
-  next: RankTier | null;
-  pointsToNext: number;
-} {
-  let current = RANK_TIERS[0];
-  let next: RankTier | null = null;
-  for (let i = 0; i < RANK_TIERS.length; i++) {
-    if (points >= RANK_TIERS[i].minPoints) {
-      current = RANK_TIERS[i];
-      next = RANK_TIERS[i + 1] ?? null;
-    }
-  }
-  return {
-    current,
-    next,
-    pointsToNext: next ? Math.max(0, next.minPoints - points) : 0,
-  };
-}
-
-function dayKeyUtc(ts: number): string {
-  return new Date(ts).toISOString().slice(0, 10);
-}
-
-function computeStreaks(dayCounts: Map<string, number>, nowMs = Date.now()) {
-  const activeDays = [...dayCounts.entries()]
-    .filter(([, count]) => count > 0)
-    .map(([day]) => day)
-    .sort();
-  if (activeDays.length === 0) return { currentStreak: 0, longestStreak: 0 };
-
-  let longest = 1;
-  let run = 1;
-  for (let i = 1; i < activeDays.length; i++) {
-    const prev = Date.parse(`${activeDays[i - 1]}T00:00:00Z`);
-    const cur = Date.parse(`${activeDays[i]}T00:00:00Z`);
-    if (cur - prev === 86_400_000) {
-      run++;
-      if (run > longest) longest = run;
-    } else {
-      run = 1;
-    }
-  }
-
-  const today = dayKeyUtc(nowMs);
-  const yesterday = dayKeyUtc(nowMs - 86_400_000);
-  let current = 0;
-  let cursor = dayCounts.has(today) ? today : dayCounts.has(yesterday) ? yesterday : '';
-  while (cursor && (dayCounts.get(cursor) ?? 0) > 0) {
-    current++;
-    cursor = dayKeyUtc(Date.parse(`${cursor}T00:00:00Z`) - 86_400_000);
-  }
-  return { currentStreak: current, longestStreak: longest };
-}
-
 function certCode(uid: string, pathId: string): string {
   const digest = createHash('sha256').update(`${uid}:${pathId}:try2at-v1`).digest('hex');
   return `T2A-${pathId
@@ -234,105 +117,111 @@ function certCode(uid: string, pathId: string): string {
 export function academyRoutes(store: PortalStore, labs: LabsService, auth: RequestHandler) {
   const r = Router();
 
-  /** GET /api/leaderboard?window=all|7d&topic=<slug> */
+  /**
+   * GET /api/leaderboard
+   * Query params:
+   *  - window=all|season|30d|7d
+   *  - topic=<slug>
+   *  - league=Bronze|Silver|Gold|Platinum|Diamond|Master
+   *  - q=<search>
+   *  - page=<int> (default 1)
+   *  - limit=<int> (default 25, max 100)
+   */
   r.get(
     '/leaderboard',
     auth,
     wrap(async (req, res) => {
       const meUid = (req as Authed).user.id;
-      const windowParam = req.query.window === '7d' ? '7d' : 'all';
+      const windowMode = normalizeWindowParam(req.query.window);
       const topicFilter = typeof req.query.topic === 'string' ? req.query.topic.trim() : '';
-      const cutoff = windowParam === '7d' ? Date.now() - 7 * 86_400_000 : 0;
+      const leagueFilter = normalizeLeagueParam(req.query.league);
+      const searchQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const rawPage = Number.parseInt(String(req.query.page ?? '1'), 10);
+      const rawLimit = Number.parseInt(String(req.query.limit ?? '25'), 10);
+      const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, rawLimit) : 25;
 
       const visible = labs.visible();
-      const labMap = new Map(visible.map((l) => [l.id, l]));
       const [users, allProgress] = await Promise.all([store.listUsers(), store.listAllProgress()]);
 
-      const byUser = new Map<
-        string,
-        {
-          points: number;
-          solvedCount: number;
-          apprenticeSolved: number;
-          practitionerSolved: number;
-          expertSolved: number;
-          lastSolvedAt: number;
-          dayCounts: Map<string, number>;
-        }
-      >();
+      const result = computeLeaderboard({
+        users,
+        allProgress,
+        visibleLabs: visible,
+        meUid,
+        window: windowMode,
+        topic: topicFilter,
+        league: leagueFilter,
+        q: searchQ,
+        page,
+        limit,
+      });
 
-      for (const entry of allProgress) {
-        const solvedAt = entry.progress.solvedAt;
-        if (!solvedAt || solvedAt < cutoff) continue;
-        const spec = labMap.get(entry.labId);
-        if (!spec) continue;
-        if (topicFilter && topicForLab(spec).slug !== topicFilter) continue;
+      res.json(result);
+    }),
+  );
 
-        const diff = difficultyForLab(spec);
-        const pts = DIFFICULTY_POINTS[diff];
-        let agg = byUser.get(entry.uid);
-        if (!agg) {
-          agg = {
-            points: 0,
-            solvedCount: 0,
-            apprenticeSolved: 0,
-            practitionerSolved: 0,
-            expertSolved: 0,
-            lastSolvedAt: 0,
-            dayCounts: new Map(),
-          };
-          byUser.set(entry.uid, agg);
+  /** GET /api/leaderboard/seasons — Active + archived competitive season metadata & leagues */
+  r.get(
+    '/leaderboard/seasons',
+    auth,
+    wrap(async (_req, res) => {
+      const nowMs = Date.now();
+      const visible = labs.visible();
+      const visibleIds = new Set(visible.map((l) => l.id));
+      const [users, allProgress] = await Promise.all([store.listUsers(), store.listAllProgress()]);
+      const rankedIds = new Set(users.filter((u) => isUserRanked(u)).map((u) => u.id));
+
+      const seasons = SEASONS.map((def) => {
+        const meta = buildSeasonMeta(def, nowMs);
+        const participants = new Set<string>();
+        let totalSolves = 0;
+        for (const entry of allProgress) {
+          const solvedAt = entry.progress.solvedAt;
+          if (!solvedAt || !rankedIds.has(entry.uid) || !visibleIds.has(entry.labId)) continue;
+          if (solvedAt >= def.startsAt && solvedAt <= def.endsAt) {
+            participants.add(entry.uid);
+            totalSolves += 1;
+          }
         }
-        agg.points += pts;
-        agg.solvedCount += 1;
-        if (diff === 'apprentice') agg.apprenticeSolved += 1;
-        else if (diff === 'practitioner') agg.practitionerSolved += 1;
-        else agg.expertSolved += 1;
-        if (solvedAt > agg.lastSolvedAt) agg.lastSolvedAt = solvedAt;
-        const dk = dayKeyUtc(solvedAt);
-        agg.dayCounts.set(dk, (agg.dayCounts.get(dk) ?? 0) + 1);
+        return {
+          ...meta,
+          participantCount: participants.size,
+          totalSolves,
+        };
+      });
+
+      const active = seasons.find((s) => s.status === 'active') ?? activeSeasonMeta(nowMs);
+      res.json({
+        active,
+        seasons,
+        leagues: LEAGUES,
+      });
+    }),
+  );
+
+  /** GET /api/leaderboard/first-bloods — Latest First Blood achievements across all live labs */
+  r.get(
+    '/leaderboard/first-bloods',
+    auth,
+    wrap(async (req, res) => {
+      const topicFilter =
+        typeof req.query.topic === 'string' ? req.query.topic.trim().toLowerCase() : '';
+      const rawLimit = Number.parseInt(String(req.query.limit ?? '25'), 10);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, rawLimit) : 25;
+
+      const visible = labs.visible();
+      const [users, allProgress] = await Promise.all([store.listUsers(), store.listAllProgress()]);
+      const fbMap = computeFirstBloodMap(users, allProgress, visible);
+
+      let items = [...fbMap.values()].sort((a, b) => b.solvedAt - a.solvedAt);
+      if (topicFilter) {
+        items = items.filter((item) => item.topicSlug === topicFilter);
       }
 
-      const ranked = users
-        .filter((u) => !u.disabled && u.showOnLeaderboard !== false)
-        .map((u) => {
-          const agg = byUser.get(u.id);
-          const points = agg?.points ?? 0;
-          const solvedCount = agg?.solvedCount ?? 0;
-          const { currentStreak } = computeStreaks(agg?.dayCounts ?? new Map());
-          const { current: tier } = tierForPoints(points);
-          return {
-            uid: u.id,
-            name: u.name,
-            handle: u.handle ?? null,
-            points,
-            solvedCount,
-            apprenticeSolved: agg?.apprenticeSolved ?? 0,
-            practitionerSolved: agg?.practitionerSolved ?? 0,
-            expertSolved: agg?.expertSolved ?? 0,
-            streak: currentStreak,
-            rankTier: tier.name,
-            tierBadge: tier.badge,
-            lastSolvedAt: agg?.lastSolvedAt || null,
-            isMe: u.id === meUid,
-          };
-        })
-        .sort(
-          (a, b) =>
-            b.points - a.points ||
-            b.solvedCount - a.solvedCount ||
-            (a.lastSolvedAt ?? Infinity) - (b.lastSolvedAt ?? Infinity) ||
-            a.name.localeCompare(b.name),
-        )
-        .map((row, idx) => ({ rank: idx + 1, ...row }));
-
-      const me = ranked.find((x) => x.isMe) ?? null;
       res.json({
-        window: windowParam,
-        topic: topicFilter || null,
-        totalRanked: ranked.length,
-        entries: ranked.slice(0, 100),
-        me,
+        total: items.length,
+        items: items.slice(0, limit),
       });
     }),
   );
@@ -379,6 +268,8 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
         solvedAt: number;
       }[] = [];
 
+      const firstBloodMap = computeFirstBloodMap(allUsers, allProgress, visible);
+
       for (const { l, p } of pairs) {
         const diff = difficultyForLab(l);
         const topic = topicForLab(l);
@@ -393,7 +284,13 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
         tRow.total += 1;
 
         if (p.solvedAt) {
-          const pts = DIFFICULTY_POINTS[diff];
+          const scored = scoreSolve({
+            difficulty: diff,
+            wrongSubmits: p.wrongSubmits ?? 0,
+            activeMinutes: p.activeMinutes ?? 0,
+            isFirstBlood: firstBloodMap.get(l.id)?.uid === uid,
+          });
+          const pts = scored.totalPoints;
           solvedSet.add(l.id);
           solvedCount += 1;
           totalPoints += pts;
@@ -536,25 +433,16 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
         },
       ];
 
-      // Compute rank position among all opted-in users
-      const labMap = new Map(visible.map((l) => [l.id, l]));
-      const scores = new Map<string, number>();
-      for (const u of allUsers) {
-        if (!u.disabled && u.showOnLeaderboard !== false) scores.set(u.id, 0);
-      }
-      for (const entry of allProgress) {
-        if (!entry.progress.solvedAt) continue;
-        if (!scores.has(entry.uid)) continue;
-        const spec = labMap.get(entry.labId);
-        if (!spec) continue;
-        scores.set(
-          entry.uid,
-          (scores.get(entry.uid) ?? 0) + DIFFICULTY_POINTS[difficultyForLab(spec)],
-        );
-      }
-      const sortedScores = [...scores.entries()].sort((a, b) => b[1] - a[1]);
-      const rankIdx = sortedScores.findIndex(([id]) => id === uid);
-      const rankPosition = rankIdx >= 0 ? rankIdx + 1 : null;
+      // Compute rank position & competitive metadata using the unified ranking engine
+      const lb = computeLeaderboard({
+        users: allUsers,
+        allProgress,
+        visibleLabs: visible,
+        meUid: uid,
+        window: 'all',
+        nowMs: now,
+      });
+      const rankPosition = lb.myEntry?.rank ?? null;
 
       // Deterministic Daily Featured Lab (rotates daily across live labs)
       const dayNum = Math.floor(now / 86_400_000);
@@ -569,7 +457,11 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
         nextTier: nextTier?.name ?? null,
         pointsToNext,
         rankPosition,
-        totalRankedUsers: sortedScores.length,
+        totalRankedUsers: lb.totalRanked,
+        eloRating: lb.myEntry?.eloRating ?? 1000,
+        eloTier: lb.myEntry?.eloTier ?? 'Initiate',
+        league: lb.myEntry?.league ?? 'Bronze',
+        firstBloods: lb.myEntry?.firstBloods ?? 0,
         solvedCount,
         totalLiveLabs: visible.length,
         activeMinutes: Math.floor(activeMinutes),
