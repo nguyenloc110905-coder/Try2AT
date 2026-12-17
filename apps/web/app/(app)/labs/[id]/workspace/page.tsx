@@ -35,7 +35,7 @@ import {
   parseRawHttpRequest,
 } from '@/lib/decoder';
 import { formatActionableError, formatWrongFlagMessage } from '@/lib/error-messages';
-import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
+import { DIFFICULTY_LABEL, getTopicForLab } from '@/lib/topics';
 import type {
   Hints,
   LabDetail,
@@ -48,7 +48,7 @@ import { useApi } from '@/lib/use-api';
 import styles from './workspace.module.css';
 
 type LeftTab = 'history' | 'repeater' | 'decoder' | 'brief';
-type LayoutMode = '50/50' | '40/60' | 'tools' | 'app';
+type LayoutMode = 'split' | 'bottom' | 'tools' | 'app';
 type RepeaterEditorMode = 'raw' | 'form';
 type RequestSubTab = 'headers' | 'body';
 type ResponseViewMode = 'raw' | 'pretty' | 'headers' | 'html' | 'diff';
@@ -110,21 +110,23 @@ const HEADER_PRESETS: ReadonlyArray<{ label: string; key: string; value: string 
 const COMPANION_TARGETS: ReadonlyArray<{
   key: CompanionTarget;
   label: string;
+  title: string;
   relPath: string;
 }> = [
-  { key: 'app', label: 'Target App', relPath: '/' },
-  { key: 'mail', label: 'Email Client', relPath: '/mail' },
-  { key: 'sandbox', label: 'Response Sandbox', relPath: '/sandbox' },
-  { key: 'webhooks', label: 'Webhook Inspector', relPath: '/webhooks' },
+  { key: 'app', label: 'Target', title: 'Target App', relPath: '/' },
+  { key: 'mail', label: 'Mail', title: 'Email Client', relPath: '/mail' },
+  { key: 'sandbox', label: 'Sandbox', title: 'Response Sandbox', relPath: '/sandbox' },
+  { key: 'webhooks', label: 'Webhooks', title: 'Webhook Inspector', relPath: '/webhooks' },
 ];
 
 const QUICK_REPEATER_PATHS = ['/', '/api/products', '/account', '/orders', '/api/status'];
 
-const DIFF_BADGE_CLASS: Record<Difficulty, string> = {
-  apprentice: styles.diffApprentice,
-  practitioner: styles.diffPractitioner,
-  expert: styles.diffExpert,
-};
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function statusToneClass(status: number): string {
   if (status >= 200 && status < 300) return styles.status2xx;
@@ -225,6 +227,21 @@ function extractLabBaseFromLaunchUrl(launchUrl: string): string | null {
   }
 }
 
+function buildSandboxedHtmlPreview(html: string, launchUrl: string | null): string {
+  const base = launchUrl ? extractLabBaseFromLaunchUrl(launchUrl) : null;
+  const safeBase = base
+    ? `${base.replace(/\/+$/, '')}/`.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+    : null;
+  const baseTag = safeBase ? `<base href="${safeBase}">` : '';
+  const styleTag =
+    '<style>.academy-bar, .academy-drawer, .academy-backdrop, .drawer-backdrop { display: none !important; } html, body { margin: 0 !important; padding: 0 !important; }</style>';
+  const injection = `${baseTag}${styleTag}`;
+  if (/<head(\s[^>]*)?>/i.test(html)) {
+    return html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}${injection}`);
+  }
+  return `${injection}${html}`;
+}
+
 function rowsToHeaderMap(rows: HeaderRow[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const row of rows) {
@@ -252,9 +269,10 @@ export default function LabWorkspacePage() {
   const isExamMode = Boolean(lab.data?.examMode);
   const hints = useApi<Hints>(lab.data && !isCapstone && !isExamMode ? `/labs/${id}/hints` : null);
 
-  // Split layout & drag state
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>('50/50');
+  // Split & Bottom-Dock layout + smooth drag state
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>('split');
   const [splitPercent, setSplitPercent] = useState<number>(50);
+  const [bottomSplitPercent, setBottomSplitPercent] = useState<number>(48);
   const [isDragging, setIsDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
 
@@ -307,7 +325,7 @@ export default function LabWorkspacePage() {
   const [historySourceFilter, setHistorySourceFilter] = useState<HistorySourceFilter>('all');
   const [selectedHistoryKey, setSelectedHistoryKey] = useState<string | null>(null);
   const [capturePaused, setCapturePaused] = useState(false);
-  const [inspectorLayout, setInspectorLayout] = useState<InspectorLayout>('split');
+  const [inspectorLayout, setInspectorLayout] = useState<InspectorLayout>('request');
   const [inspectorReqTab, setInspectorReqTab] = useState<InspectorReqTab>('raw');
   const [inspectorResTab, setInspectorResTab] = useState<InspectorResTab>('raw');
   const [copiedInspectorPart, setCopiedInspectorPart] = useState<'req' | 'res' | null>(null);
@@ -456,30 +474,42 @@ export default function LabWorkspacePage() {
     return () => clearInterval(t);
   }, [id, lab.data]);
 
-  // Smooth pointer drag for split divider
+  // Smooth pointer drag for vertical (Split) and horizontal (Bottom Dock) dividers
   useEffect(() => {
     if (!isDragging) return;
     const onMove = (e: PointerEvent) => {
       const rect = splitRef.current?.getBoundingClientRect();
-      if (!rect || rect.width <= 0) return;
-      const pct = ((e.clientX - rect.left) / rect.width) * 100;
-      const clamped = Math.max(22, Math.min(78, Math.round(pct * 10) / 10));
-      setSplitPercent(clamped);
-      setLayoutMode('50/50');
+      if (!rect) return;
+      if (layoutMode === 'bottom') {
+        if (rect.height <= 0) return;
+        const pct = ((e.clientY - rect.top) / rect.height) * 100;
+        const clamped = Math.max(25, Math.min(75, Math.round(pct * 10) / 10));
+        setBottomSplitPercent(clamped);
+      } else {
+        if (rect.width <= 0) return;
+        const pct = ((e.clientX - rect.left) / rect.width) * 100;
+        const clamped = Math.max(25, Math.min(75, Math.round(pct * 10) / 10));
+        setSplitPercent(clamped);
+      }
     };
     const onUp = () => setIsDragging(false);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
-  }, [isDragging]);
+  }, [isDragging, layoutMode]);
 
   function applyLayoutPreset(mode: LayoutMode) {
     setLayoutMode(mode);
-    if (mode === '50/50') setSplitPercent(50);
-    else if (mode === '40/60') setSplitPercent(40);
+    if (mode === 'bottom' || mode === 'tools') {
+      setInspectorLayout('split');
+    } else if (mode === 'split') {
+      setInspectorLayout((prev) => (prev === 'split' ? 'request' : prev));
+    }
   }
 
   function navigateIframe(target: CompanionTarget) {
@@ -910,29 +940,42 @@ export default function LabWorkspacePage() {
 
   const showLeft = layoutMode !== 'app';
   const showRight = layoutMode !== 'tools';
-  const leftWidth = layoutMode === 'tools' ? '100%' : `${splitPercent}%`;
-  const rightWidth = layoutMode === 'app' ? '100%' : `${100 - splitPercent}%`;
+  const isBottomDock = layoutMode === 'bottom';
+
+  const leftPaneStyle: React.CSSProperties =
+    layoutMode === 'tools'
+      ? { flex: '1 1 0', width: '100%', height: '100%' }
+      : isBottomDock
+        ? { flex: '1 1 0', width: '100%' }
+        : { flex: `0 0 ${splitPercent}%`, height: '100%' };
+
+  const rightPaneStyle: React.CSSProperties =
+    layoutMode === 'app'
+      ? { flex: '1 1 0', width: '100%', height: '100%' }
+      : isBottomDock
+        ? { flex: `0 0 ${bottomSplitPercent}%`, width: '100%' }
+        : { flex: '1 1 0', height: '100%' };
+
+  const shellDragClass = isDragging
+    ? isBottomDock
+      ? styles.shellDraggingRow
+      : styles.shellDraggingCol
+    : '';
 
   return (
-    <div className={styles.shell}>
-      {/* Top Workspace Toolbar */}
+    <div className={`${styles.shell} ${shellDragClass}`}>
+      {/* Single Ultra-Compact 46px Top Workspace Bar */}
       <header className={styles.toolbar}>
         <div className={styles.toolbarLeft}>
           <Link href={isExamMode ? '/exam' : `/labs/${id}`} className={styles.backLink}>
-            {isExamMode ? '← Exam Room' : '← Back to Lab'}
+            {isExamMode ? '← Exam' : '← Lab'}
           </Link>
-          <h1 className={styles.labTitle} title={displayTitle}>
+          <h1
+            className={styles.labTitle}
+            title={`${displayTitle} (${DIFFICULTY_LABEL[difficulty]})`}
+          >
             {displayTitle}
           </h1>
-          {isExamMode ? (
-            <span className={`${styles.badge} ${styles.diffExpert}`}>Exam Mode · Zero Hints</span>
-          ) : isCapstone ? (
-            <span className={`${styles.badge} ${styles.diffExpert}`}>Capstone</span>
-          ) : (
-            <span className={`${styles.badge} ${DIFF_BADGE_CLASS[difficulty]}`}>
-              {DIFFICULTY_LABEL[difficulty]}
-            </span>
-          )}
           <span
             className={`${styles.badge} ${d.solved ? styles.statusSolved : styles.statusUnsolved}`}
             role="status"
@@ -943,6 +986,52 @@ export default function LabWorkspacePage() {
         </div>
 
         <div className={styles.toolbarCenter}>
+          <div className={styles.layoutGroup} role="group" aria-label="Workspace layout mode">
+            {(
+              [
+                ['split', '◧ Split', 'Side-by-side Split'],
+                ['bottom', '⬓ Bottom', 'Bottom Dock (Chrome DevTools style)'],
+                ['tools', '◰ Tools', 'Maximize Security Tools'],
+                ['app', '◱ App', 'Maximize Target App'],
+              ] as const
+            ).map(([mode, label, title]) => (
+              <button
+                key={mode}
+                type="button"
+                title={title}
+                className={`${styles.layoutBtn} ${layoutMode === mode ? styles.layoutBtnActive : ''}`}
+                onClick={() => applyLayoutPreset(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className={styles.toolBtn}
+            onClick={() => setResetOpen(true)}
+            disabled={resetBusy}
+            title="Reset lab state, traffic history, and Repeater cookies"
+          >
+            Reset
+          </button>
+
+          {launchUrl && (
+            <a
+              href={launchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.toolBtn}
+              title="Open Target App in New Tab"
+              aria-label="Open Target App in New Tab"
+            >
+              ↗
+            </a>
+          )}
+        </div>
+
+        <div className={styles.toolbarRight}>
           <form onSubmit={(e) => void handleSubmitFlag(e)} className={styles.flagForm}>
             <label htmlFor="workspace-flag" className="sr-only">
               Submit flag
@@ -959,7 +1048,7 @@ export default function LabWorkspacePage() {
                   setFlagInput(pasted.trim());
                 }
               }}
-              placeholder={d.solved ? 'Lab already solved ✓' : 'Paste FLAG{...}'}
+              placeholder={d.solved ? 'Lab solved ✓' : 'Paste FLAG{...}'}
               autoComplete="off"
               spellCheck={false}
               maxLength={200}
@@ -969,51 +1058,9 @@ export default function LabWorkspacePage() {
               className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
               disabled={submittingFlag}
             >
-              {submittingFlag ? 'Checking…' : 'Submit'}
+              {submittingFlag ? '…' : 'Submit'}
             </button>
           </form>
-        </div>
-
-        <div className={styles.toolbarRight}>
-          <div className={styles.layoutGroup} role="group" aria-label="Workspace split layout">
-            {(
-              [
-                ['50/50', '50/50'],
-                ['40/60', '40/60'],
-                ['tools', 'Maximize Tools'],
-                ['app', 'Maximize App'],
-              ] as const
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                className={`${styles.layoutBtn} ${layoutMode === mode ? styles.layoutBtnActive : ''}`}
-                onClick={() => applyLayoutPreset(mode)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            className={styles.toolBtn}
-            onClick={() => setResetOpen(true)}
-            disabled={resetBusy}
-          >
-            Reset Lab
-          </button>
-
-          {launchUrl && (
-            <a
-              href={launchUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.toolBtn}
-            >
-              Open in New Tab ↗
-            </a>
-          )}
         </div>
       </header>
 
@@ -1035,13 +1082,16 @@ export default function LabWorkspacePage() {
         </div>
       )}
 
-      {/* Split Panes */}
-      <div className={styles.splitRoot} ref={splitRef}>
-        {/* Left Pane — Burp-Lite Security Workbench */}
+      {/* Split / Bottom-Dock Panes */}
+      <div
+        className={`${styles.splitRoot} ${isBottomDock ? styles.splitRootBottom : ''}`}
+        ref={splitRef}
+      >
+        {/* Burp-Lite Security Workbench (Left in Split, Bottom in Bottom Dock) */}
         {showLeft && (
           <section
             className={styles.leftPane}
-            style={{ width: leftWidth }}
+            style={leftPaneStyle}
             aria-label="Security workbench"
           >
             <div className={styles.tabBar}>
@@ -1081,10 +1131,10 @@ export default function LabWorkspacePage() {
                   className={`${styles.tab} ${activeTab === 'brief' ? styles.tabActive : ''}`}
                   onClick={() => setActiveTab('brief')}
                 >
-                  Brief, Hints &amp; Notes
+                  Brief &amp; Hints
                 </button>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 {capturePaused ? (
                   <span className={styles.pausedPill} title="Live HTTP traffic capture is paused">
                     ⏸ Paused
@@ -1092,10 +1142,13 @@ export default function LabWorkspacePage() {
                 ) : (
                   <span className={styles.livePill} title="Capturing live Target App HTTP traffic">
                     <span className={styles.liveDot} />
-                    Live Capture
+                    Live
                   </span>
                 )}
-                <span className="muted" style={{ fontSize: '0.72rem', fontFamily: 'var(--mono)' }}>
+                <span
+                  className="muted"
+                  style={{ fontSize: '0.7rem', fontFamily: 'var(--mono)', whiteSpace: 'nowrap' }}
+                >
                   Cookies: {activeCookies.length}
                 </span>
               </div>
@@ -1152,28 +1205,38 @@ export default function LabWorkspacePage() {
                     </button>
                   </div>
 
-                  {/* Top Half: Scrollable Live Traffic Table */}
+                  {/* Top Half: Zero-Clipping Live Traffic Table */}
                   <div className={styles.sectionBox}>
                     <div className={styles.historyTableScroll}>
                       <table className={styles.historyTable}>
+                        <colgroup>
+                          <col className={styles.colSeq} />
+                          <col className={styles.colMethod} />
+                          <col className={styles.colPath} />
+                          <col className={styles.colStatus} />
+                          <col className={styles.colSize} />
+                          <col className={styles.colTime} />
+                          <col className={styles.colAct} />
+                        </colgroup>
                         <thead>
                           <tr>
                             <th>#</th>
                             <th>Method</th>
                             <th>Path &amp; Query</th>
                             <th>Status</th>
-                            <th>Length</th>
+                            <th>Size</th>
                             <th>Time</th>
-                            <th>Source</th>
-                            <th>Action</th>
+                            <th className={styles.actCell} title="Send to Repeater">
+                              ↗
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
                           {filteredHistory.length === 0 ? (
                             <tr>
-                              <td colSpan={8} className="muted" style={{ padding: 16 }}>
+                              <td colSpan={7} className="muted" style={{ padding: 14 }}>
                                 {history.length === 0
-                                  ? 'Click around the Target App on the right — every page load, login, form POST, and API call streams live here.'
+                                  ? 'Click around the Target App — every page load, login, form POST, and API call streams live here. Double-click any row to send to Repeater.'
                                   : 'No requests match your current filter.'}
                               </td>
                             </tr>
@@ -1187,6 +1250,8 @@ export default function LabWorkspacePage() {
                                     isSelected ? styles.historyRowSelected : ''
                                   }`}
                                   onClick={() => setSelectedHistoryKey(h.key)}
+                                  onDoubleClick={() => loadHistoryIntoRepeater(h)}
+                                  title="Click to inspect · Double-click to send to Repeater"
                                 >
                                   <td className="mono">{h.seq}</td>
                                   <td
@@ -1195,33 +1260,29 @@ export default function LabWorkspacePage() {
                                   >
                                     {h.method}
                                   </td>
-                                  <td className={styles.pathCell} title={h.path}>
+                                  <td
+                                    className={styles.pathCell}
+                                    title={`${h.source === 'repeater' ? '[Repeater] ' : ''}${h.path}`}
+                                  >
                                     {h.path}
                                   </td>
                                   <td className={`mono ${statusToneClass(h.status)}`}>
                                     {h.status}
                                   </td>
-                                  <td className="mono">{h.sizeBytes} B</td>
-                                  <td className="mono">{h.durationMs} ms</td>
-                                  <td>
-                                    <span
-                                      className={
-                                        h.source === 'repeater'
-                                          ? styles.sourceBadgeRepeater
-                                          : styles.sourceBadgeTarget
-                                      }
-                                    >
-                                      {h.source === 'repeater' ? 'Repeater' : 'Target'}
-                                    </span>
-                                  </td>
-                                  <td onClick={(e) => e.stopPropagation()}>
+                                  <td className="mono">{formatBytes(h.sizeBytes)}</td>
+                                  <td className="mono">{h.durationMs}ms</td>
+                                  <td
+                                    className={styles.actCell}
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
                                     <button
                                       type="button"
-                                      className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                                      className={styles.iconActionBtn}
                                       onClick={() => loadHistoryIntoRepeater(h)}
-                                      title="Load full request (headers, Cookie, payload) into Repeater"
+                                      title="Send to Repeater"
+                                      aria-label={`Send request #${h.seq} to Repeater`}
                                     >
-                                      → Repeater
+                                      ↗
                                     </button>
                                   </td>
                                 </tr>
@@ -1235,15 +1296,18 @@ export default function LabWorkspacePage() {
 
                   {/* Bottom Half: Full Raw Request & Response Inspector */}
                   {selectedHistoryEntry && (
-                    <div className={styles.sectionBox} style={{ flex: 1, minHeight: 260 }}>
-                      <div className={styles.sectionHead}>
-                        <div className={styles.statusMeta}>
-                          <span className="mono" style={{ fontWeight: 700 }}>
+                    <div className={`${styles.sectionBox} ${styles.inspectorCard}`}>
+                      <div className={styles.inspectorTopHead}>
+                        <div className={styles.inspectorSummary}>
+                          <span
+                            className={styles.inspectorPath}
+                            title={`#${selectedHistoryEntry.seq} ${selectedHistoryEntry.method} ${selectedHistoryEntry.path}`}
+                          >
                             #{selectedHistoryEntry.seq} {selectedHistoryEntry.method}{' '}
                             {selectedHistoryEntry.path}
                           </span>
                           <span className={statusToneClass(selectedHistoryEntry.status)}>
-                            {selectedHistoryEntry.status} {selectedHistoryEntry.statusText}
+                            {selectedHistoryEntry.status}
                           </span>
                           <span
                             className={
@@ -1252,17 +1316,10 @@ export default function LabWorkspacePage() {
                                 : styles.sourceBadgeTarget
                             }
                           >
-                            {selectedHistoryEntry.source === 'repeater' ? 'Repeater' : 'Target'}
+                            {selectedHistoryEntry.source === 'repeater' ? 'Rep' : 'App'}
                           </span>
                         </div>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            flexWrap: 'wrap',
-                          }}
-                        >
+                        <div className={styles.inspectorActions}>
                           <div
                             className={styles.modeSwitch}
                             role="group"
@@ -1270,9 +1327,9 @@ export default function LabWorkspacePage() {
                           >
                             {(
                               [
-                                ['split', 'Split'],
                                 ['request', 'Request'],
                                 ['response', 'Response'],
+                                ['split', 'Split'],
                               ] as const
                             ).map(([mode, label]) => (
                               <button
@@ -1287,34 +1344,37 @@ export default function LabWorkspacePage() {
                           </div>
                           <button
                             type="button"
-                            className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                            className={`${styles.toolBtn} ${styles.toolBtnCompact} ${styles.toolBtnPrimary}`}
                             onClick={() => loadHistoryIntoRepeater(selectedHistoryEntry)}
+                            title="Send full request to Repeater"
                           >
-                            Send to Repeater ↗
+                            ↗ Repeater
                           </button>
                           <button
                             type="button"
-                            className={styles.toolBtn}
+                            className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                             onClick={() => {
                               setDiffBaseEntry(selectedHistoryEntry);
                               setResponseView('diff');
                               setActiveTab('repeater');
                             }}
+                            title="Use as Repeater Diff baseline"
                           >
-                            Diff Base
+                            Diff
                           </button>
                           <button
                             type="button"
-                            className={styles.toolBtn}
+                            className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                             onClick={() => sendToDecoder(selectedHistoryEntry.responseBody)}
+                            title="Send response body to Decoder"
                           >
-                            → Decoder
+                            Decoder
                           </button>
                         </div>
                       </div>
 
                       {detectedHistoryFlag && (
-                        <div style={{ padding: '8px 10px 0' }}>
+                        <div style={{ padding: '8px 8px 0' }}>
                           <div className={styles.flagDetectBanner} role="status">
                             <div
                               style={{
@@ -1330,7 +1390,7 @@ export default function LabWorkspacePage() {
                             <div style={{ display: 'flex', gap: 6 }}>
                               <button
                                 type="button"
-                                className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                                className={`${styles.toolBtn} ${styles.toolBtnCompact} ${styles.toolBtnPrimary}`}
                                 disabled={submittingFlag}
                                 onClick={() => {
                                   setFlagInput(detectedHistoryFlag);
@@ -1341,7 +1401,7 @@ export default function LabWorkspacePage() {
                               </button>
                               <button
                                 type="button"
-                                className={styles.toolBtn}
+                                className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                                 onClick={() =>
                                   void navigator.clipboard?.writeText(detectedHistoryFlag)
                                 }
@@ -1359,11 +1419,10 @@ export default function LabWorkspacePage() {
                             ? styles.inspectorGrid
                             : styles.inspectorSingle
                         }
-                        style={{ padding: 10 }}
                       >
                         {inspectorLayout !== 'response' && (
-                          <div className={styles.sectionBox}>
-                            <div className={styles.sectionHead}>
+                          <div className={styles.inspectorPaneBox}>
+                            <div className={styles.inspectorSubHead}>
                               <div className={styles.subTabs}>
                                 <button
                                   type="button"
@@ -1383,7 +1442,7 @@ export default function LabWorkspacePage() {
                               </div>
                               <button
                                 type="button"
-                                className={styles.toolBtn}
+                                className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                                 onClick={() => {
                                   void navigator.clipboard?.writeText(
                                     selectedHistoryEntry.rawRequest,
@@ -1417,8 +1476,8 @@ export default function LabWorkspacePage() {
                         )}
 
                         {inspectorLayout !== 'request' && (
-                          <div className={styles.sectionBox}>
-                            <div className={styles.sectionHead}>
+                          <div className={styles.inspectorPaneBox}>
+                            <div className={styles.inspectorSubHead}>
                               <div className={styles.subTabs}>
                                 {(
                                   [
@@ -1439,7 +1498,7 @@ export default function LabWorkspacePage() {
                               </div>
                               <button
                                 type="button"
-                                className={styles.toolBtn}
+                                className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                                 onClick={() => {
                                   const text =
                                     inspectorResTab === 'pretty'
@@ -1882,7 +1941,7 @@ export default function LabWorkspacePage() {
                         title="Sandboxed HTML response preview"
                         className={styles.htmlPreviewFrame}
                         sandbox=""
-                        srcDoc={currentEntry.responseBody}
+                        srcDoc={buildSandboxedHtmlPreview(currentEntry.responseBody, launchUrl)}
                       />
                     ) : responseDiff ? (
                       <div>
@@ -2347,13 +2406,15 @@ export default function LabWorkspacePage() {
           </section>
         )}
 
-        {/* Draggable Split Divider */}
+        {/* Draggable Divider (vertical in Split, horizontal in Bottom Dock) */}
         {showLeft && showRight && (
           <div
             role="separator"
-            aria-orientation="vertical"
+            aria-orientation={isBottomDock ? 'horizontal' : 'vertical'}
             aria-label="Resize workspace panes"
-            className={`${styles.divider} ${isDragging ? styles.dividerActive : ''}`}
+            className={`${styles.divider} ${isBottomDock ? styles.dividerHorizontal : ''} ${
+              isDragging ? styles.dividerActive : ''
+            }`}
             onPointerDown={(e) => {
               e.preventDefault();
               setIsDragging(true);
@@ -2361,21 +2422,26 @@ export default function LabWorkspacePage() {
           />
         )}
 
-        {/* Right Pane — Live Target App Browser */}
+        {/* Live Target App Browser (Right in Split, Full-Width Top in Bottom Dock) */}
         {showRight && (
           <section
             className={styles.rightPane}
-            style={{ width: rightWidth }}
+            style={rightPaneStyle}
             aria-label="Live target application browser"
           >
             <div className={styles.browserBar}>
-              <div className={styles.browserTools}>
+              <div
+                className={styles.browserSwitch}
+                role="group"
+                aria-label="Target companion views"
+              >
                 {COMPANION_TARGETS.map((t) => (
                   <button
                     key={t.key}
                     type="button"
-                    className={`${styles.toolBtn} ${
-                      companionTarget === t.key ? styles.toolBtnActive : ''
+                    title={t.title}
+                    className={`${styles.browserSwitchBtn} ${
+                      companionTarget === t.key ? styles.browserSwitchBtnActive : ''
                     }`}
                     onClick={() => navigateIframe(t.key)}
                     disabled={!launchUrl}
@@ -2389,10 +2455,10 @@ export default function LabWorkspacePage() {
                 {iframePathLabel}
               </div>
 
-              <div className={styles.browserTools}>
+              <div className={styles.browserActions}>
                 <button
                   type="button"
-                  className={styles.toolBtn}
+                  className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                   onClick={() => {
                     const matched = [...history]
                       .reverse()
@@ -2419,11 +2485,13 @@ export default function LabWorkspacePage() {
                 </button>
                 <button
                   type="button"
-                  className={styles.toolBtn}
+                  className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                   onClick={reloadIframe}
                   disabled={!iframeSrc}
+                  title="Reload target frame"
+                  aria-label="Reload target frame"
                 >
-                  Reload
+                  ↻
                 </button>
               </div>
             </div>
@@ -2453,6 +2521,7 @@ export default function LabWorkspacePage() {
                   src={iframeSrc}
                   title={`Live lab target: ${displayTitle}`}
                   className={styles.iframe}
+                  style={isDragging ? { pointerEvents: 'none' } : undefined}
                   referrerPolicy="strict-origin-when-cross-origin"
                 />
               ) : (
