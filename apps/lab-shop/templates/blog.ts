@@ -1,6 +1,7 @@
 import type { Router } from 'express';
 import type { LabContext, LabReq } from '../context.ts';
 import type { Db } from '../tenant.ts';
+import { renderBlogCover, renderHeroIllustration } from '../artwork.ts';
 import { escHtml } from '../ui.ts';
 
 export interface BlogPostRow {
@@ -236,16 +237,6 @@ function fmtDate(ts: number): string {
   return new Date(ts).toISOString().slice(0, 10);
 }
 
-function blogIllustrationSvg(index: number, accent: string, category: string): string {
-  const motifs = [
-    `<rect x="18" y="20" width="60" height="56" rx="8" fill="${accent}" opacity="0.14" stroke="${accent}" stroke-width="2.4"/><path d="M30 36h36M30 48h28M30 60h20" stroke="${accent}" stroke-width="2.6" stroke-linecap="round"/>`,
-    `<circle cx="48" cy="48" r="24" fill="${accent}" opacity="0.14" stroke="${accent}" stroke-width="2.4"/><path d="M48 34v14l10 6" fill="none" stroke="${accent}" stroke-width="2.6" stroke-linecap="round"/>`,
-    `<path d="M48 18l24 10v18c0 16-10 26-24 32-14-6-24-16-24-32V28l24-10z" fill="${accent}" opacity="0.14" stroke="${accent}" stroke-width="2.4"/><path d="M38 48l7 7 14-14" fill="none" stroke="${accent}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
-  ];
-  const glyph = motifs[Math.abs(index) % motifs.length];
-  return `<svg width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="${escHtml(category)}">${glyph}</svg>`;
-}
-
 export function registerBlogTemplate(router: Router, ctx: LabContext): void {
   const bp = ctx.basePath;
 
@@ -365,7 +356,7 @@ export function registerBlogTemplate(router: Router, ctx: LabContext): void {
             <a class="btn" href="${escHtml(bp)}/post/${encodeURIComponent(featuredPost.slug)}">Read featured article →</a>
           </div>
           <div class="card-art" style="height:210px;border-radius:10px;border:1px solid var(--border)">
-            ${blogIllustrationSvg(featuredPost.id, ctx.theme.accent, featuredPost.category)}
+            ${renderBlogCover(featuredPost.title, featuredPost.category, featuredPost.id)}
           </div>
         </article>`
       : '';
@@ -375,7 +366,7 @@ export function registerBlogTemplate(router: Router, ctx: LabContext): void {
         ? gridPosts
             .map(
               (p) => `<article class="card">
-                <div class="card-art">${blogIllustrationSvg(p.id, ctx.theme.accent, p.category)}</div>
+                <div class="card-art">${renderBlogCover(p.title, p.category, p.id)}</div>
                 <div class="card-body">
                   <span class="card-cat">${escHtml(p.category)}</span>
                   <h3 class="card-title"><a href="${escHtml(bp)}/post/${encodeURIComponent(p.slug)}" style="color:var(--fg)">${escHtml(p.title)}</a></h3>
@@ -392,15 +383,16 @@ export function registerBlogTemplate(router: Router, ctx: LabContext): void {
 
     const body = `
       <section class="hero">
-        <div>
+        <div class="hero-content">
           <h1>${escHtml(ctx.theme.brand)}</h1>
           <p>${escHtml(ctx.theme.tagline)}</p>
+          <form class="search-bar" method="get" action="${escHtml(bp)}/" style="margin-top:0.65rem">
+            ${category ? `<input type="hidden" name="category" value="${escHtml(category)}" />` : ''}
+            <input type="search" name="q" value="${escHtml(q)}" placeholder="Search research &amp; posts..." aria-label="Search articles" />
+            <button class="btn" type="submit">Search</button>
+          </form>
         </div>
-        <form class="search-bar" method="get" action="${escHtml(bp)}/">
-          ${category ? `<input type="hidden" name="category" value="${escHtml(category)}" />` : ''}
-          <input type="search" name="q" value="${escHtml(q)}" placeholder="Search research &amp; posts..." aria-label="Search articles" />
-          <button class="btn" type="submit">Search</button>
-        </form>
+        <div class="hero-visual" aria-hidden="true">${renderHeroIllustration(ctx.theme.id ?? 'pulseblog')}</div>
       </section>
       <div class="cats" role="navigation" aria-label="Blog categories">${catPills}</div>
       ${featuredHtml}
@@ -491,6 +483,9 @@ export function registerBlogTemplate(router: Router, ctx: LabContext): void {
     const body = `
       <p><a href="${escHtml(bp)}/">← Back to all articles</a></p>
       <article class="panel">
+        <div class="card-art" style="height:200px;border-radius:10px;border:1px solid var(--border);margin-bottom:1.15rem">
+          ${renderBlogCover(post.title, post.category, post.id)}
+        </div>
         <span class="card-cat">${escHtml(post.category)}</span>
         <h1 style="margin:0.35rem 0 0.65rem;font-size:1.85rem;line-height:1.25">${escHtml(post.title)}</h1>
         <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;font-size:0.86rem;color:var(--muted);padding-bottom:1rem;margin-bottom:1.25rem;border-bottom:1px solid var(--border)">

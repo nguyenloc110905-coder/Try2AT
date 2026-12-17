@@ -6,6 +6,28 @@ const isDev = process.env.NODE_ENV === 'development';
 const scriptSrc = isDev
   ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com"
   : "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com";
+const extraFrameOrigins = [process.env.LAB_ORIGIN, process.env.LAB_ORCHESTRATOR_URL]
+  .filter(Boolean)
+  .map((raw) => {
+    try {
+      return new URL(raw).origin;
+    } catch {
+      return '';
+    }
+  })
+  .filter(Boolean);
+
+const frameSrcDirective = `frame-src ${Array.from(
+  new Set([
+    "'self'",
+    'http://127.0.0.1:4100',
+    'http://localhost:4100',
+    ...extraFrameOrigins,
+    'https://*.firebaseapp.com',
+    'https://accounts.google.com',
+  ]),
+).join(' ')}`;
+
 const webCsp = [
   "default-src 'self'",
   scriptSrc,
@@ -13,7 +35,7 @@ const webCsp = [
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: https: blob:",
   "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseio.com https://*.googleapis.com",
-  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+  frameSrcDirective,
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

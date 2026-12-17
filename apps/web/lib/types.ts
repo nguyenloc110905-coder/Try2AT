@@ -154,6 +154,7 @@ export interface LabSummary {
 export interface LabDetail extends LabSummary {
   brief: string;
   launchable: boolean;
+  examMode?: boolean;
   progress: { activeMinutes: number; wrongSubmits: number; solvedAt: number | null };
 }
 
@@ -182,6 +183,36 @@ export interface LabNoteItem {
   text: string;
   createdAt: number;
   updatedAt?: number;
+}
+
+export type LabProxyMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+export interface LabProxyRequest {
+  method: LabProxyMethod;
+  path: string;
+  headers?: Record<string, string>;
+  body?: string;
+  resetCookies?: boolean;
+}
+
+export interface LabProxyResponse {
+  ok: true;
+  request: {
+    method: LabProxyMethod;
+    path: string;
+  };
+  response: {
+    status: number;
+    statusText: string;
+    durationMs: number;
+    headers: Record<string, string>;
+    setCookies: string[];
+    body: string;
+    sizeBytes: number;
+    truncated: boolean;
+    contentType: string;
+  };
+  cookies: Array<{ name: string; value: string }>;
 }
 
 export interface CommunityWriteupItem {
@@ -542,6 +573,7 @@ export interface PublicCertificateResponse {
 
 export interface AnalyticsResponse {
   totalPoints: number;
+  missionBonusXp?: number;
   rankTier: string;
   tierBadge: string;
   nextTier: string | null;
@@ -582,4 +614,164 @@ export interface AnalyticsResponse {
     difficulty: Difficulty;
     topic: string;
   } | null;
+}
+
+export type ExamTierId = 'tcwa' | 'tcwp' | 'tcae';
+export type ExamStatus = 'in_progress' | 'passed' | 'failed' | 'expired';
+
+export interface ExamTierOverview {
+  id: ExamTierId;
+  code: 'TCWA' | 'TCWP' | 'TCAE';
+  title: string;
+  shortTitle: string;
+  durationMinutes: number;
+  stageCount: number;
+  difficultyLabel: string;
+  passThresholdPct: number;
+  summary: string;
+  rules: string[];
+  badgeTone: 'associate' | 'practitioner' | 'expert';
+  earnedCertificateId: string | null;
+  earnedAt: number | null;
+  pdfUrl: string | null;
+  verifyUrl: string | null;
+}
+
+export interface ExamStageView {
+  stageIndex: number;
+  label: string;
+  labId: string;
+  launched: boolean;
+  solved: boolean;
+  solvedAt: number | null;
+  attempts: number;
+  workspaceUrl: string;
+}
+
+export interface ExamAttemptView {
+  id: string;
+  tierId: ExamTierId;
+  tierCode: 'TCWA' | 'TCWP' | 'TCAE';
+  tierTitle: string;
+  status: ExamStatus;
+  startedAt: number;
+  expiresAt: number;
+  finishedAt: number | null;
+  durationMinutes: number;
+  remainingSeconds: number;
+  durationSeconds: number | null;
+  solvedCount: number;
+  totalStages: number;
+  scorePct: number;
+  certificateId: string | null;
+  pdfUrl: string | null;
+  verifyUrl: string | null;
+  stages: ExamStageView[];
+}
+
+export interface ExamHistoryItem {
+  id: string;
+  tierId: ExamTierId;
+  tierCode: 'TCWA' | 'TCWP' | 'TCAE';
+  tierTitle: string;
+  status: ExamStatus;
+  startedAt: number;
+  expiresAt: number;
+  finishedAt: number | null;
+  durationMinutes: number;
+  durationSeconds: number | null;
+  solvedCount: number;
+  totalStages: number;
+  scorePct: number;
+  certificateId: string | null;
+  pdfUrl: string | null;
+  verifyUrl: string | null;
+}
+
+export interface ExamOverviewResponse {
+  tiers: ExamTierOverview[];
+  activeAttempt: ExamAttemptView | null;
+  history: ExamHistoryItem[];
+}
+
+export interface ExamLaunchStageResponse {
+  ok: true;
+  stageIndex: number;
+  label: string;
+  labId: string;
+  url: string;
+  runtime: 'hub' | 'sandbox' | 'orchestrator';
+  class?: 'A' | 'B';
+  workspaceUrl: string;
+}
+
+export interface ExamSubmitFlagResponse {
+  correct: boolean;
+  stageIndex: number;
+  stageSolved: boolean;
+  passed: boolean;
+  newlyPassed: boolean;
+  attempt: ExamAttemptView;
+}
+
+export type MissionCadence = 'daily' | 'weekly';
+
+export interface MissionItem {
+  id: string;
+  cadence: MissionCadence;
+  title: string;
+  description: string;
+  rewardXp: number;
+  current: number;
+  target: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+export interface MissionsResponse {
+  daily: MissionItem[];
+  weekly: MissionItem[];
+  claimedXpTotal: number;
+  resetAtDaily: number;
+  resetAtWeekly: number;
+}
+
+export interface ClaimMissionResponse extends MissionsResponse {
+  ok: true;
+  claimedMissionId: string;
+  awardedXp: number;
+}
+
+export interface CommunityHubWriteup {
+  id: string;
+  labId: string;
+  labTitle: string;
+  topicSlug: string;
+  topicTitle: string;
+  difficulty: Difficulty;
+  title: string;
+  summary?: string;
+  body?: string;
+  authorUid: string;
+  authorName: string;
+  authorHandle: string | null;
+  createdAt: number;
+  readingTimeMin: number;
+  upvoteCount: number;
+  upvoted: boolean;
+  locked: boolean;
+  lockReason: string | null;
+  flagsScrubbed?: boolean;
+}
+
+export interface CommunityHubWriteupsResponse {
+  items: CommunityHubWriteup[];
+  total: number;
+  solvedLabIds: string[];
+}
+
+export interface CommunityUpvoteResponse {
+  id: string;
+  upvoted: boolean;
+  upvoteCount: number;
 }

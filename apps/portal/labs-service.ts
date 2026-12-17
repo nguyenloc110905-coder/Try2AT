@@ -135,6 +135,272 @@ export interface VerifierCheckRecord {
   steps?: { intended: 'pass' | 'fail' | 'unknown'; negative: 'pass' | 'fail' | 'unknown' };
 }
 
+export type ProxyHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+export interface LabProxyRequestInput {
+  method: ProxyHttpMethod;
+  path: string;
+  headers?: Record<string, string>;
+  body?: string;
+  resetCookies?: boolean;
+}
+
+export interface LabProxyResponseResult {
+  ok: true;
+  request: {
+    method: ProxyHttpMethod;
+    path: string;
+  };
+  response: {
+    status: number;
+    statusText: string;
+    durationMs: number;
+    headers: Record<string, string>;
+    setCookies: string[];
+    body: string;
+    sizeBytes: number;
+    truncated: boolean;
+    contentType: string;
+  };
+  cookies: Array<{ name: string; value: string }>;
+}
+
+const MAX_PROXY_BYTES = 64 * 1024;
+const PROXY_TIMEOUT_MS = 8_000;
+const BLOCKED_PROXY_HEADERS = new Set([
+  'host',
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+  'content-length',
+  'te',
+  'trailer',
+  'upgrade',
+  'proxy-authorization',
+  'proxy-connection',
+  'x-internal-key',
+  'x-internal-service',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-real-ip',
+]);
+
+function extractSetCookies(headers: Headers): string[] {
+  if (typeof headers.getSetCookie === 'function') {
+    return headers.getSetCookie();
+  }
+  const single = headers.get('set-cookie');
+  return single ? [single] : [];
+}
+
+function applySetCookiesToJar(jar: Map<string, string>, setCookies: string[]): void {
+  for (const raw of setCookies) {
+    const parts = raw.split(';').map((p) => p.trim());
+    const pair = parts[0] ?? '';
+    const eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    if (!name || name.toLowerCase() === 'psess') continue;
+    const attrs = parts.slice(1).map((a) => a.toLowerCase());
+    const expired = attrs.some((a) => {
+      if (a.startsWith('max-age=')) {
+        const n = Number(a.slice('max-age='.length));
+        return Number.isFinite(n) && n <= 0;
+      }
+      return false;
+    });
+    if (expired || value === '') {
+      jar.delete(name);
+    } else {
+      jar.set(name, value);
+    }
+  }
+}
+
+export function validateAndBuildLabTargetUrl(
+  labBaseUrl: string,
+  rawPath: string,
+): { targetUrl: URL; normalizedPath: string } {
+  if (typeof rawPath !== 'string' || rawPath.length === 0 || rawPath.length > 2048) {
+    throw new HttpError(400, 'Invalid proxy path length.', 'invalid_proxy_path');
+  }
+  if (/[\x00-\x1f\x7f\\]/.test(rawPath)) {
+    throw new HttpError(
+      400,
+      'Proxy path contains forbidden control characters or backslashes.',
+      'invalid_proxy_path',
+    );
+  }
+  if (!rawPath.startsWith('/')) {
+    throw new HttpError(
+      400,
+      'Proxy path must be a relative path starting with "/" (absolute URLs are not allowed).',
+      'invalid_proxy_path',
+    );
+  }
+  if (rawPath.startsWith('//')) {
+    throw new HttpError(
+      400,
+      'Protocol-relative paths ("//") are not allowed in lab proxy requests.',
+      'invalid_proxy_path',
+    );
+  }
+
+  const hashIdx = rawPath.indexOf('#');
+  const withoutHash = hashIdx >= 0 ? rawPath.slice(0, hashIdx) : rawPath;
+  const qIdx = withoutHash.indexOf('?');
+  const rawPathname = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  const rawQuery = qIdx >= 0 ? withoutHash.slice(qIdx) : '';
+
+  if (/\s/.test(rawPathname)) {
+    throw new HttpError(400, 'Proxy pathname must not contain whitespace.', 'invalid_proxy_path');
+  }
+
+  // Detect raw or percent-encoded path traversal ("..", "%2e%2e", "%5c")
+  let decodedCheck = rawPathname;
+  for (let round = 0; round < 2; round++) {
+    if (decodedCheck.includes('\\') || decodedCheck.startsWith('//')) {
+      throw new HttpError(
+        400,
+        'Proxy path traversal or scheme-relative path rejected.',
+        'invalid_proxy_path',
+      );
+    }
+    const segs = decodedCheck.split('/');
+    if (segs.some((s) => s === '..')) {
+      throw new HttpError(
+        400,
+        'Directory traversal ("..") is not allowed in proxy paths.',
+        'invalid_proxy_path',
+      );
+    }
+    try {
+      const next = decodeURIComponent(decodedCheck);
+      if (next === decodedCheck) break;
+      decodedCheck = next;
+    } catch {
+      // If malformed percent-encoding, explicitly reject encoded dots/backslashes
+      if (/%2e/i.test(decodedCheck) || /%5c/i.test(decodedCheck)) {
+        throw new HttpError(
+          400,
+          'Malformed encoded traversal sequence in proxy path.',
+          'invalid_proxy_path',
+        );
+      }
+      break;
+    }
+  }
+  if (
+    decodedCheck.includes('\\') ||
+    decodedCheck.startsWith('//') ||
+    decodedCheck.split('/').some((s) => s === '..')
+  ) {
+    throw new HttpError(
+      400,
+      'Directory traversal ("..") is not allowed in proxy paths.',
+      'invalid_proxy_path',
+    );
+  }
+
+  let base: URL;
+  try {
+    base = new URL(`${labBaseUrl.replace(/\/+$/, '')}/`);
+  } catch {
+    throw new HttpError(
+      503,
+      'Lab runtime base URL is not validly configured.',
+      'runtime_unavailable',
+    );
+  }
+
+  const basePathPrefix = base.pathname.replace(/\/+$/, '');
+  let targetUrl: URL;
+  try {
+    targetUrl = new URL(`${basePathPrefix}${rawPathname}${rawQuery}`, base.origin);
+  } catch {
+    throw new HttpError(400, 'Invalid proxy request path.', 'invalid_proxy_path');
+  }
+
+  if (targetUrl.origin !== base.origin || targetUrl.username || targetUrl.password) {
+    throw new HttpError(
+      400,
+      'Proxy requests must remain strictly on the lab origin.',
+      'invalid_proxy_path',
+    );
+  }
+  if (
+    basePathPrefix &&
+    targetUrl.pathname !== basePathPrefix &&
+    !targetUrl.pathname.startsWith(`${basePathPrefix}/`)
+  ) {
+    throw new HttpError(
+      400,
+      'Proxy path escaped the assigned lab base path.',
+      'invalid_proxy_path',
+    );
+  }
+
+  const relativePathname = basePathPrefix
+    ? targetUrl.pathname.slice(basePathPrefix.length) || '/'
+    : targetUrl.pathname;
+  if (relativePathname === '/api/internal' || relativePathname.startsWith('/api/internal/')) {
+    throw new HttpError(
+      403,
+      'Internal lab endpoints cannot be accessed via the Repeater proxy.',
+      'proxy_forbidden_path',
+    );
+  }
+
+  return {
+    targetUrl,
+    normalizedPath: `${relativePathname}${targetUrl.search}`,
+  };
+}
+
+async function readResponseBodyCapped(
+  upstream: globalThis.Response,
+  maxBytes: number,
+): Promise<{ body: string; sizeBytes: number; truncated: boolean }> {
+  if (!upstream.body) {
+    return { body: '', sizeBytes: 0, truncated: false };
+  }
+  const reader = upstream.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (total + value.byteLength > maxBytes) {
+        const remaining = maxBytes - total;
+        if (remaining > 0) {
+          chunks.push(value.subarray(0, remaining));
+          total += remaining;
+        }
+        truncated = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const body = new TextDecoder('utf-8', { fatal: false }).decode(merged);
+  return { body, sizeBytes: total, truncated };
+}
+
 export class LabsService {
   private hintHistory: { uid: string; labId: string; level: number; reason: string; ts: number }[] =
     [];
@@ -187,16 +453,38 @@ export class LabsService {
   private feedbackItems: LabFeedbackItem[] = [];
   /** Concurrency guard serializing parallel flag submissions per (uid, labId) to guarantee idempotent single solve event. */
   private submitLocks = new Map<string, Promise<unknown>>();
+  /** Scoped per-(uid, labId) cookie jars for the in-browser Burp-Lite HTTP Repeater proxy. */
+  private proxyCookieJars = new Map<string, Map<string, string>>();
   /** Short-lived in-memory cache of parsed LabSpec manifests to avoid blocking disk/YAML I/O per HTTP request. */
   private catalogCache: { specs: LabSpec[]; expiresAt: number } | null = null;
   /** Cached parsed health.json keyed by file mtime so edits on disk reflect immediately without repeated disk reads. */
   private healthFileCache: { mtimeMs: number | null; data: Record<string, any> } | null = null;
+  /** Zero-Hint Exam Guard callback injected by Portal app wiring. */
+  private activeExamLabCheck?: (uid: string, labId: string) => boolean;
 
   constructor(
     private store: PortalStore,
     private cfg: Config,
     private catalogOverride?: () => LabSpec[],
   ) {}
+
+  setActiveExamLabCheck(fn: (uid: string, labId: string) => boolean): void {
+    this.activeExamLabCheck = fn;
+  }
+
+  isLabInActiveExam(uid: string, labId: string): boolean {
+    return Boolean(this.activeExamLabCheck?.(uid, labId));
+  }
+
+  private assertNotInActiveExam(uid: string, labId: string, resource: string): void {
+    if (this.isLabInActiveExam(uid, labId)) {
+      throw new HttpError(
+        403,
+        `${resource} are strictly disabled while this target is active in a timed practical certification exam.`,
+        'exam_mode_no_hints',
+      );
+    }
+  }
 
   /** Read health.json once per mtime change rather than re-reading disk on every lab check. */
   private readHealthFileMap(): Record<string, any> {
@@ -321,6 +609,11 @@ export class LabsService {
     return this.allCatalogSpecs().filter((spec) => this.healthy(spec.id, healthMap));
   }
 
+  /** Alias for visible() used by certification exam selector and catalog services. */
+  listVisible(): LabSpec[] {
+    return this.visible();
+  }
+
   /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
   get(id: string): LabSpec {
     const l = this.visible().find((x) => x.id === id);
@@ -339,9 +632,10 @@ export class LabsService {
     return { uid, labId, unlocked };
   }
 
-  /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override bypasses). */
+  /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override/active-exam bypasses). */
   private async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
     if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
+    if (this.isLabInActiveExam(uid, target.id)) return;
     const caller = await this.store.getUser(uid);
     if (caller?.role === 'staff') return;
 
@@ -553,6 +847,14 @@ export class LabsService {
     return Boolean(this.cfg.labUrlTemplate);
   }
 
+  private resolveLabBaseUrl(l: LabSpec): string {
+    if (l.class === 'B' && this.cfg.orchestratorUrl) {
+      const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
+      return `${base}/lab/${encodeURIComponent(l.id)}`;
+    }
+    return this.cfg.labUrlTemplate.replace('{lab}', l.id).replace(/\/+$/, '');
+  }
+
   private buildLaunchUrl(
     uid: string,
     l: LabSpec,
@@ -561,15 +863,14 @@ export class LabsService {
     runtime: 'hub' | 'sandbox' | 'orchestrator';
   } {
     const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
+    const base = this.resolveLabBaseUrl(l);
     if (l.class === 'B' && this.cfg.orchestratorUrl) {
       const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
-      const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
       return {
-        url: `${base}/lab/${encodeURIComponent(l.id)}/enter?token=${token}`,
+        url: `${base}/enter?token=${token}`,
         runtime: 'orchestrator',
       };
     }
-    const base = this.cfg.labUrlTemplate.replace('{lab}', l.id).replace(/\/+$/, '');
     if (l.class === 'B') {
       const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
       return {
@@ -584,15 +885,227 @@ export class LabsService {
     };
   }
 
+  /**
+   * Strict same-origin HTTP Repeater proxy for the Split-Screen Lab Workspace.
+   * Resolves target exclusively from `cfg.labUrlTemplate` + `labId`, enforces strict 8s timeout,
+   * 64 KB request/response caps, and per-(uid, labId) scoped lab cookie jars.
+   */
+  async proxyRequest(
+    uid: string,
+    id: string,
+    input: LabProxyRequestInput,
+    res?: Response,
+  ): Promise<LabProxyResponseResult> {
+    const l = this.get(id);
+    if (this.cfg.requireRulesAcceptance) {
+      const user = await this.store.getUser(uid);
+      if (!user?.rulesAcceptedAt) {
+        throw new HttpError(
+          403,
+          'You must accept the Academy Rules of Engagement (/rules) before testing a lab.',
+          'rules_not_accepted',
+        );
+      }
+    }
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `proxy_${uid}_${id}`,
+      120,
+      60_000,
+      'Too many Repeater requests. Slow down and retry in a few seconds.',
+    );
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+
+    const bodyStr = input.body ?? '';
+    if (Buffer.byteLength(bodyStr, 'utf8') > MAX_PROXY_BYTES) {
+      throw new HttpError(
+        413,
+        'Proxy request body exceeds the 64 KB safety limit.',
+        'payload_too_large',
+      );
+    }
+
+    const labBaseUrl = this.resolveLabBaseUrl(l);
+    const { targetUrl, normalizedPath } = validateAndBuildLabTargetUrl(labBaseUrl, input.path);
+
+    const jarKey = `${uid}_${id}`;
+    if (input.resetCookies) {
+      this.proxyCookieJars.delete(jarKey);
+    }
+    let jar = this.proxyCookieJars.get(jarKey);
+    if (!jar) {
+      jar = new Map<string, string>();
+      this.proxyCookieJars.set(jarKey, jar);
+    }
+
+    // Auto-bootstrap the tenant's isolated lab session cookie on first Repeater use.
+    const hasLabSessionCookie = [...jar.keys()].some((k) => k === 'sess' || k.startsWith('sess_'));
+    if (!hasLabSessionCookie) {
+      const { url: enterUrl } = this.buildLaunchUrl(uid, l);
+      const bootController = new AbortController();
+      const bootTimer = setTimeout(() => bootController.abort(), PROXY_TIMEOUT_MS);
+      try {
+        const bootRes = await fetch(enterUrl, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: bootController.signal,
+        });
+        applySetCookiesToJar(jar, extractSetCookies(bootRes.headers));
+        await bootRes.body?.cancel().catch(() => {});
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          throw new HttpError(
+            504,
+            'Lab session initialization timed out after 8 seconds.',
+            'proxy_timeout',
+          );
+        }
+        throw new HttpError(
+          502,
+          'Unable to connect to the lab server. Ensure the lab runtime is running.',
+          'proxy_upstream_error',
+        );
+      } finally {
+        clearTimeout(bootTimer);
+      }
+    }
+
+    // Build sanitized headers + merged cookie jar (never forwarding Portal session cookies or internal headers).
+    const outHeaders: Record<string, string> = {};
+    let callerCookieHeader = '';
+    for (const [rawKey, rawVal] of Object.entries(input.headers ?? {})) {
+      const key = rawKey.trim();
+      const lower = key.toLowerCase();
+      if (!key || BLOCKED_PROXY_HEADERS.has(lower)) continue;
+      if (/[\r\n\0]/.test(rawVal)) {
+        throw new HttpError(
+          400,
+          `Header "${key}" contains invalid control characters.`,
+          'invalid_proxy_header',
+        );
+      }
+      if (lower === 'cookie') {
+        callerCookieHeader = rawVal;
+        continue;
+      }
+      outHeaders[key] = rawVal;
+    }
+
+    const mergedCookies = new Map<string, string>(jar);
+    if (callerCookieHeader.trim()) {
+      for (const seg of callerCookieHeader.split(';')) {
+        const idx = seg.indexOf('=');
+        if (idx <= 0) continue;
+        const cName = seg.slice(0, idx).trim();
+        const cVal = seg.slice(idx + 1).trim();
+        if (!cName || cName.toLowerCase() === 'psess') continue;
+        mergedCookies.set(cName, cVal);
+      }
+    }
+    if (mergedCookies.size > 0) {
+      outHeaders.Cookie = [...mergedCookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+    }
+
+    const canHaveBody = input.method !== 'GET' && input.method !== 'HEAD';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
+    const startedAt = performance.now();
+
+    let upstream: globalThis.Response;
+    let bodyResult: { body: string; sizeBytes: number; truncated: boolean };
+    try {
+      upstream = await fetch(targetUrl.toString(), {
+        method: input.method,
+        headers: outHeaders,
+        body: canHaveBody && bodyStr.length > 0 ? bodyStr : undefined,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      bodyResult = await readResponseBodyCapped(upstream, MAX_PROXY_BYTES);
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new HttpError(504, 'Lab target did not respond within 8 seconds.', 'proxy_timeout');
+      }
+      throw new HttpError(
+        502,
+        'Unable to reach the lab server. Ensure the lab runtime is running.',
+        'proxy_upstream_error',
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
+    const setCookies = extractSetCookies(upstream.headers);
+    applySetCookiesToJar(jar, setCookies);
+
+    const responseHeaders: Record<string, string> = {};
+    upstream.headers.forEach((value, key) => {
+      if (key.toLowerCase() === 'set-cookie') return;
+      responseHeaders[key] = value;
+    });
+    if (setCookies.length > 0) {
+      responseHeaders['set-cookie'] = setCookies.join('\n');
+    }
+
+    this.trackActiveLabUid(id, uid);
+    return {
+      ok: true,
+      request: {
+        method: input.method,
+        path: normalizedPath,
+      },
+      response: {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        durationMs,
+        headers: responseHeaders,
+        setCookies,
+        body: bodyResult.body,
+        sizeBytes: bodyResult.sizeBytes,
+        truncated: bodyResult.truncated,
+        contentType: upstream.headers.get('content-type') ?? '',
+      },
+      cookies: [...jar.entries()].map(([name, value]) => ({ name, value })),
+    };
+  }
+
   async detail(uid: string, id: string) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
+    const inExam = this.isLabInActiveExam(uid, id);
     const p = await this.store.getProgress(uid, id);
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
     const brief =
-      l.brief && existsSync(join(l.dir, l.brief)) ? readFileSync(join(l.dir, l.brief), 'utf8') : '';
+      !inExam && l.brief && existsSync(join(l.dir, l.brief))
+        ? readFileSync(join(l.dir, l.brief), 'utf8')
+        : inExam
+          ? 'Active Practical Certification Exam Target. Exploit the live target application to retrieve your unique tenant flag and submit it in the Exam Command Room. Hints, vulnerability tags, and writeups are disabled during exam mode.'
+          : '';
+    const baseSummary = this.summary(l, p);
+    if (inExam) {
+      return {
+        ...baseSummary,
+        title: 'Active Exam Target',
+        tags: [],
+        class: undefined,
+        brief,
+        launchable: this.isLaunchable(l),
+        examMode: true,
+        unlockedHintLevel: -1,
+        progress: {
+          activeMinutes: Math.floor(p.activeMinutes),
+          wrongSubmits: p.wrongSubmits,
+          solvedAt: p.solvedAt ?? null,
+        },
+      };
+    }
     return {
-      ...this.summary(l, p),
+      ...baseSummary,
       brief,
       launchable: this.isLaunchable(l),
       unlockedHintLevel:
@@ -603,6 +1116,29 @@ export class LabsService {
         solvedAt: p.solvedAt ?? null,
       },
     };
+  }
+
+  /** Launch a live tenant-isolated target directly on behalf of an active practical exam stage. */
+  async launchForExam(uid: string, id: string, res?: Response) {
+    const l = this.get(id);
+    await checkRateLimit(
+      this.store,
+      res,
+      `launch_${uid}_${id}`,
+      30,
+      5 * 60_000,
+      'Mở lab quá nhanh. Thử lại sau vài phút.',
+    );
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+    this.trackActiveLabUid(id, uid);
+    const prev = await this.store.getProgress(uid, id);
+    const next = touch(prev);
+    await this.store.putProgress(uid, id, next);
+    await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
+    const { url, runtime } = this.buildLaunchUrl(uid, l);
+    return { url, runtime, class: l.class };
   }
 
   async launch(uid: string, id: string, res?: Response) {
@@ -972,6 +1508,7 @@ export class LabsService {
       5 * 60_000,
       'Reset quá nhanh. Thử lại sau vài phút.',
     );
+    this.proxyCookieJars.delete(`${uid}_${id}`);
     await this.store.putProgress(uid, id, emptyProgress());
     return { ok: true };
   }
@@ -1156,6 +1693,7 @@ export class LabsService {
 
   async hints(uid: string, id: string) {
     const l = this.get(id);
+    this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
     if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] }; // HNT-023: capstone strictly zero hints
     const thresholds = this.hintThresholds();
@@ -1192,6 +1730,7 @@ export class LabsService {
   /** API-046 / API-047 / API-048 / HNT-023..025 / HNT-032..033: Server-enforced single hint level unlock with audit log. */
   async unlockHint(uid: string, id: string, level: number) {
     const l = this.get(id);
+    this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
     if (!Number.isInteger(level) || level < 0 || level > 4) {
       throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
@@ -1260,6 +1799,7 @@ export class LabsService {
   /** API-051 / HNT-038..040 / CHT-027..028: Return full writeup ONLY when eligible. */
   async writeup(uid: string, id: string) {
     const l = this.get(id);
+    this.assertNotInActiveExam(uid, id, 'Official writeups');
     await this.assertLabUnlocked(uid, l);
     const thresholds = this.hintThresholds();
     const p = await this.store.getProgress(uid, id);
@@ -1418,6 +1958,7 @@ export class LabsService {
   /** HNT-043 / HNT-044 / CHT-029 / CHT-030: List moderated learner writeups (strictly gated on capstone). */
   async listCommunityWriteups(uid: string, role: 'student' | 'staff', id: string) {
     const l = this.get(id);
+    this.assertNotInActiveExam(uid, id, 'Community writeups');
     await this.assertLabUnlocked(uid, l);
     const p = await this.store.getProgress(uid, id);
     if (l.mode === 'capstone' && role !== 'staff' && !p.solvedAt) {

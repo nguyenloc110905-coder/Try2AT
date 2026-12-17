@@ -1,0 +1,337 @@
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.4rem;
+}
+
+.statsStrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.statBox {
+  padding: 0.9rem 1.05rem;
+  border-radius: 11px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: var(--bg2, #11151d);
+}
+
+.statLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted, #9aa4b6);
+}
+
+.statValue {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin-top: 0.25rem;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: var(--bg2, #11151d);
+  margin-bottom: 1.25rem;
+}
+
+.searchInput {
+  flex: 1 1 240px;
+  min-width: 190px;
+  padding: 0.55rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+  background: var(--bg, #0a0c10);
+  color: var(--fg, #e8eaf0);
+  font-size: 0.9rem;
+}
+
+.select {
+  flex: 0 1 260px;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+  background: var(--bg, #0a0c10);
+  color: var(--fg, #e8eaf0);
+  font-size: 0.88rem;
+}
+
+.sortGroup {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 9px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  background: var(--bg, #0a0c10);
+}
+
+.sortBtn {
+  border: 0;
+  background: transparent;
+  color: var(--muted, #9aa4b6);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.4rem 0.75rem;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.sortBtnActive {
+  background: rgba(94, 234, 212, 0.14);
+  color: var(--accent, #5eead4);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.card {
+  display: flex;
+  gap: 1rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: var(--bg2, #11151d);
+}
+
+.upvoteCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.upvoteBtn {
+  min-width: 54px;
+  padding: 0.55rem 0.5rem;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+  background: var(--bg, #0a0c10);
+  color: var(--fg, #e8eaf0);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  cursor: pointer;
+  font-weight: 700;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.upvoteBtn:hover {
+  border-color: rgba(94, 234, 212, 0.45);
+}
+
+.upvoteBtnActive {
+  border-color: rgba(94, 234, 212, 0.65);
+  background: rgba(94, 234, 212, 0.14);
+  color: var(--accent, #5eead4);
+}
+
+.cardMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.labPill {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+  text-decoration: none;
+}
+
+.labPill:hover {
+  text-decoration: underline;
+}
+
+.diffBadge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.18rem 0.52rem;
+  border-radius: 999px;
+}
+
+.diffApprentice {
+  background: rgba(74, 222, 128, 0.12);
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.3);
+}
+
+.diffPractitioner {
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.diffExpert {
+  background: rgba(248, 113, 113, 0.14);
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.32);
+}
+
+.cardTitle {
+  font-size: 1.12rem;
+  font-weight: 700;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.authorRow {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  color: var(--muted, #9aa4b6);
+}
+
+.authorLink {
+  color: var(--accent, #5eead4);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.authorLink:hover {
+  text-decoration: underline;
+}
+
+.summary {
+  margin: 0.15rem 0 0;
+  color: var(--fg, #e8eaf0);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.bodyReader {
+  margin-top: 0.45rem;
+  padding: 1rem 1.1rem;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: var(--bg, #0a0c10);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+.bodyHeading {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--accent, #5eead4);
+  margin: 0.35rem 0 0.1rem;
+}
+
+.bodyPara {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.bodyListItem {
+  margin: 0 0 0 1.1rem;
+}
+
+.lockedBox {
+  margin-top: 0.35rem;
+  padding: 1rem 1.15rem;
+  border-radius: 10px;
+  border: 1px dashed rgba(251, 191, 36, 0.4);
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.06), rgba(15, 23, 42, 0.5));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.lockedText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  max-width: 540px;
+}
+
+.lockedBadge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--warn, #fbbf24);
+}
+
+.formGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.9rem;
+}
+
+.formLabel {
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 190px;
+  padding: 0.75rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+  background: var(--bg, #0a0c10);
+  color: var(--fg, #e8eaf0);
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+@media (max-width: 640px) {
+  .card {
+    flex-direction: column;
+  }
+
+  .upvoteCol {
+    flex-direction: row;
+  }
+
+  .upvoteBtn {
+    flex-direction: row;
+    gap: 0.45rem;
+    padding: 0.38rem 0.75rem;
+  }
+}

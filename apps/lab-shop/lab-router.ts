@@ -76,6 +76,23 @@ function loadBriefSummary(specDir: string, fallback: string): string {
   }
 }
 
+function computeFrameAncestorsCsp(portalOriginUrl: string): string {
+  const origins = new Set<string>(["'self'"]);
+  try {
+    const parsed = new URL(portalOriginUrl);
+    origins.add(parsed.origin);
+    if (parsed.hostname === 'localhost') {
+      origins.add(`${parsed.protocol}//127.0.0.1${parsed.port ? `:${parsed.port}` : ''}`);
+    } else if (parsed.hostname === '127.0.0.1') {
+      origins.add(`${parsed.protocol}//localhost${parsed.port ? `:${parsed.port}` : ''}`);
+    }
+  } catch {
+    origins.add('http://localhost:3001');
+    origins.add('http://127.0.0.1:3001');
+  }
+  return `frame-ancestors ${[...origins].join(' ')}`;
+}
+
 export interface ActivityPingPayload {
   uid: string;
   labId: string;
@@ -420,11 +437,14 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
 
   const router = Router();
 
-  // SHP-015 / SHP-059: Default security headers on every response
+  // SHP-015 / SHP-059: Default security headers on every response.
+  // Embeddable lab frame: allow framing strictly from self + configured WEB_ORIGIN (never X-Frame-Options: DENY).
+  const frameAncestorsCsp = computeFrameAncestorsCsp(effectivePortalOrigin);
   router.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Content-Security-Policy', frameAncestorsCsp);
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
@@ -503,6 +523,17 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       const solvedState = db ? getLabSolvedState(db) : { solved: false, solvedAt: null };
       const unreadEmails = db ? countUnreadEmails(db) : 0;
       const webhookCount = db && session ? countWebhookEvents(db, session.tenant) : 0;
+      let cartCount = 0;
+      if (db && session?.actor) {
+        try {
+          const row = db
+            .prepare('SELECT COALESCE(SUM(qty), 0) AS cnt FROM cart_items WHERE user_id = ?')
+            .get(session.actor) as { cnt: number } | undefined;
+          cartCount = Number(row?.cnt ?? 0) || 0;
+        } catch {
+          cartCount = 0;
+        }
+      }
 
       return renderPage({
         basePath,
@@ -526,6 +557,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         unreadEmails,
         webhookCount,
         oobCount: webhookCount,
+        cartCount,
         body: pageOpts.body,
       });
     },

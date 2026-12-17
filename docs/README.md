@@ -85,6 +85,7 @@ Central index for all architecture specs, security boundaries, guides, legal pol
 
 ## 5. Infrastructure, QA & Operational Runbooks (`docs/runbooks/`)
 
+- [ZERO-COST-DEPLOY.md](ZERO-COST-DEPLOY.md) — Zero-cost production deployment guide (Vercel Free + Render Free + Firebase Spark)
 - [INFRASTRUCTURE.md](INFRASTRUCTURE.md) — Cloud & VPS infrastructure architecture
 - [CICD.md](CICD.md) — CI/CD pipelines, staging/production deploys, and rollback strategy
 - [OBSERVABILITY.md](OBSERVABILITY.md) — Structured logging, metrics, SLOs, and alerting rules

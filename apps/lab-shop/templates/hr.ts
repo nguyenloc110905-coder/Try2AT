@@ -1,6 +1,11 @@
 import type { Router } from 'express';
 import type { LabContext, LabReq } from '../context.ts';
 import type { Db } from '../tenant.ts';
+import {
+  renderDepartmentBanner,
+  renderEmployeeAvatar,
+  renderHeroIllustration,
+} from '../artwork.ts';
 import { escHtml } from '../ui.ts';
 import { buildPdfDocument } from '../../hr-portal/pdf.ts';
 
@@ -336,17 +341,6 @@ export function ensureHrSeed(db: Db, tenantId: string): void {
   );
 }
 
-function initialsFor(name: string): string {
-  return (
-    name
-      .split(/\s+/)
-      .map((w) => w[0] ?? '')
-      .join('')
-      .slice(0, 2)
-      .toUpperCase() || 'HR'
-  );
-}
-
 export function registerHrTemplate(router: Router, ctx: LabContext): void {
   const bp = ctx.basePath;
 
@@ -409,14 +403,15 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
 
     const body = `
       <section class="hero">
-        <div>
+        <div class="hero-content">
           <h1>${escHtml(ctx.theme.brand)} Intranet</h1>
           <p>${escHtml(ctx.theme.tagline)}</p>
+          <form class="search-bar" method="get" action="${escHtml(bp)}/directory" style="margin-top:0.65rem">
+            <input type="search" name="q" placeholder="Find a colleague or department..." aria-label="Search employee directory" />
+            <button class="btn" type="submit">Directory</button>
+          </form>
         </div>
-        <form class="search-bar" method="get" action="${escHtml(bp)}/directory">
-          <input type="search" name="q" placeholder="Find a colleague or department..." aria-label="Search employee directory" />
-          <button class="btn" type="submit">Directory</button>
-        </form>
+        <div class="hero-visual" aria-hidden="true">${renderHeroIllustration(ctx.theme.id ?? 'corporate')}</div>
       </section>
 
       <section class="grid" style="margin-bottom:1.5rem">
@@ -532,8 +527,13 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
           .map(
             (e) => `<tr>
               <td>
-                <strong><a href="${escHtml(bp)}/employee/${e.id}">${escHtml(e.full_name)}</a></strong>
-                <div style="font-size:0.8rem;color:var(--muted)">${escHtml(e.employee_code)} · ${escHtml(e.email)}</div>
+                <div style="display:flex;align-items:center;gap:0.7rem">
+                  <span class="emp-avatar">${renderEmployeeAvatar(e.full_name, e.department)}</span>
+                  <div>
+                    <strong><a href="${escHtml(bp)}/employee/${e.id}">${escHtml(e.full_name)}</a></strong>
+                    <div style="font-size:0.8rem;color:var(--muted)">${escHtml(e.employee_code)} · ${escHtml(e.email)}</div>
+                  </div>
+                </div>
               </td>
               <td>${escHtml(e.title)}</td>
               <td><span class="badge">${escHtml(e.department)}</span></td>
@@ -609,7 +609,7 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
       <p><a href="${escHtml(bp)}/directory">← Back to Employee Directory</a></p>
       <div class="panel">
         <div style="display:flex;align-items:center;gap:1.1rem;flex-wrap:wrap;margin-bottom:1.25rem">
-          <div class="brand-mark" style="width:58px;height:58px;font-size:1.3rem;border-radius:14px">${escHtml(initialsFor(emp.full_name))}</div>
+          <span class="emp-avatar" style="width:58px;height:58px">${renderEmployeeAvatar(emp.full_name, emp.department).replace('width="44" height="44"', 'width="58" height="58"')}</span>
           <div>
             <h1 style="margin:0 0 0.25rem;font-size:1.6rem">${escHtml(emp.full_name)}</h1>
             <div style="color:var(--muted);font-size:0.95rem">${escHtml(emp.title)} · <span class="badge">${escHtml(emp.department)}</span> <span class="badge ${emp.status === 'Active' ? 'badge-ok' : 'badge-warn'}">${escHtml(emp.status)}</span></div>
@@ -925,7 +925,8 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
     const sectionsHtml = [...byDept.entries()]
       .map(
         ([dept, members]) => `<div class="panel">
-          <h2>${escHtml(dept)} (${members.length})</h2>
+          <div style="margin-bottom:0.85rem;border-radius:8px;overflow:hidden">${renderDepartmentBanner(dept)}</div>
+          <h2 style="margin-bottom:0.65rem">${escHtml(dept)} (${members.length})</h2>
           <table class="table">
             <thead><tr><th>Code</th><th>Name</th><th>Title</th><th>Reports To</th><th>Location</th></tr></thead>
             <tbody>${members

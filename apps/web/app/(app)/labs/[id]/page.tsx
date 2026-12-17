@@ -493,9 +493,12 @@ function LaunchAndSubmit({
       <div className={styles.launchRow}>
         {enabled ? (
           <>
+            <Link href={`/labs/${id}/workspace`} className={`btn btn-primary ${styles.launchBtn}`}>
+              Open Split-Screen Workspace
+            </Link>
             <button
               type="button"
-              className={`btn btn-primary ${styles.launchBtn}`}
+              className={`btn btn-ghost ${styles.launchBtn}`}
               onClick={() => void launch(false)}
               disabled={busyLaunch}
             >

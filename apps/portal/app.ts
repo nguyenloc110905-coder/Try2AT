@@ -22,9 +22,13 @@ import {
 } from './http.ts';
 import { createSecurityHeadersMiddleware } from './security-headers.ts';
 import { LabsService } from './labs-service.ts';
+import { ExamService } from './exams.ts';
+import { MissionsService } from './missions.ts';
 import { academyRoutes } from './routes/academy.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
+import { communityRoutes } from './routes/community.ts';
+import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
 import { staffRoutes } from './routes/staff.ts';
@@ -33,6 +37,9 @@ export interface CreateAppOptions {
   logSink?: (entry: StructuredRequestLog) => void;
   catalogOverride?: () => LabSpec[];
   metrics?: PlatformMetrics;
+  examNow?: () => number;
+  examFile?: string;
+  missionsNow?: () => number;
 }
 
 export function createApp(
@@ -55,7 +62,8 @@ export function createApp(
     ]),
   );
 
-  // API-011 / SEC-013: Early body-size enforcement: 16 KB for lab notes, 32 KB default for all other JSON bodies.
+  // API-011 / SEC-013: Early body-size enforcement: 16 KB for lab notes, 72 KB envelope for Repeater proxy (64 KB strict cap inside route), 32 KB default elsewhere.
+  const json72kb = express.json({ limit: '72kb' });
   const json32kb = express.json({ limit: '32kb' });
   const json16kb = express.json({ limit: '16kb' });
   app.use((req, res, next) => {
@@ -64,6 +72,9 @@ export function createApp(
       /^\/api\/labs\/[^/]+\/notes(?:\/[^/]+)?\/?$/.test(req.path)
     ) {
       return json16kb(req, res, next);
+    }
+    if (req.method === 'POST' && /^\/api\/labs\/[^/]+\/proxy\/?$/.test(req.path)) {
+      return json72kb(req, res, next);
     }
     return json32kb(req, res, next);
   });
@@ -128,6 +139,12 @@ export function createApp(
   })();
   const buildCommit = (process.env.BUILD_COMMIT || process.env.GITHUB_SHA || 'dev').slice(0, 12);
   const labs = new LabsService(store, cfg, opts?.catalogOverride);
+  const exams = new ExamService(store, labs, cfg, {
+    now: opts?.examNow,
+    file: opts?.examFile,
+  });
+  const missions = new MissionsService(store, labs, { now: opts?.missionsNow });
+  labs.setActiveExamLabCheck((uid, labId) => exams.hasActiveExamForLab(uid, labId));
   const storeMode =
     store.constructor?.name === 'FirestoreStore' || process.env.STORE === 'firestore'
       ? 'firestore'
@@ -224,7 +241,8 @@ export function createApp(
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
   app.use('/api', authRoutes(cfg, store, auth, verifier));
-  app.use('/api', academyRoutes(store, labs, auth));
+  app.use('/api', academyRoutes(store, labs, auth, missions));
+  app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(
     '/api/me/progress',
     auth,
@@ -237,6 +255,7 @@ export function createApp(
     wrap(async (req, res) => res.json(await labs.mySummary((req as Authed).user.id))),
   );
   app.use('/api/home', homeRoute(labs, store, auth));
+  app.use('/api/exams', examRoutes(exams, auth));
   app.use('/api/labs', labRoutes(labs, auth, cfg));
   app.use('/api/staff', staffRoutes(store, auth, requireStaff));
   app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff));

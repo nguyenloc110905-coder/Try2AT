@@ -2,6 +2,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
+import CommandPalette from '../../components/CommandPalette';
+import paletteStyles from '../../components/CommandPalette.module.css';
 import KeyboardShortcutsModal from '../../components/KeyboardShortcutsModal';
 import Logo from '../../components/Logo';
 import Modal from '../../components/Modal';
@@ -18,6 +20,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const { data: me, reload } = useApi<Me>('/me');
   const [offline, setOffline] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [versionModalOpen, setVersionModalOpen] = useState(false);
   const [versionInfo, setVersionInfo] = useState<{ version: string; commit?: string } | null>(null);
@@ -74,9 +77,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   const navItems = [
     { href: '/home', label: 'Dashboard' },
+    { href: '/topics', label: 'Learn' },
     { href: '/labs', label: 'All labs' },
+    { href: '/exam', label: 'Exams' },
     { href: '/progress', label: 'Progress' },
     { href: '/leaderboard', label: 'Ranking' },
+    { href: '/community', label: 'Community' },
     { href: '/profile', label: me?.name ?? 'Account', extraMatch: '/account' },
   ];
 
@@ -105,6 +111,16 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 {item.label}
               </Link>
             ))}
+            <button
+              type="button"
+              className={paletteStyles.triggerPill}
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open Command Palette (Ctrl+K)"
+              title="Quick search & command palette (Ctrl+K / ⌘K)"
+            >
+              <span>Search</span>
+              <kbd className={paletteStyles.triggerKbd}>⌘K / Ctrl+K</kbd>
+            </button>
             <button type="button" className="btn btn-ghost" onClick={logout}>
               Sign out
             </button>
@@ -152,6 +168,17 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 {item.label}
               </Link>
             ))}
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ justifyContent: 'flex-start' }}
+              onClick={() => {
+                setDrawerOpen(false);
+                setPaletteOpen(true);
+              }}
+            >
+              Quick Search (Ctrl+K)
+            </button>
             <button
               type="button"
               className="btn btn-ghost"
@@ -239,6 +266,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </footer>
 
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <KeyboardShortcutsModal open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
       <Modal

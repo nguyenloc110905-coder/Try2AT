@@ -9,7 +9,8 @@ import {
   normalizeShopRole,
   type RepoUser,
 } from './tenant-repo.ts';
-import { escHtml, fmtPrice, productSvg } from './ui.ts';
+import { renderHeroIllustration, renderProductArt } from './artwork.ts';
+import { escHtml, fmtPrice } from './ui.ts';
 
 function renderStars(avg: number): string {
   const rounded = Math.max(0, Math.min(5, Math.round(avg)));
@@ -113,8 +114,9 @@ export function registerShopRoutes(router: Router, ctx: LabContext): void {
                 (p.review_count ?? 0) > 0
                   ? `<div style="font-size:0.8rem;color:var(--warn)" title="${p.avg_rating}/5">${renderStars(p.avg_rating ?? 0)} <span style="color:var(--muted)">(${p.review_count})</span></div>`
                   : `<div style="font-size:0.78rem;color:var(--muted)">No reviews yet</div>`;
+              const artHtml = renderProductArt(theme.id ?? 'minimart', p.name, p.category, p.id);
               return `<article class="card">
-                <div class="card-art">${productSvg(p.id, theme.accent, p.category)}</div>
+                <div class="card-art">${artHtml}</div>
                 <div class="card-body">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem">
                     <span class="card-cat">${escHtml(p.category)}</span>
@@ -158,19 +160,26 @@ export function registerShopRoutes(router: Router, ctx: LabContext): void {
 
     const body = `
       <section class="hero">
-        <div>
+        <div class="hero-content">
           <h1>${escHtml(theme.brand)}</h1>
           <p>${escHtml(theme.tagline)}</p>
+          <form class="search-bar" method="get" action="${escHtml(basePath)}/" style="margin-top:0.65rem">
+            ${category ? `<input type="hidden" name="category" value="${escHtml(category)}" />` : ''}
+            <input type="search" name="q" value="${escHtml(q)}" placeholder="${escHtml(theme.copy?.searchPlaceholder ?? 'Search catalog...')}" aria-label="Search catalog" />
+            <select name="sort" aria-label="Sort products" style="padding:0.5rem;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)">
+              ${sortOptions.map(([v, lbl]) => `<option value="${v}"${sort === v ? ' selected' : ''}>${lbl}</option>`).join('')}
+            </select>
+            <button class="btn" type="submit">Search</button>
+          </form>
         </div>
-        <form class="search-bar" method="get" action="${escHtml(basePath)}/">
-          ${category ? `<input type="hidden" name="category" value="${escHtml(category)}" />` : ''}
-          <input type="search" name="q" value="${escHtml(q)}" placeholder="Search catalog..." aria-label="Search catalog" />
-          <select name="sort" aria-label="Sort products" style="padding:0.5rem;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)">
-            ${sortOptions.map(([v, lbl]) => `<option value="${v}"${sort === v ? ' selected' : ''}>${lbl}</option>`).join('')}
-          </select>
-          <button class="btn" type="submit">Search</button>
-        </form>
+        <div class="hero-visual" aria-hidden="true">${renderHeroIllustration(theme.id ?? 'minimart')}</div>
       </section>
+      <div class="trust-bar" aria-label="Storefront highlights">
+        <div class="trust-item"><span class="trust-dot">✓</span><div><strong>Fast Fulfillment</strong><small>Same-day dispatch on in-stock items</small></div></div>
+        <div class="trust-item"><span class="trust-dot">★</span><div><strong>Verified Reviews</strong><small>Authentic customer ratings &amp; feedback</small></div></div>
+        <div class="trust-item"><span class="trust-dot">↺</span><div><strong>30-Day Returns</strong><small>Hassle-free order exchange policy</small></div></div>
+        <div class="trust-item"><span class="trust-dot">⛨</span><div><strong>Buyer Protection</strong><small>Encrypted checkout &amp; order tracking</small></div></div>
+      </div>
       ${catalog.categories.length ? `<div class="cats" role="navigation" aria-label="Categories">${catPills}</div>` : ''}
       <section class="grid">${cards}</section>
       ${paginationHtml}
@@ -232,7 +241,7 @@ export function registerShopRoutes(router: Router, ctx: LabContext): void {
       ${errMsg ? `<div class="alert alert-err">${escHtml(errMsg)}</div>` : ''}
       <div class="panel two-col">
         <div class="card-art" style="height:260px;border-radius:10px;border:1px solid var(--border)">
-          ${productSvg(prod.id, theme.accent, prod.category)}
+          ${renderProductArt(theme.id ?? 'minimart', prod.name, prod.category, prod.id)}
         </div>
         <div>
           <span class="card-cat">${escHtml(prod.category)}</span>
