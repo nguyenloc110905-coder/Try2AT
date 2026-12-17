@@ -21,6 +21,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [versionModalOpen, setVersionModalOpen] = useState(false);
   const [versionInfo, setVersionInfo] = useState<{ version: string; commit?: string } | null>(null);
+  const [liveMaintenance, setLiveMaintenance] = useState<{
+    enabled: boolean;
+    message: string;
+    eta: string | null;
+  } | null>(null);
 
   useEffect(() => {
     const onMeUpdated = () => {
@@ -43,6 +48,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     void fetchVersion()
       .then((v) => setVersionInfo(v))
       .catch(() => setVersionInfo({ version: '0.1.0' }));
+    void api<{ enabled: boolean; message: string; eta: string | null }>('/maintenance')
+      .then((m) => setLiveMaintenance(m))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -69,6 +77,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     { href: '/labs', label: 'All labs' },
     { href: '/progress', label: 'Progress' },
     { href: '/leaderboard', label: 'Ranking' },
+    ...(me?.role === 'staff' ? [{ href: '/admin', label: 'Admin' }] : []),
     { href: '/profile', label: me?.name ?? 'Account', extraMatch: '/account' },
   ];
 
@@ -168,10 +177,16 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       )}
 
       <main id="main-content" tabIndex={-1} className="wrap app-main">
-        {MAINTENANCE_NOTICE && (
+        {(liveMaintenance?.enabled || MAINTENANCE_NOTICE) && (
           <div className="banner-maintenance" role="status" aria-live="polite">
             <span>
-              <strong>Scheduled maintenance:</strong> {MAINTENANCE_NOTICE}
+              <strong>Scheduled maintenance:</strong>{' '}
+              {liveMaintenance?.enabled
+                ? liveMaintenance.message || 'Platform maintenance window is currently active.'
+                : MAINTENANCE_NOTICE}
+              {liveMaintenance?.enabled && liveMaintenance.eta
+                ? ` (ETA: ${liveMaintenance.eta})`
+                : ''}
             </span>
             <Link href="/maintenance" className="link small">
               View status →

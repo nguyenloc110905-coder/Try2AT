@@ -106,6 +106,12 @@ export function createApp(
   /** INF-017: Hiển thị phiên bản đang chạy trên portal. */
   app.get('/api/version', (_q, r) => void r.json({ version: pkgVersion }));
 
+  /** Live maintenance banner state (non-sensitive public status). */
+  app.get('/api/maintenance', (_q, r) => {
+    const m = labs.getMaintenanceState();
+    r.json({ enabled: m.enabled, message: m.message, eta: m.eta, updatedAt: m.updatedAt });
+  });
+
   /** OBS-017: Điểm đo hiệu năng nội bộ cho staff. */
   app.get(
     '/api/admin/metrics',

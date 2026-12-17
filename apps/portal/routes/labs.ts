@@ -12,6 +12,11 @@ const CommunityWriteupBody = z.object({
   title: z.string().trim().min(3).max(160),
   content: z.string().trim().min(40).max(32_768),
 });
+const LabFeedbackBody = z.object({
+  category: z.enum(['clarity', 'bug', 'difficulty', 'other']).optional(),
+  rating: z.number().int().min(1).max(5).optional(),
+  message: z.string().trim().min(5).max(2000),
+});
 const StepBody = z
   .object({
     uid: z.string().trim().min(1).max(64),
@@ -187,5 +192,13 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
   );
   r.put('/:id/notes/:noteId', handleNoteUpdate);
   r.patch('/:id/notes/:noteId', handleNoteUpdate);
+  // ADM-045 / PAG-074: Learner feedback submitted from lab page.
+  r.post(
+    '/:id/feedback',
+    wrap(async (req, res) => {
+      const body = parse(LabFeedbackBody, req.body);
+      res.status(201).json(await svc.submitLabFeedback(uid(req), req.params.id, body));
+    }),
+  );
   return r;
 }

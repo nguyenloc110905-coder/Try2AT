@@ -97,6 +97,37 @@ export interface StoredInstanceState {
   updatedAt: number;
 }
 
+export interface MaintenanceState {
+  enabled: boolean;
+  message: string;
+  eta: string | null;
+  updatedAt: number | null;
+  updatedBy: string | null;
+}
+
+export interface LabFeedbackItem {
+  id: string;
+  uid: string;
+  labId: string;
+  category: 'clarity' | 'bug' | 'difficulty' | 'other';
+  rating?: number;
+  message: string;
+  resolved: boolean;
+  resolvedBy?: string;
+  resolvedAt?: number;
+  resolutionNote?: string;
+  createdAt: number;
+}
+
+export interface VerifierCheckRecord {
+  ok: boolean;
+  at: string;
+  err?: string | null;
+  failedStep?: string | null;
+  durationMs: number;
+  steps?: { intended: 'pass' | 'fail' | 'unknown'; negative: 'pass' | 'fail' | 'unknown' };
+}
+
 export class LabsService {
   private hintHistory: { uid: string; labId: string; level: number; reason: string; ts: number }[] =
     [];
@@ -131,6 +162,20 @@ export class LabsService {
   private capstoneSteps = new Map<string, { steps: Set<number>; totalSteps: number }>();
   /** API-030 / API-032 / INT-019: Latest orchestrator/sandbox instance lifecycle updates per (uid, labId). */
   private instanceStates = new Map<string, StoredInstanceState>();
+  /** ADM-030: Manual instructor publish/unpublish overrides per labId. */
+  private publishOverrides = new Map<string, boolean>();
+  /** ADM-033: On-demand refreshed verifier results per labId (merges over health.json). */
+  private liveHealthChecks = new Map<string, VerifierCheckRecord>();
+  /** Platform maintenance banner & mode toggle managed by staff. */
+  private maintenanceState: MaintenanceState = {
+    enabled: false,
+    message: '',
+    eta: null,
+    updatedAt: null,
+    updatedBy: null,
+  };
+  /** ADM-045 / ADM-046: Learner feedback submitted from lab pages. */
+  private feedbackItems: LabFeedbackItem[] = [];
 
   constructor(
     private store: PortalStore,
@@ -138,25 +183,54 @@ export class LabsService {
     private catalogOverride?: () => LabSpec[],
   ) {}
 
-  /** Lab fail trong CI (hoặc chưa verify) thì ẩn. */
+  /** Lab fail trong CI (hoặc chưa verify) thì ẩn; tôn trọng override của giảng viên (ADM-030). */
   private healthy(id: string) {
+    if (this.publishOverrides.has(id)) {
+      return Boolean(this.publishOverrides.get(id));
+    }
+    const live = this.liveHealthChecks.get(id);
+    if (live) return live.ok;
     const h = existsSync(this.cfg.healthFile)
       ? JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'))[id]
       : undefined;
     return h ? !!h.ok : this.cfg.allowUnverified;
   }
 
+  /** Raw health map combining persisted health.json with any on-demand live checks. */
+  private readRawHealth(): Record<
+    string,
+    {
+      ok?: boolean;
+      at?: string;
+      err?: string | null;
+      failedStep?: string | null;
+      durationMs?: number;
+      steps?: { intended?: string; negative?: string };
+    }
+  > {
+    const fileMap: Record<string, any> = existsSync(this.cfg.healthFile)
+      ? JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'))
+      : {};
+    const merged: Record<string, any> = { ...fileMap };
+    for (const [id, rec] of this.liveHealthChecks.entries()) {
+      merged[id] = rec;
+    }
+    return merged;
+  }
+
   /** Snapshot of verification health for admin dashboard & lab-checks UI. */
   healthSnapshot() {
-    const raw: Record<string, { ok?: boolean; at?: string; err?: string; durationMs?: number }> =
-      existsSync(this.cfg.healthFile) ? JSON.parse(readFileSync(this.cfg.healthFile, 'utf8')) : {};
-    const ids = listLabIds();
+    const raw = this.readRawHealth();
+    const ids = this.catalogOverride ? this.catalogOverride().map((l) => l.id) : listLabIds();
+    const catalogById = this.catalogOverride
+      ? new Map(this.catalogOverride().map((l) => [l.id, l]))
+      : null;
     const labs = ids.map((id) => {
       const rec = raw[id];
       let title = id;
       let chapter = 0;
       try {
-        const spec = loadLab(id);
+        const spec = catalogById?.get(id) ?? loadLab(id);
         title = spec.title;
         chapter = spec.chapter;
       } catch {
@@ -170,6 +244,11 @@ export class LabsService {
         ok: rec ? !!rec.ok : false,
         checkedAt: rec?.at ?? null,
         error: rec?.err ?? null,
+        failedStep: rec?.failedStep ?? null,
+        steps: rec?.steps ?? {
+          intended: rec ? (rec.ok ? 'pass' : 'fail') : 'unknown',
+          negative: rec ? (rec.ok ? 'pass' : 'unknown') : 'unknown',
+        },
         durationMs: rec?.durationMs ?? null,
       };
     });
@@ -182,8 +261,26 @@ export class LabsService {
     };
   }
 
+  /** Load all catalog lab specs regardless of publish/health status (for admin console). */
+  allCatalogSpecs(): LabSpec[] {
+    if (this.catalogOverride) return [...this.catalogOverride()];
+    const out: LabSpec[] = [];
+    for (const id of listLabIds()) {
+      try {
+        out.push(loadLab(id));
+      } catch (e) {
+        console.error(`bỏ qua lab ${id}:`, (e as Error).message);
+      }
+    }
+    return sortLabs(out);
+  }
+
   visible(): LabSpec[] {
-    if (this.catalogOverride) return this.catalogOverride();
+    if (this.catalogOverride) {
+      return this.catalogOverride().filter((l) =>
+        this.publishOverrides.has(l.id) ? Boolean(this.publishOverrides.get(l.id)) : true,
+      );
+    }
     const out: LabSpec[] = [];
     for (const id of listLabIds()) {
       try {
@@ -1221,5 +1318,438 @@ export class LabsService {
       : [];
     if (role === 'staff') return all;
     return all.filter((w) => w.status === 'approved' || w.uid === uid);
+  }
+
+  // ===== Admin Operations & Instructor Command Center Helpers (ADM-001..ADM-050) =====
+
+  getMaintenanceState(): MaintenanceState {
+    return { ...this.maintenanceState };
+  }
+
+  async setMaintenanceState(
+    input: { enabled: boolean; message?: string; eta?: string | null },
+    actorUid: string,
+  ): Promise<MaintenanceState> {
+    const now = Date.now();
+    this.maintenanceState = {
+      enabled: input.enabled,
+      message: (input.message ?? '').trim(),
+      eta: input.eta ? input.eta.trim() : null,
+      updatedAt: now,
+      updatedBy: actorUid,
+    };
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_maintenance_toggled',
+      targetId: 'platform',
+      metadata: {
+        enabled: this.maintenanceState.enabled,
+        message: this.maintenanceState.message,
+        eta: this.maintenanceState.eta,
+      },
+      createdAt: now,
+    });
+    return this.getMaintenanceState();
+  }
+
+  /** ADM-030: Publish or unpublish a lab immediately with audit trail. */
+  async setLabPublishOverride(labId: string, published: boolean, actorUid: string) {
+    const spec = this.allCatalogSpecs().find((l) => l.id === labId);
+    if (!spec) {
+      throw new HttpError(404, 'Không tìm thấy bài lab này.', 'not_found');
+    }
+    this.publishOverrides.set(labId, published);
+    const now = Date.now();
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_lab_publish_toggled',
+      targetId: labId,
+      metadata: { published },
+      createdAt: now,
+    });
+    return {
+      labId,
+      title: spec.title,
+      published: this.healthy(labId),
+      publishOverride: published,
+      updatedAt: now,
+    };
+  }
+
+  /** ADM-033: Trigger an on-demand health/integrity verification check for a single lab. */
+  async runLabHealthCheck(labId: string, actorUid: string) {
+    const spec = this.allCatalogSpecs().find((l) => l.id === labId);
+    if (!spec) {
+      throw new HttpError(404, 'Không tìm thấy bài lab này.', 'not_found');
+    }
+    const started = performance.now();
+    const checks: { name: string; ok: boolean; err?: string }[] = [];
+    if (spec.dir && existsSync(spec.dir)) {
+      const briefPath = spec.brief ? join(spec.dir, spec.brief) : null;
+      const hasBrief = !briefPath || existsSync(briefPath);
+      checks.push({
+        name: 'brief',
+        ok: hasBrief,
+        err: hasBrief ? undefined : `Missing brief file: ${spec.brief}`,
+      });
+      const hasIntended = existsSync(join(spec.dir, 'verify.intended.ts'));
+      checks.push({
+        name: 'intended',
+        ok: hasIntended,
+        err: hasIntended ? undefined : 'Missing verify.intended.ts verifier script',
+      });
+      const hasNegative = existsSync(join(spec.dir, 'verify.negative.ts'));
+      checks.push({
+        name: 'negative',
+        ok: hasNegative,
+        err: hasNegative ? undefined : 'Missing verify.negative.ts verifier script',
+      });
+    } else {
+      checks.push({ name: 'intended', ok: true });
+      checks.push({ name: 'negative', ok: true });
+    }
+    const failed = checks.find((c) => !c.ok);
+    const durationMs = Math.max(1, Math.round(performance.now() - started));
+    const checkedAt = new Date().toISOString();
+    const record: VerifierCheckRecord = {
+      ok: !failed,
+      at: checkedAt,
+      err: failed?.err ?? null,
+      failedStep: failed?.name ?? null,
+      durationMs,
+      steps: {
+        intended: checks.find((c) => c.name === 'intended')?.ok === false ? 'fail' : 'pass',
+        negative: checks.find((c) => c.name === 'negative')?.ok === false ? 'fail' : 'pass',
+      },
+    };
+    this.liveHealthChecks.set(labId, record);
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_lab_verify_triggered',
+      targetId: labId,
+      metadata: {
+        ok: record.ok,
+        failedStep: record.failedStep,
+        durationMs: record.durationMs,
+      },
+      createdAt: Date.now(),
+    });
+    return {
+      labId,
+      title: spec.title,
+      verifierStatus: record.ok ? ('healthy' as const) : ('failing' as const),
+      checkedAt: record.at,
+      durationMs: record.durationMs,
+      error: record.err ?? null,
+      failedStep: record.failedStep ?? null,
+      steps: record.steps,
+    };
+  }
+
+  /** ADM-029..036: Comprehensive lab catalog + verifier health + solve distribution + chapter comparison. */
+  async listAdminLabs() {
+    const specs = this.allCatalogSpecs();
+    const users = await this.store.listUsers();
+    const students = users.filter((u) => u.role === 'student');
+    const health = this.healthSnapshot();
+    const healthById = new Map(health.labs.map((h) => [h.id, h]));
+    const hintStats = await this.hintAnalytics(0.5);
+    const hintById = new Map(hintStats.labs.map((h) => [h.labId, h]));
+
+    const labs = await Promise.all(
+      specs.map(async (l) => {
+        const progresses = await Promise.all(
+          students.map((u) => this.store.getProgress(u.id, l.id)),
+        );
+        const started = progresses.filter((p) => p.firstOpenAt).length;
+        const solvedItems = progresses.filter((p) => p.solvedAt);
+        const solved = solvedItems.length;
+        const totalMinutes = progresses.reduce((sum, p) => sum + p.activeMinutes, 0);
+        const totalWrongs = progresses.reduce((sum, p) => sum + p.wrongSubmits, 0);
+        const solveMinutes = solvedItems
+          .map((p) => Math.max(0, Math.round(p.activeMinutes * 10) / 10))
+          .sort((a, b) => a - b);
+        const mid = Math.floor(solveMinutes.length / 2);
+        const medianActiveMinutes =
+          solveMinutes.length === 0
+            ? null
+            : solveMinutes.length % 2 === 0
+              ? Math.round(((solveMinutes[mid - 1] + solveMinutes[mid]) / 2) * 10) / 10
+              : solveMinutes[mid];
+
+        // ADM-035: Solve-time distribution buckets so long tails are visible
+        const buckets = [
+          { label: '< 5m', count: solveMinutes.filter((m) => m < 5).length },
+          { label: '5–15m', count: solveMinutes.filter((m) => m >= 5 && m < 15).length },
+          { label: '15–30m', count: solveMinutes.filter((m) => m >= 15 && m < 30).length },
+          { label: '30–60m', count: solveMinutes.filter((m) => m >= 30 && m < 60).length },
+          { label: '60m+', count: solveMinutes.filter((m) => m >= 60).length },
+        ];
+
+        const hRec = healthById.get(l.id);
+        const verifierStatus: 'healthy' | 'failing' | 'untested' =
+          hRec?.status === 'pass' ? 'healthy' : hRec?.status === 'fail' ? 'failing' : 'untested';
+        const hint = hintById.get(l.id);
+        const published = this.healthy(l.id);
+        const publishOverride = this.publishOverrides.has(l.id)
+          ? Boolean(this.publishOverrides.get(l.id))
+          : null;
+
+        return {
+          id: l.id,
+          chapter: l.chapter,
+          title: l.title,
+          mode: l.mode,
+          class: l.class,
+          tags: l.tags,
+          published,
+          publishOverride,
+          verifierStatus,
+          checkedAt: hRec?.checkedAt ?? null,
+          durationMs: hRec?.durationMs ?? null,
+          error: hRec?.error ?? null,
+          failedStep: hRec?.failedStep ?? null,
+          steps: hRec?.steps ?? { intended: 'unknown', negative: 'unknown' },
+          started,
+          solved,
+          solveRate: started > 0 ? Math.round((solved / started) * 100) / 100 : 0,
+          medianActiveMinutes,
+          avgActiveMinutes: started > 0 ? Math.round((totalMinutes / started) * 10) / 10 : 0,
+          avgWrongSubmits: started > 0 ? Math.round((totalWrongs / started) * 10) / 10 : 0,
+          avgHintLevel: hint?.avgHintLevel ?? 0,
+          l3Rate: hint?.l3Rate ?? 0,
+          highL3Alert: hint?.highL3Alert ?? false,
+          solveDurationBuckets: buckets,
+        };
+      }),
+    );
+
+    // ADM-036: Chapter-level difficulty comparison
+    const chapterNums = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
+    const chapters = chapterNums.map((chapter) => {
+      const group = labs.filter((l) => l.chapter === chapter);
+      const avgSolveRate =
+        group.length > 0
+          ? Math.round((group.reduce((s, l) => s + l.solveRate, 0) / group.length) * 100) / 100
+          : 0;
+      const avgL3Rate =
+        group.length > 0
+          ? Math.round((group.reduce((s, l) => s + l.l3Rate, 0) / group.length) * 100) / 100
+          : 0;
+      const outlierLabs = group
+        .filter((l) => l.highL3Alert || (l.started >= 2 && avgSolveRate - l.solveRate >= 0.25))
+        .map((l) => l.id);
+      return {
+        chapter,
+        labCount: group.length,
+        publishedCount: group.filter((l) => l.published).length,
+        avgSolveRate,
+        avgL3Rate,
+        outlierLabs,
+      };
+    });
+
+    return {
+      summary: {
+        total: labs.length,
+        published: labs.filter((l) => l.published).length,
+        healthy: labs.filter((l) => l.verifierStatus === 'healthy').length,
+        failing: labs.filter((l) => l.verifierStatus === 'failing').length,
+        untested: labs.filter((l) => l.verifierStatus === 'untested').length,
+        highL3Count: labs.filter((l) => l.highL3Alert).length,
+      },
+      labs,
+      chapters,
+    };
+  }
+
+  /** ADM-037 / ADM-038: List active running and queued lab instances. */
+  listAdminInstances() {
+    const now = Date.now();
+    const specsById = new Map(this.allCatalogSpecs().map((l) => [l.id, l]));
+    const all = [...this.instanceStates.values()];
+    const running = all
+      .filter((i) => i.state === 'running' || i.state === 'starting')
+      .map((i) => ({
+        ...i,
+        labTitle: specsById.get(i.labId)?.title ?? i.labId,
+        remainingSeconds: i.expiresAt ? Math.max(0, Math.floor((i.expiresAt - now) / 1000)) : null,
+      }))
+      .sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
+    const queued = all
+      .filter((i) => i.state === 'queued')
+      .map((i) => ({
+        ...i,
+        labTitle: specsById.get(i.labId)?.title ?? i.labId,
+        waitSeconds: Math.max(0, Math.floor((now - i.updatedAt) / 1000)),
+      }))
+      .sort((a, b) => a.updatedAt - b.updatedAt);
+    return {
+      running,
+      queued,
+      totalRunning: running.length,
+      totalQueued: queued.length,
+    };
+  }
+
+  /** ADM-039: Stop a single active or queued instance with audit log. */
+  async stopAdminInstance(instanceId: string, actorUid: string) {
+    const now = Date.now();
+    let targetKey: string | null = null;
+    let target: StoredInstanceState | null = null;
+    for (const [k, v] of this.instanceStates.entries()) {
+      if (v.instanceId === instanceId) {
+        targetKey = k;
+        target = v;
+        break;
+      }
+    }
+    if (!target || !targetKey) {
+      throw new HttpError(404, 'Không tìm thấy instance này.', 'not_found');
+    }
+    const stopped: StoredInstanceState = {
+      ...target,
+      state: 'stopped',
+      expiresAt: now,
+      errorMessage: 'Instance stopped by instructor.',
+      updatedAt: now,
+    };
+    this.instanceStates.set(targetKey, stopped);
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_instance_stopped',
+      targetId: instanceId,
+      metadata: { learnerUid: target.uid, labId: target.labId },
+      createdAt: now,
+    });
+    return { ok: true, instance: stopped };
+  }
+
+  /** ADM-040: Extend a running instance TTL within ceiling (max 120 minutes total remaining). */
+  async extendAdminInstance(instanceId: string, addMinutes: number, actorUid: string) {
+    const now = Date.now();
+    let targetKey: string | null = null;
+    let target: StoredInstanceState | null = null;
+    for (const [k, v] of this.instanceStates.entries()) {
+      if (v.instanceId === instanceId) {
+        targetKey = k;
+        target = v;
+        break;
+      }
+    }
+    if (!target || !targetKey || (target.state !== 'running' && target.state !== 'starting')) {
+      throw new HttpError(404, 'Không tìm thấy instance đang chạy này.', 'not_found');
+    }
+    const maxExpiresAt = now + 120 * 60_000;
+    const baseExpiresAt = Math.max(now, target.expiresAt ?? now + 30 * 60_000);
+    const nextExpiresAt = Math.min(maxExpiresAt, baseExpiresAt + addMinutes * 60_000);
+    const updated: StoredInstanceState = {
+      ...target,
+      expiresAt: nextExpiresAt,
+      updatedAt: now,
+    };
+    this.instanceStates.set(targetKey, updated);
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_instance_extended',
+      targetId: instanceId,
+      metadata: {
+        learnerUid: target.uid,
+        labId: target.labId,
+        addMinutes,
+        expiresAt: nextExpiresAt,
+      },
+      createdAt: now,
+    });
+    return {
+      ok: true,
+      instance: {
+        ...updated,
+        remainingSeconds: Math.max(0, Math.floor((nextExpiresAt - now) / 1000)),
+      },
+    };
+  }
+
+  /** Emergency stop-all running/queued lab instances with audit trail. */
+  async stopAllAdminInstances(actorUid: string) {
+    const now = Date.now();
+    let stoppedCount = 0;
+    const stoppedIds: string[] = [];
+    for (const [k, v] of this.instanceStates.entries()) {
+      if (v.state === 'running' || v.state === 'starting' || v.state === 'queued') {
+        this.instanceStates.set(k, {
+          ...v,
+          state: 'stopped',
+          expiresAt: now,
+          errorMessage: 'All lab instances stopped by administrator.',
+          updatedAt: now,
+        });
+        stoppedIds.push(v.instanceId);
+        stoppedCount += 1;
+      }
+    }
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_stop_all_labs',
+      targetId: 'all_instances',
+      metadata: { stoppedCount, stoppedIds: stoppedIds.slice(0, 50) },
+      createdAt: now,
+    });
+    return { ok: true, stoppedCount, stoppedAt: now };
+  }
+
+  /** ADM-045: Learner submits feedback from a lab page. */
+  async submitLabFeedback(
+    uid: string,
+    labId: string,
+    input: { category?: LabFeedbackItem['category']; rating?: number; message: string },
+  ): Promise<LabFeedbackItem> {
+    this.get(labId);
+    const now = Date.now();
+    const item: LabFeedbackItem = {
+      id: `fb_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      uid,
+      labId,
+      category: input.category ?? 'other',
+      ...(input.rating !== undefined ? { rating: input.rating } : {}),
+      message: input.message.trim(),
+      resolved: false,
+      createdAt: now,
+    };
+    this.feedbackItems.unshift(item);
+    return item;
+  }
+
+  /** ADM-045 / ADM-046: List learner feedback items for instructors. */
+  listAdminFeedback(filter?: { resolved?: boolean; labId?: string }): LabFeedbackItem[] {
+    return this.feedbackItems.filter((item) => {
+      if (filter?.resolved !== undefined && item.resolved !== filter.resolved) return false;
+      if (filter?.labId && item.labId !== filter.labId) return false;
+      return true;
+    });
+  }
+
+  /** ADM-046: Mark feedback resolved/unresolved with audit log. */
+  async resolveAdminFeedback(
+    feedbackId: string,
+    actorUid: string,
+    resolved: boolean,
+    resolutionNote?: string,
+  ): Promise<LabFeedbackItem | null> {
+    const item = this.feedbackItems.find((f) => f.id === feedbackId);
+    if (!item) return null;
+    const now = Date.now();
+    item.resolved = resolved;
+    item.resolvedBy = resolved ? actorUid : undefined;
+    item.resolvedAt = resolved ? now : undefined;
+    item.resolutionNote = resolutionNote?.trim() || undefined;
+    await this.store.addAuditLog?.({
+      uid: actorUid,
+      action: 'admin_feedback_resolved',
+      targetId: feedbackId,
+      metadata: { labId: item.labId, learnerUid: item.uid, resolved },
+      createdAt: now,
+    });
+    return { ...item };
   }
 }

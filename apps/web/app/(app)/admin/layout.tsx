@@ -1,49 +1,58 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { notFound, usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import Skeleton from '../../../components/Skeleton';
 import type { Me } from '../../../lib/types';
 import { useApi } from '../../../lib/use-api';
 
 const TABS = [
-  { href: '/admin', label: 'Tổng quan' },
-  { href: '/admin/users', label: 'Người học' },
-  { href: '/admin/stats', label: 'Độ khó lab' },
-  { href: '/admin/lab-checks', label: 'Trạng thái bộ kiểm' },
+  { href: '/admin', label: 'Overview', exact: true },
+  { href: '/admin/users', label: 'Learners' },
+  { href: '/admin/invites', label: 'Invites' },
+  { href: '/admin/suspicious', label: 'Review queue' },
+  { href: '/admin/labs', label: 'Lab ops & health' },
+  { href: '/admin/audit', label: 'Audit trail' },
 ];
 
-/** Bố cục khu giảng viên và điều hướng nội bộ (/admin/*). */
+/**
+ * ADM-001: Instructor & Admin Command Center layout.
+ * Non-staff accounts receive a true 404 (notFound()) — never a leaky 403 UI.
+ */
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { data: me, loading } = useApi<Me>('/me');
 
-  if (loading)
+  if (loading) {
     return (
-      <p className="muted" role="status">
-        Đang tải…
-      </p>
-    );
-  if (me?.role !== 'staff') {
-    return (
-      <div className="notice err" role="alert">
-        Khu vực này chỉ dành cho người đứng lớp.
+      <div className="admin-shell" role="status" aria-label="Loading workspace">
+        <Skeleton lines={4} />
       </div>
     );
   }
 
+  if (!me || me.role !== 'staff') {
+    notFound();
+  }
+
   return (
     <div className="admin-shell">
-      <nav className="admin-nav" aria-label="Khu giảng viên">
-        {TABS.map((t) => (
-          <Link
-            key={t.href}
-            href={t.href}
-            className="navlink"
-            aria-current={path === t.href ? 'page' : undefined}
-          >
-            {t.label}
-          </Link>
-        ))}
+      <nav className="admin-nav" aria-label="Instructor & Admin Command Center">
+        {TABS.map((t) => {
+          const active = t.exact
+            ? path === t.href
+            : path === t.href || path.startsWith(`${t.href}/`);
+          return (
+            <Link
+              key={t.href}
+              href={t.href}
+              className="navlink"
+              aria-current={active ? 'page' : undefined}
+            >
+              {t.label}
+            </Link>
+          );
+        })}
       </nav>
       {children}
     </div>

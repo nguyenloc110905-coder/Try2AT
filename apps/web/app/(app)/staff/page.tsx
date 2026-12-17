@@ -1,7 +1,9 @@
 'use client';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { useState } from 'react';
 import { ApiError, api } from '@/lib/api';
-import type { EventRow, Review, SubmissionRow } from '@/lib/types';
+import type { EventRow, Me, Review, SubmissionRow } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
 const when = (ts: number) => new Date(ts).toLocaleString('vi-VN');
@@ -19,12 +21,25 @@ const STATUS_LABEL: Record<NonNullable<Review['status']>, string> = {
 };
 
 export default function StaffPage() {
-  const reviews = useApi<Review[]>('/staff/reviews');
-  const subs = useApi<SubmissionRow[]>('/staff/submissions');
-  const events = useApi<EventRow[]>('/staff/events');
+  const me = useApi<Me>('/me');
+  const isStaff = me.data?.role === 'staff';
+  const reviews = useApi<Review[]>(isStaff ? '/staff/reviews' : null);
+  const subs = useApi<SubmissionRow[]>(isStaff ? '/staff/submissions' : null);
+  const events = useApi<EventRow[]>(isStaff ? '/staff/events' : null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [noteById, setNoteById] = useState<Record<string, string>>({});
   const [actionErr, setActionErr] = useState('');
+
+  if (me.loading) {
+    return (
+      <p className="muted" role="status">
+        Đang tải…
+      </p>
+    );
+  }
+  if (!isStaff) {
+    notFound();
+  }
 
   async function resolveReview(reviewId: string, status: 'reviewed' | 'dismissed' | 'confirmed') {
     setBusyId(reviewId);
@@ -65,6 +80,9 @@ export default function StaffPage() {
     <>
       <div className="page-head">
         <h1 className="h-page">Dành cho người đứng lớp</h1>
+        <Link href="/admin/suspicious" className="btn btn-secondary">
+          Mở Command Center →
+        </Link>
       </div>
 
       <section className="chap" aria-labelledby="hc">

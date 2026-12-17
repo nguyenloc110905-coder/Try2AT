@@ -28,7 +28,15 @@ export const INTERNAL_SERVICES = [
 ] as const;
 export type InternalServiceName = (typeof INTERNAL_SERVICES)[number];
 
-export const INSTANCE_STATES = ['starting', 'running', 'stopping', 'expired', 'error'] as const;
+export const INSTANCE_STATES = [
+  'queued',
+  'starting',
+  'running',
+  'stopping',
+  'stopped',
+  'expired',
+  'error',
+] as const;
 export type InstanceLifecycleState = (typeof INSTANCE_STATES)[number];
 
 /** Standard timeout & retry policy for internal service-to-service HTTP calls (`API-018`, `INT-001`). */
