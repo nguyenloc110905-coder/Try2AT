@@ -2,6 +2,7 @@ import type { Router } from 'express';
 import type { LabContext, LabReq } from '../context.ts';
 import type { Db } from '../tenant.ts';
 import { escHtml } from '../ui.ts';
+import { buildPdfDocument } from '../../hr-portal/pdf.ts';
 
 export interface HrEmployeeRow {
   id: number;
@@ -43,6 +44,16 @@ export interface HrLeaveRequestRow {
   created_at: number;
 }
 
+export interface HrAttendanceRow {
+  id: number;
+  tenant_id: string;
+  employee_name: string;
+  work_date: string;
+  check_in_at: number;
+  check_out_at: number | null;
+  note: string;
+}
+
 export const HR_SCHEMA = `
 CREATE TABLE IF NOT EXISTS hr_employees (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -79,11 +90,22 @@ CREATE TABLE IF NOT EXISTS hr_leave_requests (
   end_date TEXT NOT NULL,
   reason TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'Pending',
+  reviewer_name TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hr_attendance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL,
+  employee_name TEXT NOT NULL,
+  work_date TEXT NOT NULL,
+  check_in_at INTEGER NOT NULL,
+  check_out_at INTEGER DEFAULT NULL,
+  note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_hr_employees_tenant ON hr_employees(tenant_id, department);
 CREATE INDEX IF NOT EXISTS idx_hr_documents_tenant ON hr_documents(tenant_id, category);
 CREATE INDEX IF NOT EXISTS idx_hr_leave_tenant ON hr_leave_requests(tenant_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_attendance_tenant ON hr_attendance(tenant_id, id DESC);
 `;
 
 export function migrateHr(db: Db): void {
@@ -331,6 +353,8 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
   const hrNav = (hasActor: boolean) => [
     { href: `${bp}/`, label: 'Dashboard', key: 'home' },
     { href: `${bp}/directory`, label: 'Directory', key: 'directory' },
+    { href: `${bp}/org`, label: 'Org Chart', key: 'org' },
+    { href: `${bp}/attendance`, label: 'Attendance', key: 'attendance' },
     { href: `${bp}/documents`, label: 'Documents', key: 'documents' },
     { href: `${bp}/leave`, label: 'Leave', key: 'leave' },
     ...ctx.extraNav,
@@ -838,5 +862,229 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
       });
     }
     res.redirect(`${bp}/leave?submitted=1`);
+  });
+
+  // Manager / HR Admin approval decision on leave requests
+  router.post('/leave/:id/decision', ctx.needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const actor = ctx.loadActor(db, s.actor);
+    ensureHrSeed(db, s.tenant);
+    const role = (actor?.role ?? '').toLowerCase();
+    const canApprove =
+      role === 'admin' || role === 'manager' || role === 'hr_admin' || role === 'hr_staff';
+    if (!actor || !canApprove) {
+      return void res
+        .status(403)
+        .json({ error: 'Manager or HR role required to approve leave requests.' });
+    }
+    const id = Number(req.params.id);
+    const action = String(req.body?.action ?? '').toLowerCase();
+    const nextStatus =
+      action === 'approve'
+        ? 'Approved'
+        : action === 'reject'
+          ? 'Rejected'
+          : action === 'return'
+            ? 'Returned'
+            : '';
+    if (!nextStatus) {
+      return void res.status(400).json({ error: 'Invalid decision action.' });
+    }
+    const existing = db
+      .prepare('SELECT id FROM hr_leave_requests WHERE tenant_id = ? AND id = ?')
+      .get(s.tenant, id) as { id: number } | undefined;
+    if (!existing) return void res.status(404).json({ error: 'Leave request not found.' });
+
+    db.prepare(
+      'UPDATE hr_leave_requests SET status = ?, reviewer_name = ? WHERE tenant_id = ? AND id = ?',
+    ).run(nextStatus, actor.display, s.tenant, id);
+
+    if (req.headers.accept?.includes('application/json')) {
+      return void res.json({ ok: true, id, status: nextStatus, reviewer: actor.display });
+    }
+    res.redirect(`${bp}/leave`);
+  });
+
+  // Org Chart / Department Reporting Hierarchy
+  router.get('/org', ctx.needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const actor = ctx.loadActor(db, s.actor);
+    ensureHrSeed(db, s.tenant);
+
+    const employees = db
+      .prepare('SELECT * FROM hr_employees WHERE tenant_id = ? ORDER BY department, full_name')
+      .all(s.tenant) as HrEmployeeRow[];
+
+    const byDept = new Map<string, HrEmployeeRow[]>();
+    for (const e of employees) {
+      const list = byDept.get(e.department) ?? [];
+      list.push(e);
+      byDept.set(e.department, list);
+    }
+
+    const sectionsHtml = [...byDept.entries()]
+      .map(
+        ([dept, members]) => `<div class="panel">
+          <h2>${escHtml(dept)} (${members.length})</h2>
+          <table class="table">
+            <thead><tr><th>Code</th><th>Name</th><th>Title</th><th>Reports To</th><th>Location</th></tr></thead>
+            <tbody>${members
+              .map(
+                (m) =>
+                  `<tr><td><code>${escHtml(m.employee_code)}</code></td><td><a href="${escHtml(bp)}/employee/${m.id}"><strong>${escHtml(m.full_name)}</strong></a></td><td>${escHtml(m.title)}</td><td>${escHtml(m.manager_name || 'Executive Board')}</td><td>${escHtml(m.location)}</td></tr>`,
+              )
+              .join('')}</tbody>
+          </table>
+        </div>`,
+      )
+      .join('');
+
+    ctx.navItems = hrNav(Boolean(actor));
+    res.type('html').send(
+      ctx.renderLabPage(req, {
+        activeNav: 'org',
+        actor,
+        db,
+        session: s,
+        body: `<section class="hero"><div><h1>Organization Chart</h1><p>Department structure and reporting lines across ${byDept.size} business units.</p></div></section>${sectionsHtml}`,
+      }),
+    );
+  });
+
+  // Attendance Check-In / Check-Out & Monthly Summary
+  router.get('/attendance', ctx.needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const actor = ctx.loadActor(db, s.actor);
+    ensureHrSeed(db, s.tenant);
+
+    const rows = db
+      .prepare('SELECT * FROM hr_attendance WHERE tenant_id = ? ORDER BY id DESC LIMIT 50')
+      .all(s.tenant) as HrAttendanceRow[];
+
+    const tableRows = rows.length
+      ? rows
+          .map(
+            (r) =>
+              `<tr><td>${escHtml(r.work_date)}</td><td>${escHtml(r.employee_name)}</td><td>${new Date(r.check_in_at).toISOString()}</td><td>${r.check_out_at ? new Date(r.check_out_at).toISOString() : '<span class="badge badge-warn">In Shift</span>'}</td><td>${escHtml(r.note)}</td></tr>`,
+          )
+          .join('')
+      : '<tr><td colspan="5" style="color:var(--muted)">No attendance records logged yet.</td></tr>';
+
+    const body = `
+      <section class="hero"><div><h1>Attendance &amp; Timesheets</h1><p>Record daily clock-in / clock-out and review shift hours.</p></div></section>
+      <div class="panel" style="display:flex;gap:0.75rem;flex-wrap:wrap">
+        <form method="post" action="${escHtml(bp)}/attendance/checkin"><button class="btn" type="submit">Clock In</button></form>
+        <form method="post" action="${escHtml(bp)}/attendance/checkout"><button class="btn btn-secondary" type="submit">Clock Out</button></form>
+      </div>
+      <div class="panel">
+        <h2>Recent Attendance Log</h2>
+        <table class="table">
+          <thead><tr><th>Date</th><th>Employee</th><th>Clock In (UTC)</th><th>Clock Out (UTC)</th><th>Note</th></tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>
+    `;
+
+    ctx.navItems = hrNav(Boolean(actor));
+    res
+      .type('html')
+      .send(ctx.renderLabPage(req, { activeNav: 'attendance', actor, db, session: s, body }));
+  });
+
+  router.post('/attendance/checkin', ctx.needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const actor = ctx.loadActor(db, s.actor);
+    ensureHrSeed(db, s.tenant);
+    const empName = actor?.display ?? 'Alice Nguyen';
+    const open = db
+      .prepare(
+        'SELECT id FROM hr_attendance WHERE tenant_id = ? AND employee_name = ? AND check_out_at IS NULL',
+      )
+      .get(s.tenant, empName) as { id: number } | undefined;
+    if (open) {
+      if (req.headers.accept?.includes('application/json')) {
+        return void res.status(400).json({ error: 'Already clocked in.' });
+      }
+      return void res.redirect(`${bp}/attendance`);
+    }
+    const now = Date.now();
+    const note = String(req.body?.note ?? 'Standard shift')
+      .trim()
+      .slice(0, 120);
+    const info = db
+      .prepare(
+        'INSERT INTO hr_attendance(tenant_id, employee_name, work_date, check_in_at, note) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(s.tenant, empName, new Date(now).toISOString().slice(0, 10), now, note);
+    if (req.headers.accept?.includes('application/json')) {
+      return void res
+        .status(201)
+        .json({ id: Number(info.lastInsertRowid), employee_name: empName, check_in_at: now });
+    }
+    res.redirect(`${bp}/attendance`);
+  });
+
+  router.post('/attendance/checkout', ctx.needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const actor = ctx.loadActor(db, s.actor);
+    ensureHrSeed(db, s.tenant);
+    const empName = actor?.display ?? 'Alice Nguyen';
+    const open = db
+      .prepare(
+        'SELECT id FROM hr_attendance WHERE tenant_id = ? AND employee_name = ? AND check_out_at IS NULL ORDER BY id DESC LIMIT 1',
+      )
+      .get(s.tenant, empName) as { id: number } | undefined;
+    if (!open) {
+      if (req.headers.accept?.includes('application/json')) {
+        return void res.status(400).json({ error: 'No active shift to clock out.' });
+      }
+      return void res.redirect(`${bp}/attendance`);
+    }
+    const now = Date.now();
+    db.prepare('UPDATE hr_attendance SET check_out_at = ? WHERE tenant_id = ? AND id = ?').run(
+      now,
+      s.tenant,
+      open.id,
+    );
+    if (req.headers.accept?.includes('application/json')) {
+      return void res.json({ id: open.id, check_out_at: now });
+    }
+    res.redirect(`${bp}/attendance`);
+  });
+
+  // Safe PDF Export for HR Documents & Payslips (enforces confidential access control)
+  router.get('/documents/:id/pdf', ctx.needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const actor = ctx.loadActor(db, s.actor);
+    ensureHrSeed(db, s.tenant);
+
+    const id = Number(req.params.id);
+    const doc = db
+      .prepare('SELECT * FROM hr_documents WHERE tenant_id = ? AND id = ?')
+      .get(s.tenant, id) as HrDocumentRow | undefined;
+    if (!doc) return void res.status(404).json({ error: 'Document not found.' });
+
+    if (doc.confidential) {
+      const role = (actor?.role ?? '').toLowerCase();
+      const isHr = role === 'admin' || role === 'hr_admin' || role === 'hr_staff';
+      if (!actor)
+        return void res.status(401).json({ error: 'Sign in required for confidential documents.' });
+      if (!isHr && doc.owner_employee_id !== null) {
+        const owner = db
+          .prepare('SELECT email FROM hr_employees WHERE tenant_id = ? AND id = ?')
+          .get(s.tenant, doc.owner_employee_id) as { email: string } | undefined;
+        if (owner && owner.email.toLowerCase() !== actor.email.toLowerCase()) {
+          return void res.status(403).json({ error: 'Access denied to another employee payslip.' });
+        }
+      }
+    }
+
+    const pdf = buildPdfDocument(
+      doc.title,
+      `Category: ${doc.category}\nPeriod: ${doc.period}\nClassification: ${doc.confidential ? 'Confidential' : 'Company-wide'}\n\n${doc.summary}`,
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="hr-document-${doc.id}.pdf"`);
+    res.send(pdf);
   });
 }
