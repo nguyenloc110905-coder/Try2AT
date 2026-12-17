@@ -147,3 +147,46 @@ test('getAcademyTopic and getAdjacentTopics return accurate navigation links', (
   assert.equal(midAdj.prev?.slug, ACADEMY_TOPICS[9]!.slug);
   assert.equal(midAdj.next?.slug, ACADEMY_TOPICS[11]!.slug);
 });
+
+test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all 11 live labs', () => {
+  const seenIds = new Set<string>();
+  let total = 0;
+
+  for (const topic of SECURITY_TOPICS) {
+    assert.equal(
+      topic.roadmapLabs.length,
+      8,
+      `Topic "${topic.slug}" must define 8 curated scenarios (got ${topic.roadmapLabs.length})`,
+    );
+    const difficulties = new Set(topic.roadmapLabs.map((l) => l.difficulty));
+    assert.ok(difficulties.has('apprentice'), `${topic.slug}: missing apprentice scenario`);
+    assert.ok(difficulties.has('practitioner'), `${topic.slug}: missing practitioner scenario`);
+    assert.ok(difficulties.has('expert'), `${topic.slug}: missing expert scenario`);
+    for (const item of topic.roadmapLabs) {
+      assert.ok(!seenIds.has(item.id), `Duplicate scenario id "${item.id}"`);
+      seenIds.add(item.id);
+      assert.ok(item.title.trim().length >= 10, `${item.id}: title too short`);
+      assert.ok(item.summary.trim().length >= 25, `${item.id}: summary too short`);
+      total += 1;
+    }
+  }
+
+  assert.equal(total, 248, 'Expected 31 topics x 8 scenarios = 248 curated scenarios');
+
+  const liveLabIds = [
+    'ch01-orders-idor',
+    'ch01-info-errors',
+    'ch01-admin-access',
+    'ch01-checkout-workflow',
+    'ch01-price-trust',
+    'ch01-capstone',
+    'ch02-mfa-step',
+    'ch03-filter-scope',
+    'ch03-file-viewer',
+    'ch04-cors-config',
+    'ch05-api-docs',
+  ];
+  for (const id of liveLabIds) {
+    assert.ok(seenIds.has(id), `Live lab "${id}" must be mapped into SECURITY_TOPICS`);
+  }
+});

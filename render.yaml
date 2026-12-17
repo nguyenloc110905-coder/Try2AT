@@ -1,0 +1,62 @@
+services:
+  - type: web
+    name: try2at-portal
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeploy: true
+    buildCommand: npm ci
+    startCommand: PORTAL_PORT=${PORT:-10000} npx tsx apps/portal/server.ts
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: STORE
+        value: firestore
+      - key: OPEN_SIGNUP
+        value: '1'
+      - key: SOCIAL_LOGIN
+        value: '1'
+      - key: CODE_LOGIN
+        value: '0'
+      - key: TRUST_PROXY
+        value: '1'
+      - key: REQUIRE_RULES_ACCEPTANCE
+        value: '1'
+      - key: ALLOW_UNVERIFIED
+        value: '1'
+      - key: FIREBASE_PROJECT_ID
+        value: try2at-18d1b
+      - key: WEB_ORIGIN
+        sync: false
+      - key: LAB_URL_TEMPLATE
+        sync: false
+      - key: MASTER_SECRET
+        sync: false
+      - key: INTERNAL_API_KEY
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+
+  - type: web
+    name: try2at-lab-hub
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeploy: true
+    buildCommand: npm ci
+    startCommand: npx tsx apps/lab-shop/server.ts
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MULTI_LAB
+        value: '1'
+      - key: LAB_STORAGE
+        value: memory
+      - key: DATA_ROOT
+        value: ':memory:'
+      - key: WEB_ORIGIN
+        sync: false
+      - key: LAB_SECRETS_JSON
+        sync: false
