@@ -67,7 +67,7 @@ function parseRetryAfter(res: Response): number | undefined {
 /** Mọi lời gọi đi qua đây: cùng origin (rewrite sang portal), kèm header chống CSRF. */
 export async function api<T>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
   let res: Response;
   try {
@@ -397,4 +397,28 @@ export function toggleCommunityWriteupUpvote(writeupId: string): Promise<Communi
       body: {},
     },
   );
+}
+
+export interface TopicProgressApiEntry {
+  read: boolean;
+  readAt?: number;
+  quizScore?: number;
+  quizTotal?: number;
+  quizMastered?: boolean;
+  checklistDone?: number[];
+}
+
+export function fetchTopicProgress(): Promise<{
+  topics: Record<string, TopicProgressApiEntry>;
+}> {
+  return api<{ topics: Record<string, TopicProgressApiEntry> }>('/me/topic-progress');
+}
+
+export function saveTopicProgressRemote(
+  topics: Record<string, TopicProgressApiEntry>,
+): Promise<{ ok: boolean; topics: Record<string, TopicProgressApiEntry> }> {
+  return api<{ ok: boolean; topics: Record<string, TopicProgressApiEntry> }>('/me/topic-progress', {
+    method: 'PUT',
+    body: { topics },
+  });
 }

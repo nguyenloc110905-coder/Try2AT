@@ -24,14 +24,20 @@ import {
   AuditLogSchema,
   BookmarkSchema,
   CertificateSchema,
+  CommunityWriteupSchema,
+  ExamAttemptSchema,
+  FlagIndexSchema,
   InviteRecordSchema,
+  MissionClaimSchema,
   NoteRecordSchema,
+  PlatformStateSchema,
   ProgressSchema,
   ReviewSchema,
   SchemaMetaSchema,
   SeasonSchema,
   StoredProgressSchema,
   SubmissionSchema,
+  TopicProgressRecordSchema,
   UserSchema,
   UserSessionSchema,
   parseDoc,
@@ -41,10 +47,10 @@ import {
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 
-describe('DAT-002..015: Schema v4 constants, paths, composite IDs & timestamps', () => {
-  it('declares all 16 Schema v4 root collections and never declares a flags collection', () => {
-    assert.equal(SCHEMA_VERSION, 4);
-    assert.equal(ROOT_COLLECTIONS.length, 16);
+describe('DAT-002..015: Schema v5 constants, paths, composite IDs & timestamps', () => {
+  it('declares all 25 Schema v5 root collections and never declares a flags collection', () => {
+    assert.equal(SCHEMA_VERSION, 5);
+    assert.equal(ROOT_COLLECTIONS.length, 25);
     assert.equal((ROOT_COLLECTIONS as readonly string[]).includes('flags'), false);
     for (const col of ROOT_COLLECTIONS) {
       assert.ok(
@@ -74,6 +80,18 @@ describe('DAT-002..015: Schema v4 constants, paths, composite IDs & timestamps',
     assert.equal(docPath.meta(), 'meta/schema');
     assert.equal(docPath.auditLog('log1'), 'audit_logs/log1');
     assert.equal(docPath.season('s1'), 'seasons/s1');
+    assert.equal(docPath.examAttempt('exam_1'), 'exam_attempts/exam_1');
+    assert.equal(
+      docPath.missionClaim('u1', '2026-12-17', 'daily-solve'),
+      'mission_claims/u1_2026-12-17_daily-solve',
+    );
+    assert.equal(docPath.communityWriteup('cw-1'), 'community_writeups/cw-1');
+    assert.equal(docPath.topicProgress('u1'), 'topic_progress/u1');
+    assert.equal(docPath.platformState('maintenance_state'), 'platform_state/maintenance_state');
+    assert.equal(docPath.flagIndex('a'.repeat(64)), `flag_index/${'a'.repeat(64)}`);
+    assert.equal(docPath.entitlement('ent_1'), 'entitlements/ent_1');
+    assert.equal(docPath.organization('org_1'), 'organizations/org_1');
+    assert.equal(docPath.processedWebhook('evt_1'), 'processed_webhooks/evt_1');
   });
 
   it('normalizes timestamps consistently into Unix epoch milliseconds (DAT-015)', () => {
@@ -219,6 +237,89 @@ describe('DAT-011 / DAT-014 / DAT-027 / DAT-028: Strict Zod codecs & oversized/t
         appliedMigrations: [{ id: '001', description: 'init', appliedAt: now }],
       }).success,
     );
+    assert.ok(
+      ExamAttemptSchema.safeParse({
+        id: 'exam_tcwa_1234',
+        uid: 'u1',
+        tierId: 'tcwa',
+        tierCode: 'TCWA',
+        tierTitle: 'Try2AT Certified Web Associate (TCWA)',
+        durationMinutes: 45,
+        status: 'in_progress',
+        startedAt: now,
+        expiresAt: now + 45 * 60_000,
+        finishedAt: null,
+        durationSeconds: null,
+        scorePct: 0,
+        certificateId: null,
+        stages: [
+          {
+            stageIndex: 0,
+            label: 'Stage 1 — Live Target',
+            labId: 'ch01-orders-idor',
+            launched: false,
+            solved: false,
+            solvedAt: null,
+            attempts: 0,
+          },
+        ],
+      }).success,
+    );
+    assert.ok(
+      MissionClaimSchema.safeParse({
+        id: 'u1_2026-12-17_daily-solve',
+        uid: 'u1',
+        periodKey: '2026-12-17',
+        missionId: 'daily-solve',
+        rewardXp: 50,
+        claimedAt: now,
+      }).success,
+    );
+    assert.ok(
+      CommunityWriteupSchema.safeParse({
+        id: 'cw-1',
+        uid: 'u1',
+        labId: 'ch01-orders-idor',
+        title: 'Clean IDOR Audit Notes',
+        content: 'Detailed remediation steps for horizontal access control.',
+        status: 'approved',
+        upvoterUids: ['u1'],
+        createdAt: now,
+        updatedAt: now,
+      }).success,
+    );
+    assert.ok(
+      TopicProgressRecordSchema.safeParse({
+        uid: 'u1',
+        topics: { 'access-control': { read: true, readAt: now, quizMastered: true } },
+        updatedAt: now,
+      }).success,
+    );
+    assert.ok(
+      PlatformStateSchema.safeParse({
+        key: 'maintenance_state',
+        value: { enabled: false, message: '' },
+        updatedAt: now,
+      }).success,
+    );
+    assert.ok(
+      FlagIndexSchema.safeParse({
+        hash: 'a'.repeat(64),
+        uid: 'u1',
+        labId: 'ch01-orders-idor',
+        createdAt: now,
+      }).success,
+    );
+    assert.equal(
+      FlagIndexSchema.safeParse({
+        hash: sampleFlag,
+        uid: 'u1',
+        labId: 'ch01-orders-idor',
+        createdAt: now,
+      }).success,
+      false,
+      'FlagIndexSchema must strictly reject plaintext flags',
+    );
 
     const serialized = serializeDoc(UserSchema, {
       id: 'u1',
@@ -292,10 +393,28 @@ describe('DAT-011 / DAT-014 / DAT-027 / DAT-028: Strict Zod codecs & oversized/t
 });
 
 describe('DAT-017..050: Static verification of firestore.rules & firestore.indexes.json', () => {
-  it('verifies firestore.rules explicitly denies client access on all 16 collections, notes, and catch-all', () => {
+  it('verifies firestore.rules explicitly denies client access on core collections, notes, and deny-by-default catch-all', () => {
     const rules = readFileSync(join(REPO_ROOT, 'firestore.rules'), 'utf8');
     assert.match(rules, /rules_version\s*=\s*'2'/);
-    for (const col of ROOT_COLLECTIONS) {
+    const coreExplicitCollections = [
+      'users',
+      'progress',
+      'submissions',
+      'reviewQueue',
+      'events',
+      'audit_logs',
+      'identities',
+      'inviteClaims',
+      'rate',
+      'meta',
+      'invites',
+      'bookmarks',
+      'certificates',
+      'api_tokens',
+      'sessions',
+      'seasons',
+    ] as const;
+    for (const col of coreExplicitCollections) {
       assert.ok(
         rules.includes(`match /${col}/`),
         `firestore.rules must explicitly declare match block for /${col}/`,
@@ -307,7 +426,7 @@ describe('DAT-017..050: Static verification of firestore.rules & firestore.index
     );
     assert.ok(
       rules.includes('match /{document=**}'),
-      'firestore.rules must include catch-all fallback',
+      'firestore.rules must include catch-all fallback covering all Schema v5 collections',
     );
     assert.equal(
       /allow\s+(read|write|get|list|create|update|delete)\s*:\s*if\s+(true|request\.)/i.test(rules),

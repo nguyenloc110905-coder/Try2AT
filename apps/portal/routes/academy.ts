@@ -1,13 +1,15 @@
 import { Router, type RequestHandler } from 'express';
 import { createHash } from 'node:crypto';
-import type { Certificate, PortalStore } from '../../../core/store.ts';
+import { z } from 'zod';
+import { emptyProgress } from '../../../core/hints.ts';
+import type { Certificate, PortalStore, TopicProgressData } from '../../../core/store.ts';
 import {
   buildActivityTimeline,
   buildLearningPathDetail,
   computeProcessingAnalytics,
   normalizeActivityFilter,
 } from '../analytics.ts';
-import { HttpError, type Authed, wrap } from '../http.ts';
+import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import { MissionsService } from '../missions.ts';
 import { generateCertificatePdf } from '../pdf-cert.ts';
@@ -185,6 +187,27 @@ function buildAchievementBadges(params: {
   ];
 }
 
+const TopicProgressEntryInputSchema = z.object({
+  read: z.boolean(),
+  readAt: z.number().finite().nonnegative().optional(),
+  quizScore: z.number().int().nonnegative().max(100).optional(),
+  quizTotal: z.number().int().nonnegative().max(100).optional(),
+  quizMastered: z.boolean().optional(),
+  checklistDone: z.array(z.number().int().nonnegative().max(200)).max(200).optional(),
+});
+
+const PutTopicProgressBodySchema = z.object({
+  topics: z
+    .record(
+      z
+        .string()
+        .trim()
+        .regex(/^[a-z0-9-]{1,80}$/, 'Invalid topic slug.'),
+      TopicProgressEntryInputSchema,
+    )
+    .refine((obj) => Object.keys(obj).length <= 100, 'Too many topic progress entries.'),
+});
+
 export function academyRoutes(
   store: PortalStore,
   labs: LabsService,
@@ -193,6 +216,29 @@ export function academyRoutes(
 ) {
   const r = Router();
   const missions = missionsService ?? new MissionsService(store, labs);
+
+  /** GET /api/me/topic-progress — Durable curriculum reading, quiz & checklist progress */
+  r.get(
+    '/me/topic-progress',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const topics = await store.getTopicProgress(uid);
+      res.json({ topics });
+    }),
+  );
+
+  /** PUT /api/me/topic-progress — Persist learner curriculum reading, quiz & checklist progress */
+  r.put(
+    '/me/topic-progress',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const body = parse(PutTopicProgressBodySchema, req.body ?? {});
+      const saved = await store.saveTopicProgress(uid, body.topics as TopicProgressData);
+      res.json({ ok: true, topics: saved });
+    }),
+  );
 
   /** GET /api/me/missions — Daily & weekly learner quest progress and claim states */
   r.get(
@@ -240,12 +286,14 @@ export function academyRoutes(
       const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, rawLimit) : 25;
 
       const visible = labs.visible();
-      const [users, allProgress, allEvents, allSubmissions] = await Promise.all([
-        store.listUsers(),
-        store.listAllProgress(),
-        store.listEvents(500),
-        store.listSubmissions({ limit: 500 }),
-      ]);
+      const [users, allProgress, allEvents, allSubmissions, missionBonusXpByUser] =
+        await Promise.all([
+          store.listUsers(),
+          store.listAllProgress(),
+          store.listEvents(500),
+          store.listSubmissions({ limit: 500 }),
+          missions.getAllBonusXp(),
+        ]);
 
       const result = computeLeaderboard({
         users,
@@ -258,7 +306,7 @@ export function academyRoutes(
         q: searchQ,
         page,
         limit,
-        missionBonusXpByUser: missions.getAllBonusXp(),
+        missionBonusXpByUser,
         allEvents,
         allSubmissions,
       });
@@ -342,7 +390,6 @@ export function academyRoutes(
       const visibleIds = new Set(visible.map((l) => l.id));
 
       const [
-        pairs,
         bookmarks,
         existingCerts,
         submissions,
@@ -350,8 +397,8 @@ export function academyRoutes(
         events,
         allUsers,
         allProgress,
+        missionBonusXpByUser,
       ] = await Promise.all([
-        Promise.all(visible.map(async (l) => ({ l, p: await store.getProgress(uid, l.id) }))),
         store.listBookmarks(uid),
         store.listCertificates(uid),
         store.listSubmissions({ uid, limit: 200 }),
@@ -359,7 +406,13 @@ export function academyRoutes(
         store.listEvents(500),
         store.listUsers(),
         store.listAllProgress(),
+        missions.getAllBonusXp(),
       ]);
+
+      const myProgressByLab = new Map(
+        allProgress.filter((e) => e.uid === uid).map((e) => [e.labId, e.progress]),
+      );
+      const pairs = visible.map((l) => ({ l, p: myProgressByLab.get(l.id) ?? emptyProgress() }));
 
       let totalPoints = 0;
       let solvedCount = 0;
@@ -523,7 +576,7 @@ export function academyRoutes(
         meUid: uid,
         window: 'all',
         nowMs: now,
-        missionBonusXpByUser: missions.getAllBonusXp(),
+        missionBonusXpByUser,
         allEvents: events,
         allSubmissions,
       });
@@ -542,7 +595,7 @@ export function academyRoutes(
       const dailyFeaturedLab =
         featuredPool.length > 0 ? featuredPool[dayNum % featuredPool.length] : null;
 
-      const missionBonusXp = missions.getBonusXp(uid);
+      const missionBonusXp = missionBonusXpByUser.get(uid) ?? 0;
       totalPoints += missionBonusXp;
 
       const { current: rankTier, next: nextTier, pointsToNext } = tierForPoints(totalPoints);
@@ -626,11 +679,14 @@ export function academyRoutes(
       const uid = (req as Authed).user.id;
       const visible = labs.visible();
       const visibleIds = new Set(visible.map((l) => l.id));
-      const [progressEntries, existingCerts] = await Promise.all([
-        Promise.all(visible.map(async (l) => [l.id, await store.getProgress(uid, l.id)] as const)),
+      const [userProgressEntries, existingCerts] = await Promise.all([
+        store.listUserProgress(uid),
         store.listCertificates(uid),
       ]);
-      const progressByLab = new Map(progressEntries);
+      const rawByLab = new Map(userProgressEntries.map((e) => [e.labId, e.progress]));
+      const progressByLab = new Map(
+        visible.map((l) => [l.id, rawByLab.get(l.id) ?? emptyProgress()]),
+      );
       const certMap = new Map(existingCerts.map((c) => [c.pathId, c]));
       const now = Date.now();
 
@@ -681,11 +737,14 @@ export function academyRoutes(
 
       const visible = labs.visible();
       const visibleIds = new Set(visible.map((l) => l.id));
-      const [progressEntries, existingCerts] = await Promise.all([
-        Promise.all(visible.map(async (l) => [l.id, await store.getProgress(uid, l.id)] as const)),
+      const [userProgressEntries, existingCerts] = await Promise.all([
+        store.listUserProgress(uid),
         store.listCertificates(uid),
       ]);
-      const progressByLab = new Map(progressEntries);
+      const rawByLab = new Map(userProgressEntries.map((e) => [e.labId, e.progress]));
+      const progressByLab = new Map(
+        visible.map((l) => [l.id, rawByLab.get(l.id) ?? emptyProgress()]),
+      );
       let cert = existingCerts.find((c) => c.pathId === path.id) ?? null;
 
       const availableLabIds = path.labIds.filter((id) => visibleIds.has(id));
@@ -839,7 +898,8 @@ export function academyRoutes(
 
       recentSolves.sort((a, b) => b.solvedAt - a.solvedAt);
 
-      const missionBonusXp = missions.getBonusXp(user.id);
+      const missionBonusXpByUser = await missions.getAllBonusXp();
+      const missionBonusXp = missionBonusXpByUser.get(user.id) ?? 0;
       xp += missionBonusXp;
 
       const dayCounts = buildActivityDayCounts({
@@ -857,7 +917,7 @@ export function academyRoutes(
         meUid: user.id,
         window: 'all',
         nowMs: now,
-        missionBonusXpByUser: missions.getAllBonusXp(),
+        missionBonusXpByUser,
         allEvents: events,
         allSubmissions,
       });

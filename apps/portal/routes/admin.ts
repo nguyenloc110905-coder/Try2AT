@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
+import type { SessionCache } from '../../../core/distributed-cache.ts';
 import { revokeUserTokens, syncUserRoleClaim } from '../../../core/firebase.ts';
-import { noteIsValid, unlockedLevel } from '../../../core/hints.ts';
+import { emptyProgress, noteIsValid, unlockedLevel, type Progress } from '../../../core/hints.ts';
 import { mapPortalRoleToFirebaseClaim, normalizePortalRole } from '../../../core/identity.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { NoteEntry, PortalStore, User } from '../../../core/store.ts';
@@ -151,42 +152,45 @@ export function adminRoutes(
   labs: LabsService,
   auth: RequestHandler,
   staff: RequestHandler,
+  sessionCache?: SessionCache,
 ) {
   const r = Router();
   r.use(auth, staff);
 
-  // ADM-002 / ADM-004 / ADM-005 / ADM-006: GET /api/admin/overview — dashboard overview KPIs & feeds.
+  // ADM-002 / ADM-004 / ADM-005 / ADM-006: GET /api/admin/overview — dashboard overview KPIs & feeds (O(Progress), zero N+1 reads).
   r.get(
     '/overview',
     wrap(async (_req, res) => {
-      const [users, reviews, events, hintData, writeups] = await Promise.all([
-        store.listUsers(),
-        store.listReviews(),
-        store.listEvents(1000),
-        labs.hintAnalytics(0.5),
-        store.listCommunityWriteups ? store.listCommunityWriteups({ status: 'pending' }) : [],
-      ]);
+      const [users, allProgress, reviews, events, writeups, maintenance, unresolvedItems] =
+        await Promise.all([
+          store.listUsers(),
+          store.listAllProgress(),
+          store.listReviews(),
+          store.listEvents(1000),
+          store.listAllCommunityWriteups({ status: 'pending' }),
+          labs.getMaintenanceStateAsync(),
+          labs.listAdminFeedbackAsync({ resolved: false }),
+        ]);
+      const hintData = await labs.hintAnalytics(0.5, { users, allProgress });
       const nameMap = new Map(users.map((u) => [u.id, u.name]));
       const students = users.filter((u) => u.role === 'student');
+      const studentIds = new Set(students.map((u) => u.id));
       const activeStudents = students.filter((u) => !u.disabled);
       const disabledUsers = users.filter((u) => u.disabled).length;
       const visible = labs.visible();
+      const visibleIds = new Set(visible.map((l) => l.id));
       const allCatalog = labs.allCatalogSpecs();
       const health = labs.healthSnapshot();
       const instances = labs.listAdminInstances();
-      const unresolvedFeedback = labs.listAdminFeedback({ resolved: false }).length;
+      const unresolvedFeedback = unresolvedItems.length;
 
       let totalStarted = 0;
       let totalSolves = 0;
-      await Promise.all(
-        students.map(async (u) => {
-          const progresses = await Promise.all(visible.map((l) => store.getProgress(u.id, l.id)));
-          for (const p of progresses) {
-            if (p.firstOpenAt) totalStarted += 1;
-            if (p.solvedAt) totalSolves += 1;
-          }
-        }),
-      );
+      for (const entry of allProgress) {
+        if (!studentIds.has(entry.uid) || !visibleIds.has(entry.labId)) continue;
+        if (entry.progress.firstOpenAt) totalStarted += 1;
+        if (entry.progress.solvedAt) totalSolves += 1;
+      }
 
       const overallSolveRate =
         totalStarted > 0 ? Math.round((totalSolves / totalStarted) * 100) / 100 : 0;
@@ -231,7 +235,7 @@ export function adminRoutes(
           pendingWriteups: writeups.length,
           unresolvedFeedback,
         },
-        maintenance: labs.getMaintenanceState(),
+        maintenance,
         recentSuspicious,
         highL3Labs,
         cohortTimeline: buildCohortTimeline(events, 14),
@@ -246,9 +250,12 @@ export function adminRoutes(
   );
 
   // Maintenance mode controls (GET + POST /api/admin/maintenance).
-  r.get('/maintenance', (_req, res) => {
-    res.json(labs.getMaintenanceState());
-  });
+  r.get(
+    '/maintenance',
+    wrap(async (_req, res) => {
+      res.json(await labs.getMaintenanceStateAsync());
+    }),
+  );
 
   r.post(
     '/maintenance',
@@ -332,7 +339,11 @@ export function adminRoutes(
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
       const roleFilter = typeof req.query.role === 'string' ? req.query.role.trim() : '';
       const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-      let users = await store.listUsers();
+      const [allUsers, allProgress] = await Promise.all([
+        store.listUsers(),
+        store.listAllProgress(),
+      ]);
+      let users = allUsers;
       if (q) {
         users = users.filter(
           (u) =>
@@ -352,14 +363,26 @@ export function adminRoutes(
       }
       users.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
       const visible = labs.visible();
-      const rows = await Promise.all(
-        users.map(async (u) => {
-          const progresses = await Promise.all(visible.map((l) => store.getProgress(u.id, l.id)));
-          const solvedCount = progresses.filter((p) => p.solvedAt).length;
-          const activeMinutes = Math.round(progresses.reduce((sum, p) => sum + p.activeMinutes, 0));
-          return { ...sanitizeAdminUser(u), solvedCount, activeMinutes };
-        }),
-      );
+      const visibleIds = new Set(visible.map((l) => l.id));
+      const aggByUser = new Map<string, { solvedCount: number; activeMinutes: number }>();
+      for (const entry of allProgress) {
+        if (!visibleIds.has(entry.labId)) continue;
+        let agg = aggByUser.get(entry.uid);
+        if (!agg) {
+          agg = { solvedCount: 0, activeMinutes: 0 };
+          aggByUser.set(entry.uid, agg);
+        }
+        if (entry.progress.solvedAt) agg.solvedCount += 1;
+        agg.activeMinutes += entry.progress.activeMinutes;
+      }
+      const rows = users.map((u) => {
+        const agg = aggByUser.get(u.id);
+        return {
+          ...sanitizeAdminUser(u),
+          solvedCount: agg?.solvedCount ?? 0,
+          activeMinutes: Math.round(agg?.activeMinutes ?? 0),
+        };
+      });
       const { page, wantsEnvelope } = paginateItems(
         rows,
         req.query as Record<string, unknown>,
@@ -369,12 +392,28 @@ export function adminRoutes(
     }),
   );
 
-  // ADM-018: GET /api/admin/users/export.csv — class-wide learner progress CSV export.
+  // ADM-018: GET /api/admin/users/export.csv — class-wide learner progress CSV export (O(Progress), zero N+1 reads).
   r.get(
     '/users/export.csv',
     wrap(async (_req, res) => {
-      const users = await store.listUsers();
+      const [users, allProgress] = await Promise.all([store.listUsers(), store.listAllProgress()]);
       const visible = labs.visible();
+      const visibleIds = new Set(visible.map((l) => l.id));
+      const aggByUser = new Map<
+        string,
+        { solvedCount: number; activeMinutes: number; wrongSubmits: number }
+      >();
+      for (const entry of allProgress) {
+        if (!visibleIds.has(entry.labId)) continue;
+        let agg = aggByUser.get(entry.uid);
+        if (!agg) {
+          agg = { solvedCount: 0, activeMinutes: 0, wrongSubmits: 0 };
+          aggByUser.set(entry.uid, agg);
+        }
+        if (entry.progress.solvedAt) agg.solvedCount += 1;
+        agg.activeMinutes += entry.progress.activeMinutes;
+        agg.wrongSubmits += entry.progress.wrongSubmits;
+      }
       const header = [
         'uid',
         'name',
@@ -388,10 +427,10 @@ export function adminRoutes(
       ];
       const lines = [header.join(',')];
       for (const u of users) {
-        const progresses = await Promise.all(visible.map((l) => store.getProgress(u.id, l.id)));
-        const solvedCount = progresses.filter((p) => p.solvedAt).length;
-        const activeMinutes = Math.round(progresses.reduce((s, p) => s + p.activeMinutes, 0));
-        const wrongSubmits = progresses.reduce((s, p) => s + p.wrongSubmits, 0);
+        const agg = aggByUser.get(u.id);
+        const solvedCount = agg?.solvedCount ?? 0;
+        const activeMinutes = Math.round(agg?.activeMinutes ?? 0);
+        const wrongSubmits = agg?.wrongSubmits ?? 0;
         lines.push(
           [
             u.id,
@@ -420,15 +459,17 @@ export function adminRoutes(
     wrap(async (req, res) => {
       const u = await store.getUser(req.params.uid);
       if (!u) throw new HttpError(404, 'không tìm thấy người học', 'not_found');
-      const progress = await labs.myProgress(u.id);
+      const [progress, userProgressEntries] = await Promise.all([
+        labs.myProgress(u.id),
+        store.listUserProgress(u.id),
+      ]);
+      const progByLab = new Map(userProgressEntries.map((e) => [e.labId, e.progress]));
       const visible = labs.visible();
       const hintLevels: Record<string, number> = {};
       await Promise.all(
         visible.map(async (l) => {
-          const [labNotes, prog] = await Promise.all([
-            store.listNotes(u.id, l.id),
-            store.getProgress(u.id, l.id),
-          ]);
+          const prog = progByLab.get(l.id) ?? emptyProgress();
+          const labNotes = prog.firstOpenAt ? await store.listNotes(u.id, l.id) : [];
           const validCount = labNotes.filter(noteIsValid).length;
           hintLevels[l.id] = l.mode === 'capstone' ? -1 : unlockedLevel(prog, validCount);
         }),
@@ -478,18 +519,20 @@ export function adminRoutes(
       const u = await store.getUser(req.params.uid);
       if (!u) throw new HttpError(404, 'không tìm thấy người học', 'not_found');
       const visible = labs.visible();
-      const [progress, allSubmissions] = await Promise.all([
+      const [progress, allSubmissions, userProgressEntries] = await Promise.all([
         labs.myProgress(u.id),
         store.listSubmissions({ uid: u.id, limit: 200 }),
+        store.listUserProgress(u.id),
       ]);
+      const progByLab = new Map(userProgressEntries.map((e) => [e.labId, e.progress]));
       const notes: Record<string, string[]> = {};
       const noteEntries: Record<string, NoteEntry[]> = {};
       const hintLevels: Record<string, number> = {};
       await Promise.all(
         visible.map(async (l) => {
-          const [labNotes, prog, entries] = await Promise.all([
+          const prog = progByLab.get(l.id) ?? emptyProgress();
+          const [labNotes, entries] = await Promise.all([
             store.listNotes(u.id, l.id),
-            store.getProgress(u.id, l.id),
             store.listNoteEntries ? store.listNoteEntries(u.id, l.id) : Promise.resolve([]),
           ]);
           if (labNotes.length > 0) notes[l.id] = labNotes;
@@ -642,9 +685,7 @@ export function adminRoutes(
       const labId = typeof req.query.labId === 'string' ? req.query.labId : undefined;
       const users = await store.listUsers();
       const nameMap = new Map(users.map((u) => [u.id, u.name]));
-      const list = store.listCommunityWriteups
-        ? await store.listCommunityWriteups({ status, labId })
-        : [];
+      const list = await store.listAllCommunityWriteups({ status, labId });
       res.json(list.map((w) => ({ ...w, authorName: nameMap.get(w.uid) ?? w.uid })));
     }),
   );
@@ -693,10 +734,13 @@ export function adminRoutes(
         typeof req.query.labId === 'string' && req.query.labId.trim()
           ? req.query.labId.trim()
           : undefined;
-      const users = await store.listUsers();
+      const [users, rawFeedback] = await Promise.all([
+        store.listUsers(),
+        labs.listAdminFeedbackAsync({ resolved: resolvedFilter, labId }),
+      ]);
       const nameMap = new Map(users.map((u) => [u.id, u.name]));
       const specsById = new Map(labs.allCatalogSpecs().map((l) => [l.id, l.title]));
-      const items = labs.listAdminFeedback({ resolved: resolvedFilter, labId }).map((f) => ({
+      const items = rawFeedback.map((f) => ({
         ...f,
         userName: nameMap.get(f.uid) ?? f.uid,
         labTitle: specsById.get(f.labId) ?? f.labId,
@@ -750,32 +794,40 @@ export function adminRoutes(
     }),
   );
 
-  // API-060: GET /api/admin/stats — thống kê độ khó theo từng lab.
+  // API-060: GET /api/admin/stats — thống kê độ khó theo từng lab (O(Progress), zero N+1 reads).
   r.get(
     '/stats',
     wrap(async (_req, res) => {
-      const users = await store.listUsers();
-      const students = users.filter((u) => u.role === 'student');
+      const [users, allProgress] = await Promise.all([store.listUsers(), store.listAllProgress()]);
+      const studentIds = new Set(users.filter((u) => u.role === 'student').map((u) => u.id));
       const visible = labs.visible();
-      const stats = await Promise.all(
-        visible.map(async (l) => {
-          const progresses = await Promise.all(students.map((u) => store.getProgress(u.id, l.id)));
-          const started = progresses.filter((p) => p.firstOpenAt).length;
-          const solved = progresses.filter((p) => p.solvedAt).length;
-          const totalMinutes = progresses.reduce((sum, p) => sum + p.activeMinutes, 0);
-          const totalWrongs = progresses.reduce((sum, p) => sum + p.wrongSubmits, 0);
-          return {
-            labId: l.id,
-            chapter: l.chapter,
-            title: l.title,
-            started,
-            solved,
-            solveRate: started > 0 ? Math.round((solved / started) * 100) / 100 : 0,
-            avgActiveMinutes: started > 0 ? Math.round((totalMinutes / started) * 10) / 10 : 0,
-            avgWrongSubmits: started > 0 ? Math.round((totalWrongs / started) * 10) / 10 : 0,
-          };
-        }),
-      );
+      const byLab = new Map<string, Progress[]>();
+      for (const entry of allProgress) {
+        if (!studentIds.has(entry.uid)) continue;
+        let list = byLab.get(entry.labId);
+        if (!list) {
+          list = [];
+          byLab.set(entry.labId, list);
+        }
+        list.push(entry.progress);
+      }
+      const stats = visible.map((l) => {
+        const progresses = byLab.get(l.id) ?? [];
+        const started = progresses.filter((p) => p.firstOpenAt).length;
+        const solved = progresses.filter((p) => p.solvedAt).length;
+        const totalMinutes = progresses.reduce((sum, p) => sum + p.activeMinutes, 0);
+        const totalWrongs = progresses.reduce((sum, p) => sum + p.wrongSubmits, 0);
+        return {
+          labId: l.id,
+          chapter: l.chapter,
+          title: l.title,
+          started,
+          solved,
+          solveRate: started > 0 ? Math.round((solved / started) * 100) / 100 : 0,
+          avgActiveMinutes: started > 0 ? Math.round((totalMinutes / started) * 10) / 10 : 0,
+          avgWrongSubmits: started > 0 ? Math.round((totalWrongs / started) * 10) / 10 : 0,
+        };
+      });
       res.json(stats);
     }),
   );
@@ -944,14 +996,15 @@ export function adminRoutes(
       await store.putUser(next);
       let revokedSessions = 0;
       if (disabled) {
+        const userSessions = await store.listSessions(targetUid);
         if (store.revokeAllSessions) {
           revokedSessions = await store.revokeAllSessions(targetUid);
         } else {
-          const sessions = await store.listSessions(targetUid);
-          for (const s of sessions) {
+          for (const s of userSessions) {
             if (!s.revoked && (await store.revokeSession(targetUid, s.id))) revokedSessions += 1;
           }
         }
+        await sessionCache?.invalidateMany(userSessions.map((s) => s.id));
         await revokeUserTokens(targetUid);
       }
       await store.addAuditLog?.({
@@ -1015,7 +1068,9 @@ export function adminRoutes(
       }
       const target = await store.getUser(targetUid);
       if (!target) throw new HttpError(404, 'Không tìm thấy người dùng.', 'not_found');
+      const userSessions = await store.listSessions(targetUid);
       await store.deleteUserData(targetUid);
+      await sessionCache?.invalidateMany(userSessions.map((s) => s.id));
       await revokeUserTokens(targetUid);
       await store.addAuditLog?.({
         uid: actor.id,
@@ -1056,7 +1111,7 @@ export function adminRoutes(
         req.body ?? {},
       );
       const labId = String(req.params.id);
-      const result = labs.setCapstoneUnlockOverride(body.uid, labId, body.unlocked);
+      const result = await labs.setCapstoneUnlockOverride(body.uid, labId, body.unlocked);
       await store.addAuditLog?.({
         uid: actor.id,
         action: 'admin_capstone_unlock_override',

@@ -10,6 +10,7 @@ import {
 } from '../../../lib/academy-content';
 import {
   TOPIC_PROGRESS_EVENT,
+  hydrateTopicProgressFromBackend,
   readTopicProgress,
   type TopicProgressMap,
 } from '../../../lib/topic-progress';
@@ -28,11 +29,16 @@ export default function TopicsHubPage() {
   const [progress, setProgress] = useState<TopicProgressMap>({});
 
   useEffect(() => {
+    let active = true;
     const sync = () => setProgress(readTopicProgress());
     sync();
+    void hydrateTopicProgressFromBackend().then((merged) => {
+      if (active) setProgress(merged);
+    });
     window.addEventListener(TOPIC_PROGRESS_EVENT, sync);
     window.addEventListener('storage', sync);
     return () => {
+      active = false;
       window.removeEventListener(TOPIC_PROGRESS_EVENT, sync);
       window.removeEventListener('storage', sync);
     };

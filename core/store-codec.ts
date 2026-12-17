@@ -11,10 +11,17 @@ import type {
   ApiTokenRecord,
   Bookmark,
   Certificate,
+  CommunityWriteup,
+  ExamAttemptRecord,
+  FlagIndexEntry,
   InviteRecord,
+  MissionClaimRecord,
+  PlatformStateRecord,
   Review,
   StoredProgress,
   Submission,
+  TopicProgressEntry,
+  TopicProgressRecord,
   User,
   UserPreferences,
   UserSession,
@@ -218,6 +225,92 @@ export const SeasonSchema: z.ZodType<SeasonRecord> = z.object({
   startsAt: EpochMs,
   endsAt: EpochMs,
   active: z.boolean(),
+});
+
+export const ExamStageSchema = z.object({
+  stageIndex: z.number().int().min(0).max(20),
+  label: z.string().min(1).max(120),
+  labId: z.string().min(1).max(128),
+  launched: z.boolean(),
+  solved: z.boolean(),
+  solvedAt: EpochMs.nullable(),
+  attempts: z.number().int().nonnegative(),
+});
+
+export const ExamAttemptSchema: z.ZodType<ExamAttemptRecord> = z.object({
+  id: z.string().min(1).max(128),
+  uid: z.string().min(1).max(128),
+  tierId: z.enum(['tcwa', 'tcwp', 'tcae']),
+  tierCode: z.enum(['TCWA', 'TCWP', 'TCAE']),
+  tierTitle: z.string().min(1).max(200),
+  durationMinutes: z.number().int().positive().max(600),
+  status: z.enum(['in_progress', 'passed', 'failed', 'expired']),
+  startedAt: EpochMs,
+  expiresAt: EpochMs,
+  finishedAt: EpochMs.nullable(),
+  durationSeconds: z.number().int().nonnegative().nullable(),
+  scorePct: z.number().min(0).max(100),
+  certificateId: z.string().min(1).max(128).nullable(),
+  stages: z.array(ExamStageSchema).max(20),
+});
+
+export const MissionClaimSchema: z.ZodType<MissionClaimRecord> = z.object({
+  id: z.string().min(1).max(200).optional(),
+  uid: z.string().min(1).max(128),
+  periodKey: z.string().min(1).max(32),
+  missionId: z.string().min(1).max(64),
+  rewardXp: z.number().int().nonnegative().max(10_000),
+  claimedAt: EpochMs,
+});
+
+export const CommunityWriteupSchema: z.ZodType<CommunityWriteup> = z.object({
+  id: z.string().min(1).max(128),
+  uid: z.string().min(1).max(128),
+  labId: z.string().min(1).max(128),
+  title: z.string().min(1).max(200),
+  summary: z.string().max(500).optional(),
+  content: z.string().min(1).max(40_000),
+  status: z.enum(['pending', 'approved', 'rejected']),
+  authorName: z.string().max(120).optional(),
+  authorHandle: z.string().max(64).nullable().optional(),
+  upvoterUids: z.array(z.string().min(1).max(128)).max(50_000).optional(),
+  createdAt: EpochMs,
+  updatedAt: EpochMs,
+  reviewedBy: z.string().min(1).max(128).optional(),
+  reviewedAt: EpochMs.optional(),
+  reviewNote: z.string().max(1000).optional(),
+});
+
+export const TopicProgressEntrySchema: z.ZodType<TopicProgressEntry> = z.object({
+  read: z.boolean(),
+  readAt: EpochMs.optional(),
+  quizScore: z.number().int().nonnegative().max(100).optional(),
+  quizTotal: z.number().int().nonnegative().max(100).optional(),
+  quizMastered: z.boolean().optional(),
+  checklistDone: z.array(z.number().int().nonnegative().max(200)).max(200).optional(),
+});
+
+export const TopicProgressRecordSchema: z.ZodType<TopicProgressRecord> = z.object({
+  uid: z.string().min(1).max(128),
+  topics: z.record(z.string().min(1).max(80), TopicProgressEntrySchema),
+  updatedAt: EpochMs,
+});
+
+export const PlatformStateSchema: z.ZodType<PlatformStateRecord> = z.object({
+  key: z.string().min(1).max(128),
+  value: z.unknown(),
+  updatedAt: EpochMs,
+});
+
+/**
+ * Invariant #5: `flag_index` stores ONLY a 64-char lowercase hex keyed HMAC digest,
+ * NEVER plaintext `FLAG{...}` tokens.
+ */
+export const FlagIndexSchema: z.ZodType<FlagIndexEntry> = z.object({
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  uid: z.string().min(1).max(128),
+  labId: z.string().min(1).max(128),
+  createdAt: EpochMs,
 });
 
 export const SchemaMetaSchema: z.ZodType<SchemaMeta> = z.object({

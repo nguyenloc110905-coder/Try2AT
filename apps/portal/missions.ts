@@ -1,8 +1,10 @@
 import type { LabSpec } from '@try2at/lab-contract';
-import type { PortalStore } from '../../core/store.ts';
+import type { MissionClaimRecord, PortalStore } from '../../core/store.ts';
 import { HttpError } from './http.ts';
 import type { LabsService } from './labs-service.ts';
 import { buildActivityDayCounts, computeStreaks, dayKeyUtc } from './ranking.ts';
+
+export type { MissionClaimRecord };
 
 export type MissionCadence = 'daily' | 'weekly';
 
@@ -117,21 +119,11 @@ export function isoWeekKeyUtc(nowMs: number): string {
   return `${isoYear}-W${String(weekNum).padStart(2, '0')}`;
 }
 
-export interface MissionClaimRecord {
-  uid: string;
-  periodKey: string;
-  missionId: string;
-  rewardXp: number;
-  claimedAt: number;
-}
-
 export interface MissionsServiceOptions {
   now?: () => number;
 }
 
 export class MissionsService {
-  private readonly claims = new Map<string, MissionClaimRecord>();
-  private readonly claimedXpByUser = new Map<string, number>();
   private readonly now: () => number;
 
   constructor(
@@ -146,12 +138,17 @@ export class MissionsService {
     return `${uid}:${periodKey}:${missionId}`;
   }
 
-  getBonusXp(uid: string): number {
-    return this.claimedXpByUser.get(uid) ?? 0;
+  async getBonusXp(uid: string): Promise<number> {
+    return this.store.getMissionBonusXp(uid);
   }
 
-  getAllBonusXp(): ReadonlyMap<string, number> {
-    return this.claimedXpByUser;
+  async getAllBonusXp(): Promise<Map<string, number>> {
+    const allClaims = await this.store.listAllMissionClaims();
+    const totals = new Map<string, number>();
+    for (const c of allClaims) {
+      totals.set(c.uid, (totals.get(c.uid) ?? 0) + c.rewardXp);
+    }
+    return totals;
   }
 
   async getMissions(uid: string): Promise<MissionsStateResponse> {
@@ -166,11 +163,17 @@ export class MissionsService {
     const visible = this.labs.visible();
     const visibleMap = new Map<string, LabSpec>(visible.map((l) => [l.id, l]));
 
-    const [userProgress, submissions, events] = await Promise.all([
+    const [userProgress, submissions, events, userClaims] = await Promise.all([
       this.store.listUserProgress(uid),
       this.store.listSubmissions({ uid, limit: 500 }),
       this.store.listEvents(1000),
+      this.store.listMissionClaims(uid),
     ]);
+
+    const claimedKeys = new Set(
+      userClaims.map((c) => this.claimKey(c.uid, c.periodKey, c.missionId)),
+    );
+    const claimedXpTotal = userClaims.reduce((sum, c) => sum + c.rewardXp, 0);
 
     const userEvents = events.filter((e) => e.uid === uid);
 
@@ -289,7 +292,7 @@ export class MissionsService {
     const hydrate = (def: MissionDefinition, periodKey: string): MissionView => {
       const raw = rawCounts[def.id] ?? 0;
       const current = Math.min(def.target, Math.max(0, raw));
-      const claimed = this.claims.has(this.claimKey(uid, periodKey, def.id));
+      const claimed = claimedKeys.has(this.claimKey(uid, periodKey, def.id));
       const completed = current >= def.target || claimed;
       return {
         ...def,
@@ -302,7 +305,7 @@ export class MissionsService {
     return {
       daily: DAILY_MISSIONS.map((d) => hydrate(d, dailyKey)),
       weekly: WEEKLY_MISSIONS.map((w) => hydrate(w, weeklyKey)),
-      claimedXpTotal: this.getBonusXp(uid),
+      claimedXpTotal,
       resetAtDaily: dayEnd,
       resetAtWeekly: weekEnd,
     };
@@ -316,31 +319,35 @@ export class MissionsService {
 
     const nowMs = this.now();
     const periodKey = def.cadence === 'daily' ? dayKeyUtc(nowMs) : isoWeekKeyUtc(nowMs);
-    const key = this.claimKey(uid, periodKey, def.id);
 
-    if (this.claims.has(key)) {
+    const state = await this.getMissions(uid);
+    const list = def.cadence === 'daily' ? state.daily : state.weekly;
+    const match = list.find((m) => m.id === def.id);
+    if (match?.claimed) {
       throw new HttpError(
         409,
         'Mission reward has already been claimed for this period.',
         'already_claimed',
       );
     }
-
-    const state = await this.getMissions(uid);
-    const list = def.cadence === 'daily' ? state.daily : state.weekly;
-    const match = list.find((m) => m.id === def.id);
     if (!match || !match.completed) {
       throw new HttpError(400, 'Mission requirements are not completed yet.', 'mission_incomplete');
     }
 
-    this.claims.set(key, {
+    const claimResult = await this.store.claimMission({
       uid,
       periodKey,
       missionId: def.id,
       rewardXp: def.rewardXp,
       claimedAt: nowMs,
     });
-    this.claimedXpByUser.set(uid, (this.claimedXpByUser.get(uid) ?? 0) + def.rewardXp);
+    if (!claimResult.created) {
+      throw new HttpError(
+        409,
+        'Mission reward has already been claimed for this period.',
+        'already_claimed',
+      );
+    }
 
     const updated = await this.getMissions(uid);
     return {

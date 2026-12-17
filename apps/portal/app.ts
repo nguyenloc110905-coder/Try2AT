@@ -1,11 +1,16 @@
 import express from 'express';
 import type { LabSpec } from '@try2at/lab-contract';
+import {
+  createDistributedCache,
+  createSessionCache,
+  type DistributedCache,
+} from '../../core/distributed-cache.ts';
 import { getFirebaseHealth } from '../../core/firebase.ts';
 import type { IdentityVerifier } from '../../core/identity.ts';
 import { PlatformMetrics, PROMETHEUS_CONTENT_TYPE } from '../../core/metrics.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { PortalStore } from '../../core/store.ts';
+import { MemoryStore, type PortalStore } from '../../core/store.ts';
 import { PortalMetrics } from './metrics.ts';
 import type { Config } from './config.ts';
 import {
@@ -40,6 +45,7 @@ export interface CreateAppOptions {
   examNow?: () => number;
   examFile?: string;
   missionsNow?: () => number;
+  cache?: DistributedCache;
 }
 
 export function createApp(
@@ -81,7 +87,17 @@ export function createApp(
 
   app.use('/api', csrf(cfg));
 
-  const auth = requireAuth(cfg, store);
+  const cache = opts?.cache ?? createDistributedCache();
+  // Enable 30s session caching for Firestore/remote stores, Redis REST, or explicitly injected caches;
+  // local dev/test MemoryStore is already an O(1) in-memory map so direct `store.d.sessions` mutations stay live.
+  const useSessionCache =
+    Boolean(opts?.cache) || cache.mode === 'redis-rest' || !(store instanceof MemoryStore);
+  const sessionCache = useSessionCache ? createSessionCache(cache, 30) : undefined;
+  if (sessionCache) {
+    store.onSessionRevoked?.((sid) => sessionCache.invalidate(sid));
+  }
+
+  const auth = requireAuth(cfg, store, sessionCache);
   const metrics = new PortalMetrics();
   const platformMetrics = opts?.metrics ?? new PlatformMetrics({ startedAtMs: startedAt });
   app.use((req, res, next) => {
@@ -138,7 +154,7 @@ export function createApp(
     }
   })();
   const buildCommit = (process.env.BUILD_COMMIT || process.env.GITHUB_SHA || 'dev').slice(0, 12);
-  const labs = new LabsService(store, cfg, opts?.catalogOverride);
+  const labs = new LabsService(store, cfg, opts?.catalogOverride, cache);
   const exams = new ExamService(store, labs, cfg, {
     now: opts?.examNow,
     file: opts?.examFile,
@@ -195,11 +211,14 @@ export function createApp(
       }),
   );
 
-  /** Live maintenance banner state (non-sensitive public status). */
-  app.get('/api/maintenance', (_q, r) => {
-    const m = labs.getMaintenanceState();
-    r.json({ enabled: m.enabled, message: m.message, eta: m.eta, updatedAt: m.updatedAt });
-  });
+  /** Live maintenance banner state (non-sensitive public status, durably hydrated from platform_state). */
+  app.get(
+    '/api/maintenance',
+    wrap(async (_q, r) => {
+      const m = await labs.getMaintenanceStateAsync();
+      r.json({ enabled: m.enabled, message: m.message, eta: m.eta, updatedAt: m.updatedAt });
+    }),
+  );
 
   /**
    * OBS-016 / OBS-017 / OBS-023 / OBS-026:
@@ -240,7 +259,7 @@ export function createApp(
   // INT-001..INT-025: Internal service-to-service endpoints (X-Internal-Key only).
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
-  app.use('/api', authRoutes(cfg, store, auth, verifier));
+  app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache));
   app.use('/api', academyRoutes(store, labs, auth, missions));
   app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(
@@ -258,7 +277,7 @@ export function createApp(
   app.use('/api/exams', examRoutes(exams, auth));
   app.use('/api/labs', labRoutes(labs, auth, cfg));
   app.use('/api/staff', staffRoutes(store, auth, requireStaff));
-  app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff));
+  app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff, sessionCache));
   app.use(notFound);
   app.use(errorHandler);
   return app;

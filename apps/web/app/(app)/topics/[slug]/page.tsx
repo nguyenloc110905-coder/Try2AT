@@ -12,6 +12,7 @@ import {
 } from '../../../../lib/academy-content';
 import {
   TOPIC_PROGRESS_EVENT,
+  hydrateTopicProgressFromBackend,
   readTopicProgress,
   setTopicRead,
   toggleTopicChecklistItem,
@@ -57,14 +58,19 @@ export default function TopicDetailPage() {
 
   useEffect(() => {
     if (!slug) return;
+    let active = true;
     const sync = () => {
       const all = readTopicProgress();
       setEntry(all[slug] ?? { read: false });
     };
     sync();
+    void hydrateTopicProgressFromBackend().then((merged) => {
+      if (active) setEntry(merged[slug] ?? { read: false });
+    });
     window.addEventListener(TOPIC_PROGRESS_EVENT, sync);
     window.addEventListener('storage', sync);
     return () => {
+      active = false;
       window.removeEventListener(TOPIC_PROGRESS_EVENT, sync);
       window.removeEventListener('storage', sync);
     };

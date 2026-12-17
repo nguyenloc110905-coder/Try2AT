@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
-import type { PortalStore } from '../../../core/store.ts';
+import type { CommunityWriteup, PortalStore } from '../../../core/store.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import { difficultyForLab, topicForLab, type Difficulty } from '../ranking.ts';
@@ -14,19 +14,6 @@ const CreateWriteupSchema = z.object({
   summary: z.string().trim().max(300).optional(),
   body: z.string().trim().min(120).max(12_000),
 });
-
-interface StoredWriteup {
-  id: string;
-  labId: string;
-  title: string;
-  summary: string;
-  body: string;
-  authorUid: string;
-  authorName: string;
-  authorHandle: string | null;
-  createdAt: number;
-  upvoters: Set<string>;
-}
 
 export interface CommunityWriteupView {
   id: string;
@@ -73,16 +60,17 @@ function deriveSummary(body: string): string {
   return plain.length > 220 ? `${plain.slice(0, 217)}...` : plain;
 }
 
-function buildSeededWriteups(): StoredWriteup[] {
+function buildSeededWriteups(): CommunityWriteup[] {
   const baseTs = Date.parse('2026-11-15T10:00:00.000Z');
   return [
     {
       id: 'cw-seed-orders-idor',
+      uid: 'seed-researcher-1',
       labId: 'ch01-orders-idor',
       title: 'Tracing Object-Level Authorization Gaps in Order Endpoints',
       summary:
         'A structured methodology for mapping object identifiers in REST routes and verifying server-side ownership checks.',
-      body: [
+      content: [
         '## 1. Recon & Request Mapping',
         'Start by browsing the storefront order history while inspecting network requests in the workspace repeater. Note how each order resource is referenced by a predictable identifier in the URL path.',
         '',
@@ -94,19 +82,21 @@ function buildSeededWriteups(): StoredWriteup[] {
         '- Return uniform 404 or 403 responses without leaking whether another tenant identifier exists.',
         '- Add automated negative authorization tests covering cross-account object requests.',
       ].join('\n'),
-      authorUid: 'seed-researcher-1',
+      status: 'approved',
       authorName: 'Minh Nguyen',
       authorHandle: 'minhsec',
       createdAt: baseTs,
-      upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3', 'seed-u4', 'seed-u5']),
+      updatedAt: baseTs,
+      upvoterUids: ['seed-u1', 'seed-u2', 'seed-u3', 'seed-u4', 'seed-u5'],
     },
     {
       id: 'cw-seed-admin-access',
+      uid: 'seed-researcher-2',
       labId: 'ch01-admin-access',
       title: 'Auditing Vertical Role Enforcement Beyond Hidden Navigation',
       summary:
         'Why hiding administrative links in client templates never replaces server-side role middleware.',
-      body: [
+      content: [
         '## 1. Discovering Administrative Surface Area',
         'Review client-side routes, navigation bundles, and HTTP responses to understand how administrative workflows are structured. Applications frequently hide links from standard users without guarding the underlying server endpoints.',
         '',
@@ -118,19 +108,21 @@ function buildSeededWriteups(): StoredWriteup[] {
         '- Audit both GET and state-changing verbs (POST, PUT, DELETE) for consistent role validation.',
         '- Emit structured audit logs whenever privileged endpoints reject unauthorized callers.',
       ].join('\n'),
-      authorUid: 'seed-researcher-2',
+      status: 'approved',
       authorName: 'Elena Rostova',
       authorHandle: 'elena_appsec',
       createdAt: baseTs + 86_400_000,
-      upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3']),
+      updatedAt: baseTs + 86_400_000,
+      upvoterUids: ['seed-u1', 'seed-u2', 'seed-u3'],
     },
     {
       id: 'cw-seed-checkout-workflow',
+      uid: 'seed-researcher-3',
       labId: 'ch01-checkout-workflow',
       title: 'Validating Server-Side Checkout State Machine Transitions',
       summary:
         'How multi-step e-commerce workflows break when step completion is tracked only in client navigation rather than persisted server state.',
-      body: [
+      content: [
         '## 1. Mapping the Checkout State Machine',
         'Walk through cart review, payment confirmation, and order fulfillment while watching every POST request in HTTP History. Note which server state transitions are enforced before final order creation.',
         '',
@@ -142,19 +134,21 @@ function buildSeededWriteups(): StoredWriteup[] {
         '- Reject out-of-order requests with 409 Conflict whenever prerequisite states are missing.',
         '- Cover skipped-step workflow calls in automated negative security tests.',
       ].join('\n'),
-      authorUid: 'seed-researcher-3',
+      status: 'approved',
       authorName: 'David Park',
       authorHandle: 'dpark_sec',
       createdAt: baseTs + 2 * 86_400_000,
-      upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3', 'seed-u4']),
+      updatedAt: baseTs + 2 * 86_400_000,
+      upvoterUids: ['seed-u1', 'seed-u2', 'seed-u3', 'seed-u4'],
     },
     {
       id: 'cw-seed-mfa-step',
+      uid: 'seed-researcher-4',
       labId: 'ch02-mfa-step',
       title: 'Enforcing Two-Step Verification State Across Protected Vault Routes',
       summary:
         'Why authenticating factor one must never grant access to sensitive account endpoints until factor two is verified in the session.',
-      body: [
+      content: [
         '## 1. Inspecting Authentication Milestones',
         'Trace the login flow from password submission through the two-step verification prompt. Check which session flags are set immediately after factor one versus after completing the secondary verification step.',
         '',
@@ -166,19 +160,21 @@ function buildSeededWriteups(): StoredWriteup[] {
         '- Gate all sensitive account and vault routes behind middleware requiring full authentication.',
         '- Rotate session identifiers immediately after completing the second verification factor.',
       ].join('\n'),
-      authorUid: 'seed-researcher-4',
+      status: 'approved',
       authorName: 'Linh Tran',
       authorHandle: 'linhtran',
       createdAt: baseTs + 3 * 86_400_000,
-      upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3']),
+      updatedAt: baseTs + 3 * 86_400_000,
+      upvoterUids: ['seed-u1', 'seed-u2', 'seed-u3'],
     },
     {
       id: 'cw-seed-file-viewer',
+      uid: 'seed-researcher-5',
       labId: 'ch03-file-viewer',
       title: 'Containment Patterns for Virtual File Storage & Brochure Downloads',
       summary:
         'Canonicalizing user-supplied document paths and verifying strict root-directory prefix containment before reading files.',
-      body: [
+      content: [
         '## 1. Observing Document Lookup Parameters',
         'Inspect how the storefront serves downloadable brochures and static guides. Note how file path parameters are passed to the backend file lookup handler.',
         '',
@@ -190,19 +186,21 @@ function buildSeededWriteups(): StoredWriteup[] {
         '- Prefer opaque document IDs mapped server-side to fixed filenames instead of accepting raw paths.',
         '- Strip directory separators and reject encoded traversal patterns early in input validation.',
       ].join('\n'),
-      authorUid: 'seed-researcher-5',
+      status: 'approved',
       authorName: 'Kenji Sato',
       authorHandle: 'ksato_appsec',
       createdAt: baseTs + 4 * 86_400_000,
-      upvoters: new Set(['seed-u1', 'seed-u2']),
+      updatedAt: baseTs + 4 * 86_400_000,
+      upvoterUids: ['seed-u1', 'seed-u2'],
     },
     {
       id: 'cw-seed-cors-config',
+      uid: 'seed-researcher-6',
       labId: 'ch04-cors-config',
       title: 'Auditing Credentialed CORS Policies & Origin Allowlists',
       summary:
         'Why reflecting arbitrary Origin headers alongside Access-Control-Allow-Credentials exposes authenticated API data cross-origin.',
-      body: [
+      content: [
         '## 1. Testing Cross-Origin Preflight & Response Headers',
         'Send requests with a custom Origin header in the Workspace Repeater and examine Access-Control-Allow-Origin and Access-Control-Allow-Credentials in the response.',
         '',
@@ -214,19 +212,21 @@ function buildSeededWriteups(): StoredWriteup[] {
         '- Never reflect arbitrary origins or allow null origins on credentialed endpoints.',
         '- Always include Vary: Origin whenever CORS headers depend on the incoming request origin.',
       ].join('\n'),
-      authorUid: 'seed-researcher-6',
+      status: 'approved',
       authorName: 'Sofia Alvarez',
       authorHandle: 'salvarez_sec',
       createdAt: baseTs + 5 * 86_400_000,
-      upvoters: new Set(['seed-u1', 'seed-u2']),
+      updatedAt: baseTs + 5 * 86_400_000,
+      upvoterUids: ['seed-u1', 'seed-u2'],
     },
     {
       id: 'cw-seed-api-docs',
+      uid: 'seed-researcher-7',
       labId: 'ch05-api-docs',
       title: 'Securing Exposed OpenAPI Specifications & Undocumented Admin Routes',
       summary:
         'Reviewing API discovery endpoints and ensuring every documented or internal route enforces consistent authorization middleware.',
-      body: [
+      content: [
         '## 1. Enumerating API Metadata Endpoints',
         'Inspect public API documentation paths and schema endpoints to inventory all exposed routes, HTTP verbs, and expected parameters.',
         '',
@@ -238,33 +238,66 @@ function buildSeededWriteups(): StoredWriteup[] {
         '- Apply centralized role-based authorization middleware across every API router.',
         '- Continuously verify API specs against live route tables in CI security tests.',
       ].join('\n'),
-      authorUid: 'seed-researcher-7',
+      status: 'approved',
       authorName: 'Hana Kim',
       authorHandle: 'hanakim_sec',
       createdAt: baseTs + 6 * 86_400_000,
-      upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3']),
+      updatedAt: baseTs + 6 * 86_400_000,
+      upvoterUids: ['seed-u1', 'seed-u2', 'seed-u3'],
     },
   ];
 }
 
+const SEEDED_STATE_KEY = 'community_writeups_seeded_v1';
+
 export function communityRoutes(store: PortalStore, labs: LabsService, auth: RequestHandler) {
   const r = Router();
-  const writeups: StoredWriteup[] = buildSeededWriteups();
-  const storeWriteupUpvotes = new Map<string, Set<string>>();
+  let seedPromise: Promise<void> | null = null;
 
   r.use(auth);
 
+  async function ensureCuratedSeeded(): Promise<void> {
+    if (!seedPromise) {
+      seedPromise = (async () => {
+        const already = await store.getPlatformState<boolean>(SEEDED_STATE_KEY);
+        if (already) return;
+        const existing = await store.listAllCommunityWriteups();
+        const existingIds = new Set(existing.map((w) => w.id));
+        for (const seed of buildSeededWriteups()) {
+          if (!existingIds.has(seed.id)) {
+            await store.saveCommunityWriteup(seed);
+          }
+        }
+        await store.setPlatformState(SEEDED_STATE_KEY, true);
+      })().catch((err) => {
+        seedPromise = null;
+        throw err;
+      });
+    }
+    return seedPromise;
+  }
+
   function toView(
-    item: StoredWriteup,
+    item: CommunityWriteup,
     uid: string,
     solvedSet: Set<string>,
     labLookup: Map<string, ReturnType<LabsService['visible']>[number]>,
+    userMap?: Map<string, { name: string; handle?: string }>,
   ): CommunityWriteupView | null {
     const spec = labLookup.get(item.labId);
     if (!spec) return null;
     const topic = topicForLab(spec);
     const difficulty = difficultyForLab(spec);
     const unlocked = solvedSet.has(item.labId);
+
+    const cleanTitle = scrubFlagTokens(item.title).text;
+    const cleanBody = scrubFlagTokens(item.content).text;
+    const cleanSummary =
+      item.summary && item.summary.trim().length > 0
+        ? scrubFlagTokens(item.summary).text
+        : deriveSummary(cleanBody);
+    const author = userMap?.get(item.uid);
+    const voters = new Set<string>(item.upvoterUids ?? [item.uid]);
 
     const base: CommunityWriteupView = {
       id: item.id,
@@ -273,21 +306,21 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
       topicSlug: topic.slug,
       topicTitle: topic.title,
       difficulty,
-      title: item.title,
-      authorUid: item.authorUid,
-      authorName: item.authorName,
-      authorHandle: item.authorHandle,
+      title: cleanTitle,
+      authorUid: item.uid,
+      authorName: item.authorName ?? author?.name ?? 'Try2AT Researcher',
+      authorHandle: item.authorHandle !== undefined ? item.authorHandle : (author?.handle ?? null),
       createdAt: item.createdAt,
-      readingTimeMin: estimateReadingTimeMin(item.body),
-      upvoteCount: item.upvoters.size,
-      upvoted: item.upvoters.has(uid),
+      readingTimeMin: estimateReadingTimeMin(cleanBody),
+      upvoteCount: voters.size,
+      upvoted: voters.has(uid),
       locked: !unlocked,
       lockReason: unlocked ? null : LOCK_REASON,
     };
 
     if (unlocked) {
-      base.summary = item.summary;
-      base.body = item.body;
+      base.summary = cleanSummary;
+      base.body = cleanBody;
     }
 
     return base;
@@ -297,6 +330,7 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
   r.get(
     '/writeups',
     wrap(async (req, res) => {
+      await ensureCuratedSeeded();
       const uid = (req as Authed).user.id;
       const labFilter = typeof req.query.labId === 'string' ? req.query.labId.trim() : '';
       const topicFilter =
@@ -306,11 +340,12 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
 
       const visible = labs.visible();
       const labLookup = new Map(visible.map((l) => [l.id, l]));
-      const [userProgress, approvedStoreWriteups, allUsers] = await Promise.all([
+      const [userProgress, approvedWriteups, allUsers] = await Promise.all([
         store.listUserProgress(uid),
-        store.listCommunityWriteups
-          ? store.listCommunityWriteups({ status: 'approved' })
-          : Promise.resolve([]),
+        store.listAllCommunityWriteups({
+          status: 'approved',
+          ...(labFilter ? { labId: labFilter } : {}),
+        }),
         store.listUsers(),
       ]);
       const solvedSet = new Set<string>();
@@ -321,35 +356,8 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
       }
 
       const userMap = new Map(allUsers.map((u) => [u.id, u]));
-      const seenIds = new Set(writeups.map((w) => w.id));
-      const mergedWriteups: StoredWriteup[] = [...writeups];
-      for (const sw of approvedStoreWriteups) {
-        if (seenIds.has(sw.id)) continue;
-        seenIds.add(sw.id);
-        const author = userMap.get(sw.uid);
-        const cleanTitle = scrubFlagTokens(sw.title).text;
-        const cleanBody = scrubFlagTokens(sw.content).text;
-        let upvoters = storeWriteupUpvotes.get(sw.id);
-        if (!upvoters) {
-          upvoters = new Set<string>([sw.uid]);
-          storeWriteupUpvotes.set(sw.id, upvoters);
-        }
-        mergedWriteups.push({
-          id: sw.id,
-          labId: sw.labId,
-          title: cleanTitle,
-          summary: deriveSummary(cleanBody),
-          body: cleanBody,
-          authorUid: sw.uid,
-          authorName: author?.name ?? 'Try2AT Researcher',
-          authorHandle: author?.handle ?? null,
-          createdAt: sw.createdAt,
-          upvoters,
-        });
-      }
-
-      let views = mergedWriteups
-        .map((w) => toView(w, uid, solvedSet, labLookup))
+      let views = approvedWriteups
+        .map((w) => toView(w, uid, solvedSet, labLookup, userMap))
         .filter((v): v is CommunityWriteupView => v !== null);
 
       if (labFilter) {
@@ -393,6 +401,7 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
   r.post(
     '/writeups',
     wrap(async (req, res) => {
+      await ensureCuratedSeeded();
       const authedUser = (req as Authed).user;
       const input = parse(CreateWriteupSchema, req.body);
       const spec = labs.get(input.labId);
@@ -413,25 +422,28 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
       const summaryClean = scrubFlagTokens(summaryRaw);
 
       const storedUser = await store.getUser(authedUser.id);
-      const created: StoredWriteup = {
+      const now = Date.now();
+      const created: CommunityWriteup = {
         id: `cw-${randomUUID()}`,
+        uid: authedUser.id,
         labId: spec.id,
         title: titleClean.text,
         summary: summaryClean.text,
-        body: bodyClean.text,
-        authorUid: authedUser.id,
+        content: bodyClean.text,
+        status: 'approved',
         authorName: storedUser?.name ?? authedUser.name,
         authorHandle: storedUser?.handle ?? authedUser.handle ?? null,
-        createdAt: Date.now(),
-        upvoters: new Set([authedUser.id]),
+        upvoterUids: [authedUser.id],
+        createdAt: now,
+        updatedAt: now,
       };
 
-      writeups.unshift(created);
+      const saved = await store.saveCommunityWriteup(created);
 
       const visible = labs.visible();
       const labLookup = new Map(visible.map((l) => [l.id, l]));
       const solvedSet = new Set([spec.id]);
-      const view = toView(created, authedUser.id, solvedSet, labLookup);
+      const view = toView(saved, authedUser.id, solvedSet, labLookup);
 
       res.status(201).json({
         ...view,
@@ -444,51 +456,14 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
   r.post(
     '/writeups/:id/upvote',
     wrap(async (req, res) => {
+      await ensureCuratedSeeded();
       const uid = (req as Authed).user.id;
       const writeupId = String(req.params.id ?? '').trim();
-      const found = writeups.find((w) => w.id === writeupId);
-      if (found) {
-        let upvoted: boolean;
-        if (found.upvoters.has(uid)) {
-          found.upvoters.delete(uid);
-          upvoted = false;
-        } else {
-          found.upvoters.add(uid);
-          upvoted = true;
-        }
-
-        return void res.json({
-          id: found.id,
-          upvoted,
-          upvoteCount: found.upvoters.size,
-        });
-      }
-
-      const approved = store.listCommunityWriteups
-        ? await store.listCommunityWriteups({ status: 'approved' })
-        : [];
-      const storeFound = approved.find((w) => w.id === writeupId);
-      if (!storeFound) {
+      const toggled = await store.toggleWriteupUpvote(writeupId, uid);
+      if (!toggled) {
         throw new HttpError(404, 'Community writeup not found.', 'not_found');
       }
-      let upvoters = storeWriteupUpvotes.get(storeFound.id);
-      if (!upvoters) {
-        upvoters = new Set<string>([storeFound.uid]);
-        storeWriteupUpvotes.set(storeFound.id, upvoters);
-      }
-      let upvoted: boolean;
-      if (upvoters.has(uid)) {
-        upvoters.delete(uid);
-        upvoted = false;
-      } else {
-        upvoters.add(uid);
-        upvoted = true;
-      }
-      res.json({
-        id: storeFound.id,
-        upvoted,
-        upvoteCount: upvoters.size,
-      });
+      res.json(toggled);
     }),
   );
 

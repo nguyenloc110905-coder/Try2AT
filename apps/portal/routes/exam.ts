@@ -39,7 +39,7 @@ export function examRoutes(exams: ExamService, auth: RequestHandler) {
   r.get(
     '/:attemptId',
     wrap(async (req, res) => {
-      res.json(exams.getAttempt(uid(req), String(req.params.attemptId)));
+      res.json(await exams.getAttempt(uid(req), String(req.params.attemptId)));
     }),
   );
 

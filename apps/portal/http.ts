@@ -3,6 +3,7 @@ import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Respon
 import { ZodError, type ZodTypeAny, type z } from 'zod';
 import { parseCookies } from '@try2at/shared';
 import { redactSecrets, safeEqual, verify } from '../../core/crypto.ts';
+import type { SessionCache } from '../../core/distributed-cache.ts';
 import { normalizePortalRole, type AnyRole } from '../../core/identity.ts';
 import { INTERNAL_KEY_HEADER, isPrivateOrLoopbackIp } from '../../core/internal-contract.ts';
 import { redactLogText } from '../../core/logger.ts';
@@ -343,6 +344,7 @@ const sha256Hex = (value: string) => createHash('sha256').update(value).digest('
 export function requireAuth(
   cfg: Config,
   storeOrGetUser: PortalStore | ((id: string) => Promise<User | null>),
+  sessionCache?: SessionCache,
 ): RequestHandler {
   const store = typeof storeOrGetUser === 'function' ? null : storeOrGetUser;
   const getUser =
@@ -386,14 +388,17 @@ export function requireAuth(
     if (u.disabled) throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
 
     if (s.sid && store) {
-      // P0-5A: Fail-closed O(1) point-lookup session verification.
-      const sess = await store.getSession(s.sid);
+      // P0-5A / T2: Fail-closed O(1) distributed-cached session verification (30s TTL + instant invalidation).
+      const sess = sessionCache
+        ? await sessionCache.get(store, s.sid)
+        : await store.getSession(s.sid);
       if (
         !sess ||
         sess.revoked ||
         sess.uid !== u.id ||
         (sess.expiresAt && sess.expiresAt <= Date.now())
       ) {
+        if (sessionCache) await sessionCache.invalidate(s.sid);
         throw new HttpError(401, 'Session has been revoked or expired.', 'session_revoked');
       }
     }

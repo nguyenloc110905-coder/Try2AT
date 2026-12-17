@@ -1,3 +1,5 @@
+import { fetchTopicProgress, saveTopicProgressRemote } from './api';
+
 export function topicProgressStorageKey(uid?: string | null): string {
   const safeUid = typeof uid === 'string' && uid.trim() ? uid.trim() : 'anon';
   return `try2at:topic-progress:v2:${safeUid}`;
@@ -16,6 +18,72 @@ export interface TopicProgressEntry {
 }
 
 export type TopicProgressMap = Record<string, TopicProgressEntry>;
+
+function canSyncRemote(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof fetch === 'function' &&
+    Boolean(window.location?.protocol?.startsWith('http'))
+  );
+}
+
+export function mergeTopicProgressMaps(
+  local: TopicProgressMap,
+  remote: TopicProgressMap,
+): TopicProgressMap {
+  const merged: TopicProgressMap = { ...remote };
+  for (const [slug, localEntry] of Object.entries(local)) {
+    const remoteEntry = merged[slug];
+    if (!remoteEntry) {
+      merged[slug] = { ...localEntry };
+      continue;
+    }
+    const checklistSet = new Set<number>([
+      ...(remoteEntry.checklistDone ?? []),
+      ...(localEntry.checklistDone ?? []),
+    ]);
+    merged[slug] = {
+      read: Boolean(remoteEntry.read || localEntry.read),
+      readAt: remoteEntry.readAt ?? localEntry.readAt,
+      quizScore:
+        remoteEntry.quizScore !== undefined || localEntry.quizScore !== undefined
+          ? Math.max(remoteEntry.quizScore ?? 0, localEntry.quizScore ?? 0)
+          : undefined,
+      quizTotal: remoteEntry.quizTotal ?? localEntry.quizTotal,
+      quizMastered: Boolean(remoteEntry.quizMastered || localEntry.quizMastered),
+      ...(checklistSet.size > 0
+        ? { checklistDone: Array.from(checklistSet).sort((a, b) => a - b) }
+        : {}),
+    };
+  }
+  return merged;
+}
+
+export function syncTopicProgressToBackend(map: TopicProgressMap): void {
+  if (!canSyncRemote()) return;
+  void saveTopicProgressRemote(map).catch(() => {
+    // Keep optimistic localStorage cache intact if offline or unauthenticated
+  });
+}
+
+export async function hydrateTopicProgressFromBackend(
+  uid?: string | null,
+): Promise<TopicProgressMap> {
+  const local = readTopicProgress(uid);
+  if (!canSyncRemote()) return local;
+  try {
+    const res = await fetchTopicProgress();
+    const remote = (res?.topics ?? {}) as TopicProgressMap;
+    const merged = mergeTopicProgressMaps(local, remote);
+    writeTopicProgress(merged, uid);
+    if (JSON.stringify(merged) !== JSON.stringify(remote) && Object.keys(merged).length > 0) {
+      void saveTopicProgressRemote(merged).catch(() => {});
+    }
+    return merged;
+  } catch {
+    return local;
+  }
+}
 
 export function readTopicProgress(uid?: string | null): TopicProgressMap {
   if (typeof window === 'undefined') return {};
@@ -52,6 +120,7 @@ export function setTopicRead(slug: string, read: boolean, uid?: string | null): 
     },
   };
   writeTopicProgress(next, uid);
+  syncTopicProgressToBackend(next);
   return next;
 }
 
@@ -74,6 +143,7 @@ export function saveTopicQuizResult(
     },
   };
   writeTopicProgress(next, uid);
+  syncTopicProgressToBackend(next);
   return next;
 }
 
@@ -98,5 +168,6 @@ export function toggleTopicChecklistItem(
     },
   };
   writeTopicProgress(next, uid);
+  syncTopicProgressToBackend(next);
   return next;
 }

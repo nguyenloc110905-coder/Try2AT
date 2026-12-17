@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
 import { parseCookies } from '@try2at/shared';
 import { safeEqual, sign, verify } from '@core/crypto.ts';
+import type { SessionCache } from '@core/distributed-cache.ts';
 import { revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
 import {
   mapPortalRoleToFirebaseClaim,
@@ -226,6 +227,7 @@ export function authRoutes(
   store: PortalStore,
   auth: any,
   verifier?: IdentityVerifier,
+  sessionCache?: SessionCache,
 ) {
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
@@ -254,7 +256,7 @@ export function authRoutes(
       !priorSessions.some((s) => s.userAgent === userAgent && s.ipHash === ipHash);
 
     await store.putUser({ ...user, lastLoginAt: now });
-    await store.recordSession({
+    const sessionRecord = {
       id: sid,
       uid: user.id,
       userAgent,
@@ -263,7 +265,9 @@ export function authRoutes(
       lastSeenAt: now,
       expiresAt: now + 86400 * 1000,
       revoked: false,
-    });
+    };
+    await store.recordSession(sessionRecord);
+    await sessionCache?.set(sessionRecord);
     await store.addEvent({ uid: user.id, type: 'login', provider, ts: now });
 
     const saved = (await store.getUser(user.id)) ?? user;
@@ -501,14 +505,15 @@ export function authRoutes(
         matchedUser = users.find((u) => u.email?.toLowerCase() === normEmail) ?? null;
       }
       if (matchedUser) {
+        const userSessions = await store.listSessions(matchedUser.id);
         if (store.revokeAllSessions) {
           await store.revokeAllSessions(matchedUser.id);
         } else {
-          const sessions = await store.listSessions(matchedUser.id);
-          for (const s of sessions) {
+          for (const s of userSessions) {
             if (!s.revoked) await store.revokeSession(matchedUser.id, s.id);
           }
         }
+        await sessionCache?.invalidateMany(userSessions.map((s) => s.id));
         await revokeUserTokens(matchedUser.id);
         await store.addAuditLog?.({
           uid: matchedUser.id,
@@ -629,6 +634,7 @@ export function authRoutes(
       );
       if (s?.sid) {
         await store.revokeSession(s.uid, s.sid).catch(() => {});
+        await sessionCache?.invalidate(s.sid).catch(() => {});
       }
       res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
       res.json({ ok: true });
@@ -641,15 +647,16 @@ export function authRoutes(
     auth,
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
+      const sessions = await store.listSessions(uid);
       let revokedCount = 0;
       if (store.revokeAllSessions) {
         revokedCount = await store.revokeAllSessions(uid);
       } else {
-        const sessions = await store.listSessions(uid);
         for (const s of sessions) {
           if (!s.revoked && (await store.revokeSession(uid, s.id))) revokedCount += 1;
         }
       }
+      await sessionCache?.invalidateMany(sessions.map((s) => s.id));
       await revokeUserTokens(uid);
       await store.addAuditLog?.({
         uid,
@@ -1021,11 +1028,11 @@ export function authRoutes(
     auth,
     wrap(async (req, res) => {
       const authed = req as Authed;
+      const sessions = await store.listSessions(authed.user.id);
       let revokedCount = 0;
       if (store.revokeAllSessions) {
         revokedCount = await store.revokeAllSessions(authed.user.id, authed.sessionId);
       } else {
-        const sessions = await store.listSessions(authed.user.id);
         for (const s of sessions) {
           if (!s.revoked && s.id !== authed.sessionId) {
             const ok = await store.revokeSession(authed.user.id, s.id);
@@ -1033,6 +1040,9 @@ export function authRoutes(
           }
         }
       }
+      await sessionCache?.invalidateMany(
+        sessions.filter((s) => s.id !== authed.sessionId).map((s) => s.id),
+      );
       await revokeUserTokens(authed.user.id);
       res.json({ ok: true, revokedCount });
     }),
@@ -1047,6 +1057,7 @@ export function authRoutes(
       const sessionId = String(req.params.sessionId).trim();
       const ok = await store.revokeSession(authed.user.id, sessionId);
       if (!ok) throw new HttpError(404, 'Session not found.', 'not_found');
+      await sessionCache?.invalidate(sessionId);
       if (authed.sessionId && authed.sessionId === sessionId) {
         res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
       }
@@ -1187,7 +1198,9 @@ export function authRoutes(
     auth,
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
+      const sessions = await store.listSessions(uid);
       await store.deleteUserData(uid);
+      await sessionCache?.invalidateMany(sessions.map((s) => s.id));
       await revokeUserTokens(uid);
       res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
       res.json({ ok: true });

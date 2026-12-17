@@ -47,6 +47,15 @@ export const flagFor = (secret: string, userId: string): string =>
   `${FLAG_PREFIX}${hmac(secret, `flag:${userId}`).slice(0, FLAG_HEX_LENGTH)}${FLAG_SUFFIX}`;
 
 /**
+ * Non-reversible keyed HMAC-SHA256 digest of a flag for O(1) cross-user/cross-lab
+ * detection in `flag_index`. Stores ONLY a 64-char hex digest — NEVER plaintext flags.
+ */
+export const flagIndexHash = (master: string, flag: string): string => {
+  const indexKey = hmac(master, 'flag-index-key:v1');
+  return hmac(indexKey, normalizeFlag(flag));
+};
+
+/**
  * FLG-005: General-purpose labeled derivation helper for per-tenant secondary values
  * (victim IDs, internal paths, API keys, hidden admin endpoints) so copy-pasted
  * exploit payloads from another learner do not work verbatim.
