@@ -188,10 +188,11 @@ export interface LabNoteItem {
 export type LabProxyMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
 export interface LabProxyRequest {
-  method: LabProxyMethod;
-  path: string;
+  method?: LabProxyMethod;
+  path?: string;
   headers?: Record<string, string>;
   body?: string;
+  rawRequest?: string;
   resetCookies?: boolean;
 }
 
@@ -200,6 +201,9 @@ export interface LabProxyResponse {
   request: {
     method: LabProxyMethod;
     path: string;
+    headers: Record<string, string>;
+    body: string;
+    rawRequest: string;
   };
   response: {
     status: number;
@@ -209,10 +213,50 @@ export interface LabProxyResponse {
     setCookies: string[];
     body: string;
     sizeBytes: number;
+    responseLength: number;
     truncated: boolean;
     contentType: string;
+    rawResponse: string;
   };
+  rawRequest: string;
+  rawResponse: string;
+  requestHeaders: Record<string, string>;
+  responseHeaders: Record<string, string>;
+  status: number;
+  statusText: string;
+  body: string;
+  durationMs: number;
+  responseLength: number;
   cookies: Array<{ name: string; value: string }>;
+}
+
+export interface LabTrafficEntry {
+  id: number;
+  ts: number;
+  method: string;
+  path: string;
+  httpVersion: string;
+  source: 'target' | 'repeater';
+  requestHeaders: Record<string, string>;
+  requestBody: string;
+  requestTruncated: boolean;
+  status: number;
+  statusText: string;
+  responseHeaders: Record<string, string>;
+  responseBody: string;
+  responseLength: number;
+  responseTruncated: boolean;
+  contentType: string;
+  durationMs: number;
+  rawRequest: string;
+  rawResponse: string;
+}
+
+export interface LabTrafficResponse {
+  ok: true;
+  labId: string;
+  entries: LabTrafficEntry[];
+  latestId: number;
 }
 
 export interface CommunityWriteupItem {

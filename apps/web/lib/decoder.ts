@@ -391,3 +391,205 @@ export function computeLineDiff(prevText: string, nextText: string): LineDiffRes
 
   return { lines, sameCount, addedCount, removedCount };
 }
+
+export type RawHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+const VALID_RAW_HTTP_METHODS = new Set<RawHttpMethod>([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+]);
+
+const CANONICAL_HTTP_HEADERS: Record<string, string> = {
+  accept: 'Accept',
+  'accept-encoding': 'Accept-Encoding',
+  'accept-language': 'Accept-Language',
+  authorization: 'Authorization',
+  'cache-control': 'Cache-Control',
+  connection: 'Connection',
+  'content-length': 'Content-Length',
+  'content-security-policy': 'Content-Security-Policy',
+  'content-type': 'Content-Type',
+  cookie: 'Cookie',
+  date: 'Date',
+  etag: 'ETag',
+  host: 'Host',
+  location: 'Location',
+  origin: 'Origin',
+  referer: 'Referer',
+  'set-cookie': 'Set-Cookie',
+  'user-agent': 'User-Agent',
+  'x-csrf-token': 'X-CSRF-Token',
+  'x-forwarded-for': 'X-Forwarded-For',
+  'x-forwarded-host': 'X-Forwarded-Host',
+  'x-forwarded-proto': 'X-Forwarded-Proto',
+  'x-requested-with': 'X-Requested-With',
+};
+
+function formatHttpHeaderName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (CANONICAL_HTTP_HEADERS[lower]) return CANONICAL_HTTP_HEADERS[lower];
+  return trimmed;
+}
+
+export interface ParsedRawHttpRequest {
+  method: RawHttpMethod;
+  path: string;
+  httpVersion: string;
+  headers: Record<string, string>;
+  body: string;
+  error?: string;
+}
+
+/**
+ * Formats a Burp-style raw HTTP/1.1 request message (`METHOD /path HTTP/1.1\r\nHeader: val\r\n\r\nbody`).
+ */
+export function formatRawHttpRequest(
+  method: string,
+  path: string,
+  headers: Record<string, string> = {},
+  body = '',
+): string {
+  const cleanMethod = (method || 'GET').trim().toUpperCase();
+  const cleanPath = (path || '/').trim() || '/';
+  const lines = [`${cleanMethod} ${cleanPath} HTTP/1.1`];
+  for (const [rawKey, rawVal] of Object.entries(headers)) {
+    const key = formatHttpHeaderName(rawKey);
+    if (!key) continue;
+    lines.push(`${key}: ${rawVal}`);
+  }
+  return `${lines.join('\r\n')}\r\n\r\n${body ?? ''}`;
+}
+
+/**
+ * Parses a Burp-style raw HTTP/1.1 request text into structured method, path, headers, and body.
+ * Accepts both CRLF (`\r\n`) and LF (`\n`) line endings so editing inside browser textareas works seamlessly.
+ */
+export function parseRawHttpRequest(raw: string): ParsedRawHttpRequest {
+  const normalized = (raw ?? '').replace(/\r\n/g, '\n');
+  const trimmedStart = normalized.replace(/^\n+/, '');
+  if (!trimmedStart.trim()) {
+    return {
+      method: 'GET',
+      path: '/',
+      httpVersion: 'HTTP/1.1',
+      headers: {},
+      body: '',
+      error: 'Raw HTTP request is empty. Start with e.g. "GET / HTTP/1.1".',
+    };
+  }
+
+  const sepIdx = trimmedStart.indexOf('\n\n');
+  const headPart = sepIdx >= 0 ? trimmedStart.slice(0, sepIdx) : trimmedStart;
+  const body = sepIdx >= 0 ? trimmedStart.slice(sepIdx + 2) : '';
+  const lines = headPart.split('\n');
+  const reqLine = (lines[0] ?? '').trim();
+
+  const match = /^([A-Za-z]+)\s+(\S+)(?:\s+(HTTP\/\d(?:\.\d)?))?$/i.exec(reqLine);
+  if (!match) {
+    return {
+      method: 'GET',
+      path: '/',
+      httpVersion: 'HTTP/1.1',
+      headers: {},
+      body,
+      error: 'Invalid request line. Expected "METHOD /path HTTP/1.1".',
+    };
+  }
+
+  const method = match[1].toUpperCase() as RawHttpMethod;
+  const path = match[2];
+  const httpVersion = (match[3] ?? 'HTTP/1.1').toUpperCase();
+
+  if (!VALID_RAW_HTTP_METHODS.has(method)) {
+    return {
+      method: 'GET',
+      path,
+      httpVersion,
+      headers: {},
+      body,
+      error: `Unsupported HTTP method "${match[1]}".`,
+    };
+  }
+
+  if (!path.startsWith('/')) {
+    return {
+      method,
+      path,
+      httpVersion,
+      headers: {},
+      body,
+      error: 'Request path must be a relative path starting with "/".',
+    };
+  }
+
+  const headers: Record<string, string> = {};
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    const colon = line.indexOf(':');
+    if (colon <= 0) {
+      return {
+        method,
+        path,
+        httpVersion,
+        headers,
+        body,
+        error: `Malformed header on line ${i + 1}: "${line.slice(0, 60)}". Expected "Name: Value".`,
+      };
+    }
+    const key = line.slice(0, colon).trim();
+    const val = line.slice(colon + 1).trim();
+    if (!/^[A-Za-z0-9-]+$/.test(key)) {
+      return {
+        method,
+        path,
+        httpVersion,
+        headers,
+        body,
+        error: `Invalid header name "${key}" on line ${i + 1}.`,
+      };
+    }
+    headers[key] = val;
+  }
+
+  return { method, path, httpVersion, headers, body };
+}
+
+/**
+ * Formats a Burp-style raw HTTP/1.1 response message (`HTTP/1.1 200 OK\r\nHeader: val\r\n\r\nbody`).
+ */
+export function formatRawHttpResponse(
+  status: number,
+  statusText: string,
+  headers: Record<string, string> = {},
+  body = '',
+): string {
+  const statusLine = statusText ? `HTTP/1.1 ${status} ${statusText}` : `HTTP/1.1 ${status}`;
+  const lines = [statusLine];
+  for (const [rawKey, rawVal] of Object.entries(headers)) {
+    const key = formatHttpHeaderName(rawKey);
+    if (!key) continue;
+    if (rawKey.toLowerCase() === 'set-cookie' && rawVal.includes('\n')) {
+      for (const sc of rawVal.split('\n')) {
+        if (sc.trim()) lines.push(`${key}: ${sc}`);
+      }
+    } else {
+      lines.push(`${key}: ${rawVal}`);
+    }
+  }
+  return `${lines.join('\r\n')}\r\n\r\n${body ?? ''}`;
+}
+
+/** Extracts the first verification token matching `FLAG{...}` from an HTTP response for 1-click submit. */
+export function detectFlagInText(text: string): string | null {
+  if (!text) return null;
+  const match = /\bFLAG\{[A-Za-z0-9_-]{8,128}\}/.exec(text);
+  return match ? match[0] : null;
+}

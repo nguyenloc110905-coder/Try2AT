@@ -7,7 +7,15 @@ import InlineError from '@/components/InlineError';
 import Markdown from '@/components/Markdown';
 import Skeleton from '@/components/Skeleton';
 import { countValidNoteLines, hasEnoughNoteLinesForL3 } from '@/components/hint-confirm';
-import { ApiError, api, fetchLabNotes, resetLab, sendLabProxyRequest } from '@/lib/api';
+import {
+  ApiError,
+  api,
+  clearLabTraffic,
+  fetchLabNotes,
+  fetchLabTraffic,
+  resetLab,
+  sendLabProxyRequest,
+} from '@/lib/api';
 import {
   computeLineDiff,
   decodeBase64,
@@ -15,23 +23,39 @@ import {
   decodeHex,
   decodeHtmlEntities,
   decodeUrl,
+  detectFlagInText,
   encodeBase64,
   encodeBase64Url,
   encodeHex,
   encodeHtmlEntities,
   encodeUrl,
+  formatRawHttpRequest,
+  formatRawHttpResponse,
   inspectJwt,
+  parseRawHttpRequest,
 } from '@/lib/decoder';
 import { formatActionableError, formatWrongFlagMessage } from '@/lib/error-messages';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
-import type { Hints, LabDetail, LabNoteItem, LabProxyMethod, LabProxyResponse } from '@/lib/types';
+import type {
+  Hints,
+  LabDetail,
+  LabNoteItem,
+  LabProxyMethod,
+  LabProxyResponse,
+  LabTrafficEntry,
+} from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import styles from './workspace.module.css';
 
-type LeftTab = 'repeater' | 'history' | 'decoder' | 'brief';
+type LeftTab = 'history' | 'repeater' | 'decoder' | 'brief';
 type LayoutMode = '50/50' | '40/60' | 'tools' | 'app';
+type RepeaterEditorMode = 'raw' | 'form';
 type RequestSubTab = 'headers' | 'body';
-type ResponseViewMode = 'pretty' | 'raw' | 'headers' | 'html' | 'diff';
+type ResponseViewMode = 'raw' | 'pretty' | 'headers' | 'html' | 'diff';
+type InspectorLayout = 'split' | 'request' | 'response';
+type InspectorReqTab = 'raw' | 'headers';
+type InspectorResTab = 'raw' | 'pretty' | 'headers';
+type HistorySourceFilter = 'all' | 'target' | 'repeater';
 type CompanionTarget = 'app' | 'mail' | 'sandbox' | 'webhooks';
 
 interface HeaderRow {
@@ -41,12 +65,15 @@ interface HeaderRow {
 }
 
 interface HistoryEntry {
+  key: string;
   seq: number;
   ts: number;
+  source: 'target' | 'repeater';
   method: LabProxyMethod;
   path: string;
   requestHeaders: Record<string, string>;
   requestBody: string;
+  rawRequest: string;
   status: number;
   statusText: string;
   durationMs: number;
@@ -54,8 +81,8 @@ interface HistoryEntry {
   truncated: boolean;
   contentType: string;
   responseHeaders: Record<string, string>;
-  setCookies: string[];
   responseBody: string;
+  rawResponse: string;
 }
 
 const HTTP_METHODS: readonly LabProxyMethod[] = [
@@ -66,6 +93,18 @@ const HTTP_METHODS: readonly LabProxyMethod[] = [
   'DELETE',
   'HEAD',
   'OPTIONS',
+];
+
+const HEADER_PRESETS: ReadonlyArray<{ label: string; key: string; value: string }> = [
+  { label: '+ Origin', key: 'Origin', value: 'https://attacker.example' },
+  { label: '+ Authorization', key: 'Authorization', value: 'Bearer <token>' },
+  { label: '+ X-Forwarded-For', key: 'X-Forwarded-For', value: '127.0.0.1' },
+  { label: '+ Content-Type: JSON', key: 'Content-Type', value: 'application/json' },
+  {
+    label: '+ Content-Type: Form',
+    key: 'Content-Type',
+    value: 'application/x-www-form-urlencoded',
+  },
 ];
 
 const COMPANION_TARGETS: ReadonlyArray<{
@@ -92,6 +131,52 @@ function statusToneClass(status: number): string {
   if (status >= 300 && status < 400) return styles.status3xx;
   if (status >= 400 && status < 500) return styles.status4xx;
   return styles.status5xx;
+}
+
+function methodToneClass(method: string): string {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return styles.methodGet;
+  if (m === 'POST') return styles.methodPost;
+  if (m === 'DELETE') return styles.methodDelete;
+  return styles.methodMutate;
+}
+
+function normalizeMethod(raw: string): LabProxyMethod {
+  const upper = raw.toUpperCase() as LabProxyMethod;
+  return HTTP_METHODS.includes(upper) ? upper : 'GET';
+}
+
+function trafficToHistoryEntry(e: LabTrafficEntry): HistoryEntry {
+  const method = normalizeMethod(e.method);
+  return {
+    key: `srv-${e.id}`,
+    seq: e.id,
+    ts: e.ts,
+    source: e.source === 'repeater' ? 'repeater' : 'target',
+    method,
+    path: e.path,
+    requestHeaders: e.requestHeaders ?? {},
+    requestBody: e.requestBody ?? '',
+    rawRequest:
+      e.rawRequest ||
+      formatRawHttpRequest(method, e.path, e.requestHeaders ?? {}, e.requestBody ?? ''),
+    status: e.status,
+    statusText: e.statusText ?? '',
+    durationMs: e.durationMs,
+    sizeBytes: e.responseLength,
+    truncated: Boolean(e.responseTruncated),
+    contentType: e.contentType ?? '',
+    responseHeaders: e.responseHeaders ?? {},
+    responseBody: e.responseBody ?? '',
+    rawResponse:
+      e.rawResponse ||
+      formatRawHttpResponse(
+        e.status,
+        e.statusText ?? '',
+        e.responseHeaders ?? {},
+        e.responseBody ?? '',
+      ),
+  };
 }
 
 function formatPrettyBody(body: string, contentType: string): string {
@@ -140,20 +225,6 @@ function extractLabBaseFromLaunchUrl(launchUrl: string): string | null {
   }
 }
 
-function parseRawHeaders(raw: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of raw.replace(/\r\n/g, '\n').split('\n')) {
-    const idx = line.indexOf(':');
-    if (idx <= 0) continue;
-    const key = line.slice(0, idx).trim();
-    const val = line.slice(idx + 1).trim();
-    if (key && /^[A-Za-z0-9-]+$/.test(key)) {
-      out[key] = val;
-    }
-  }
-  return out;
-}
-
 function rowsToHeaderMap(rows: HeaderRow[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const row of rows) {
@@ -163,12 +234,6 @@ function rowsToHeaderMap(rows: HeaderRow[]): Record<string, string> {
     }
   }
   return out;
-}
-
-function headerMapToRaw(map: Record<string, string>): string {
-  return Object.entries(map)
-    .map(([k, v]) => `${k}: ${v}`)
-    .join('\n');
 }
 
 function headerMapToRows(map: Record<string, string>): HeaderRow[] {
@@ -193,8 +258,8 @@ export default function LabWorkspacePage() {
   const [isDragging, setIsDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
 
-  // Active left workbench tab
-  const [activeTab, setActiveTab] = useState<LeftTab>('repeater');
+  // Active left workbench tab — default to live Burp-style HTTP History
+  const [activeTab, setActiveTab] = useState<LeftTab>('history');
 
   // Target iframe state
   const [launchUrl, setLaunchUrl] = useState<string | null>(null);
@@ -214,29 +279,40 @@ export default function LabWorkspacePage() {
   const [resetOpen, setResetOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
 
-  // Repeater state
+  // Repeater state (supports Raw HTTP <-> Form + Headers seamlessly)
+  const [repeaterMode, setRepeaterMode] = useState<RepeaterEditorMode>('raw');
   const [method, setMethod] = useState<LabProxyMethod>('GET');
   const [reqPath, setReqPath] = useState<string>('/');
   const [reqSubTab, setReqSubTab] = useState<RequestSubTab>('headers');
-  const [rawHeadersMode, setRawHeadersMode] = useState(false);
   const [headerRows, setHeaderRows] = useState<HeaderRow[]>([
     { id: 'hdr-accept', key: 'Accept', value: 'application/json, text/html' },
   ]);
-  const [rawHeadersText, setRawHeadersText] = useState('Accept: application/json, text/html');
   const [reqBody, setReqBody] = useState('');
+  const [rawRequestText, setRawRequestText] = useState(() =>
+    formatRawHttpRequest('GET', '/', { Accept: 'application/json, text/html' }, ''),
+  );
   const [sending, setSending] = useState(false);
   const [proxyError, setProxyError] = useState<string | null>(null);
   const [activeCookies, setActiveCookies] = useState<Array<{ name: string; value: string }>>([]);
+  const [copiedRepeater, setCopiedRepeater] = useState(false);
 
   // Current & previous response for Diff
   const [currentEntry, setCurrentEntry] = useState<HistoryEntry | null>(null);
   const [diffBaseEntry, setDiffBaseEntry] = useState<HistoryEntry | null>(null);
-  const [responseView, setResponseView] = useState<ResponseViewMode>('pretty');
+  const [responseView, setResponseView] = useState<ResponseViewMode>('raw');
 
-  // HTTP History state
+  // Live HTTP History state (real-time target + repeater capture)
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historySearch, setHistorySearch] = useState('');
-  const [selectedHistorySeq, setSelectedHistorySeq] = useState<number | null>(null);
+  const [historySourceFilter, setHistorySourceFilter] = useState<HistorySourceFilter>('all');
+  const [selectedHistoryKey, setSelectedHistoryKey] = useState<string | null>(null);
+  const [capturePaused, setCapturePaused] = useState(false);
+  const [inspectorLayout, setInspectorLayout] = useState<InspectorLayout>('split');
+  const [inspectorReqTab, setInspectorReqTab] = useState<InspectorReqTab>('raw');
+  const [inspectorResTab, setInspectorResTab] = useState<InspectorResTab>('raw');
+  const [copiedInspectorPart, setCopiedInspectorPart] = useState<'req' | 'res' | null>(null);
+  const latestTrafficIdRef = useRef<number>(0);
+  const trafficPollInFlightRef = useRef<boolean>(false);
 
   // Decoder & JWT state
   const [decoderInput, setDecoderInput] = useState('');
@@ -278,6 +354,67 @@ export default function LabWorkspacePage() {
   useEffect(() => {
     if (lab.data) loadNotes();
   }, [lab.data, loadNotes]);
+
+  // Real-time live traffic polling from lab instance (strictly scoped to user's own tenant)
+  const pollTraffic = useCallback(async () => {
+    if (!lab.data?.launchable || trafficPollInFlightRef.current) return;
+    trafficPollInFlightRef.current = true;
+    try {
+      const res = await fetchLabTraffic(id, latestTrafficIdRef.current);
+      if (typeof res.latestId === 'number' && res.latestId > latestTrafficIdRef.current) {
+        latestTrafficIdRef.current = res.latestId;
+      }
+      if (res.entries.length > 0) {
+        const incoming = res.entries.map(trafficToHistoryEntry);
+        setHistory((prev) => {
+          const seen = new Set(prev.map((p) => p.key));
+          const merged = [...prev];
+          for (const item of incoming) {
+            if (!seen.has(item.key)) {
+              seen.add(item.key);
+              merged.push(item);
+            }
+          }
+          return merged.length > 200 ? merged.slice(merged.length - 200) : merged;
+        });
+        setSelectedHistoryKey((prev) => prev ?? incoming[incoming.length - 1].key);
+      }
+    } catch {
+      // Silently ignore transient polling errors while lab is initializing
+    } finally {
+      trafficPollInFlightRef.current = false;
+    }
+  }, [id, lab.data?.launchable]);
+
+  // Poll every 1.2s while live capture is enabled
+  useEffect(() => {
+    if (!lab.data?.launchable || capturePaused) return;
+    void pollTraffic();
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void pollTraffic();
+      }
+    }, 1200);
+    return () => clearInterval(timer);
+  }, [lab.data?.launchable, capturePaused, pollTraffic]);
+
+  // Instant (<100ms) refresh triggered by postMessage from Target App iframe
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      const data = ev.data as { type?: string; labId?: string; path?: string } | null;
+      if (!data || data.type !== 'try2at:lab-activity') return;
+      if (data.labId && data.labId !== id) return;
+      if (typeof data.path === 'string' && data.path.startsWith('/')) {
+        setIframePathLabel(data.path);
+      }
+      if (!capturePaused) {
+        void pollTraffic();
+        setTimeout(() => void pollTraffic(), 140);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [id, capturePaused, pollTraffic]);
 
   // Launch target lab automatically into iframe
   const initializeLabFrame = useCallback(async () => {
@@ -360,48 +497,137 @@ export default function LabWorkspacePage() {
     setIframeKey((k) => k + 1);
   }
 
-  // Repeater send handler
+  // Seamless sync when switching Repeater between Raw HTTP <-> Form + Headers
+  function switchRepeaterMode(nextMode: RepeaterEditorMode) {
+    if (nextMode === repeaterMode) return;
+    setProxyError(null);
+    if (nextMode === 'raw') {
+      const headersMap = rowsToHeaderMap(headerRows);
+      setRawRequestText(formatRawHttpRequest(method, reqPath.trim() || '/', headersMap, reqBody));
+      setRepeaterMode('raw');
+    } else {
+      const parsed = parseRawHttpRequest(rawRequestText);
+      if (parsed.error) {
+        setProxyError(parsed.error);
+        return;
+      }
+      setMethod(parsed.method);
+      setReqPath(parsed.path);
+      setHeaderRows(headerMapToRows(parsed.headers));
+      setReqBody(parsed.body);
+      setRepeaterMode('form');
+    }
+  }
+
+  // Quick header preset injector (works seamlessly in both Raw HTTP and Form + Headers modes)
+  function applyHeaderPreset(key: string, value: string) {
+    setProxyError(null);
+    if (repeaterMode === 'raw') {
+      const parsed = parseRawHttpRequest(rawRequestText);
+      if (parsed.error) {
+        const nextHeaders = { ...rowsToHeaderMap(headerRows), [key]: value };
+        setHeaderRows(headerMapToRows(nextHeaders));
+        setRawRequestText(
+          formatRawHttpRequest(method, reqPath.trim() || '/', nextHeaders, reqBody),
+        );
+        return;
+      }
+      const nextHeaders: Record<string, string> = {};
+      let replaced = false;
+      for (const [k, v] of Object.entries(parsed.headers)) {
+        if (k.toLowerCase() === key.toLowerCase()) {
+          nextHeaders[key] = value;
+          replaced = true;
+        } else {
+          nextHeaders[k] = v;
+        }
+      }
+      if (!replaced) nextHeaders[key] = value;
+      setHeaderRows(headerMapToRows(nextHeaders));
+      setRawRequestText(formatRawHttpRequest(parsed.method, parsed.path, nextHeaders, parsed.body));
+    } else {
+      const nextHeaders: Record<string, string> = {};
+      let replaced = false;
+      for (const [k, v] of Object.entries(rowsToHeaderMap(headerRows))) {
+        if (k.toLowerCase() === key.toLowerCase()) {
+          nextHeaders[key] = value;
+          replaced = true;
+        } else {
+          nextHeaders[k] = v;
+        }
+      }
+      if (!replaced) nextHeaders[key] = value;
+      setHeaderRows(headerMapToRows(nextHeaders));
+      setRawRequestText(formatRawHttpRequest(method, reqPath.trim() || '/', nextHeaders, reqBody));
+    }
+  }
+
+  // Repeater send handler (supports both Raw HTTP and Form + Headers modes)
   const handleSendProxy = useCallback(
     async (opts?: { resetCookies?: boolean }) => {
-      const cleanPath = reqPath.trim() || '/';
       setSending(true);
       setProxyError(null);
-      const headersMap = rawHeadersMode
-        ? parseRawHeaders(rawHeadersText)
-        : rowsToHeaderMap(headerRows);
       try {
-        const res: LabProxyResponse = await sendLabProxyRequest(id, {
-          method,
-          path: cleanPath,
-          headers: headersMap,
-          body: method === 'GET' || method === 'HEAD' ? undefined : reqBody,
-          ...(opts?.resetCookies ? { resetCookies: true } : {}),
-        });
+        let payload: Parameters<typeof sendLabProxyRequest>[1];
+        if (repeaterMode === 'raw') {
+          const parsed = parseRawHttpRequest(rawRequestText);
+          if (parsed.error) {
+            setProxyError(parsed.error);
+            setSending(false);
+            return;
+          }
+          setMethod(parsed.method);
+          setReqPath(parsed.path);
+          setHeaderRows(headerMapToRows(parsed.headers));
+          setReqBody(parsed.body);
+          payload = {
+            rawRequest: rawRequestText,
+            ...(opts?.resetCookies ? { resetCookies: true } : {}),
+          };
+        } else {
+          const cleanPath = reqPath.trim() || '/';
+          const headersMap = rowsToHeaderMap(headerRows);
+          setRawRequestText(formatRawHttpRequest(method, cleanPath, headersMap, reqBody));
+          payload = {
+            method,
+            path: cleanPath,
+            headers: headersMap,
+            body: method === 'GET' || method === 'HEAD' ? undefined : reqBody,
+            ...(opts?.resetCookies ? { resetCookies: true } : {}),
+          };
+        }
+
+        const res: LabProxyResponse = await sendLabProxyRequest(id, payload);
         setActiveCookies(res.cookies);
         const seq = (history[history.length - 1]?.seq ?? 0) + 1;
         const entry: HistoryEntry = {
+          key: `rep-${Date.now()}-${seq}`,
           seq,
           ts: Date.now(),
+          source: 'repeater',
           method: res.request.method,
           path: res.request.path,
-          requestHeaders: headersMap,
-          requestBody: method === 'GET' || method === 'HEAD' ? '' : reqBody,
+          requestHeaders: res.requestHeaders ?? res.request.headers ?? {},
+          requestBody: res.request.body ?? '',
+          rawRequest: res.rawRequest ?? res.request.rawRequest ?? '',
           status: res.response.status,
           statusText: res.response.statusText,
           durationMs: res.response.durationMs,
-          sizeBytes: res.response.sizeBytes,
+          sizeBytes: res.response.responseLength ?? res.response.sizeBytes,
           truncated: res.response.truncated,
           contentType: res.response.contentType,
-          responseHeaders: res.response.headers,
-          setCookies: res.response.setCookies,
+          responseHeaders: res.responseHeaders ?? res.response.headers ?? {},
           responseBody: res.response.body,
+          rawResponse: res.rawResponse ?? res.response.rawResponse ?? '',
         };
         if (currentEntry) {
           setDiffBaseEntry(currentEntry);
         }
         setCurrentEntry(entry);
-        setHistory((prev) => [...prev, entry]);
-        setSelectedHistorySeq(seq);
+        // Immediately sync authoritative live traffic stream so HTTP History updates without duplicates
+        if (!capturePaused) {
+          void pollTraffic();
+        }
       } catch (e) {
         const err = e as ApiError;
         setProxyError(err.message || 'Proxy request failed.');
@@ -411,59 +637,79 @@ export default function LabWorkspacePage() {
     },
     [
       id,
+      repeaterMode,
+      rawRequestText,
       method,
       reqPath,
-      rawHeadersMode,
-      rawHeadersText,
       headerRows,
       reqBody,
       history,
       currentEntry,
+      capturePaused,
+      pollTraffic,
     ],
   );
 
-  // Flag submission
+  // Flag submission (used both by top toolbar form and 1-click detected-flag banner)
+  const submitFlagToken = useCallback(
+    async (rawFlag: string) => {
+      const cleaned = rawFlag.trim();
+      if (!cleaned) {
+        setFlagBanner({ kind: 'err', text: 'Paste a FLAG{...} token before submitting.' });
+        return;
+      }
+      setSubmittingFlag(true);
+      setFlagBanner(null);
+      try {
+        const res = await api<{ correct: boolean }>(`/labs/${id}/submit`, {
+          method: 'POST',
+          body: { flag: cleaned },
+        });
+        if (res.correct) {
+          setFlagBanner({
+            kind: 'ok',
+            text: isCapstone
+              ? 'Correct! Capstone assessment solved.'
+              : 'Correct! Lab solved — official Solution (L4) writeup is now unlocked.',
+          });
+          setFlagInput('');
+          void lab.reload();
+          if (!isCapstone) void hints.reload();
+        } else {
+          const wrong = formatWrongFlagMessage();
+          setFlagBanner({ kind: 'err', text: wrong.what });
+        }
+      } catch (e) {
+        const err = e as ApiError;
+        const actionable = formatActionableError({
+          status: err.status,
+          code: err.code,
+          message: err.message,
+          retryAfterSec: err.retryAfterSec,
+          traceId: err.traceId,
+        });
+        setFlagBanner({ kind: 'err', text: actionable.what });
+      } finally {
+        setSubmittingFlag(false);
+      }
+    },
+    [id, isCapstone, lab, hints],
+  );
+
   async function handleSubmitFlag(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = flagInput.trim();
-    if (!cleaned) {
-      setFlagBanner({ kind: 'err', text: 'Paste a FLAG{...} token before submitting.' });
-      return;
-    }
-    setSubmittingFlag(true);
-    setFlagBanner(null);
+    await submitFlagToken(flagInput);
+  }
+
+  async function handleClearHistory() {
     try {
-      const res = await api<{ correct: boolean }>(`/labs/${id}/submit`, {
-        method: 'POST',
-        body: { flag: cleaned },
-      });
-      if (res.correct) {
-        setFlagBanner({
-          kind: 'ok',
-          text: isCapstone
-            ? 'Correct! Capstone assessment solved.'
-            : 'Correct! Lab solved — official Solution (L4) writeup is now unlocked.',
-        });
-        setFlagInput('');
-        void lab.reload();
-        if (!isCapstone) void hints.reload();
-      } else {
-        const wrong = formatWrongFlagMessage();
-        setFlagBanner({ kind: 'err', text: wrong.what });
-      }
-    } catch (e) {
-      const err = e as ApiError;
-      const actionable = formatActionableError({
-        status: err.status,
-        code: err.code,
-        message: err.message,
-        retryAfterSec: err.retryAfterSec,
-        traceId: err.traceId,
-      });
-      setFlagBanner({ kind: 'err', text: actionable.what });
-    } finally {
-      setSubmittingFlag(false);
+      const res = await clearLabTraffic(id);
+      latestTrafficIdRef.current = res.latestId;
+    } catch {
+      // Clear locally even if runtime is unreachable
     }
+    setHistory([]);
+    setSelectedHistoryKey(null);
   }
 
   async function handleConfirmReset() {
@@ -472,7 +718,13 @@ export default function LabWorkspacePage() {
       await resetLab(id);
       setResetOpen(false);
       setActiveCookies([]);
-      setFlagBanner({ kind: 'ok', text: 'Lab state and Repeater cookies reset cleanly.' });
+      setHistory([]);
+      setSelectedHistoryKey(null);
+      latestTrafficIdRef.current = 0;
+      setFlagBanner({
+        kind: 'ok',
+        text: 'Lab state, traffic history, and Repeater cookies reset cleanly.',
+      });
       void lab.reload();
       void initializeLabFrame();
     } catch (e) {
@@ -488,8 +740,14 @@ export default function LabWorkspacePage() {
     setMethod(entry.method);
     setReqPath(entry.path);
     setHeaderRows(headerMapToRows(entry.requestHeaders));
-    setRawHeadersText(headerMapToRaw(entry.requestHeaders));
     setReqBody(entry.requestBody);
+    const formattedRaw =
+      entry.rawRequest ||
+      formatRawHttpRequest(entry.method, entry.path, entry.requestHeaders, entry.requestBody);
+    setRawRequestText(formattedRaw.replace(/\r\n/g, '\n'));
+    setRepeaterMode('raw');
+    setProxyError(null);
+    setDiffBaseEntry(entry);
     setCurrentEntry(entry);
     setActiveTab('repeater');
   }
@@ -551,19 +809,39 @@ export default function LabWorkspacePage() {
 
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
-    if (!q) return history;
-    return history.filter(
-      (h) =>
+    return history.filter((h) => {
+      if (historySourceFilter !== 'all' && h.source !== historySourceFilter) return false;
+      if (!q) return true;
+      return (
         h.path.toLowerCase().includes(q) ||
         h.method.toLowerCase().includes(q) ||
         String(h.status).includes(q) ||
-        h.responseBody.toLowerCase().includes(q),
-    );
-  }, [history, historySearch]);
+        h.rawRequest.toLowerCase().includes(q) ||
+        h.responseBody.toLowerCase().includes(q)
+      );
+    });
+  }, [history, historySearch, historySourceFilter]);
 
   const selectedHistoryEntry = useMemo(
-    () => history.find((h) => h.seq === selectedHistorySeq) ?? null,
-    [history, selectedHistorySeq],
+    () =>
+      history.find((h) => h.key === selectedHistoryKey) ??
+      (history.length > 0 ? history[history.length - 1] : null),
+    [history, selectedHistoryKey],
+  );
+
+  const rawRequestPreviewParse = useMemo(
+    () => (repeaterMode === 'raw' ? parseRawHttpRequest(rawRequestText) : null),
+    [repeaterMode, rawRequestText],
+  );
+
+  const detectedRepeaterFlag = useMemo(
+    () => (currentEntry ? detectFlagInText(currentEntry.responseBody) : null),
+    [currentEntry],
+  );
+
+  const detectedHistoryFlag = useMemo(
+    () => (selectedHistoryEntry ? detectFlagInText(selectedHistoryEntry.responseBody) : null),
+    [selectedHistoryEntry],
   );
 
   const activeJwtCandidate = useMemo(() => {
@@ -771,21 +1049,21 @@ export default function LabWorkspacePage() {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={activeTab === 'repeater'}
-                  className={`${styles.tab} ${activeTab === 'repeater' ? styles.tabActive : ''}`}
-                  onClick={() => setActiveTab('repeater')}
-                >
-                  Repeater
-                </button>
-                <button
-                  type="button"
-                  role="tab"
                   aria-selected={activeTab === 'history'}
                   className={`${styles.tab} ${activeTab === 'history' ? styles.tabActive : ''}`}
                   onClick={() => setActiveTab('history')}
                 >
                   HTTP History
                   <span className={styles.tabCount}>{history.length}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'repeater'}
+                  className={`${styles.tab} ${activeTab === 'repeater' ? styles.tabActive : ''}`}
+                  onClick={() => setActiveTab('repeater')}
+                >
+                  Repeater
                 </button>
                 <button
                   type="button"
@@ -806,49 +1084,490 @@ export default function LabWorkspacePage() {
                   Brief, Hints &amp; Notes
                 </button>
               </div>
-              <span className="muted" style={{ fontSize: '0.72rem', fontFamily: 'var(--mono)' }}>
-                Cookies: {activeCookies.length}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {capturePaused ? (
+                  <span className={styles.pausedPill} title="Live HTTP traffic capture is paused">
+                    ⏸ Paused
+                  </span>
+                ) : (
+                  <span className={styles.livePill} title="Capturing live Target App HTTP traffic">
+                    <span className={styles.liveDot} />
+                    Live Capture
+                  </span>
+                )}
+                <span className="muted" style={{ fontSize: '0.72rem', fontFamily: 'var(--mono)' }}>
+                  Cookies: {activeCookies.length}
+                </span>
+              </div>
             </div>
 
             <div className={styles.tabBody}>
-              {/* TAB 1: REPEATER */}
+              {/* TAB 1: BURP-STYLE LIVE HTTP HISTORY (2-Part Traffic Table + Request/Response Inspector) */}
+              {activeTab === 'history' && (
+                <>
+                  <div className={styles.historyToolbar}>
+                    <input
+                      aria-label="Filter HTTP history"
+                      className={styles.pathInput}
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                      placeholder="Filter path, method, status, headers, or body…"
+                    />
+                    <div
+                      className={styles.modeSwitch}
+                      role="group"
+                      aria-label="Filter traffic source"
+                    >
+                      {(
+                        [
+                          ['all', 'All'],
+                          ['target', 'Target'],
+                          ['repeater', 'Repeater'],
+                        ] as const
+                      ).map(([src, label]) => (
+                        <button
+                          key={src}
+                          type="button"
+                          className={`${styles.modeBtn} ${historySourceFilter === src ? styles.modeBtnActive : ''}`}
+                          onClick={() => setHistorySourceFilter(src)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.toolBtn}
+                      onClick={() => setCapturePaused((p) => !p)}
+                    >
+                      {capturePaused ? '▶ Resume' : '⏸ Pause'}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.toolBtn}
+                      onClick={() => void handleClearHistory()}
+                      disabled={history.length === 0}
+                    >
+                      Clear
+                    </button>
+                  </div>
+
+                  {/* Top Half: Scrollable Live Traffic Table */}
+                  <div className={styles.sectionBox}>
+                    <div className={styles.historyTableScroll}>
+                      <table className={styles.historyTable}>
+                        <thead>
+                          <tr>
+                            <th>#</th>
+                            <th>Method</th>
+                            <th>Path &amp; Query</th>
+                            <th>Status</th>
+                            <th>Length</th>
+                            <th>Time</th>
+                            <th>Source</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredHistory.length === 0 ? (
+                            <tr>
+                              <td colSpan={8} className="muted" style={{ padding: 16 }}>
+                                {history.length === 0
+                                  ? 'Click around the Target App on the right — every page load, login, form POST, and API call streams live here.'
+                                  : 'No requests match your current filter.'}
+                              </td>
+                            </tr>
+                          ) : (
+                            [...filteredHistory].reverse().map((h) => {
+                              const isSelected = selectedHistoryEntry?.key === h.key;
+                              return (
+                                <tr
+                                  key={h.key}
+                                  className={`${styles.historyRow} ${
+                                    isSelected ? styles.historyRowSelected : ''
+                                  }`}
+                                  onClick={() => setSelectedHistoryKey(h.key)}
+                                >
+                                  <td className="mono">{h.seq}</td>
+                                  <td
+                                    className={`mono ${methodToneClass(h.method)}`}
+                                    style={{ fontWeight: 700 }}
+                                  >
+                                    {h.method}
+                                  </td>
+                                  <td className={styles.pathCell} title={h.path}>
+                                    {h.path}
+                                  </td>
+                                  <td className={`mono ${statusToneClass(h.status)}`}>
+                                    {h.status}
+                                  </td>
+                                  <td className="mono">{h.sizeBytes} B</td>
+                                  <td className="mono">{h.durationMs} ms</td>
+                                  <td>
+                                    <span
+                                      className={
+                                        h.source === 'repeater'
+                                          ? styles.sourceBadgeRepeater
+                                          : styles.sourceBadgeTarget
+                                      }
+                                    >
+                                      {h.source === 'repeater' ? 'Repeater' : 'Target'}
+                                    </span>
+                                  </td>
+                                  <td onClick={(e) => e.stopPropagation()}>
+                                    <button
+                                      type="button"
+                                      className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                                      onClick={() => loadHistoryIntoRepeater(h)}
+                                      title="Load full request (headers, Cookie, payload) into Repeater"
+                                    >
+                                      → Repeater
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Bottom Half: Full Raw Request & Response Inspector */}
+                  {selectedHistoryEntry && (
+                    <div className={styles.sectionBox} style={{ flex: 1, minHeight: 260 }}>
+                      <div className={styles.sectionHead}>
+                        <div className={styles.statusMeta}>
+                          <span className="mono" style={{ fontWeight: 700 }}>
+                            #{selectedHistoryEntry.seq} {selectedHistoryEntry.method}{' '}
+                            {selectedHistoryEntry.path}
+                          </span>
+                          <span className={statusToneClass(selectedHistoryEntry.status)}>
+                            {selectedHistoryEntry.status} {selectedHistoryEntry.statusText}
+                          </span>
+                          <span
+                            className={
+                              selectedHistoryEntry.source === 'repeater'
+                                ? styles.sourceBadgeRepeater
+                                : styles.sourceBadgeTarget
+                            }
+                          >
+                            {selectedHistoryEntry.source === 'repeater' ? 'Repeater' : 'Target'}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div
+                            className={styles.modeSwitch}
+                            role="group"
+                            aria-label="Inspector layout"
+                          >
+                            {(
+                              [
+                                ['split', 'Split'],
+                                ['request', 'Request'],
+                                ['response', 'Response'],
+                              ] as const
+                            ).map(([mode, label]) => (
+                              <button
+                                key={mode}
+                                type="button"
+                                className={`${styles.modeBtn} ${inspectorLayout === mode ? styles.modeBtnActive : ''}`}
+                                onClick={() => setInspectorLayout(mode)}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                            onClick={() => loadHistoryIntoRepeater(selectedHistoryEntry)}
+                          >
+                            Send to Repeater ↗
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.toolBtn}
+                            onClick={() => {
+                              setDiffBaseEntry(selectedHistoryEntry);
+                              setResponseView('diff');
+                              setActiveTab('repeater');
+                            }}
+                          >
+                            Diff Base
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.toolBtn}
+                            onClick={() => sendToDecoder(selectedHistoryEntry.responseBody)}
+                          >
+                            → Decoder
+                          </button>
+                        </div>
+                      </div>
+
+                      {detectedHistoryFlag && (
+                        <div style={{ padding: '8px 10px 0' }}>
+                          <div className={styles.flagDetectBanner} role="status">
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <strong>Flag detected in response:</strong>
+                              <code className={styles.flagDetectCode}>{detectedHistoryFlag}</code>
+                            </div>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                                disabled={submittingFlag}
+                                onClick={() => {
+                                  setFlagInput(detectedHistoryFlag);
+                                  void submitFlagToken(detectedHistoryFlag);
+                                }}
+                              >
+                                {submittingFlag ? 'Submitting…' : 'Submit Flag Now'}
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.toolBtn}
+                                onClick={() =>
+                                  void navigator.clipboard?.writeText(detectedHistoryFlag)
+                                }
+                              >
+                                Copy
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div
+                        className={
+                          inspectorLayout === 'split'
+                            ? styles.inspectorGrid
+                            : styles.inspectorSingle
+                        }
+                        style={{ padding: 10 }}
+                      >
+                        {inspectorLayout !== 'response' && (
+                          <div className={styles.sectionBox}>
+                            <div className={styles.sectionHead}>
+                              <div className={styles.subTabs}>
+                                <button
+                                  type="button"
+                                  className={`${styles.subTab} ${inspectorReqTab === 'raw' ? styles.subTabActive : ''}`}
+                                  onClick={() => setInspectorReqTab('raw')}
+                                >
+                                  Request Raw
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`${styles.subTab} ${inspectorReqTab === 'headers' ? styles.subTabActive : ''}`}
+                                  onClick={() => setInspectorReqTab('headers')}
+                                >
+                                  Headers ({Object.keys(selectedHistoryEntry.requestHeaders).length}
+                                  )
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                className={styles.toolBtn}
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(
+                                    selectedHistoryEntry.rawRequest,
+                                  );
+                                  setCopiedInspectorPart('req');
+                                  setTimeout(() => setCopiedInspectorPart(null), 1400);
+                                }}
+                              >
+                                {copiedInspectorPart === 'req' ? 'Copied ✓' : 'Copy'}
+                              </button>
+                            </div>
+                            {inspectorReqTab === 'raw' ? (
+                              <pre className={styles.codeViewer}>
+                                {selectedHistoryEntry.rawRequest}
+                              </pre>
+                            ) : (
+                              <table className={styles.headersTable}>
+                                <tbody>
+                                  {Object.entries(selectedHistoryEntry.requestHeaders).map(
+                                    ([k, v]) => (
+                                      <tr key={k}>
+                                        <th>{k}</th>
+                                        <td>{v}</td>
+                                      </tr>
+                                    ),
+                                  )}
+                                </tbody>
+                              </table>
+                            )}
+                          </div>
+                        )}
+
+                        {inspectorLayout !== 'request' && (
+                          <div className={styles.sectionBox}>
+                            <div className={styles.sectionHead}>
+                              <div className={styles.subTabs}>
+                                {(
+                                  [
+                                    ['raw', 'Response Raw'],
+                                    ['pretty', 'Pretty'],
+                                    ['headers', 'Headers'],
+                                  ] as const
+                                ).map(([tab, label]) => (
+                                  <button
+                                    key={tab}
+                                    type="button"
+                                    className={`${styles.subTab} ${inspectorResTab === tab ? styles.subTabActive : ''}`}
+                                    onClick={() => setInspectorResTab(tab)}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                              <button
+                                type="button"
+                                className={styles.toolBtn}
+                                onClick={() => {
+                                  const text =
+                                    inspectorResTab === 'pretty'
+                                      ? formatPrettyBody(
+                                          selectedHistoryEntry.responseBody,
+                                          selectedHistoryEntry.contentType,
+                                        )
+                                      : selectedHistoryEntry.rawResponse;
+                                  void navigator.clipboard?.writeText(text);
+                                  setCopiedInspectorPart('res');
+                                  setTimeout(() => setCopiedInspectorPart(null), 1400);
+                                }}
+                              >
+                                {copiedInspectorPart === 'res' ? 'Copied ✓' : 'Copy'}
+                              </button>
+                            </div>
+                            {inspectorResTab === 'raw' ? (
+                              <pre className={styles.codeViewer}>
+                                {selectedHistoryEntry.rawResponse}
+                              </pre>
+                            ) : inspectorResTab === 'pretty' ? (
+                              <pre className={styles.codeViewer}>
+                                {formatPrettyBody(
+                                  selectedHistoryEntry.responseBody,
+                                  selectedHistoryEntry.contentType,
+                                ) || '(empty response body)'}
+                              </pre>
+                            ) : (
+                              <table className={styles.headersTable}>
+                                <tbody>
+                                  {Object.entries(selectedHistoryEntry.responseHeaders).map(
+                                    ([k, v]) => (
+                                      <tr key={k}>
+                                        <th>{k}</th>
+                                        <td>{v}</td>
+                                      </tr>
+                                    ),
+                                  )}
+                                </tbody>
+                              </table>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* TAB 2: BURP-STYLE PRO HTTP REPEATER */}
               {activeTab === 'repeater' && (
                 <>
                   <div className={styles.repeaterBar}>
-                    <select
-                      aria-label="HTTP method"
-                      className={styles.methodSelect}
-                      value={method}
-                      onChange={(e) => setMethod(e.target.value as LabProxyMethod)}
+                    <div
+                      className={styles.modeSwitch}
+                      role="group"
+                      aria-label="Repeater editor mode"
                     >
-                      {HTTP_METHODS.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      aria-label="Relative lab request path"
-                      className={styles.pathInput}
-                      value={reqPath}
-                      onChange={(e) => setReqPath(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !e.shiftKey)) {
-                          e.preventDefault();
-                          void handleSendProxy();
-                        }
-                      }}
-                      placeholder="/orders or /api/posts?visibility=published"
-                      spellCheck={false}
-                    />
+                      <button
+                        type="button"
+                        className={`${styles.modeBtn} ${repeaterMode === 'raw' ? styles.modeBtnActive : ''}`}
+                        onClick={() => switchRepeaterMode('raw')}
+                      >
+                        Raw HTTP
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.modeBtn} ${repeaterMode === 'form' ? styles.modeBtnActive : ''}`}
+                        onClick={() => switchRepeaterMode('form')}
+                      >
+                        Form + Headers
+                      </button>
+                    </div>
+
+                    {repeaterMode === 'form' && (
+                      <>
+                        <select
+                          aria-label="HTTP method"
+                          className={styles.methodSelect}
+                          value={method}
+                          onChange={(e) => setMethod(e.target.value as LabProxyMethod)}
+                        >
+                          {HTTP_METHODS.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          aria-label="Relative lab request path"
+                          className={styles.pathInput}
+                          value={reqPath}
+                          onChange={(e) => setReqPath(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !e.shiftKey)) {
+                              e.preventDefault();
+                              void handleSendProxy();
+                            }
+                          }}
+                          placeholder="/orders/1002 or /api/posts?visibility=published"
+                          spellCheck={false}
+                        />
+                      </>
+                    )}
+
+                    {repeaterMode === 'raw' && (
+                      <div className={styles.addressChip} style={{ flex: 1 }}>
+                        {rawRequestPreviewParse?.error ? (
+                          <span style={{ color: 'var(--warn)' }}>
+                            {rawRequestPreviewParse.error}
+                          </span>
+                        ) : (
+                          <span>
+                            {rawRequestPreviewParse?.method} {rawRequestPreviewParse?.path} ·{' '}
+                            {Object.keys(rawRequestPreviewParse?.headers ?? {}).length} headers
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     <button
                       type="button"
                       className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
                       onClick={() => void handleSendProxy()}
                       disabled={sending}
+                      title="Send request (Ctrl+Enter)"
                     >
-                      {sending ? 'Sending…' : 'Send'}
+                      {sending ? 'Sending…' : 'Send (Ctrl+Enter)'}
                     </button>
                     <button
                       type="button"
@@ -861,60 +1580,61 @@ export default function LabWorkspacePage() {
                     </button>
                   </div>
 
-                  <div className={styles.quickPaths}>
-                    <span className="muted" style={{ fontSize: '0.72rem' }}>
-                      Quick paths:
-                    </span>
-                    {QUICK_REPEATER_PATHS.map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        className={styles.quickPill}
-                        onClick={() => setReqPath(p)}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Request Editor */}
+                  {/* Request Editor Box */}
                   <div className={styles.sectionBox}>
-                    <div className={styles.sectionHead}>
-                      <div className={styles.subTabs}>
+                    <div className={styles.presetRow}>
+                      <span className="muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
+                        Header presets:
+                      </span>
+                      {HEADER_PRESETS.map((preset) => (
                         <button
+                          key={preset.label}
                           type="button"
-                          className={`${styles.subTab} ${reqSubTab === 'headers' ? styles.subTabActive : ''}`}
-                          onClick={() => setReqSubTab('headers')}
+                          className={styles.quickPill}
+                          onClick={() => applyHeaderPreset(preset.key, preset.value)}
+                          title={`Add or replace ${preset.key}: ${preset.value}`}
                         >
-                          Headers ({headerRows.filter((r) => r.key.trim()).length})
+                          {preset.label}
                         </button>
-                        <button
-                          type="button"
-                          className={`${styles.subTab} ${reqSubTab === 'body' ? styles.subTabActive : ''}`}
-                          onClick={() => setReqSubTab('body')}
-                        >
-                          Body {reqBody.length > 0 ? `(${reqBody.length}B)` : ''}
-                        </button>
-                      </div>
+                      ))}
+                    </div>
 
-                      {reqSubTab === 'headers' ? (
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button
-                            type="button"
-                            className={styles.toolBtn}
-                            onClick={() => {
-                              if (!rawHeadersMode) {
-                                setRawHeadersText(headerMapToRaw(rowsToHeaderMap(headerRows)));
-                                setRawHeadersMode(true);
-                              } else {
-                                setHeaderRows(headerMapToRows(parseRawHeaders(rawHeadersText)));
-                                setRawHeadersMode(false);
-                              }
-                            }}
-                          >
-                            {rawHeadersMode ? 'Key-Value View' : 'Raw Headers'}
-                          </button>
-                          {!rawHeadersMode && (
+                    {repeaterMode === 'raw' ? (
+                      <textarea
+                        aria-label="Raw HTTP request editor"
+                        className={styles.rawEditorArea}
+                        value={rawRequestText}
+                        onChange={(e) => setRawRequestText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleSendProxy();
+                          }
+                        }}
+                        placeholder={'GET /orders/1002 HTTP/1.1\nAccept: application/json\n\n'}
+                        spellCheck={false}
+                      />
+                    ) : (
+                      <>
+                        <div className={styles.sectionHead}>
+                          <div className={styles.subTabs}>
+                            <button
+                              type="button"
+                              className={`${styles.subTab} ${reqSubTab === 'headers' ? styles.subTabActive : ''}`}
+                              onClick={() => setReqSubTab('headers')}
+                            >
+                              Headers ({headerRows.filter((r) => r.key.trim()).length})
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.subTab} ${reqSubTab === 'body' ? styles.subTabActive : ''}`}
+                              onClick={() => setReqSubTab('body')}
+                            >
+                              Body {reqBody.length > 0 ? `(${reqBody.length}B)` : ''}
+                            </button>
+                          </div>
+
+                          {reqSubTab === 'headers' ? (
                             <button
                               type="button"
                               className={styles.toolBtn}
@@ -925,125 +1645,123 @@ export default function LabWorkspacePage() {
                                 ])
                               }
                             >
-                              + Header
+                              + Add Header
                             </button>
+                          ) : (
+                            <div className={styles.quickPaths}>
+                              {QUICK_REPEATER_PATHS.map((p) => (
+                                <button
+                                  key={p}
+                                  type="button"
+                                  className={styles.quickPill}
+                                  onClick={() => setReqPath(p)}
+                                >
+                                  {p}
+                                </button>
+                              ))}
+                            </div>
                           )}
                         </div>
-                      ) : (
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button
-                            type="button"
-                            className={styles.toolBtn}
-                            onClick={() => {
-                              const nextMap = {
-                                ...(rawHeadersMode
-                                  ? parseRawHeaders(rawHeadersText)
-                                  : rowsToHeaderMap(headerRows)),
-                                'Content-Type': 'application/json',
-                              };
-                              setHeaderRows(headerMapToRows(nextMap));
-                              setRawHeadersText(headerMapToRaw(nextMap));
-                            }}
-                          >
-                            JSON Header
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.toolBtn}
-                            onClick={() => {
-                              const nextMap = {
-                                ...(rawHeadersMode
-                                  ? parseRawHeaders(rawHeadersText)
-                                  : rowsToHeaderMap(headerRows)),
-                                'Content-Type': 'application/x-www-form-urlencoded',
-                              };
-                              setHeaderRows(headerMapToRows(nextMap));
-                              setRawHeadersText(headerMapToRaw(nextMap));
-                            }}
-                          >
-                            Form Header
-                          </button>
-                        </div>
-                      )}
-                    </div>
 
-                    {reqSubTab === 'headers' ? (
-                      rawHeadersMode ? (
-                        <textarea
-                          aria-label="Raw HTTP request headers"
-                          className={styles.editorArea}
-                          value={rawHeadersText}
-                          onChange={(e) => setRawHeadersText(e.target.value)}
-                          placeholder={'Content-Type: application/json\nX-Custom-Header: value'}
-                          spellCheck={false}
-                        />
-                      ) : (
-                        <div className={styles.kvList}>
-                          {headerRows.map((row) => (
-                            <div key={row.id} className={styles.kvRow}>
-                              <input
-                                aria-label="Header name"
-                                className={styles.kvInput}
-                                value={row.key}
-                                placeholder="Header-Name"
-                                spellCheck={false}
-                                onChange={(e) =>
-                                  setHeaderRows((prev) =>
-                                    prev.map((r) =>
-                                      r.id === row.id ? { ...r, key: e.target.value } : r,
-                                    ),
-                                  )
-                                }
-                              />
-                              <input
-                                aria-label="Header value"
-                                className={styles.kvInput}
-                                value={row.value}
-                                placeholder="Header value"
-                                spellCheck={false}
-                                onChange={(e) =>
-                                  setHeaderRows((prev) =>
-                                    prev.map((r) =>
-                                      r.id === row.id ? { ...r, value: e.target.value } : r,
-                                    ),
-                                  )
-                                }
-                              />
-                              <button
-                                type="button"
-                                className={styles.toolBtn}
-                                aria-label="Remove header"
-                                onClick={() =>
-                                  setHeaderRows((prev) => prev.filter((r) => r.id !== row.id))
-                                }
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )
-                    ) : (
-                      <textarea
-                        aria-label="HTTP request body"
-                        className={styles.editorArea}
-                        value={reqBody}
-                        onChange={(e) => setReqBody(e.target.value)}
-                        onKeyDown={(e) => {
-                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                            e.preventDefault();
-                            void handleSendProxy();
-                          }
-                        }}
-                        placeholder='{"username":"alice","password":"alice123"}'
-                        spellCheck={false}
-                      />
+                        {reqSubTab === 'headers' ? (
+                          <div className={styles.kvList}>
+                            {headerRows.map((row) => (
+                              <div key={row.id} className={styles.kvRow}>
+                                <input
+                                  aria-label="Header name"
+                                  className={styles.kvInput}
+                                  value={row.key}
+                                  placeholder="Header-Name"
+                                  spellCheck={false}
+                                  onChange={(e) =>
+                                    setHeaderRows((prev) =>
+                                      prev.map((r) =>
+                                        r.id === row.id ? { ...r, key: e.target.value } : r,
+                                      ),
+                                    )
+                                  }
+                                />
+                                <input
+                                  aria-label="Header value"
+                                  className={styles.kvInput}
+                                  value={row.value}
+                                  placeholder="Header value"
+                                  spellCheck={false}
+                                  onChange={(e) =>
+                                    setHeaderRows((prev) =>
+                                      prev.map((r) =>
+                                        r.id === row.id ? { ...r, value: e.target.value } : r,
+                                      ),
+                                    )
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  className={styles.toolBtn}
+                                  aria-label="Remove header"
+                                  onClick={() =>
+                                    setHeaderRows((prev) => prev.filter((r) => r.id !== row.id))
+                                  }
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <textarea
+                            aria-label="HTTP request body"
+                            className={styles.editorArea}
+                            value={reqBody}
+                            onChange={(e) => setReqBody(e.target.value)}
+                            onKeyDown={(e) => {
+                              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSendProxy();
+                              }
+                            }}
+                            placeholder='{"username":"alice","password":"alice123"}'
+                            spellCheck={false}
+                          />
+                        )}
+                      </>
                     )}
                   </div>
 
                   {proxyError && (
                     <div className={styles.bannerErr} style={{ borderRadius: 8 }} role="alert">
                       <span>{proxyError}</span>
+                    </div>
+                  )}
+
+                  {detectedRepeaterFlag && (
+                    <div className={styles.flagDetectBanner} role="status">
+                      <div
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                      >
+                        <strong>Flag detected in response:</strong>
+                        <code className={styles.flagDetectCode}>{detectedRepeaterFlag}</code>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                          disabled={submittingFlag}
+                          onClick={() => {
+                            setFlagInput(detectedRepeaterFlag);
+                            void submitFlagToken(detectedRepeaterFlag);
+                          }}
+                        >
+                          {submittingFlag ? 'Submitting…' : 'Submit Flag Now'}
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.toolBtn}
+                          onClick={() => void navigator.clipboard?.writeText(detectedRepeaterFlag)}
+                        >
+                          Copy
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1080,8 +1798,8 @@ export default function LabWorkspacePage() {
                           <div className={styles.subTabs}>
                             {(
                               [
-                                ['pretty', 'Pretty'],
-                                ['raw', 'Raw'],
+                                ['raw', 'Raw HTTP'],
+                                ['pretty', 'Pretty JSON/HTML'],
                                 ['headers', 'Headers'],
                                 ['html', 'HTML'],
                                 ['diff', 'Diff vs Prev'],
@@ -1100,6 +1818,24 @@ export default function LabWorkspacePage() {
                           <button
                             type="button"
                             className={styles.toolBtn}
+                            onClick={() => {
+                              const text =
+                                responseView === 'raw'
+                                  ? currentEntry.rawResponse
+                                  : formatPrettyBody(
+                                      currentEntry.responseBody,
+                                      currentEntry.contentType,
+                                    );
+                              void navigator.clipboard?.writeText(text);
+                              setCopiedRepeater(true);
+                              setTimeout(() => setCopiedRepeater(false), 1400);
+                            }}
+                          >
+                            {copiedRepeater ? 'Copied ✓' : 'Copy'}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.toolBtn}
                             onClick={() => sendToDecoder(currentEntry.responseBody)}
                           >
                             → Decoder
@@ -1110,19 +1846,25 @@ export default function LabWorkspacePage() {
 
                     {!currentEntry ? (
                       <div style={{ padding: 18, fontSize: '0.84rem' }} className="muted">
-                        Tip: Use Repeater to craft custom <code>GET</code> / <code>POST</code> /{' '}
-                        <code>PATCH</code> / <code>DELETE</code> requests directly against your
-                        isolated lab instance. Session cookies are tracked automatically per lab
-                        tenant.
+                        Tip: Click <strong>→ Repeater</strong> on any captured Target App row in{' '}
+                        <strong>HTTP History</strong> to load its exact live Cookie, headers, and
+                        payload here — then mutate paths, headers, or JSON/form bodies and press{' '}
+                        <code>Ctrl+Enter</code>.
                       </div>
+                    ) : responseView === 'raw' ? (
+                      <pre className={styles.codeViewer}>
+                        {currentEntry.rawResponse ||
+                          formatRawHttpResponse(
+                            currentEntry.status,
+                            currentEntry.statusText,
+                            currentEntry.responseHeaders,
+                            currentEntry.responseBody,
+                          )}
+                      </pre>
                     ) : responseView === 'pretty' ? (
                       <pre className={styles.codeViewer}>
                         {formatPrettyBody(currentEntry.responseBody, currentEntry.contentType) ||
                           '(empty response body)'}
-                      </pre>
-                    ) : responseView === 'raw' ? (
-                      <pre className={styles.codeViewer}>
-                        {currentEntry.responseBody || '(empty response body)'}
                       </pre>
                     ) : responseView === 'headers' ? (
                       <table className={styles.headersTable}>
@@ -1194,129 +1936,6 @@ export default function LabWorkspacePage() {
                       </div>
                     )}
                   </div>
-                </>
-              )}
-
-              {/* TAB 2: HTTP HISTORY */}
-              {activeTab === 'history' && (
-                <>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <input
-                      aria-label="Filter HTTP history"
-                      className={styles.pathInput}
-                      value={historySearch}
-                      onChange={(e) => setHistorySearch(e.target.value)}
-                      placeholder="Filter by method, path, status, or response text…"
-                    />
-                    <button
-                      type="button"
-                      className={styles.toolBtn}
-                      onClick={() => {
-                        setHistory([]);
-                        setSelectedHistorySeq(null);
-                      }}
-                      disabled={history.length === 0}
-                    >
-                      Clear
-                    </button>
-                  </div>
-
-                  <div className={styles.sectionBox}>
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className={styles.historyTable}>
-                        <thead>
-                          <tr>
-                            <th>#</th>
-                            <th>Method</th>
-                            <th>Path</th>
-                            <th>Status</th>
-                            <th>Length</th>
-                            <th>Time</th>
-                            <th>Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredHistory.length === 0 ? (
-                            <tr>
-                              <td colSpan={7} className="muted" style={{ padding: 16 }}>
-                                {history.length === 0
-                                  ? 'No Repeater requests captured yet.'
-                                  : 'No requests match your filter.'}
-                              </td>
-                            </tr>
-                          ) : (
-                            [...filteredHistory].reverse().map((h) => (
-                              <tr
-                                key={h.seq}
-                                className={`${styles.historyRow} ${
-                                  selectedHistorySeq === h.seq ? styles.historyRowSelected : ''
-                                }`}
-                                onClick={() => setSelectedHistorySeq(h.seq)}
-                              >
-                                <td className="mono">{h.seq}</td>
-                                <td className="mono" style={{ fontWeight: 700 }}>
-                                  {h.method}
-                                </td>
-                                <td className={styles.pathCell} title={h.path}>
-                                  {h.path}
-                                </td>
-                                <td className={`mono ${statusToneClass(h.status)}`}>{h.status}</td>
-                                <td className="mono">{h.sizeBytes} B</td>
-                                <td className="mono">{h.durationMs} ms</td>
-                                <td
-                                  onClick={(e) => e.stopPropagation()}
-                                  style={{ display: 'flex', gap: 5 }}
-                                >
-                                  <button
-                                    type="button"
-                                    className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
-                                    onClick={() => loadHistoryIntoRepeater(h)}
-                                  >
-                                    Send to Repeater
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={styles.toolBtn}
-                                    onClick={() => {
-                                      setDiffBaseEntry(h);
-                                      setResponseView('diff');
-                                      setActiveTab('repeater');
-                                    }}
-                                  >
-                                    Diff Base
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {selectedHistoryEntry && (
-                    <div className={styles.sectionBox}>
-                      <div className={styles.sectionHead}>
-                        <span className="mono">
-                          #{selectedHistoryEntry.seq} {selectedHistoryEntry.method}{' '}
-                          {selectedHistoryEntry.path} → {selectedHistoryEntry.status}
-                        </span>
-                        <button
-                          type="button"
-                          className={styles.toolBtn}
-                          onClick={() => sendToDecoder(selectedHistoryEntry.responseBody)}
-                        >
-                          Send Body to Decoder
-                        </button>
-                      </div>
-                      <pre className={styles.codeViewer}>
-                        {formatPrettyBody(
-                          selectedHistoryEntry.responseBody,
-                          selectedHistoryEntry.contentType,
-                        ) || '(empty body)'}
-                      </pre>
-                    </div>
-                  )}
                 </>
               )}
 
@@ -1775,10 +2394,26 @@ export default function LabWorkspacePage() {
                   type="button"
                   className={styles.toolBtn}
                   onClick={() => {
-                    setReqPath(iframePathLabel);
-                    setActiveTab('repeater');
+                    const matched = [...history]
+                      .reverse()
+                      .find((h) => h.path === iframePathLabel && h.source === 'target');
+                    if (matched) {
+                      loadHistoryIntoRepeater(matched);
+                    } else {
+                      setMethod('GET');
+                      setReqPath(iframePathLabel);
+                      setRawRequestText(
+                        formatRawHttpRequest(
+                          'GET',
+                          iframePathLabel,
+                          rowsToHeaderMap(headerRows),
+                          '',
+                        ),
+                      );
+                      setActiveTab('repeater');
+                    }
                   }}
-                  title="Copy current path to Repeater"
+                  title="Load current target page request into Repeater"
                 >
                   → Repeater
                 </button>

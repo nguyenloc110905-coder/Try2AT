@@ -46,6 +46,7 @@ import type { ThemeTokens } from './themes/tokens.ts';
 import { countUnreadEmails, registerEmailClientRoutes } from './tools/email-client.ts';
 import { registerResponseSandboxRoutes } from './tools/response-sandbox.ts';
 import { countWebhookEvents, registerWebhookInspectorRoutes } from './tools/webhook-inspector.ts';
+import { TrafficStore, captureRawBodyVerify, createTrafficCaptureMiddleware } from './traffic.ts';
 import { escHtml, renderPage, renderThemeCss } from './ui.ts';
 
 function getLabSolvedState(db: Db): { solved: boolean; solvedAt: number | null } {
@@ -165,8 +166,10 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     opts.activityPingThrottleMs ?? INTERNAL_HTTP_POLICY.activityPingThrottleMs;
   const lastActivityPingByTenant = new Map<string, number>();
   const reportedCapstoneSteps = new Map<string, Set<number>>();
+  const trafficStore = new TrafficStore();
   tenants.onReset((tenantId) => {
     reportedCapstoneSteps.delete(tenantId);
+    trafficStore.clear(tenantId);
   });
 
   const rawDifficulty = spec.difficulty ?? 'practitioner';
@@ -474,14 +477,25 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     next();
   });
 
+  // Real-time per-tenant HTTP traffic capture for the Burp-Lite Workspace Inspector
+  router.use(
+    createTrafficCaptureMiddleware({
+      store: trafficStore,
+      resolveTenantId: (req) => {
+        const reqAny = req as Partial<LabReq>;
+        return reqAny.s?.tenant ?? getSess(req)?.tenant ?? null;
+      },
+    }),
+  );
+
   // Body parsing: higher limit exclusively for image upload endpoint, strict 64kb elsewhere
-  const uploadJsonParser = express.json({ limit: '768kb' });
-  const defaultJsonParser = express.json({ limit: '64kb' });
+  const uploadJsonParser = express.json({ limit: '768kb', verify: captureRawBodyVerify });
+  const defaultJsonParser = express.json({ limit: '64kb', verify: captureRawBodyVerify });
   router.use((req, res, next) => {
     if (req.path === '/api/uploads') return void uploadJsonParser(req, res, next);
     defaultJsonParser(req, res, next);
   });
-  router.use(express.urlencoded({ extended: false, limit: '64kb' }));
+  router.use(express.urlencoded({ extended: false, limit: '64kb', verify: captureRawBodyVerify }));
 
   const ctx: LabContext = {
     spec,
@@ -606,6 +620,57 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
 
   router.get('/api/internal/tenants/stats', requireInternalKey, (_req, res) => {
     res.json({ ok: true, labId: spec.id, stats: tenants.getTenantStats() });
+  });
+
+  // Per-tenant real-time HTTP traffic inspection endpoints (authenticated via tenant cookie, signed lab token, or internal key + X-Tenant-Id)
+  const resolveTrafficAuthTenant = (req: express.Request): string | null => {
+    const sess = getSess(req);
+    if (sess) return sess.tenant;
+    const providedKey = String(req.headers[INTERNAL_KEY_HEADER] ?? '').trim();
+    const headerTenant = String(req.headers['x-tenant-id'] ?? '').trim();
+    if (
+      internalApiKey &&
+      providedKey &&
+      safeEqual(providedKey, internalApiKey) &&
+      isValidTenantId(headerTenant)
+    ) {
+      return headerTenant;
+    }
+    const signedHeader = String(req.headers['x-lab-auth'] ?? '').trim();
+    if (signedHeader) {
+      const parsed = verify<{ uid: string; lab: string; scope?: string }>(secret, signedHeader);
+      if (
+        parsed &&
+        parsed.lab === spec.id &&
+        parsed.scope === 'traffic' &&
+        isValidTenantId(parsed.uid)
+      ) {
+        return parsed.uid;
+      }
+    }
+    return null;
+  };
+
+  router.get('/api/traffic', (req, res) => {
+    const tenantId = resolveTrafficAuthTenant(req);
+    if (!tenantId) {
+      return void res
+        .status(401)
+        .json({ error: 'Authentication required to inspect lab traffic.' });
+    }
+    const rawAfter = String(req.query.after ?? '0').trim();
+    const afterId = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
+    const result = trafficStore.list(tenantId, afterId);
+    res.json({ ok: true, labId: spec.id, ...result });
+  });
+
+  router.post('/api/traffic/clear', (req, res) => {
+    const tenantId = resolveTrafficAuthTenant(req);
+    if (!tenantId) {
+      return void res.status(401).json({ error: 'Authentication required to clear lab traffic.' });
+    }
+    const latestId = trafficStore.clear(tenantId);
+    res.json({ ok: true, labId: spec.id, cleared: true, latestId });
   });
 
   // Load optional lab-specific routes before defaults so a lab can define its own route behavior.
