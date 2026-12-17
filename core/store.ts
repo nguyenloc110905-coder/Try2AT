@@ -1,22 +1,38 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { adminApp } from './firebase.ts';
+import { adminApp, hasFirebaseConfig } from './firebase.ts';
 import { C, type ActivityEvent } from './schema.ts';
 import { type Progress, emptyProgress } from './hints.ts';
 import {
   ActivityEventSchema,
+  ApiTokenSchema,
   BookmarkSchema,
   CertificateSchema,
   ProgressSchema,
   ReviewSchema,
   SubmissionSchema,
   UserSchema,
+  UserSessionSchema,
   parseDoc,
   parseDocList,
   serializeDoc,
 } from './store-codec.ts';
 
 export type DifficultyPreference = 'apprentice' | 'practitioner' | 'expert';
+
+export interface UserSocialLinks {
+  github?: string;
+  linkedin?: string;
+  website?: string;
+}
+
+export interface UserPreferences {
+  theme?: 'light' | 'dark' | 'system';
+  defaultLabTtlMinutes?: number;
+  mysteryMode?: boolean;
+  emailDigest?: boolean;
+  weeklyGoalLabs?: number;
+}
 
 export interface User {
   id: string;
@@ -26,15 +42,25 @@ export interface User {
   lastLoginAt?: number;
   disabled?: boolean;
   handle?: string;
+  handleLower?: string;
   bio?: string;
+  avatarUrl?: string;
+  country?: string;
+  organization?: string;
+  xp?: number;
+  leaderboardOptIn?: boolean;
   showOnLeaderboard?: boolean;
   preferredDifficulty?: DifficultyPreference;
+  socialLinks?: UserSocialLinks;
+  preferences?: UserPreferences;
 }
+
 export interface Bookmark {
   uid: string;
   labId: string;
   createdAt: number;
 }
+
 export interface Certificate {
   id: string;
   uid: string;
@@ -43,11 +69,45 @@ export interface Certificate {
   issuedAt: number;
   solvedLabIds: string[];
 }
+
 export interface ProgressEntry {
   uid: string;
   labId: string;
   progress: Progress;
 }
+
+export interface StoredProgress extends Progress {
+  uid?: string;
+  labId?: string;
+  updatedAt?: number;
+}
+
+export interface ApiTokenRecord {
+  id: string;
+  uid: string;
+  name: string;
+  prefix: string;
+  tokenHash: string;
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt?: number;
+  expiresAt?: number;
+  revoked: boolean;
+  revokedAt?: number;
+}
+
+export interface UserSession {
+  id: string;
+  uid: string;
+  userAgent?: string;
+  ipHash?: string;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt?: number;
+  revoked: boolean;
+  revokedAt?: number;
+}
+
 export interface InviteRecord {
   code: string;
   uid: string;
@@ -58,6 +118,7 @@ export interface InviteRecord {
   createdAt: number;
   createdBy: string;
 }
+
 export interface Submission {
   uid: string;
   labId: string;
@@ -65,6 +126,7 @@ export interface Submission {
   correct: boolean;
   ts: number;
 }
+
 export interface Review {
   uid: string;
   labId: string;
@@ -72,6 +134,7 @@ export interface Review {
   ownerUid: string;
   ts: number;
 }
+
 export interface UserExport {
   exportedAt: string;
   user: User | null;
@@ -83,21 +146,47 @@ export interface UserExport {
   identities: string[];
   bookmarks?: Bookmark[];
   certificates?: Certificate[];
+  apiTokens?: Omit<ApiTokenRecord, 'tokenHash'>[];
+  sessions?: UserSession[];
+}
+
+function normalizeHandle(handle: string): string {
+  return handle.trim().replace(/^@+/, '').toLowerCase();
+}
+
+function stripProgressMeta(p: StoredProgress): Progress {
+  const out: Progress = {
+    activeMinutes: p.activeMinutes,
+    wrongSubmits: p.wrongSubmits,
+  };
+  if (p.firstOpenAt !== undefined) out.firstOpenAt = p.firstOpenAt;
+  if (p.lastActivityAt !== undefined) out.lastActivityAt = p.lastActivityAt;
+  if (p.solvedAt !== undefined) out.solvedAt = p.solvedAt;
+  return out;
 }
 
 /** Mọi truy cập dữ liệu portal đi qua đây. Đổi Firestore sang thứ khác chỉ sửa file này. */
 export interface PortalStore {
   getUser(id: string): Promise<User | null>;
+  findUserByHandle(handle: string): Promise<User | null>;
   putUser(u: User): Promise<void>;
   listUsers(): Promise<User[]>;
   getProgress(uid: string, labId: string): Promise<Progress>;
   putProgress(uid: string, labId: string, p: Progress): Promise<void>;
+  listUserProgress(uid: string): Promise<ProgressEntry[]>;
   listAllProgress(): Promise<ProgressEntry[]>;
   listBookmarks(uid: string): Promise<Bookmark[]>;
   addBookmark(uid: string, labId: string): Promise<Bookmark>;
   removeBookmark(uid: string, labId: string): Promise<void>;
   listCertificates(uid: string): Promise<Certificate[]>;
   putCertificate(cert: Certificate): Promise<void>;
+  createApiToken(token: ApiTokenRecord): Promise<void>;
+  listApiTokens(uid: string): Promise<ApiTokenRecord[]>;
+  findApiTokenByHash(hash: string): Promise<ApiTokenRecord | null>;
+  revokeApiToken(uid: string, tokenId: string): Promise<boolean>;
+  recordSession(session: UserSession): Promise<void>;
+  listSessions(uid: string): Promise<UserSession[]>;
+  revokeSession(uid: string, sessionId: string): Promise<boolean>;
   addSubmission(s: Submission): Promise<void>;
   addNote(uid: string, labId: string, text: string): Promise<void>;
   listNotes(uid: string, labId: string): Promise<string[]>;
@@ -129,7 +218,7 @@ export interface PortalStore {
 
 interface Data {
   users: Record<string, User>;
-  progress: Record<string, Progress>;
+  progress: Record<string, StoredProgress>;
   submissions: Submission[];
   notes: Record<string, string[]>;
   reviews: Review[];
@@ -140,6 +229,8 @@ interface Data {
   invites?: Record<string, InviteRecord>;
   bookmarks?: Record<string, Bookmark>;
   certificates?: Record<string, Certificate>;
+  apiTokens?: Record<string, ApiTokenRecord>;
+  sessions?: Record<string, UserSession>;
 }
 
 /** Dev/test: bộ nhớ, tuỳ chọn lưu JSON. Một process duy nhất nên không cần khoá. */
@@ -154,6 +245,8 @@ export class MemoryStore implements PortalStore {
     identities: {},
     claims: {},
     events: [],
+    apiTokens: {},
+    sessions: {},
   };
   constructor(private file?: string) {
     if (file && existsSync(file))
@@ -161,6 +254,8 @@ export class MemoryStore implements PortalStore {
         identities: {},
         claims: {},
         events: [],
+        apiTokens: {},
+        sessions: {},
         ...JSON.parse(readFileSync(file, 'utf8')),
       };
   }
@@ -172,24 +267,67 @@ export class MemoryStore implements PortalStore {
   async getUser(id: string) {
     return this.d.users[id] ?? null;
   }
+  async findUserByHandle(handle: string): Promise<User | null> {
+    const norm = normalizeHandle(handle);
+    if (!norm) return null;
+    for (const user of Object.values(this.d.users)) {
+      const candidate = user.handleLower ?? (user.handle ? normalizeHandle(user.handle) : '');
+      if (candidate && candidate === norm) return user;
+    }
+    return null;
+  }
   async putUser(u: User) {
     const o = this.d.users[u.id];
-    this.d.users[u.id] = { ...o, ...u, createdAt: o?.createdAt ?? u.createdAt ?? Date.now() };
+    const merged: User = {
+      ...o,
+      ...u,
+      createdAt: o?.createdAt ?? u.createdAt ?? Date.now(),
+    };
+    if (merged.handle !== undefined) {
+      const norm = normalizeHandle(merged.handle);
+      merged.handleLower = norm || undefined;
+    }
+    if (merged.showOnLeaderboard !== undefined && merged.leaderboardOptIn === undefined) {
+      merged.leaderboardOptIn = merged.showOnLeaderboard;
+    }
+    this.d.users[u.id] = merged;
     this.save();
   }
   async listUsers() {
     return Object.values(this.d.users);
   }
   async getProgress(u: string, l: string) {
-    return this.d.progress[`${u}_${l}`] ?? emptyProgress();
+    const raw = this.d.progress[`${u}_${l}`];
+    return raw ? stripProgressMeta(raw) : emptyProgress();
   }
   async putProgress(u: string, l: string, p: Progress) {
-    this.d.progress[`${u}_${l}`] = p;
+    this.d.progress[`${u}_${l}`] = {
+      ...p,
+      uid: u,
+      labId: l,
+      updatedAt: Date.now(),
+    };
     this.save();
+  }
+  async listUserProgress(uid: string): Promise<ProgressEntry[]> {
+    const prefix = `${uid}_`;
+    const out: ProgressEntry[] = [];
+    for (const [k, raw] of Object.entries(this.d.progress)) {
+      if (raw.uid === uid && raw.labId) {
+        out.push({ uid, labId: raw.labId, progress: stripProgressMeta(raw) });
+      } else if (!raw.uid && k.startsWith(prefix)) {
+        out.push({ uid, labId: k.slice(prefix.length), progress: stripProgressMeta(raw) });
+      }
+    }
+    return out;
   }
   async listAllProgress(): Promise<ProgressEntry[]> {
     const out: ProgressEntry[] = [];
-    for (const [k, progress] of Object.entries(this.d.progress)) {
+    for (const [k, raw] of Object.entries(this.d.progress)) {
+      if (raw.uid && raw.labId) {
+        out.push({ uid: raw.uid, labId: raw.labId, progress: stripProgressMeta(raw) });
+        continue;
+      }
       const sep = k.indexOf('_');
       if (sep <= 0) continue;
       // Handle user IDs containing underscores (e.g. u_demo1_ch01-orders-idor) by matching known user IDs first
@@ -212,7 +350,7 @@ export class MemoryStore implements PortalStore {
           labId = k.slice(sep + 1);
         }
       }
-      if (uid && labId) out.push({ uid, labId, progress });
+      if (uid && labId) out.push({ uid, labId, progress: stripProgressMeta(raw) });
     }
     return out;
   }
@@ -244,6 +382,51 @@ export class MemoryStore implements PortalStore {
   async putCertificate(cert: Certificate): Promise<void> {
     (this.d.certificates ??= {})[`${cert.uid}_${cert.pathId}`] = cert;
     this.save();
+  }
+  async createApiToken(token: ApiTokenRecord): Promise<void> {
+    (this.d.apiTokens ??= {})[token.id] = { ...token };
+    this.save();
+  }
+  async listApiTokens(uid: string): Promise<ApiTokenRecord[]> {
+    return Object.values(this.d.apiTokens ?? {})
+      .filter((t) => t.uid === uid)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async findApiTokenByHash(hash: string): Promise<ApiTokenRecord | null> {
+    for (const token of Object.values(this.d.apiTokens ?? {})) {
+      if (token.tokenHash === hash) return token;
+    }
+    return null;
+  }
+  async revokeApiToken(uid: string, tokenId: string): Promise<boolean> {
+    const token = this.d.apiTokens?.[tokenId];
+    if (!token || token.uid !== uid) return false;
+    token.revoked = true;
+    token.revokedAt = Date.now();
+    this.save();
+    return true;
+  }
+  async recordSession(session: UserSession): Promise<void> {
+    const existing = this.d.sessions?.[session.id];
+    (this.d.sessions ??= {})[session.id] = {
+      ...existing,
+      ...session,
+      createdAt: existing?.createdAt ?? session.createdAt,
+    };
+    this.save();
+  }
+  async listSessions(uid: string): Promise<UserSession[]> {
+    return Object.values(this.d.sessions ?? {})
+      .filter((s) => s.uid === uid)
+      .sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+  }
+  async revokeSession(uid: string, sessionId: string): Promise<boolean> {
+    const session = this.d.sessions?.[sessionId];
+    if (!session || session.uid !== uid) return false;
+    session.revoked = true;
+    session.revokedAt = Date.now();
+    this.save();
+    return true;
   }
   async addSubmission(s: Submission) {
     this.d.submissions.push(s);
@@ -304,13 +487,15 @@ export class MemoryStore implements PortalStore {
   async exportUserData(uid: string): Promise<UserExport> {
     const prefix = `${uid}_`;
     const progress: Record<string, Progress> = {};
-    for (const [k, v] of Object.entries(this.d.progress)) {
-      if (k.startsWith(prefix)) progress[k.slice(prefix.length)] = v;
+    for (const entry of await this.listUserProgress(uid)) {
+      progress[entry.labId] = entry.progress;
     }
     const notes: Record<string, string[]> = {};
     for (const [k, v] of Object.entries(this.d.notes)) {
       if (k.startsWith(prefix)) notes[k.slice(prefix.length)] = [...v];
     }
+    const apiTokens = (await this.listApiTokens(uid)).map(({ tokenHash: _hash, ...rest }) => rest);
+    const sessions = await this.listSessions(uid);
     return {
       exportedAt: new Date().toISOString(),
       user: this.d.users[uid] ?? null,
@@ -324,18 +509,25 @@ export class MemoryStore implements PortalStore {
         .map(([k]) => k),
       bookmarks: await this.listBookmarks(uid),
       certificates: await this.listCertificates(uid),
+      apiTokens,
+      sessions,
     };
   }
   async deleteUserData(uid: string): Promise<void> {
     const prefix = `${uid}_`;
     delete this.d.users[uid];
-    for (const k of Object.keys(this.d.progress))
-      if (k.startsWith(prefix)) delete this.d.progress[k];
+    for (const [k, v] of Object.entries(this.d.progress)) {
+      if (v.uid === uid || k.startsWith(prefix)) delete this.d.progress[k];
+    }
     for (const k of Object.keys(this.d.notes)) if (k.startsWith(prefix)) delete this.d.notes[k];
     for (const k of Object.keys(this.d.bookmarks ?? {}))
       if (k.startsWith(prefix)) delete this.d.bookmarks![k];
     for (const k of Object.keys(this.d.certificates ?? {}))
       if (k.startsWith(prefix)) delete this.d.certificates![k];
+    for (const [k, v] of Object.entries(this.d.apiTokens ?? {}))
+      if (v.uid === uid) delete this.d.apiTokens![k];
+    for (const [k, v] of Object.entries(this.d.sessions ?? {}))
+      if (v.uid === uid) delete this.d.sessions![k];
     this.d.submissions = this.d.submissions.filter((s) => s.uid !== uid);
     this.d.reviews = this.d.reviews.filter((r) => r.uid !== uid);
     this.d.events = this.d.events.filter((e) => e.uid !== uid);
@@ -386,6 +578,22 @@ export async function firestoreStore(): Promise<PortalStore> {
       const s = await db.doc(`${C.users}/${id}`).get();
       return s.exists ? parseDoc(UserSchema, s.data(), `users/${id}`) : null;
     },
+    async findUserByHandle(handle) {
+      const norm = normalizeHandle(handle);
+      if (!norm) return null;
+      const byLower = await db.collection(C.users).where('handleLower', '==', norm).limit(1).get();
+      if (!byLower.empty) {
+        const doc = byLower.docs[0];
+        return parseDoc(UserSchema, doc.data(), `users/${doc.id}`);
+      }
+      const trimmed = handle.trim().replace(/^@+/, '');
+      const byExact = await db.collection(C.users).where('handle', '==', trimmed).limit(1).get();
+      if (!byExact.empty) {
+        const doc = byExact.docs[0];
+        return parseDoc(UserSchema, doc.data(), `users/${doc.id}`);
+      }
+      return null;
+    },
     async putUser(u) {
       const ref = db.doc(`${C.users}/${u.id}`);
       await db.runTransaction(async (tx: any) => {
@@ -393,14 +601,21 @@ export async function firestoreStore(): Promise<PortalStore> {
         // createdAt chỉ đặt lần đầu; các lần sau giữ nguyên, merge để không mất trường khác.
         const existingCreatedAt =
           x.exists && typeof x.data()?.createdAt === 'number' ? x.data().createdAt : undefined;
-        tx.set(
-          ref,
-          serializeDoc(UserSchema, {
-            ...u,
-            createdAt: existingCreatedAt ?? u.createdAt ?? Date.now(),
-          }),
-          { merge: true },
-        );
+        const normalized: User = {
+          ...u,
+          createdAt: existingCreatedAt ?? u.createdAt ?? Date.now(),
+        };
+        if (normalized.handle !== undefined) {
+          const norm = normalizeHandle(normalized.handle);
+          normalized.handleLower = norm || undefined;
+        }
+        if (
+          normalized.showOnLeaderboard !== undefined &&
+          normalized.leaderboardOptIn === undefined
+        ) {
+          normalized.leaderboardOptIn = normalized.showOnLeaderboard;
+        }
+        tx.set(ref, serializeDoc(UserSchema, normalized), { merge: true });
       });
     },
     async listUsers() {
@@ -421,7 +636,25 @@ export async function firestoreStore(): Promise<PortalStore> {
         ...serializeDoc(ProgressSchema, p),
         uid: u,
         labId: l,
+        updatedAt: Date.now(),
       });
+    },
+    async listUserProgress(uid) {
+      const snap = await db.collection(C.progress).where('uid', '==', uid).get();
+      const out: ProgressEntry[] = [];
+      for (const doc of snap.docs) {
+        const raw = doc.data();
+        const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
+        if (!parsed) continue;
+        const labId =
+          typeof raw?.labId === 'string' && raw.labId
+            ? raw.labId
+            : doc.id.startsWith(`${uid}_`)
+              ? doc.id.slice(uid.length + 1)
+              : '';
+        if (labId) out.push({ uid, labId, progress: parsed });
+      }
+      return out;
     },
     async listAllProgress() {
       const [usersSnap, progSnap] = await Promise.all([
@@ -488,8 +721,54 @@ export async function firestoreStore(): Promise<PortalStore> {
         .doc(`${C.certificates}/${pid(cert.uid, cert.pathId)}`)
         .set(serializeDoc(CertificateSchema, cert));
     },
+    async createApiToken(token) {
+      await db.doc(`${C.apiTokens}/${token.id}`).set(serializeDoc(ApiTokenSchema, token));
+    },
+    async listApiTokens(uid) {
+      const snap = await db.collection(C.apiTokens).where('uid', '==', uid).get();
+      return parseDocList(
+        ApiTokenSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.apiTokens,
+      ).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async findApiTokenByHash(hash) {
+      const snap = await db.collection(C.apiTokens).where('tokenHash', '==', hash).limit(1).get();
+      if (snap.empty) return null;
+      const doc = snap.docs[0];
+      return parseDoc(ApiTokenSchema, doc.data(), `${C.apiTokens}/${doc.id}`);
+    },
+    async revokeApiToken(uid, tokenId) {
+      const ref = db.doc(`${C.apiTokens}/${tokenId}`);
+      const snap = await ref.get();
+      if (!snap.exists || snap.data()?.uid !== uid) return false;
+      await ref.update({ revoked: true, revokedAt: Date.now() });
+      return true;
+    },
+    async recordSession(session) {
+      const ref = db.doc(`${C.sessions}/${session.id}`);
+      await ref.set(serializeDoc(UserSessionSchema, session), { merge: true });
+    },
+    async listSessions(uid) {
+      const snap = await db.collection(C.sessions).where('uid', '==', uid).get();
+      return parseDocList(
+        UserSessionSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.sessions,
+      ).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+    },
+    async revokeSession(uid, sessionId) {
+      const ref = db.doc(`${C.sessions}/${sessionId}`);
+      const snap = await ref.get();
+      if (!snap.exists || snap.data()?.uid !== uid) return false;
+      await ref.update({ revoked: true, revokedAt: Date.now() });
+      return true;
+    },
     async addSubmission(s) {
-      await db.collection(C.submissions).add(serializeDoc(SubmissionSchema, s));
+      await db.collection(C.submissions).add({
+        ...serializeDoc(SubmissionSchema, s),
+        createdAt: s.ts,
+      });
     },
     async addNote(u, l, t) {
       await db.collection(C.notes(pid(u, l))).add({ text: t, ts: Date.now() });
@@ -586,14 +865,20 @@ export async function firestoreStore(): Promise<PortalStore> {
         : null;
       const progress: Record<string, Progress> = {};
       const notes: Record<string, string[]> = {};
-      for (const doc of (await db.collection(C.progress).get()).docs) {
-        if (doc.id.startsWith(prefix)) {
-          const labId = doc.id.slice(prefix.length);
-          const parsed = parseDoc(ProgressSchema, doc.data(), `${C.progress}/${doc.id}`);
-          if (parsed) progress[labId] = parsed;
-          const noteDocs = (await db.collection(C.notes(doc.id)).get()).docs;
-          if (noteDocs.length) notes[labId] = noteDocs.map((n: any) => String(n.data().text ?? ''));
-        }
+      // Indexed query by uid — eliminates full-collection scan on progress.
+      const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
+      for (const doc of progSnap.docs) {
+        const raw = doc.data();
+        const labId =
+          typeof raw?.labId === 'string' && raw.labId
+            ? raw.labId
+            : doc.id.startsWith(prefix)
+              ? doc.id.slice(prefix.length)
+              : doc.id;
+        const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
+        if (parsed) progress[labId] = parsed;
+        const noteDocs = (await db.collection(C.notes(doc.id)).get()).docs;
+        if (noteDocs.length) notes[labId] = noteDocs.map((n: any) => String(n.data().text ?? ''));
       }
       const submissions = parseDocList(
         SubmissionSchema,
@@ -633,6 +918,20 @@ export async function firestoreStore(): Promise<PortalStore> {
         ),
         C.certificates,
       );
+      const apiTokens = parseDocList(
+        ApiTokenSchema,
+        (await db.collection(C.apiTokens).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.apiTokens,
+      ).map(({ tokenHash: _hash, ...rest }) => rest);
+      const sessions = parseDocList(
+        UserSessionSchema,
+        (await db.collection(C.sessions).where('uid', '==', uid).get()).docs.map((d: any) =>
+          d.data(),
+        ),
+        C.sessions,
+      );
       return {
         exportedAt: new Date().toISOString(),
         user,
@@ -644,18 +943,27 @@ export async function firestoreStore(): Promise<PortalStore> {
         identities,
         bookmarks,
         certificates,
+        apiTokens,
+        sessions,
       };
     },
     async deleteUserData(uid) {
-      const prefix = `${uid}_`;
       const refs: any[] = [db.doc(`${C.users}/${uid}`)];
-      for (const doc of (await db.collection(C.progress).get()).docs) {
-        if (doc.id.startsWith(prefix)) {
-          for (const nd of (await db.collection(C.notes(doc.id)).get()).docs) refs.push(nd.ref);
-          refs.push(doc.ref);
-        }
+      // Indexed query by uid — eliminates full-collection scan on progress.
+      const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
+      for (const doc of progSnap.docs) {
+        for (const nd of (await db.collection(C.notes(doc.id)).get()).docs) refs.push(nd.ref);
+        refs.push(doc.ref);
       }
-      for (const col of [C.submissions, C.reviewQueue, C.events, C.bookmarks, C.certificates]) {
+      for (const col of [
+        C.submissions,
+        C.reviewQueue,
+        C.events,
+        C.bookmarks,
+        C.certificates,
+        C.apiTokens,
+        C.sessions,
+      ]) {
         for (const doc of (await db.collection(col).where('uid', '==', uid).get()).docs)
           refs.push(doc.ref);
       }
@@ -691,7 +999,24 @@ export async function firestoreStore(): Promise<PortalStore> {
 }
 
 export async function openStore(): Promise<PortalStore> {
-  return process.env.STORE === 'firestore'
-    ? firestoreStore()
-    : new MemoryStore(process.env.STORE_FILE ?? 'data/portal.json');
+  if (process.env.STORE !== 'firestore') {
+    return new MemoryStore(process.env.STORE_FILE ?? 'data/portal.json');
+  }
+  const requireFirestore = process.env.REQUIRE_FIRESTORE === '1';
+  if (!hasFirebaseConfig() && !requireFirestore) {
+    console.warn(
+      '[store] STORE=firestore requested without Firebase credentials or emulator; falling back to MemoryStore. Set REQUIRE_FIRESTORE=1 to fail fast.',
+    );
+    return new MemoryStore(process.env.STORE_FILE ?? 'data/portal.json');
+  }
+  try {
+    return await firestoreStore();
+  } catch (err) {
+    if (requireFirestore) throw err;
+    console.warn(
+      '[store] Failed to initialize Firestore; falling back to MemoryStore:',
+      err instanceof Error ? err.message : err,
+    );
+    return new MemoryStore(process.env.STORE_FILE ?? 'data/portal.json');
+  }
 }

@@ -78,3 +78,6 @@ export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVe
   app.use(errorHandler);
   return app;
 }
+
+/** Alias used by Firebase Cloud Functions v2 entrypoint (`functions/src/index.ts`). */
+export const createPortalApp = createApp;

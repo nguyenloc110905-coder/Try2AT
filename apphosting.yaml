@@ -1,0 +1,33 @@
+# Firebase App Hosting configuration for Try2AT Web Security Academy (Next.js SSR)
+# Reference: https://firebase.google.com/docs/app-hosting/configure
+
+runConfig:
+  cpu: 1
+  memoryMiB: 1024
+  minInstances: 0
+  maxInstances: 10
+  concurrency: 80
+
+env:
+  - variable: NODE_ENV
+    value: production
+    availability:
+      - BUILD
+      - RUNTIME
+
+  - variable: MASTER_SECRET
+    secret: MASTER_SECRET
+    availability:
+      - RUNTIME
+
+  - variable: PORTAL_API_URL
+    secret: PORTAL_API_URL
+    availability:
+      - BUILD
+      - RUNTIME
+
+  - variable: LAB_HUB_URL
+    secret: LAB_HUB_URL
+    availability:
+      - BUILD
+      - RUNTIME

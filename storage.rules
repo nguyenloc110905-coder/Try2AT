@@ -1,0 +1,32 @@
+rules_version = '2';
+
+// Try2AT Web Security Academy — Firebase Cloud Storage Security Rules
+// Principle: deny-by-default; public read only for issued certificate PDFs;
+// owner-scoped read and validated image uploads (<= 2MB) for learner avatars.
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Publicly verifiable completion certificates: /certificates/{certId}.pdf
+    // Written exclusively by server-side Firebase Admin SDK (clients cannot write).
+    match /certificates/{certFile} {
+      allow read: if certFile.matches('^[A-Za-z0-9_-]{4,128}\\.pdf$');
+      allow write: if false;
+    }
+
+    // Authenticated owner-scoped learner avatars: /avatars/{uid}/{file}
+    match /avatars/{uid}/{file} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && file.matches('^[A-Za-z0-9._-]{1,128}$')
+        && request.resource != null
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('^image/(png|jpeg|webp|gif)$');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Deny all other paths by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
