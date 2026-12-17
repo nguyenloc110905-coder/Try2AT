@@ -1,11 +1,24 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { type Authed, parse, wrap } from '../http.ts';
 import type { PortalStore } from '@core/store.ts';
+import type { Config } from '../config.ts';
+import { type Authed, HttpError, parse, requireInternalKey, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
+import { paginateItems } from '../pagination.ts';
 
 const Submit = z.object({ flag: z.string().min(1).max(200) });
-const Note = z.object({ text: z.string().min(1).max(4000) });
+const Note = z.object({ text: z.string().min(1).max(16_384) });
+const StepBody = z
+  .object({
+    uid: z.string().trim().min(1).max(64),
+    stepIndex: z.number().int().min(0).max(49),
+    totalSteps: z.number().int().min(1).max(50),
+  })
+  .strict()
+  .refine((v) => v.stepIndex < v.totalSteps, {
+    message: 'stepIndex must be less than totalSteps',
+    path: ['stepIndex'],
+  });
 
 export function homeRoute(svc: LabsService, store: PortalStore, auth: any) {
   const r = Router();
@@ -26,14 +39,33 @@ export function homeRoute(svc: LabsService, store: PortalStore, auth: any) {
   return r;
 }
 
-export function labRoutes(svc: LabsService, auth: any) {
+export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
   const r = Router();
+
+  // API-054: POST /api/labs/:id/steps — internal-key ONLY endpoint for capstone step reporting.
+  if (cfg) {
+    r.post(
+      '/:id/steps',
+      requireInternalKey(cfg),
+      wrap(async (req, res) => {
+        const body = parse(StepBody, req.body);
+        res.json(
+          await svc.recordCapstoneStep(body.uid, req.params.id, body.stepIndex, body.totalSteps),
+        );
+      }),
+    );
+  }
+
   r.use(auth);
   const uid = (req: unknown) => (req as Authed).user.id;
 
   r.get(
     '/',
-    wrap(async (req, res) => res.json(await svc.list(uid(req)))),
+    wrap(async (req, res) => {
+      const all = await svc.list(uid(req));
+      const { page, wantsEnvelope } = paginateItems(all, req.query as Record<string, unknown>, res);
+      res.json(wantsEnvelope ? page : all);
+    }),
   );
   r.get(
     '/:id',
@@ -42,6 +74,11 @@ export function labRoutes(svc: LabsService, auth: any) {
   r.get(
     '/:id/instance',
     wrap(async (req, res) => res.json(await svc.instanceStatus(uid(req), req.params.id))),
+  );
+  // API-027: Idempotent open endpoint recording firstOpenAt.
+  r.post(
+    '/:id/open',
+    wrap(async (req, res) => res.json(await svc.open(uid(req), req.params.id))),
   );
   r.post(
     '/:id/launch',
@@ -56,17 +93,38 @@ export function labRoutes(svc: LabsService, auth: any) {
   );
   r.post(
     '/:id/reset',
-    wrap(async (req, res) => res.json(await svc.reset(uid(req), req.params.id))),
+    wrap(async (req, res) => res.json(await svc.reset(uid(req), req.params.id, res))),
   );
   r.post(
     '/:id/submit',
     wrap(async (req, res) =>
-      res.json(await svc.submit(uid(req), req.params.id, parse(Submit, req.body).flag)),
+      res.json(await svc.submit(uid(req), req.params.id, parse(Submit, req.body).flag, res)),
     ),
   );
   r.get(
     '/:id/hints',
     wrap(async (req, res) => res.json(await svc.hints(uid(req), req.params.id))),
+  );
+  // API-046 / API-047 / API-048: Explicit hint level unlock with server-side condition enforcement.
+  r.post(
+    '/:id/hints/:level',
+    wrap(async (req, res) => {
+      const rawLevel = String(req.params.level ?? '').trim();
+      if (!/^\d+$/.test(rawLevel)) {
+        throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
+      }
+      res.json(await svc.unlockHint(uid(req), req.params.id, Number.parseInt(rawLevel, 10)));
+    }),
+  );
+  // API-051: Full writeup endpoint (403 until solved or 7 days elapsed).
+  r.get(
+    '/:id/writeup',
+    wrap(async (req, res) => res.json(await svc.writeup(uid(req), req.params.id))),
+  );
+  // API-055: Capstone completed step count ONLY (never step names or descriptions).
+  r.get(
+    '/:id/steps',
+    wrap(async (req, res) => res.json(await svc.getCapstoneSteps(uid(req), req.params.id))),
   );
   r.get(
     '/:id/notes',

@@ -2,16 +2,75 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError, type ZodTypeAny, type z } from 'zod';
 import { parseCookies } from '@try2at/shared';
-import { redactFlags, verify } from '../../core/crypto.ts';
+import { redactSecrets, safeEqual, verify } from '../../core/crypto.ts';
 import { normalizePortalRole, type AnyRole } from '../../core/identity.ts';
-import type { PortalStore, User } from '../../core/store.ts';
+import { INTERNAL_KEY_HEADER, isPrivateOrLoopbackIp } from '../../core/internal-contract.ts';
+import type { PortalStore, RateLimitResult, User } from '../../core/store.ts';
 import type { Config } from './config.ts';
+
+/**
+ * API-007: Canonical error code catalog for client localization & contract enforcement.
+ */
+export const API_ERROR_CODES = {
+  bad_request: { status: 400, message: 'Dữ liệu đầu vào không hợp lệ.' },
+  bad_input: { status: 400, message: 'Thiếu dữ liệu cần thiết.' },
+  invalid_cursor: { status: 400, message: 'Cursor phân trang không hợp lệ.' },
+  invalid_limit: { status: 400, message: 'Tham số giới hạn trang không hợp lệ.' },
+  cannot_disable_self: {
+    status: 400,
+    message: 'Không thể tự vô hiệu hoá tài khoản của chính mình.',
+  },
+  self_role_change_forbidden: {
+    status: 400,
+    message: 'Không thể tự thay đổi vai trò của chính mình.',
+  },
+  self_delete_forbidden: { status: 400, message: 'Không thể tự xoá tài khoản quản trị tại đây.' },
+  token_limit_reached: {
+    status: 400,
+    message: 'Đã đạt giới hạn số lượng API token đang hoạt động.',
+  },
+  unauthenticated: { status: 401, message: 'Bạn cần đăng nhập để tiếp tục.' },
+  invalid_invite: { status: 401, message: 'Mã mời không hợp lệ.' },
+  invalid_identity: { status: 401, message: 'Không xác minh được danh tính đăng nhập.' },
+  invalid_token: { status: 401, message: 'API token không hợp lệ hoặc đã bị thu hồi.' },
+  session_revoked: { status: 401, message: 'Phiên đăng nhập đã bị thu hồi.' },
+  missing_internal_key: { status: 401, message: 'Thiếu khoá xác thực nội bộ.' },
+  forbidden: { status: 403, message: 'Bạn không có quyền thực hiện thao tác này.' },
+  csrf: { status: 403, message: 'Yêu cầu không hợp lệ (kiểm tra CSRF thất bại).' },
+  account_disabled: { status: 403, message: 'Tài khoản đã bị vô hiệu hoá.' },
+  code_login_disabled: { status: 403, message: 'Đăng nhập bằng mã đã tắt.' },
+  invite_required: { status: 403, message: 'Tài khoản chưa liên kết với mã mời.' },
+  lab_locked: {
+    status: 403,
+    message: 'Lab đang bị khoá. Hoàn thành capstone chương trước để mở khoá.',
+  },
+  hint_locked: { status: 403, message: 'Chưa đủ điều kiện để mở mức gợi ý này.' },
+  capstone_no_hints: { status: 403, message: 'Bài capstone không hỗ trợ gợi ý.' },
+  writeup_locked: { status: 403, message: 'Chưa đủ điều kiện xem bài giải chi tiết.' },
+  invalid_internal_key: { status: 403, message: 'Khoá xác thực nội bộ không hợp lệ.' },
+  internal_network_only: {
+    status: 403,
+    message: 'Endpoint nội bộ chỉ chấp nhận kết nối từ mạng nội bộ.',
+  },
+  not_found: { status: 404, message: 'Không tìm thấy tài nguyên yêu cầu.' },
+  not_enabled: { status: 404, message: 'Tính năng này chưa được bật.' },
+  invite_taken: { status: 409, message: 'Mã mời đã được sử dụng bởi tài khoản khác.' },
+  HANDLE_TAKEN: { status: 409, message: 'Tên handle này đã được sử dụng.' },
+  payload_too_large: { status: 413, message: 'Kích thước dữ liệu vượt quá giới hạn cho phép.' },
+  rate_limited: { status: 429, message: 'Thao tác quá nhanh. Vui lòng thử lại sau.' },
+  invite_limit: { status: 429, message: 'Đã đạt giới hạn lời mời đang hoạt động.' },
+  internal: { status: 500, message: 'Lỗi máy chủ nội bộ.' },
+  runtime_unavailable: { status: 503, message: 'Môi trường chạy lab tạm thời chưa sẵn sàng.' },
+} as const;
+
+export type ApiErrorCode = keyof typeof API_ERROR_CODES;
 
 export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
     public code = 'error',
+    public details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -22,6 +81,20 @@ export interface Authed extends Request {
   sessionId?: string;
   authMethod?: 'session' | 'token';
   apiTokenId?: string;
+  requestId?: string;
+}
+
+export interface StructuredRequestLog {
+  ts: string;
+  level: 'info' | 'warn' | 'error';
+  event: 'http_request';
+  requestId: string;
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
+  uid: string | null;
+  labId: string | null;
 }
 
 export const wrap =
@@ -47,6 +120,7 @@ export function securityHeaders(): RequestHandler {
     const rid =
       typeof rawId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(rawId) ? rawId : randomUUID();
     res.locals.requestId = rid;
+    (req as Authed).requestId = rid;
     res.setHeader('X-Request-Id', rid);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -57,12 +131,117 @@ export function securityHeaders(): RequestHandler {
 }
 
 /**
+ * API-014 / API-015 / API-016: Structured per-request JSON logger carrying requestId, uid, labId,
+ * status, and durationMs. Never logs bodies, auth headers, cookies, internal keys, or flags.
+ */
+export function requestLogger(
+  sink?: (entry: StructuredRequestLog) => void,
+  secrets: readonly (string | undefined)[] = [],
+): RequestHandler {
+  const emit =
+    sink ??
+    (process.env.PORTAL_REQUEST_LOG === '1'
+      ? (entry: StructuredRequestLog) => {
+          console.log(redactSecrets(JSON.stringify(entry), secrets));
+        }
+      : undefined);
+
+  return (req, res, next) => {
+    if (!emit) return next();
+    const start = performance.now();
+    res.on('finish', () => {
+      const rawPath = req.path || req.originalUrl.split('?')[0] || '/';
+      let decodedPath = rawPath;
+      try {
+        decodedPath = decodeURIComponent(rawPath);
+      } catch {
+        // keep rawPath if malformed percent-encoding
+      }
+      const cleanPath = redactSecrets(decodedPath, secrets);
+      const labMatch =
+        /^\/api\/labs\/([^/]+)/.exec(cleanPath) ??
+        /^\/api\/internal\/lab-manifest\/([^/]+)/.exec(cleanPath);
+      const labId = labMatch ? labMatch[1] : null;
+      const uid = (req as Partial<Authed>).user?.id ?? null;
+      const status = res.statusCode;
+      const entry: StructuredRequestLog = {
+        ts: new Date().toISOString(),
+        level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info',
+        event: 'http_request',
+        requestId: String(res.locals.requestId ?? ''),
+        method: req.method,
+        path: cleanPath,
+        status,
+        durationMs: Math.round((performance.now() - start) * 100) / 100,
+        uid,
+        labId,
+      };
+      emit(entry);
+    });
+    next();
+  };
+}
+
+/**
+ * API-012 / API-013 / API-034 / API-037: Shared rate-limit enforcement helper.
+ * Always attaches `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers.
+ * When exceeded, attaches `Retry-After` and throws `429 rate_limited`.
+ */
+export async function checkRateLimit(
+  store: PortalStore,
+  res: Response | undefined,
+  key: string,
+  limit: number,
+  windowMs: number,
+  message = 'Thao tác quá nhanh. Vui lòng thử lại sau vài phút.',
+): Promise<RateLimitResult> {
+  let info: RateLimitResult;
+  if (store.rateHitInfo) {
+    info = await store.rateHitInfo(key, limit, windowMs);
+  } else {
+    const allowed = await store.rateHit(key, limit, windowMs);
+    const resetAt = Date.now() + windowMs;
+    info = {
+      allowed,
+      limit,
+      remaining: allowed ? Math.max(0, limit - 1) : 0,
+      resetAt,
+      retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil(windowMs / 1000)),
+    };
+  }
+
+  if (res) {
+    res.setHeader('X-RateLimit-Limit', String(info.limit));
+    res.setHeader('X-RateLimit-Remaining', String(info.remaining));
+    res.setHeader('X-RateLimit-Reset', String(Math.ceil(info.resetAt / 1000)));
+  }
+
+  if (!info.allowed) {
+    const retryAfter = Math.max(1, info.retryAfterSeconds);
+    if (res) {
+      res.setHeader('Retry-After', String(retryAfter));
+    }
+    throw new HttpError(429, message, 'rate_limited', { retryAfterSeconds: retryAfter });
+  }
+  return info;
+}
+
+/**
  * Chống CSRF: yêu cầu ghi phải mang header tuỳ biến (form chéo trang không gửi được
  * mà không qua preflight) và, nếu có Origin hoặc Referer, phải đúng origin của web.
+ *
+ * Service-to-service endpoints (`/internal/*` and `POST /labs/:id/steps`) never accept
+ * browser session cookies and are strictly authenticated via `X-Internal-Key`.
  */
 export function csrf(cfg: Config): RequestHandler {
   return (req, _res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    if (req.path.startsWith('/internal/') || req.path === '/internal') {
+      return next();
+    }
+    if (req.method === 'POST' && /^\/labs\/[^/]+\/steps\/?$/.test(req.path)) {
+      return next();
+    }
     const authHeader = req.headers.authorization;
     if (typeof authHeader === 'string' && /^Bearer\s+try2at_/i.test(authHeader.trim())) {
       return next();
@@ -81,6 +260,56 @@ export function csrf(cfg: Config): RequestHandler {
       }
       if (refOrigin !== cfg.webOrigin)
         return next(new HttpError(403, 'origin không được phép', 'csrf'));
+    }
+    next();
+  };
+}
+
+/**
+ * INT-004 / INT-005 / INT-023 / INT-024 / INT-025:
+ * Strict service-to-service authentication via `X-Internal-Key` using constant-time `safeEqual`.
+ * - Never accepts normal user session cookies or user API tokens.
+ * - Missing `X-Internal-Key` header -> 401 `missing_internal_key`.
+ * - Wrong key or unconfigured server key -> 403 `invalid_internal_key`.
+ * - Supports zero-downtime dual-key rotation via `cfg.previousInternalApiKeys`.
+ */
+export function requireInternalKey(cfg: Config): RequestHandler {
+  return (req, _res, next) => {
+    if (cfg.internalRequirePrivateIp) {
+      const ip = req.ip || req.socket?.remoteAddress;
+      if (!isPrivateOrLoopbackIp(ip)) {
+        return next(
+          new HttpError(
+            403,
+            'Endpoint nội bộ chỉ chấp nhận kết nối từ mạng nội bộ.',
+            'internal_network_only',
+          ),
+        );
+      }
+    }
+
+    const rawHeader = req.headers[INTERNAL_KEY_HEADER];
+    const provided = typeof rawHeader === 'string' ? rawHeader.trim() : '';
+    if (!provided) {
+      return next(new HttpError(401, 'Thiếu khoá xác thực nội bộ.', 'missing_internal_key'));
+    }
+
+    const validKeys = [cfg.internalApiKey, ...(cfg.previousInternalApiKeys ?? [])].filter(
+      (k): k is string => typeof k === 'string' && k.length > 0,
+    );
+    if (validKeys.length === 0) {
+      return next(new HttpError(403, 'Khoá xác thực nội bộ không hợp lệ.', 'invalid_internal_key'));
+    }
+
+    // Check every candidate key without early exit to avoid leaking key-rotation count/position.
+    let matched = false;
+    for (const candidate of validKeys) {
+      if (safeEqual(provided, candidate)) {
+        matched = true;
+      }
+    }
+    if (!matched) {
+      return next(new HttpError(403, 'Khoá xác thực nội bộ không hợp lệ.', 'invalid_internal_key'));
     }
     next();
   };
@@ -171,14 +400,37 @@ export const notFound: RequestHandler = (_q, _r, next) =>
   next(new HttpError(404, 'không tìm thấy', 'not_found'));
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-  if (err instanceof HttpError)
-    return void res.status(err.status).json({ error: err.message, code: err.code });
-  if (err instanceof ZodError)
-    return void res.status(400).json({ error: 'dữ liệu không hợp lệ', code: 'bad_request' });
-  if (err?.type === 'entity.parse.failed')
-    return void res.status(400).json({ error: 'JSON không hợp lệ', code: 'bad_request' });
-  console.error(redactFlags(err instanceof Error ? `${err.name}: ${err.message}` : String(err)));
-  res.status(500).json({ error: 'lỗi máy chủ', code: 'internal' });
+  if (err instanceof HttpError) {
+    return void res.status(err.status).json({
+      error: err.message,
+      code: err.code,
+      ...(err.details ?? {}),
+    });
+  }
+  if (err instanceof ZodError) {
+    return void res.status(400).json({
+      error: 'dữ liệu không hợp lệ',
+      code: 'bad_request',
+    });
+  }
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return void res.status(413).json({
+      error: 'Kích thước dữ liệu vượt quá giới hạn cho phép.',
+      code: 'payload_too_large',
+    });
+  }
+  if (err?.type === 'entity.parse.failed') {
+    return void res.status(400).json({
+      error: 'JSON không hợp lệ',
+      code: 'bad_request',
+    });
+  }
+  // API-008 / API-009 / API-016: Never leak stack traces, DB/collection internals, flags, or secrets.
+  console.error(redactSecrets(err instanceof Error ? `${err.name}: ${err.message}` : String(err)));
+  res.status(500).json({
+    error: 'lỗi máy chủ',
+    code: 'internal',
+  });
 };
 
 /** API-018: Đặt thời gian chờ mặc định cho mọi lệnh gọi HTTP ra ngoài. */

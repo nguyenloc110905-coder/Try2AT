@@ -7,7 +7,7 @@ import { revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
 import { mapPortalRoleToFirebaseClaim, type IdentityVerifier } from '@core/identity.ts';
 import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/store.ts';
 import type { Config, Invite } from '../config.ts';
-import { HttpError, SESSION_COOKIE, type Authed, parse, wrap } from '../http.ts';
+import { HttpError, SESSION_COOKIE, type Authed, checkRateLimit, parse, wrap } from '../http.ts';
 
 const HANDLE_RE = /^[a-zA-Z0-9_-]{3,24}$/;
 const RELATIVE_AVATAR_RE = /^\/avatars\/[a-zA-Z0-9._/-]{1,200}$/;
@@ -247,8 +247,14 @@ export function authRoutes(
   r.post(
     '/register',
     wrap(async (req, res) => {
-      if (!(await store.rateHit(`register_${req.ip}`, 20, 5 * 60_000)))
-        throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
+      await checkRateLimit(
+        store,
+        res,
+        `register_${req.ip}`,
+        20,
+        5 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
       const { name, email } = parse(Register, req.body);
       const normEmail = email.toLowerCase();
       const uid = `u_${hash(normEmail).slice(0, 12)}`;
@@ -275,8 +281,14 @@ export function authRoutes(
           'code_login_disabled',
         );
       // Chống dò mã mời: giới hạn theo IP.
-      if (!(await store.rateHit(`login_${req.ip}`, 10, 5 * 60_000)))
-        throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
+      await checkRateLimit(
+        store,
+        res,
+        `login_${req.ip}`,
+        10,
+        5 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
       const { code } = parse(Login, req.body);
       const rawCode = code.trim();
       const inv = await resolveInvite(cfg, store, rawCode);
@@ -311,12 +323,24 @@ export function authRoutes(
   r.post(
     '/auth/password-reset',
     wrap(async (req, res) => {
-      if (!(await store.rateHit(`pwreset_${req.ip}`, 5, 15 * 60_000)))
-        throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
+      await checkRateLimit(
+        store,
+        res,
+        `pwreset_${req.ip}`,
+        5,
+        15 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
       const { email } = parse(PasswordResetRequest, req.body);
       const emailKey = `pwreset_email_${hash(email.toLowerCase()).slice(0, 24)}`;
-      if (!(await store.rateHit(emailKey, 3, 15 * 60_000)))
-        throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
+      await checkRateLimit(
+        store,
+        res,
+        emailKey,
+        3,
+        15 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
       res.json({
         ok: true,
         message: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được gửi.',
@@ -332,8 +356,14 @@ export function authRoutes(
     wrap(async (req, res) => {
       if (!verifier || !cfg.socialLogin)
         throw new HttpError(404, 'Đăng nhập xã hội chưa bật.', 'not_enabled');
-      if (!(await store.rateHit(`social_${req.ip}`, 20, 5 * 60_000)))
-        throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
+      await checkRateLimit(
+        store,
+        res,
+        `social_${req.ip}`,
+        20,
+        5 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
       const { idToken, code } = parse(Social, req.body);
       const ident = await verifier.verify(idToken);
       if (!ident)

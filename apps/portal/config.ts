@@ -9,6 +9,9 @@ export interface Config {
   master: string;
   previousMasters?: string[];
   labKeyVersions?: Record<string, string>;
+  internalApiKey?: string;
+  previousInternalApiKeys?: string[];
+  internalRequirePrivateIp?: boolean;
   port: number;
   labUrlTemplate: string;
   orchestratorUrl?: string;
@@ -30,6 +33,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length >= 32);
+  const internalApiKey = env.INTERNAL_API_KEY?.trim() || undefined;
+  const previousInternalApiKeys = (env.PREVIOUS_INTERNAL_API_KEYS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 16);
+  const internalRequirePrivateIp = env.INTERNAL_REQUIRE_PRIVATE_IP === '1';
   const labKeyVersions: Record<string, string> = {};
   for (const entry of (env.LAB_KEY_VERSIONS ?? '')
     .split(',')
@@ -52,6 +61,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     master,
     ...(previousMasters.length ? { previousMasters } : {}),
     ...(Object.keys(labKeyVersions).length ? { labKeyVersions } : {}),
+    ...(internalApiKey ? { internalApiKey } : {}),
+    ...(previousInternalApiKeys.length ? { previousInternalApiKeys } : {}),
+    ...(internalRequirePrivateIp ? { internalRequirePrivateIp } : {}),
     invites,
     port: Number(env.PORTAL_PORT ?? 3000),
     labUrlTemplate: env.LAB_URL_TEMPLATE ?? 'http://localhost:4100',

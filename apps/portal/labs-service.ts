@@ -1,11 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Response } from 'express';
 import {
   detectCrossLabFlag,
   detectCrossUserFlag,
   isValidFlagFormat,
   labSecret,
   normalizeFlag,
+  redactSecrets,
   sign,
   verifyFlag,
 } from '../../core/crypto.ts';
@@ -18,11 +20,19 @@ import {
   touch,
   unlockedLevel,
 } from '../../core/hints.ts';
+import {
+  INTERNAL_HTTP_POLICY,
+  type ActivityPingResponse,
+  type CapstoneStepResponse,
+  type InstanceLifecycleState,
+  type InstanceStateRequest,
+  type InstanceStateResponse,
+} from '../../core/internal-contract.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import type { LabSpec } from '@try2at/lab-contract';
 import type { PortalStore } from '../../core/store.ts';
 import type { Config } from './config.ts';
-import { HttpError } from './http.ts';
+import { HttpError, checkRateLimit } from './http.ts';
 
 const LEVEL_TITLES = [
   'Background theory',
@@ -66,10 +76,37 @@ export function computeLabLocks(
   return locks;
 }
 
+export interface StoredInstanceState {
+  instanceId: string;
+  uid: string;
+  labId: string;
+  state: InstanceLifecycleState;
+  url?: string;
+  expiresAt?: number;
+  errorMessage?: string;
+  updatedAt: number;
+}
+
 export class LabsService {
+  private hintHistory: { uid: string; labId: string; level: number; reason: string; ts: number }[] =
+    [];
+  private fastSolves: { uid: string; labId: string; elapsedMs: number; ts: number }[] = [];
+  /**
+   * FLG-017 / FLG-027: Track ONLY participant user IDs per lab (NEVER flag values) so peer-flag
+   * detection checks active participants in O(active) with zero extra DB queries before falling back.
+   */
+  private activeLabUids = new Map<string, Set<string>>();
+  /** INT-010: Throttle state per (uid, labId) enforcing at most one accepted activity ping per 30s. */
+  private activityPingLastAt = new Map<string, number>();
+  /** API-054 / API-055 / INT-011 / INT-014: Server-side capstone step completions (isolated from progress). */
+  private capstoneSteps = new Map<string, { steps: Set<number>; totalSteps: number }>();
+  /** API-030 / API-032 / INT-019: Latest orchestrator/sandbox instance lifecycle updates per (uid, labId). */
+  private instanceStates = new Map<string, StoredInstanceState>();
+
   constructor(
     private store: PortalStore,
     private cfg: Config,
+    private catalogOverride?: () => LabSpec[],
   ) {}
 
   /** Lab fail trong CI (hoặc chưa verify) thì ẩn. */
@@ -117,6 +154,7 @@ export class LabsService {
   }
 
   visible(): LabSpec[] {
+    if (this.catalogOverride) return this.catalogOverride();
     const out: LabSpec[] = [];
     for (const id of listLabIds()) {
       try {
@@ -128,10 +166,36 @@ export class LabsService {
     return out;
   }
 
+  /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
   get(id: string): LabSpec {
     const l = this.visible().find((x) => x.id === id);
     if (!l) throw new HttpError(404, 'không có lab này', 'not_found');
     return l;
+  }
+
+  /** API-026: Returns 403 `lab_locked` when a published lab is gated by an unsolved earlier-chapter capstone. */
+  private async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
+    const all = sortLabs(this.visible());
+    const hasCapstones = all.some((l) => l.mode === 'capstone' && l.chapter < target.chapter);
+    if (!hasCapstones) return;
+    const progresses = await Promise.all(all.map((l) => this.store.getProgress(uid, l.id)));
+    const solvedIds = new Set<string>();
+    all.forEach((l, i) => {
+      if (progresses[i].solvedAt) solvedIds.add(l.id);
+    });
+    const locks = computeLabLocks(all, solvedIds);
+    if (locks.get(target.id)) {
+      const requiredCapstones = all
+        .filter((l) => l.mode === 'capstone' && l.chapter < target.chapter && !solvedIds.has(l.id))
+        .map((l) => ({ id: l.id, chapter: l.chapter, title: l.title }));
+      const chaptersList = [...new Set(requiredCapstones.map((c) => c.chapter))].join(', ');
+      throw new HttpError(
+        403,
+        `Lab này đang bị khoá. Hoàn thành capstone chương ${chaptersList} trước để mở khoá.`,
+        'lab_locked',
+        { requiredCapstones },
+      );
+    }
   }
 
   private summary(l: LabSpec, p: Progress, locked = false) {
@@ -173,6 +237,41 @@ export class LabsService {
       solvedAt: p.solvedAt ?? null,
     }));
     return { uid, labs: items };
+  }
+
+  /** API-053: Tổng hợp tiến độ theo chương (đã giải, đang làm, còn lại). */
+  async mySummary(uid: string) {
+    const labs = sortLabs(this.visible());
+    const pairs = await Promise.all(
+      labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })),
+    );
+    const chapterNumbers = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
+    const chapters = chapterNumbers.map((chapter) => {
+      const inChapter = pairs.filter((x) => x.l.chapter === chapter);
+      const solved = inChapter.filter((x) => Boolean(x.p.solvedAt)).length;
+      const inProgress = inChapter.filter((x) => !x.p.solvedAt && Boolean(x.p.firstOpenAt)).length;
+      const total = inChapter.length;
+      return {
+        chapter,
+        total,
+        solved,
+        inProgress,
+        remaining: total - solved - inProgress,
+      };
+    });
+    const total = pairs.length;
+    const solved = pairs.filter((x) => Boolean(x.p.solvedAt)).length;
+    const inProgress = pairs.filter((x) => !x.p.solvedAt && Boolean(x.p.firstOpenAt)).length;
+    return {
+      uid,
+      totals: {
+        total,
+        solved,
+        inProgress,
+        remaining: total - solved - inProgress,
+      },
+      chapters,
+    };
   }
 
   /** Dữ liệu cho trang chủ sau đăng nhập: tiến độ tổng, tiến độ từng chương, bài nên làm tiếp. */
@@ -252,12 +351,16 @@ export class LabsService {
 
   async detail(uid: string, id: string) {
     const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
     const p = await this.store.getProgress(uid, id);
-    const brief = l.brief ? readFileSync(join(l.dir, l.brief), 'utf8') : '';
+    const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
+    const brief =
+      l.brief && existsSync(join(l.dir, l.brief)) ? readFileSync(join(l.dir, l.brief), 'utf8') : '';
     return {
       ...this.summary(l, p),
       brief,
       launchable: this.isLaunchable(l),
+      unlockedHintLevel: l.mode === 'capstone' ? -1 : unlockedLevel(p, valid),
       progress: {
         activeMinutes: Math.floor(p.activeMinutes),
         wrongSubmits: p.wrongSubmits,
@@ -268,31 +371,50 @@ export class LabsService {
 
   async launch(uid: string, id: string) {
     const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
     this.trackActiveLabUid(id, uid);
-    await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
+    const prev = await this.store.getProgress(uid, id);
+    const next = touch(prev);
+    await this.store.putProgress(uid, id, next);
     await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
     const { url, runtime } = this.buildLaunchUrl(uid, l);
     return { url, runtime, class: l.class };
   }
 
+  /** API-027 / API-028 / API-029: Idempotent open endpoint preserving firstOpenAt. */
+  async open(uid: string, id: string) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+    this.trackActiveLabUid(id, uid);
+    const prev = await this.store.getProgress(uid, id);
+    const alreadyOpened = Boolean(prev.firstOpenAt);
+    const next = touch(prev);
+    await this.store.putProgress(uid, id, next);
+    if (!alreadyOpened) {
+      await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
+    }
+    const { url, runtime } = this.buildLaunchUrl(uid, l);
+    return {
+      url,
+      runtime,
+      class: l.class,
+      firstOpenAt: next.firstOpenAt ?? Date.now(),
+      alreadyOpened,
+    };
+  }
+
   async heartbeat(uid: string, id: string) {
-    this.get(id);
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
     this.trackActiveLabUid(id, uid);
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
   }
-
-  /** Reset tiến độ lab của chính người gọi, có giới hạn tần suất (5 lần / 5 phút). */
-  private hintHistory: { uid: string; labId: string; level: number; reason: string; ts: number }[] =
-    [];
-  private fastSolves: { uid: string; labId: string; elapsedMs: number; ts: number }[] = [];
-  /**
-   * FLG-017 / FLG-027: Track ONLY participant user IDs per lab (NEVER flag values) so peer-flag
-   * detection checks active participants in O(active) with zero extra DB queries before falling back.
-   */
-  private activeLabUids = new Map<string, Set<string>>();
 
   private trackActiveLabUid(labId: string, uid: string) {
     let set = this.activeLabUids.get(labId);
@@ -311,25 +433,213 @@ export class LabsService {
     return [...this.fastSolves].reverse();
   }
 
-  /** API-031 / API-032: Tra trạng thái instance của lab. */
-  async instanceStatus(_uid: string, id: string) {
+  /** API-030 / API-031 / API-032: Tra trạng thái instance của lab (kèm trạng thái từ orchestrator nếu có). */
+  async instanceStatus(uid: string, id: string) {
     const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
     const launchable = this.isLaunchable(l);
+    const live = this.instanceStates.get(`${uid}_${id}`);
+    if (live) {
+      const remainingSeconds = live.expiresAt
+        ? Math.max(0, Math.floor((live.expiresAt - Date.now()) / 1000))
+        : null;
+      return {
+        labId: id,
+        class: l.class,
+        status: live.state,
+        launchable,
+        instanceId: live.instanceId,
+        url: live.url ?? null,
+        expiresAt: live.expiresAt ?? null,
+        remainingSeconds,
+        updatedAt: live.updatedAt,
+      };
+    }
     return { labId: id, class: l.class, status: launchable ? 'ready' : 'unavailable', launchable };
   }
 
-  async reset(uid: string, id: string) {
-    this.get(id);
-    if (!(await this.store.rateHit(`reset_${uid}_${id}`, 5, 5 * 60_000)))
-      throw new HttpError(429, 'Reset quá nhanh. Thử lại sau vài phút.', 'rate_limited');
+  /** INT-019: Receive lifecycle state updates from orchestrator/serverless hub. */
+  async recordInstanceState(input: InstanceStateRequest): Promise<InstanceStateResponse> {
+    this.get(input.labId);
+    const recordedAt = Date.now();
+    const sanitizedErr = input.errorMessage
+      ? redactSecrets(input.errorMessage, [this.cfg.master, this.cfg.internalApiKey])
+      : undefined;
+    const record: StoredInstanceState = {
+      instanceId: input.instanceId,
+      uid: input.uid,
+      labId: input.labId,
+      state: input.state,
+      ...(input.url ? { url: input.url } : {}),
+      ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
+      ...(sanitizedErr ? { errorMessage: sanitizedErr } : {}),
+      updatedAt: recordedAt,
+    };
+    this.instanceStates.set(`${input.uid}_${input.labId}`, record);
+    await this.store.addAuditLog?.({
+      uid: input.uid,
+      action: 'internal_instance_state',
+      targetId: input.instanceId,
+      metadata: {
+        labId: input.labId,
+        state: input.state,
+        ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
+        ...(sanitizedErr ? { errorMessage: sanitizedErr } : {}),
+      },
+      createdAt: recordedAt,
+    });
+    return {
+      ok: true,
+      instanceId: input.instanceId,
+      uid: input.uid,
+      labId: input.labId,
+      state: input.state,
+      recordedAt,
+    };
+  }
+
+  /**
+   * INT-010 / INT-014: Record learner active heartbeat from lab runtime.
+   * Throttled to at most once per 30 seconds per (uid, labId); Portal itself decides
+   * the safe activeMinutes increment and NEVER lets the lab write solvedAt or arbitrary progress.
+   */
+  async recordActivityPing(
+    uid: string,
+    labId: string,
+    now = Date.now(),
+  ): Promise<ActivityPingResponse> {
+    this.get(labId);
+    const user = await this.store.getUser(uid);
+    if (!user) throw new HttpError(404, 'Không tìm thấy người học.', 'not_found');
+
+    const key = `${uid}_${labId}`;
+    const lastPing = this.activityPingLastAt.get(key);
+    const current = await this.store.getProgress(uid, labId);
+    const throttleMs = INTERNAL_HTTP_POLICY.activityPingThrottleMs;
+
+    if (lastPing !== undefined && now - lastPing < throttleMs) {
+      return {
+        ok: true,
+        uid,
+        labId,
+        accepted: false,
+        throttled: true,
+        nextAllowedAt: lastPing + throttleMs,
+        activeMinutes: Number(current.activeMinutes.toFixed(4)),
+      };
+    }
+
+    this.activityPingLastAt.set(key, now);
+    this.trackActiveLabUid(labId, uid);
+
+    // Bounded increment: 0.5 minutes (30s heartbeat slice) up to max 5 minutes gap.
+    const rawGapMinutes = current.lastActivityAt
+      ? Math.min(Math.max(0, now - current.lastActivityAt), 5 * 60_000) / 60_000
+      : 0.5;
+    const incrementMinutes = Math.max(0.5, rawGapMinutes);
+    const next: Progress = {
+      ...current,
+      firstOpenAt: current.firstOpenAt ?? now,
+      lastActivityAt: now,
+      activeMinutes: Number((current.activeMinutes + incrementMinutes).toFixed(4)),
+    };
+    await this.store.putProgress(uid, labId, next);
+
+    return {
+      ok: true,
+      uid,
+      labId,
+      accepted: true,
+      throttled: false,
+      nextAllowedAt: now + throttleMs,
+      activeMinutes: next.activeMinutes,
+    };
+  }
+
+  /**
+   * API-054 / INT-011 / INT-014: Idempotently record capstone step completion.
+   * Isolated from `progress.solvedAt` so lab runtimes can never mark a lab solved directly.
+   */
+  async recordCapstoneStep(
+    uid: string,
+    labId: string,
+    stepIndex: number,
+    totalSteps: number,
+  ): Promise<CapstoneStepResponse> {
+    this.get(labId);
+    const user = await this.store.getUser(uid);
+    if (!user) throw new HttpError(404, 'Không tìm thấy người học.', 'not_found');
+
+    const key = `${uid}_${labId}`;
+    let entry = this.capstoneSteps.get(key);
+    if (!entry) {
+      entry = { steps: new Set<number>(), totalSteps };
+      this.capstoneSteps.set(key, entry);
+    } else {
+      entry.totalSteps = Math.max(entry.totalSteps, totalSteps);
+    }
+
+    const alreadyRecorded = entry.steps.has(stepIndex);
+    if (!alreadyRecorded) {
+      entry.steps.add(stepIndex);
+      await this.store.addAuditLog?.({
+        uid,
+        action: 'capstone_step_completed',
+        targetId: labId,
+        metadata: { stepIndex, totalSteps: entry.totalSteps, completedCount: entry.steps.size },
+        createdAt: Date.now(),
+      });
+    }
+
+    return {
+      ok: true,
+      uid,
+      labId,
+      completedCount: entry.steps.size,
+      totalSteps: entry.totalSteps,
+      recorded: !alreadyRecorded,
+      duplicate: alreadyRecorded,
+    };
+  }
+
+  /** API-055: Returns ONLY numeric completed step counts — never step names, hints, or answers. */
+  async getCapstoneSteps(uid: string, labId: string) {
+    const l = this.get(labId);
+    await this.assertLabUnlocked(uid, l);
+    const entry = this.capstoneSteps.get(`${uid}_${labId}`);
+    return {
+      labId,
+      completedCount: entry ? entry.steps.size : 0,
+      totalSteps: entry ? entry.totalSteps : 0,
+    };
+  }
+
+  async reset(uid: string, id: string, res?: Response) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `reset_${uid}_${id}`,
+      5,
+      5 * 60_000,
+      'Reset quá nhanh. Thử lại sau vài phút.',
+    );
     await this.store.putProgress(uid, id, emptyProgress());
     return { ok: true };
   }
 
-  async submit(uid: string, id: string, raw: string) {
-    this.get(id);
-    if (!(await this.store.rateHit(`submit_${uid}_${id}`, 10, 5 * 60_000)))
-      throw new HttpError(429, 'Nộp quá nhanh. Thử lại sau vài phút.', 'rate_limited');
+  async submit(uid: string, id: string, raw: string, res?: Response) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    await checkRateLimit(
+      this.store,
+      res,
+      `submit_${uid}_${id}`,
+      10,
+      5 * 60_000,
+      'Nộp quá nhanh. Thử lại sau vài phút.',
+    );
     this.trackActiveLabUid(id, uid);
     const value = normalizeFlag(raw);
     const keyVersion = this.cfg.labKeyVersions?.[id];
@@ -396,6 +706,7 @@ export class LabsService {
 
   async hints(uid: string, id: string) {
     const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
     if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] }; // capstone: không gợi ý nội dung nào
     const p = await this.store.getProgress(uid, id);
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
@@ -425,14 +736,79 @@ export class LabsService {
     return { capstone: false, level, levels };
   }
 
+  /** API-046 / API-047 / API-048: Explicitly unlock a single hint level with server-side condition check & audit log. */
+  async unlockHint(uid: string, id: string, level: number) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    if (l.mode === 'capstone') {
+      throw new HttpError(403, 'Bài capstone không hỗ trợ gợi ý.', 'capstone_no_hints');
+    }
+    if (!Number.isInteger(level) || level < 0 || level > 4) {
+      throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
+    }
+    const p = await this.store.getProgress(uid, id);
+    const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
+    const maxLevel = unlockedLevel(p, valid);
+    if (level > maxLevel) {
+      const cond = conditions(p, valid) as Record<string, { need: string; have: string }>;
+      throw new HttpError(403, 'Chưa đủ điều kiện mở mức gợi ý này.', 'hint_locked', {
+        level,
+        condition: cond[`L${level}`],
+      });
+    }
+    const now = Date.now();
+    this.hintHistory.push({ uid, labId: id, level, reason: `unlock_L${level}`, ts: now });
+    await this.store.addAuditLog?.({
+      uid,
+      action: 'hint_unlocked',
+      targetId: id,
+      metadata: { level },
+      createdAt: now,
+    });
+    const text = parseHints(join(l.dir, l.hints));
+    return {
+      level,
+      title: LEVEL_TITLES[level],
+      unlocked: true,
+      text: text[level],
+    };
+  }
+
+  /** API-051: Return full solution writeup ONLY when eligible (solved or >= 7d since open for guided; solved for capstone). */
+  async writeup(uid: string, id: string) {
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    const p = await this.store.getProgress(uid, id);
+    const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
+    const eligible = l.mode === 'capstone' ? Boolean(p.solvedAt) : unlockedLevel(p, valid) >= 4;
+    if (!eligible) {
+      throw new HttpError(
+        403,
+        'Chưa đủ điều kiện xem bài giải chi tiết (cần giải xong lab hoặc sau 7 ngày kể từ lần mở đầu).',
+        'writeup_locked',
+      );
+    }
+    const text = parseHints(join(l.dir, l.hints));
+    return {
+      labId: id,
+      title: l.title,
+      writeup: text[4],
+    };
+  }
+
   async addNote(uid: string, id: string, text: string) {
-    this.get(id);
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
+    if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
+      throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
+    }
     await this.store.addNote(uid, id, text);
     return { valid: noteIsValid(text) };
   }
 
   async notes(uid: string, id: string) {
-    this.get(id);
+    const l = this.get(id);
+    await this.assertLabUnlocked(uid, l);
     return (await this.store.listNotes(uid, id)).map((text) => ({
       text,
       valid: noteIsValid(text),

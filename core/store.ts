@@ -184,6 +184,14 @@ function stripProgressMeta(p: StoredProgress): Progress {
   return out;
 }
 
+export interface RateLimitResult {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  resetAt: number;
+  retryAfterSeconds: number;
+}
+
 /** Mọi truy cập dữ liệu portal đi qua đây. Đổi Firestore sang thứ khác chỉ sửa file này. */
 export interface PortalStore {
   getUser(id: string): Promise<User | null>;
@@ -228,6 +236,8 @@ export interface PortalStore {
   claimInvite(codeHash: string, identityKey: string): Promise<boolean>;
   /** Trả true nếu còn trong hạn mức. Phải nguyên tử. */
   rateHit(key: string, limit: number, windowMs: number): Promise<boolean>;
+  /** API-012 / API-013: Phiên bản đầy đủ trả về remaining/resetAt/retryAfterSeconds để gắn header X-RateLimit-*. */
+  rateHitInfo?(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;
   /** Xuất toàn bộ dữ liệu thuộc về một người dùng (LEG-008). */
   exportUserData(uid: string): Promise<UserExport>;
   /** Xoá sạch mọi bản ghi liên quan đến một người dùng (LEG-007). */
@@ -540,16 +550,43 @@ export class MemoryStore implements PortalStore {
     this.save();
     return true;
   }
-  async rateHit(key: string, limit: number, windowMs: number) {
+  async rateHitInfo(key: string, limit: number, windowMs: number): Promise<RateLimitResult> {
     const now = Date.now();
     const r = this.d.rate[key];
     if (!r || now - r.start >= windowMs) {
       this.d.rate[key] = { start: now, n: 1 };
-      return true;
+      this.save();
+      const resetAt = now + windowMs;
+      return {
+        allowed: true,
+        limit,
+        remaining: Math.max(0, limit - 1),
+        resetAt,
+        retryAfterSeconds: 0,
+      };
     }
-    if (r.n >= limit) return false;
+    const resetAt = r.start + windowMs;
+    if (r.n >= limit) {
+      return {
+        allowed: false,
+        limit,
+        remaining: 0,
+        resetAt,
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+      };
+    }
     r.n++;
-    return true;
+    this.save();
+    return {
+      allowed: true,
+      limit,
+      remaining: Math.max(0, limit - r.n),
+      resetAt,
+      retryAfterSeconds: 0,
+    };
+  }
+  async rateHit(key: string, limit: number, windowMs: number) {
+    return (await this.rateHitInfo(key, limit, windowMs)).allowed;
   }
   async exportUserData(uid: string): Promise<UserExport> {
     const prefix = `${uid}_`;
@@ -642,6 +679,64 @@ export async function firestoreStore(): Promise<PortalStore> {
   const dbId = process.env.FIRESTORE_DATABASE_ID;
   const db = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore();
   const pid = progressDocId;
+  const runFirestoreRateHit = async (
+    key: string,
+    limit: number,
+    windowMs: number,
+  ): Promise<RateLimitResult> => {
+    const ref = db.doc(docPath.rate(key));
+    try {
+      return await db.runTransaction(
+        async (tx: any) => {
+          const s = await tx.get(ref);
+          const now = Date.now();
+          const r = s.exists ? s.data() : null;
+          if (!r || now - r.start >= windowMs) {
+            tx.set(ref, { start: now, n: 1, expireAt: new Date(now + windowMs + 3600_000) });
+            return {
+              allowed: true,
+              limit,
+              remaining: Math.max(0, limit - 1),
+              resetAt: now + windowMs,
+              retryAfterSeconds: 0,
+            };
+          }
+          const resetAt = r.start + windowMs;
+          if (r.n >= limit) {
+            return {
+              allowed: false,
+              limit,
+              remaining: 0,
+              resetAt,
+              retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+            };
+          }
+          const nextN = r.n + 1;
+          tx.update(ref, { n: nextN });
+          return {
+            allowed: true,
+            limit,
+            remaining: Math.max(0, limit - nextN),
+            resetAt,
+            retryAfterSeconds: 0,
+          };
+        },
+        { maxAttempts: 10 },
+      );
+    } catch (e: any) {
+      if (e?.code === 10 || e?.code === 'aborted') {
+        const resetAt = Date.now() + windowMs;
+        return {
+          allowed: false,
+          limit,
+          remaining: 0,
+          resetAt,
+          retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000)),
+        };
+      }
+      throw e;
+    } // tranh chấp quá nặng (nộp song song dồn dập): coi như vượt hạn mức
+  };
   return {
     async getUser(id) {
       const s = await db.doc(docPath.user(id)).get();
@@ -945,28 +1040,11 @@ export async function firestoreStore(): Promise<PortalStore> {
         C.reviewQueue,
       );
     },
+    async rateHitInfo(key, limit, windowMs) {
+      return runFirestoreRateHit(key, limit, windowMs);
+    },
     async rateHit(key, limit, windowMs) {
-      const ref = db.doc(docPath.rate(key));
-      try {
-        return await db.runTransaction(
-          async (tx: any) => {
-            const s = await tx.get(ref);
-            const now = Date.now();
-            const r = s.exists ? s.data() : null;
-            if (!r || now - r.start >= windowMs) {
-              tx.set(ref, { start: now, n: 1, expireAt: new Date(now + windowMs + 3600_000) });
-              return true;
-            }
-            if (r.n >= limit) return false;
-            tx.update(ref, { n: r.n + 1 });
-            return true;
-          },
-          { maxAttempts: 10 },
-        );
-      } catch (e: any) {
-        if (e?.code === 10 || e?.code === 'aborted') return false;
-        throw e;
-      } // tranh chấp quá nặng (nộp song song dồn dập): coi như vượt hạn mức
+      return (await runFirestoreRateHit(key, limit, windowMs)).allowed;
     },
     async exportUserData(uid) {
       const prefix = `${uid}_`;

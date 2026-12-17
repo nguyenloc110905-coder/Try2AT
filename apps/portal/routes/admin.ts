@@ -2,10 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { revokeUserTokens, syncUserRoleClaim } from '../../../core/firebase.ts';
+import { noteIsValid, unlockedLevel } from '../../../core/hints.ts';
 import { mapPortalRoleToFirebaseClaim, normalizePortalRole } from '../../../core/identity.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { PortalStore } from '../../../core/store.ts';
 import type { LabsService } from '../labs-service.ts';
+import { paginateItems } from '../pagination.ts';
 
 const CreateInviteSchema = z.object({
   uid: z.string().trim().min(1).max(64),
@@ -38,11 +40,22 @@ export function adminRoutes(
   const r = Router();
   r.use(auth, staff);
 
-  // API-057: GET /api/admin/users — danh sách người học kèm số bài đã giải.
+  // API-057: GET /api/admin/users — danh sách người học kèm số bài đã giải, hỗ trợ tìm kiếm (?q=) và phân trang cursor.
   r.get(
     '/users',
-    wrap(async (_req, res) => {
-      const users = await store.listUsers();
+    wrap(async (req, res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+      let users = await store.listUsers();
+      if (q) {
+        users = users.filter(
+          (u) =>
+            u.id.toLowerCase().includes(q) ||
+            u.name.toLowerCase().includes(q) ||
+            (u.handle && u.handle.toLowerCase().includes(q)) ||
+            (u.organization && u.organization.toLowerCase().includes(q)),
+        );
+      }
+      users.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
       const visible = labs.visible();
       const rows = await Promise.all(
         users.map(async (u) => {
@@ -51,27 +64,64 @@ export function adminRoutes(
           return { ...u, solvedCount };
         }),
       );
-      res.json(rows);
+      const { page, wantsEnvelope } = paginateItems(
+        rows,
+        req.query as Record<string, unknown>,
+        res,
+      );
+      res.json(wantsEnvelope ? page : rows);
     }),
   );
 
-  // API-058: GET /api/admin/users/:uid — chi tiết một người học và tiến độ từng lab.
+  // API-058: GET /api/admin/users/:uid — chi tiết một người học: tiến độ, mức gợi ý, ghi chú và lịch sử nộp.
   r.get(
     '/users/:uid',
     wrap(async (req, res) => {
       const u = await store.getUser(req.params.uid);
       if (!u) throw new HttpError(404, 'không tìm thấy người học', 'not_found');
-      const progress = await labs.myProgress(u.id);
-      const submissions = await store.listSubmissions({ uid: u.id, limit: 50 });
-      res.json({ user: u, labs: progress.labs, submissions });
+      const visible = labs.visible();
+      const [progress, submissions] = await Promise.all([
+        labs.myProgress(u.id),
+        store.listSubmissions({ uid: u.id, limit: 50 }),
+      ]);
+      const notes: Record<string, string[]> = {};
+      const hintLevels: Record<string, number> = {};
+      await Promise.all(
+        visible.map(async (l) => {
+          const [labNotes, prog] = await Promise.all([
+            store.listNotes(u.id, l.id),
+            store.getProgress(u.id, l.id),
+          ]);
+          if (labNotes.length > 0) notes[l.id] = labNotes;
+          const validCount = labNotes.filter(noteIsValid).length;
+          hintLevels[l.id] = l.mode === 'capstone' ? -1 : unlockedLevel(prog, validCount);
+        }),
+      );
+      res.json({ user: u, labs: progress.labs, submissions, notes, hintLevels });
     }),
   );
 
-  // API-059: GET /api/admin/suspicious — hàng chờ nộp đáng ngờ.
+  // API-059: GET /api/admin/suspicious — hàng chờ nộp đáng ngờ (sắp theo thời gian, hỗ trợ phân trang cursor).
   r.get(
     '/suspicious',
-    wrap(async (_req, res) => {
-      res.json(await store.listReviews());
+    wrap(async (req, res) => {
+      const reviews = (await store.listReviews()).sort((a, b) => b.ts - a.ts);
+      const { page, wantsEnvelope } = paginateItems(
+        reviews,
+        req.query as Record<string, unknown>,
+        res,
+      );
+      res.json(wantsEnvelope ? page : reviews);
+    }),
+  );
+
+  // GET /api/admin/audit-logs — nhật ký kiểm toán bảo mật với phân trang cursor (limit mặc định 20, tối đa 100).
+  r.get(
+    '/audit-logs',
+    wrap(async (req, res) => {
+      const all = store.listAuditLogs ? await store.listAuditLogs(500) : [];
+      const { page } = paginateItems(all, req.query as Record<string, unknown>, res);
+      res.json(page);
     }),
   );
 

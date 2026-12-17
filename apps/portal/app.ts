@@ -1,4 +1,5 @@
 import express from 'express';
+import type { LabSpec } from '@try2at/lab-contract';
 import type { IdentityVerifier } from '../../core/identity.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,9 +8,11 @@ import { PortalMetrics } from './metrics.ts';
 import type { Config } from './config.ts';
 import {
   type Authed,
+  type StructuredRequestLog,
   csrf,
   errorHandler,
   notFound,
+  requestLogger,
   requireAuth,
   requireStaff,
   securityHeaders,
@@ -19,15 +22,45 @@ import { LabsService } from './labs-service.ts';
 import { academyRoutes } from './routes/academy.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
+import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
 import { staffRoutes } from './routes/staff.ts';
 
-export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVerifier) {
+export interface CreateAppOptions {
+  logSink?: (entry: StructuredRequestLog) => void;
+  catalogOverride?: () => LabSpec[];
+}
+
+export function createApp(
+  cfg: Config,
+  store: PortalStore,
+  verifier?: IdentityVerifier,
+  opts?: CreateAppOptions,
+) {
   const app = express();
+  const startedAt = Date.now();
   app.disable('x-powered-by');
   if (cfg.trustProxy) app.set('trust proxy', 1);
   app.use(securityHeaders());
-  app.use(express.json({ limit: '16kb' }));
+  app.use(
+    requestLogger(opts?.logSink, [
+      cfg.master,
+      cfg.internalApiKey,
+      ...(cfg.previousMasters ?? []),
+      ...(cfg.previousInternalApiKeys ?? []),
+    ]),
+  );
+
+  // API-011: Early body-size enforcement: 16 KB for lab notes, 32 KB default for all other JSON bodies.
+  const json32kb = express.json({ limit: '32kb' });
+  const json16kb = express.json({ limit: '16kb' });
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && /^\/api\/labs\/[^/]+\/notes\/?$/.test(req.path)) {
+      return json16kb(req, res, next);
+    }
+    return json32kb(req, res, next);
+  });
+
   app.use('/api', csrf(cfg));
 
   const auth = requireAuth(cfg, store);
@@ -47,10 +80,29 @@ export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVe
       return '0.0.0';
     }
   })();
-  const labs = new LabsService(store, cfg);
+  const labs = new LabsService(store, cfg, opts?.catalogOverride);
+
   app.get('/healthz', (_q, r) => void r.send('ok'));
+
+  /** API-017: Unauthenticated liveness/readiness health endpoint with version & checks. */
+  app.get('/api/healthz', (_q, r) => {
+    const labsLoaded = labs.visible().length;
+    r.status(200).json({
+      ok: true,
+      status: 'ok',
+      version: pkgVersion,
+      uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+      ts: Date.now(),
+      checks: {
+        store: 'ok',
+        labsLoaded,
+      },
+    });
+  });
+
   /** INF-017: Hiển thị phiên bản đang chạy trên portal. */
   app.get('/api/version', (_q, r) => void r.json({ version: pkgVersion }));
+
   /** OBS-017: Điểm đo hiệu năng nội bộ cho staff. */
   app.get(
     '/api/admin/metrics',
@@ -63,6 +115,10 @@ export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVe
       res.json({ ...metrics.snapshot(), launches, solves });
     }),
   );
+
+  // INT-001..INT-025: Internal service-to-service endpoints (X-Internal-Key only).
+  app.use('/api/internal', internalRoutes(cfg, store, labs));
+
   app.use('/api', authRoutes(cfg, store, auth, verifier));
   app.use('/api', academyRoutes(store, labs, auth));
   app.get(
@@ -70,8 +126,14 @@ export function createApp(cfg: Config, store: PortalStore, verifier?: IdentityVe
     auth,
     wrap(async (req, res) => res.json(await labs.myProgress((req as Authed).user.id))),
   );
+  /** API-053: Tổng hợp tiến độ người học theo từng chương. */
+  app.get(
+    '/api/me/summary',
+    auth,
+    wrap(async (req, res) => res.json(await labs.mySummary((req as Authed).user.id))),
+  );
   app.use('/api/home', homeRoute(labs, store, auth));
-  app.use('/api/labs', labRoutes(labs, auth));
+  app.use('/api/labs', labRoutes(labs, auth, cfg));
   app.use('/api/staff', staffRoutes(store, auth, requireStaff));
   app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff));
   app.use(notFound);
