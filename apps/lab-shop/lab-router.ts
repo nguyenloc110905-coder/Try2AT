@@ -523,6 +523,17 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       const solvedState = db ? getLabSolvedState(db) : { solved: false, solvedAt: null };
       const unreadEmails = db ? countUnreadEmails(db) : 0;
       const webhookCount = db && session ? countWebhookEvents(db, session.tenant) : 0;
+      let cartCount = 0;
+      if (db && session?.actor) {
+        try {
+          const row = db
+            .prepare('SELECT COALESCE(SUM(qty), 0) AS cnt FROM cart_items WHERE user_id = ?')
+            .get(session.actor) as { cnt: number } | undefined;
+          cartCount = Number(row?.cnt ?? 0) || 0;
+        } catch {
+          cartCount = 0;
+        }
+      }
 
       return renderPage({
         basePath,
@@ -546,6 +557,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         unreadEmails,
         webhookCount,
         oobCount: webhookCount,
+        cartCount,
         body: pageOpts.body,
       });
     },
