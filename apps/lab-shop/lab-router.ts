@@ -121,6 +121,8 @@ export interface LabMountOptions {
   onCapstoneStep?: (payload: CapstoneStepPayload) => void | Promise<void>;
   /** Optional structured request log sink (`SHP-056`). */
   logSink?: (entry: StructuredLabLog) => void;
+  /** Optional explicit override for secure/partitioned cross-origin cookies (auto-detected via HTTPS/LAB_COOKIE_SECURE). */
+  secureCookies?: boolean;
 }
 
 export type LabRoutesRegistrar = (
@@ -191,6 +193,21 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     return payload;
   };
 
+  const isSecureCookieContext = (res: express.Response): boolean => {
+    if (opts.secureCookies !== undefined) return opts.secureCookies;
+    if (process.env.LAB_COOKIE_SECURE === '1') return true;
+    const req = (res as express.Response & { req?: express.Request }).req;
+    if (!req) return false;
+    const forwardedProto = String(req.headers?.['x-forwarded-proto'] ?? '')
+      .split(',')[0]
+      ?.trim()
+      .toLowerCase();
+    return Boolean(req.secure || forwardedProto === 'https');
+  };
+
+  const cookieSecurityAttrs = (res: express.Response): string =>
+    isSecureCookieContext(res) ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
+
   const setSess = (res: express.Response, s: Sess, ttlSec = 3600): void => {
     const validTenant = assertValidTenantId(s.tenant);
     const safeTtlSec =
@@ -199,18 +216,16 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         : 3600;
     const exp = Math.floor(Date.now() / 1000) + safeTtlSec;
     const bound: Sess = { ...s, tenant: validTenant, lab: spec.id, exp };
-    const secureFlag = process.env.LAB_COOKIE_SECURE === '1' ? '; Secure' : '';
     res.setHeader(
       'Set-Cookie',
-      `${cookieName}=${sign(secret, bound, safeTtlSec)}; HttpOnly; Path=${cookiePath}; SameSite=Lax${secureFlag}`,
+      `${cookieName}=${sign(secret, bound, safeTtlSec)}; HttpOnly; Path=${cookiePath}; ${cookieSecurityAttrs(res)}`,
     );
   };
 
   const clearSess = (res: express.Response): void => {
-    const secureFlag = process.env.LAB_COOKIE_SECURE === '1' ? '; Secure' : '';
     res.setHeader(
       'Set-Cookie',
-      `${cookieName}=; Max-Age=0; HttpOnly; Path=${cookiePath}; SameSite=Lax${secureFlag}`,
+      `${cookieName}=; Max-Age=0; HttpOnly; Path=${cookiePath}; ${cookieSecurityAttrs(res)}`,
     );
   };
 

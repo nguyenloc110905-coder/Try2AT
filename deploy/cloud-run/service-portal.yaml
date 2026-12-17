@@ -59,7 +59,7 @@ spec:
             - name: WEB_ORIGIN
               value: https://academy.try2at.dev
             - name: LAB_URL_TEMPLATE
-              value: https://academy.try2at.dev/lab/{lab}
+              value: https://{lab}.labs-try2at.net
             - name: MASTER_SECRET
               valueFrom:
                 secretKeyRef:

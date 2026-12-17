@@ -49,6 +49,7 @@ export interface User {
   id: string;
   name: string;
   role: 'student' | 'staff';
+  email?: string;
   createdAt?: number;
   lastLoginAt?: number;
   disabled?: boolean;
@@ -67,6 +68,11 @@ export interface User {
   preferredDifficulty?: DifficultyPreference;
   socialLinks?: UserSocialLinks;
   preferences?: UserPreferences;
+  mfaEnabled?: boolean;
+  mfaSecret?: string;
+  mfaPendingSecret?: string;
+  mfaBackupCodeHashes?: string[];
+  mfaEnabledAt?: number;
 }
 
 export interface Bookmark {
@@ -121,6 +127,8 @@ export interface UserSession {
   revoked: boolean;
   revokedAt?: number;
 }
+
+export type SessionRecord = UserSession;
 
 export interface InviteRecord {
   code: string;
@@ -269,6 +277,7 @@ export interface PortalStore {
   touchApiToken?(tokenId: string, lastUsedAt: number): Promise<void>;
   revokeApiToken(uid: string, tokenId: string): Promise<boolean>;
   recordSession(session: UserSession): Promise<void>;
+  getSession(sessionId: string): Promise<SessionRecord | null>;
   listSessions(uid: string): Promise<UserSession[]>;
   revokeSession(uid: string, sessionId: string): Promise<boolean>;
   revokeAllSessions?(uid: string, exceptSessionId?: string): Promise<number>;
@@ -560,6 +569,9 @@ export class MemoryStore implements PortalStore {
       createdAt: existing?.createdAt ?? session.createdAt,
     };
     this.save();
+  }
+  async getSession(sessionId: string): Promise<SessionRecord | null> {
+    return this.d.sessions?.[sessionId] ?? null;
   }
   async listSessions(uid: string): Promise<UserSession[]> {
     return Object.values(this.d.sessions ?? {})
@@ -1192,6 +1204,12 @@ export async function firestoreStore(): Promise<PortalStore> {
     async recordSession(session) {
       const ref = db.doc(docPath.session(session.id));
       await ref.set(serializeDoc(UserSessionSchema, session), { merge: true });
+    },
+    async getSession(sessionId) {
+      const snap = await db.doc(docPath.session(sessionId)).get();
+      return snap.exists
+        ? parseDoc(UserSessionSchema, snap.data(), docPath.session(sessionId))
+        : null;
     },
     async listSessions(uid) {
       const snap = await db.collection(C.sessions).where('uid', '==', uid).get();

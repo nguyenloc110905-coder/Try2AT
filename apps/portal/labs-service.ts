@@ -41,6 +41,12 @@ import {
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import type { LabSpec } from '@try2at/lab-contract';
 import type { PortalStore } from '../../core/store.ts';
+import {
+  isSensitivePlatformCookieName,
+  redactSetCookieValue,
+  sanitizeRawHttpMessage,
+  sanitizeTrafficHeaders,
+} from '../lab-shop/traffic.ts';
 import type { Config } from './config.ts';
 import { HttpError, checkRateLimit } from './http.ts';
 
@@ -359,7 +365,7 @@ function applySetCookiesToJar(jar: Map<string, string>, setCookies: string[]): v
     if (eq <= 0) continue;
     const name = pair.slice(0, eq).trim();
     const value = pair.slice(eq + 1).trim();
-    if (!name || name.toLowerCase() === 'psess') continue;
+    if (!name || isSensitivePlatformCookieName(name)) continue;
     const attrs = parts.slice(1).map((a) => a.toLowerCase());
     const expired = attrs.some((a) => {
       if (a.startsWith('max-age=')) {
@@ -1156,10 +1162,21 @@ export class LabsService {
         entries?: LabTrafficEntry[];
         latestId?: number;
       };
+      const sanitizedEntries = Array.isArray(data.entries)
+        ? data.entries.map((entry) => ({
+            ...entry,
+            requestHeaders: sanitizeTrafficHeaders(entry.requestHeaders ?? {}, {
+              stripInternal: true,
+            }),
+            responseHeaders: sanitizeTrafficHeaders(entry.responseHeaders ?? {}),
+            rawRequest: sanitizeRawHttpMessage(entry.rawRequest ?? ''),
+            rawResponse: sanitizeRawHttpMessage(entry.rawResponse ?? ''),
+          }))
+        : [];
       return {
         ok: true,
         labId: id,
-        entries: Array.isArray(data.entries) ? data.entries : [],
+        entries: sanitizedEntries,
         latestId: typeof data.latestId === 'number' ? data.latestId : safeAfter,
       };
     } catch (err) {
@@ -1323,7 +1340,7 @@ export class LabsService {
         if (idx <= 0) continue;
         const cName = seg.slice(0, idx).trim();
         const cVal = seg.slice(idx + 1).trim();
-        if (!cName || cName.toLowerCase() === 'psess') continue;
+        if (!cName || isSensitivePlatformCookieName(cName)) continue;
         callerCookies.set(cName, cVal);
       }
     }
@@ -1417,23 +1434,28 @@ export class LabsService {
     }
 
     const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
-    const setCookies = extractSetCookies(upstream.headers);
+    const setCookies = extractSetCookies(upstream.headers)
+      .map((sc) => redactSetCookieValue(sc))
+      .filter((sc): sc is string => sc !== null);
     applySetCookiesToJar(jar, setCookies);
 
-    const responseHeaders: Record<string, string> = {};
+    const rawResponseHeaders: Record<string, string> = {};
     upstream.headers.forEach((value, key) => {
       if (key.toLowerCase() === 'set-cookie') return;
-      responseHeaders[key] = value;
+      rawResponseHeaders[key] = value;
     });
     if (setCookies.length > 0) {
-      responseHeaders['set-cookie'] = setCookies.join('\n');
+      rawResponseHeaders['set-cookie'] = setCookies.join('\n');
     }
-    const rawResponse = formatProxyRawResponse(
-      upstream.status,
-      upstream.statusText,
-      responseHeaders,
-      setCookies,
-      bodyResult.body,
+    const responseHeaders = sanitizeTrafficHeaders(rawResponseHeaders);
+    const rawResponse = sanitizeRawHttpMessage(
+      formatProxyRawResponse(
+        upstream.status,
+        upstream.statusText,
+        responseHeaders,
+        setCookies,
+        bodyResult.body,
+      ),
     );
 
     this.trackActiveLabUid(id, uid);

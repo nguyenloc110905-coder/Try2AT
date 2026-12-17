@@ -2,16 +2,14 @@ import express from 'express';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { LabSpec } from '@try2at/lab-contract';
-import { labSecret, redactFlags } from '../../core/crypto.ts';
+import { redactFlags } from '../../core/crypto.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import { createLabRouter } from './lab-router.ts';
 import type { Tenants, TenantsOptions } from './tenant.ts';
 import { escHtml } from './ui.ts';
 
 export interface ServerlessLabOptions {
-  /** Master secret used to derive deterministic per-lab HMAC secrets via `labSecret()`. */
-  masterSecret?: string;
-  /** Optional explicit per-lab secret map (overrides masterSecret derivation for listed IDs). */
+  /** Per-lab derived HMAC secrets map (`{ [labId]: labSecret }`). NEVER pass `MASTER_SECRET`. */
   secrets?: Record<string, string>;
   /** Optional explicit list of LabSpec objects to mount (defaults to all labs in `labs/`). */
   specs?: LabSpec[];
@@ -23,6 +21,15 @@ export interface ServerlessLabOptions {
   portalOrigin?: string;
   /** LRU / TTL cache configuration for tenant SQLite databases. */
   tenantOptions?: TenantsOptions;
+}
+
+/** FLG-021 (Invariant #2): Fail closed if `MASTER_SECRET` is ever injected into the labHub runtime. */
+export function assertNoMasterSecretInLabHub(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.MASTER_SECRET) {
+    throw new Error(
+      'SECURITY VIOLATION (FLG-021): labHub serverless runtime must receive only derived LAB_SECRETS_JSON, never MASTER_SECRET.',
+    );
+  }
 }
 
 export interface MountedLabInfo {
@@ -91,6 +98,7 @@ function renderIndexHtml(mounted: MountedLabInfo[], portalOrigin: string): strin
  * Lazily loads labs on the first request and uses pure `:memory:` per-tenant SQLite by default.
  */
 export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): ServerlessLabHandler {
+  assertNoMasterSecretInLabHub();
   const dataDir =
     opts.dataDir ??
     (process.env.LAB_STORAGE === 'disk' ? (process.env.DATA_ROOT ?? 'data') : ':memory:');
@@ -108,9 +116,9 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
   }> | null = null;
 
   const ensureInitialized = () => {
+    assertNoMasterSecretInLabHub();
     if (!initPromise) {
       initPromise = (async () => {
-        const masterSecret = opts.masterSecret ?? process.env.MASTER_SECRET;
         const explicitSecrets =
           opts.secrets ??
           (process.env.LAB_SECRETS_JSON
@@ -132,12 +140,10 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
         const tenantsList: Tenants[] = [];
 
         for (const spec of specs) {
-          const secret =
-            explicitSecrets[spec.id] ??
-            (masterSecret ? labSecret(masterSecret, spec.id) : undefined);
+          const secret = explicitSecrets[spec.id];
           if (!secret) {
             throw new Error(
-              `Serverless Lab Hub requires masterSecret or explicit secrets['${spec.id}']`,
+              `Serverless Lab Hub requires derived LAB_SECRETS_JSON or explicit secrets['${spec.id}']`,
             );
           }
           const labDataDir = isMemory ? ':memory:' : join(dataDir, `lab-${spec.id}`);

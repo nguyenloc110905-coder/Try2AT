@@ -147,11 +147,12 @@ async function main() {
     }
   }
 
+  const benchLabIds = ['ch01-orders-idor', 'ch01-admin-access'];
   const labHandler = createServerlessLabHandler({
-    masterSecret: MASTER_SECRET,
+    secrets: Object.fromEntries(benchLabIds.map((id) => [id, labSecret(MASTER_SECRET, id)])),
     dataDir: ':memory:',
     portalOrigin: 'http://127.0.0.1:3001',
-    labIds: ['ch01-orders-idor', 'ch01-admin-access'],
+    labIds: benchLabIds,
   });
   const labServer = createServer((req, res) => {
     void labHandler(req, res);

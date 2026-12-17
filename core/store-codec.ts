@@ -41,6 +41,7 @@ export const UserSchema: z.ZodType<User> = z.object({
   id: z.string().min(1).max(128),
   name: z.string().max(120),
   role: z.enum(['student', 'staff']),
+  email: z.string().max(254).optional(),
   createdAt: EpochMs.optional(),
   lastLoginAt: EpochMs.optional(),
   disabled: z.boolean().optional(),
@@ -59,6 +60,11 @@ export const UserSchema: z.ZodType<User> = z.object({
   preferredDifficulty: z.enum(['apprentice', 'practitioner', 'expert']).optional(),
   socialLinks: UserSocialLinksSchema.optional(),
   preferences: UserPreferencesSchema.optional(),
+  mfaEnabled: z.boolean().optional(),
+  mfaSecret: z.string().max(128).optional(),
+  mfaPendingSecret: z.string().max(128).optional(),
+  mfaBackupCodeHashes: z.array(z.string().min(16).max(128)).max(20).optional(),
+  mfaEnabledAt: EpochMs.optional(),
 });
 
 export const BookmarkSchema: z.ZodType<Bookmark> = z.object({

@@ -35,8 +35,8 @@ describe('Firebase production configuration (FB-01, FB-02, FB-03)', () => {
       'missing /api/** -> portalApi rewrite',
     );
     assert.ok(
-      rewrites.some((r) => r.source === '/lab/**' && r.function?.functionId === 'labHub'),
-      'missing /lab/** -> labHub rewrite',
+      !rewrites.some((r) => r.source === '/lab/**' || r.function?.functionId === 'labHub'),
+      'P0-2: Portal hosting must NEVER rewrite /lab/** on the same origin as Portal',
     );
 
     const allHeaders = new Map<string, string>();

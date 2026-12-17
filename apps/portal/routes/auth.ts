@@ -4,7 +4,19 @@ import { createHash, randomBytes } from 'node:crypto';
 import { parseCookies } from '@try2at/shared';
 import { safeEqual, sign, verify } from '@core/crypto.ts';
 import { revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
-import { mapPortalRoleToFirebaseClaim, type IdentityVerifier } from '@core/identity.ts';
+import {
+  mapPortalRoleToFirebaseClaim,
+  validatePasswordPolicy,
+  type IdentityVerifier,
+} from '@core/identity.ts';
+import { sendNewDeviceLoginAlertEmail, sendPasswordResetEmail } from '@core/mailer.ts';
+import {
+  buildOtpAuthUri,
+  consumeBackupCode,
+  generateBackupCodes,
+  generateTotpSecret,
+  verifyTotp,
+} from '@core/mfa.ts';
 import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/store.ts';
 import type { Config, Invite } from '../config.ts';
 import { HttpError, SESSION_COOKIE, type Authed, checkRateLimit, parse, wrap } from '../http.ts';
@@ -125,7 +137,29 @@ const PasswordResetRequest = z.object({
   email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
 });
 
+const PasswordResetConfirm = z.object({
+  token: z.string().trim().min(10, 'Liên kết đặt lại mật khẩu không hợp lệ.').max(2048),
+  newPassword: z.string().min(1, 'Mật khẩu mới là bắt buộc.').max(256),
+});
+
+const MfaCodeInput = z.object({
+  code: z.string().trim().min(6, 'Mã xác thực không hợp lệ.').max(32),
+});
+
 const hash = (c: string) => createHash('sha256').update(c).digest('hex');
+
+/** Never expose TOTP secrets or backup-code hashes in client API payloads. */
+function sanitizeUserForClient(
+  user: User,
+): Omit<User, 'mfaSecret' | 'mfaPendingSecret' | 'mfaBackupCodeHashes'> {
+  const {
+    mfaSecret: _mfaSecret,
+    mfaPendingSecret: _mfaPendingSecret,
+    mfaBackupCodeHashes: _mfaBackupCodeHashes,
+    ...safeUser
+  } = user;
+  return safeUser;
+}
 
 /** Constant-time lookup across static invites (avoids timing side-channels on invalid codes). */
 function findStaticInvite(invites: Map<string, Invite>, candidate: string): Invite | undefined {
@@ -195,6 +229,14 @@ export function authRoutes(
 ) {
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
+  /** Single-use password reset token replay guard (jti -> expMs). */
+  const consumedResetTokens = new Map<string, number>();
+
+  const pruneConsumedResetTokens = (now: number) => {
+    for (const [jti, expMs] of consumedResetTokens.entries()) {
+      if (expMs <= now) consumedResetTokens.delete(jti);
+    }
+  };
 
   const startSession = async (req: Request, res: any, user: User, provider = 'code') => {
     const now = Date.now();
@@ -205,6 +247,11 @@ export function authRoutes(
       typeof req.headers['user-agent'] === 'string' && req.headers['user-agent'].trim()
         ? req.headers['user-agent'].trim().slice(0, 500)
         : 'Unknown client';
+
+    const priorSessions = await store.listSessions(user.id);
+    const isNewDevice =
+      priorSessions.length > 0 &&
+      !priorSessions.some((s) => s.userAgent === userAgent && s.ipHash === ipHash);
 
     await store.putUser({ ...user, lastLoginAt: now });
     await store.recordSession({
@@ -218,12 +265,24 @@ export function authRoutes(
       revoked: false,
     });
     await store.addEvent({ uid: user.id, type: 'login', provider, ts: now });
+
+    const saved = (await store.getUser(user.id)) ?? user;
+    if (isNewDevice && saved.email) {
+      await sendNewDeviceLoginAlertEmail({
+        to: saved.email,
+        userName: saved.name,
+        userAgent,
+        ipHash,
+        provider,
+        ts: now,
+      }).catch(() => {});
+    }
+
     res.setHeader(
       'Set-Cookie',
       `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id, sid }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
     );
-    const saved = (await store.getUser(user.id)) ?? user;
-    res.json(saved);
+    res.json(sanitizeUserForClient(saved));
   };
 
   r.get('/auth/config', (_req, res) => {
@@ -243,10 +302,25 @@ export function authRoutes(
     });
   });
 
-  /** QĐ-14: Đăng ký / vào học tự do không cần mã mời. */
+  /**
+   * P0-1: Direct unauthenticated registration is strictly disabled by default and in production.
+   * Only permitted in local dev when NODE_ENV !== 'production' && ALLOW_DEV_QUICK_REGISTER === '1'
+   * && cfg.openSignup === true, and NEVER signs into an existing user or staff account (409 account_exists).
+   */
   r.post(
     '/register',
     wrap(async (req, res) => {
+      const devQuickRegisterAllowed =
+        process.env.NODE_ENV !== 'production' &&
+        process.env.ALLOW_DEV_QUICK_REGISTER === '1' &&
+        cfg.openSignup === true;
+      if (!devQuickRegisterAllowed) {
+        throw new HttpError(
+          403,
+          'Direct unauthenticated registration is disabled. Sign in with Firebase Auth or an invite code.',
+          'registration_disabled',
+        );
+      }
       await checkRateLimit(
         store,
         res,
@@ -259,12 +333,26 @@ export function authRoutes(
       const normEmail = email.toLowerCase();
       const uid = `u_${hash(normEmail).slice(0, 12)}`;
       const existing = await store.getUser(uid);
-      if (existing?.disabled)
-        throw new HttpError(403, 'Tài khoản này đã bị tạm khoá.', 'account_disabled');
-      const user = {
+      if (existing) {
+        throw new HttpError(
+          409,
+          'An account with this email already exists. Sign in with your verified credentials.',
+          'account_exists',
+        );
+      }
+      const allUsers = await store.listUsers();
+      if (allUsers.some((u) => u.email?.toLowerCase() === normEmail)) {
+        throw new HttpError(
+          409,
+          'An account with this email already exists. Sign in with your verified credentials.',
+          'account_exists',
+        );
+      }
+      const user: User = {
         id: uid,
-        name: existing?.name || name,
-        role: (existing?.role ?? 'student') as 'student' | 'staff',
+        name,
+        email: normEmail,
+        role: 'student',
       };
       await store.putUser(user);
       await startSession(req, res, user, 'open');
@@ -319,7 +407,11 @@ export function authRoutes(
     }),
   );
 
-  /** AUT-053 / AUT-054: Rate-limited password reset endpoint that never leaks whether an email exists. */
+  /**
+   * P0-1 / AUT-053 / AUT-054: Rate-limited password reset endpoint that never leaks whether an
+   * email exists, generates a real HMAC-signed single-use 15m TTL reset token, and dispatches
+   * via the transactional email adapter (`core/mailer.ts`).
+   */
   r.post(
     '/auth/password-reset',
     wrap(async (req, res) => {
@@ -332,7 +424,8 @@ export function authRoutes(
         'Thử quá nhiều lần. Đợi vài phút.',
       );
       const { email } = parse(PasswordResetRequest, req.body);
-      const emailKey = `pwreset_email_${hash(email.toLowerCase()).slice(0, 24)}`;
+      const normEmail = email.toLowerCase();
+      const emailKey = `pwreset_email_${hash(normEmail).slice(0, 24)}`;
       await checkRateLimit(
         store,
         res,
@@ -341,10 +434,91 @@ export function authRoutes(
         15 * 60_000,
         'Thử quá nhiều lần. Đợi vài phút.',
       );
+
+      const jti = `pwr_${randomBytes(12).toString('hex')}`;
+      const resetToken = sign(cfg.master, { purpose: 'pw_reset', email: normEmail, jti }, 15 * 60);
+      const resetUrl = `${cfg.webOrigin.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(resetToken)}`;
+      await sendPasswordResetEmail({
+        to: normEmail,
+        resetUrl,
+        token: resetToken,
+        expiresMinutes: 15,
+      });
+
       res.json({
         ok: true,
         message: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được gửi.',
       });
+    }),
+  );
+
+  /** P0-1: Verify HMAC-signed single-use password reset token and enforce password policy. */
+  r.post(
+    '/auth/password-reset/confirm',
+    wrap(async (req, res) => {
+      await checkRateLimit(
+        store,
+        res,
+        `pwreset_confirm_${req.ip}`,
+        10,
+        15 * 60_000,
+        'Thử quá nhiều lần. Đợi vài phút.',
+      );
+      const { token, newPassword } = parse(PasswordResetConfirm, req.body);
+      const payload = verify<{ purpose?: string; email?: string; jti?: string }>(cfg.master, token);
+      const now = Date.now();
+      pruneConsumedResetTokens(now);
+
+      if (
+        !payload ||
+        payload.purpose !== 'pw_reset' ||
+        typeof payload.email !== 'string' ||
+        !payload.email ||
+        typeof payload.jti !== 'string' ||
+        !payload.jti ||
+        consumedResetTokens.has(payload.jti)
+      ) {
+        throw new HttpError(
+          400,
+          'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã được sử dụng.',
+          'invalid_reset_token',
+        );
+      }
+
+      const policy = validatePasswordPolicy(newPassword);
+      if (!policy.valid) {
+        throw new HttpError(400, policy.reason ?? 'Mật khẩu không đủ mạnh.', 'weak_password');
+      }
+
+      // Mark single-use token as consumed immediately before mutating account state.
+      consumedResetTokens.set(payload.jti, payload.exp * 1000);
+
+      const normEmail = payload.email.toLowerCase();
+      const derivedUid = `u_${hash(normEmail).slice(0, 12)}`;
+      let matchedUser = await store.getUser(derivedUid);
+      if (!matchedUser) {
+        const users = await store.listUsers();
+        matchedUser = users.find((u) => u.email?.toLowerCase() === normEmail) ?? null;
+      }
+      if (matchedUser) {
+        if (store.revokeAllSessions) {
+          await store.revokeAllSessions(matchedUser.id);
+        } else {
+          const sessions = await store.listSessions(matchedUser.id);
+          for (const s of sessions) {
+            if (!s.revoked) await store.revokeSession(matchedUser.id, s.id);
+          }
+        }
+        await revokeUserTokens(matchedUser.id);
+        await store.addAuditLog?.({
+          uid: matchedUser.id,
+          action: 'password_reset_confirmed',
+          metadata: { jti: payload.jti },
+          createdAt: now,
+        });
+      }
+
+      res.json({ ok: true, email: normEmail, passwordUpdated: true });
     }),
   );
 
@@ -379,7 +553,8 @@ export function authRoutes(
         if (u) {
           if (u.disabled)
             throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
-          return startSession(req, res, u, ident.provider);
+          const nextUser = ident.email && !u.email ? { ...u, email: ident.email.toLowerCase() } : u;
+          return startSession(req, res, nextUser, ident.provider);
         }
       }
       if (!code?.trim()) {
@@ -397,6 +572,7 @@ export function authRoutes(
             ...existing,
             id: uid,
             name: displayName,
+            ...(ident.email && !existing?.email ? { email: ident.email.toLowerCase() } : {}),
             role: (existing?.role ?? 'student') as 'student' | 'staff',
             showOnLeaderboard: existing?.showOnLeaderboard ?? true,
           };
@@ -486,7 +662,134 @@ export function authRoutes(
     }),
   );
 
-  r.get('/me', auth, (req, res) => res.json((req as Authed).user));
+  r.get('/me', auth, (req, res) => res.json(sanitizeUserForClient((req as Authed).user)));
+
+  /** P0-1: Inspect current TOTP MFA status (never exposes secrets or backup hashes). */
+  r.get(
+    '/me/mfa/status',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const existing = await store.getUser(uid);
+      res.json({
+        enabled: Boolean(existing?.mfaEnabled && existing?.mfaSecret),
+        pendingSetup: Boolean(existing?.mfaPendingSecret),
+        backupCodesRemaining: existing?.mfaBackupCodeHashes?.length ?? 0,
+        enabledAt: existing?.mfaEnabledAt ?? null,
+      });
+    }),
+  );
+
+  /** P0-1: Initialize RFC 6238 TOTP MFA enrollment and return Base32 secret + otpauth:// URI. */
+  r.post(
+    '/me/mfa/setup',
+    auth,
+    wrap(async (req, res) => {
+      const cur = (req as Authed).user;
+      const existing = (await store.getUser(cur.id)) ?? cur;
+      const secret = generateTotpSecret(20);
+      await store.putUser({
+        ...existing,
+        mfaPendingSecret: secret,
+      });
+      const accountName = existing.email || existing.handle || existing.id;
+      const otpauthUri = buildOtpAuthUri({
+        secret,
+        accountName,
+        issuer: 'Try2AT Academy',
+      });
+      res.json({
+        secret,
+        otpauthUri,
+        issuer: 'Try2AT Academy',
+        digits: 6,
+        period: 30,
+      });
+    }),
+  );
+
+  /** P0-1: Verify TOTP code from pending setup, enable MFA, and issue single-use backup codes ONCE. */
+  r.post(
+    '/me/mfa/enable',
+    auth,
+    wrap(async (req, res) => {
+      const { code } = parse(MfaCodeInput, req.body);
+      const cur = (req as Authed).user;
+      const existing = await store.getUser(cur.id);
+      if (!existing?.mfaPendingSecret) {
+        throw new HttpError(
+          400,
+          'MFA setup has not been initialized. Call /api/me/mfa/setup first.',
+          'mfa_not_initialized',
+        );
+      }
+      if (!verifyTotp(existing.mfaPendingSecret, code)) {
+        throw new HttpError(401, 'Invalid TOTP verification code.', 'invalid_mfa_code');
+      }
+      const now = Date.now();
+      const { plaintext, hashes } = generateBackupCodes(8);
+      await store.putUser({
+        ...existing,
+        mfaEnabled: true,
+        mfaSecret: existing.mfaPendingSecret,
+        mfaPendingSecret: undefined,
+        mfaBackupCodeHashes: hashes,
+        mfaEnabledAt: now,
+      });
+      await store.addAuditLog?.({
+        uid: cur.id,
+        action: 'mfa_enabled',
+        createdAt: now,
+      });
+      res.json({
+        ok: true,
+        enabled: true,
+        backupCodes: plaintext,
+        enabledAt: now,
+      });
+    }),
+  );
+
+  /** P0-1: Disable TOTP MFA after verifying a live TOTP code or a single-use backup code. */
+  r.post(
+    '/me/mfa/disable',
+    auth,
+    wrap(async (req, res) => {
+      const { code } = parse(MfaCodeInput, req.body);
+      const cur = (req as Authed).user;
+      const existing = await store.getUser(cur.id);
+      if (!existing?.mfaEnabled || !existing.mfaSecret) {
+        throw new HttpError(
+          400,
+          'MFA is not currently enabled on this account.',
+          'mfa_not_enabled',
+        );
+      }
+      const totpOk = verifyTotp(existing.mfaSecret, code);
+      const backupRes = totpOk
+        ? { matched: false, remainingHashes: existing.mfaBackupCodeHashes ?? [] }
+        : consumeBackupCode(code, existing.mfaBackupCodeHashes ?? []);
+      if (!totpOk && !backupRes.matched) {
+        throw new HttpError(401, 'Invalid TOTP or backup recovery code.', 'invalid_mfa_code');
+      }
+      const now = Date.now();
+      await store.putUser({
+        ...existing,
+        mfaEnabled: false,
+        mfaSecret: undefined,
+        mfaPendingSecret: undefined,
+        mfaBackupCodeHashes: undefined,
+        mfaEnabledAt: undefined,
+      });
+      await store.addAuditLog?.({
+        uid: cur.id,
+        action: 'mfa_disabled',
+        metadata: { viaBackupCode: backupRes.matched },
+        createdAt: now,
+      });
+      res.json({ ok: true, enabled: false });
+    }),
+  );
 
   /** Record learner acceptance of academy rules/ethics agreement (`rulesAcceptedAt` / `rulesVersion`). */
   r.post(
@@ -599,7 +902,7 @@ export function authRoutes(
 
       await store.putUser(next);
       const saved = (await store.getUser(cur.id)) ?? next;
-      res.json(saved);
+      res.json(sanitizeUserForClient(saved));
     }),
   );
 

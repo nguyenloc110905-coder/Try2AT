@@ -194,7 +194,7 @@ describe('TEN Hard Multi-Tenant Isolation & Invariant 6 Regression Suite', () =>
   it('TEN-018 / TEN-046: rejects cross-lab cookie replay, cross-tenant spoofing, and path-traversal launch tokens', async () => {
     const labIds = ['ch01-orders-idor', 'ch01-admin-access'];
     const handler = createServerlessLabHandler({
-      masterSecret: TEST_MASTER,
+      secrets: Object.fromEntries(labIds.map((id) => [id, labSecret(TEST_MASTER, id)])),
       labIds,
     });
     const srv = await startHandler(handler);
@@ -560,7 +560,7 @@ describe('TEN Hard Multi-Tenant Isolation & Invariant 6 Regression Suite', () =>
     assert.ok(classALabIds.length >= 5, 'Expected at least 5 Class A labs');
 
     const handler = createServerlessLabHandler({
-      masterSecret: TEST_MASTER,
+      secrets: Object.fromEntries(classALabIds.map((id) => [id, labSecret(TEST_MASTER, id)])),
       labIds: classALabIds,
     });
     const srv = await startHandler(handler);

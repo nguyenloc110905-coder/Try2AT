@@ -36,7 +36,7 @@ async function startEnv(opts?: { withLabHub?: boolean; nowMs?: number }) {
 
   if (opts?.withLabHub) {
     labHandler = createServerlessLabHandler({
-      masterSecret: MASTER,
+      secrets: Object.fromEntries(listLabIds().map((id) => [id, labSecret(MASTER, id)])),
       dataDir: ':memory:',
       portalOrigin: ORIGIN,
     });

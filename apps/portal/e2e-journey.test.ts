@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { Client } from '../../cli/harness.ts';
 import { flagFor, labSecret, sign } from '../../core/crypto.ts';
+import { listLabIds } from '../../core/spec.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createServerlessLabHandler, type ServerlessLabHandler } from '../lab-shop/serverless.ts';
 import { createPortalApp } from './app.ts';
@@ -43,7 +44,7 @@ async function createE2EHarness(): Promise<E2EHarness> {
   const store = new MemoryStore();
 
   const labHandler = createServerlessLabHandler({
-    masterSecret: MASTER_SECRET,
+    secrets: Object.fromEntries(listLabIds().map((id) => [id, labSecret(MASTER_SECRET, id)])),
     dataDir: ':memory:',
     portalOrigin: 'http://127.0.0.1:3001',
   });

@@ -30,7 +30,7 @@ services:
       - key: WEB_ORIGIN
         sync: false
       - key: LAB_URL_TEMPLATE
-        sync: false
+        value: https://{lab}.labs-try2at.net
       - key: MASTER_SECRET
         sync: false
       - key: INTERNAL_API_KEY

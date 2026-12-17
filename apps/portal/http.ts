@@ -34,15 +34,36 @@ export const API_ERROR_CODES = {
     status: 400,
     message: 'Đã đạt giới hạn số lượng API token đang hoạt động.',
   },
+  invalid_reset_token: {
+    status: 400,
+    message: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.',
+  },
+  weak_password: {
+    status: 400,
+    message: 'Mật khẩu chưa đạt yêu cầu bảo mật tối thiểu.',
+  },
+  mfa_not_initialized: {
+    status: 400,
+    message: 'Bạn cần khởi tạo thiết lập MFA trước khi kích hoạt.',
+  },
+  mfa_not_enabled: {
+    status: 400,
+    message: 'Xác thực hai lớp (MFA) hiện chưa được bật.',
+  },
   unauthenticated: { status: 401, message: 'Bạn cần đăng nhập để tiếp tục.' },
   invalid_invite: { status: 401, message: 'Mã mời không hợp lệ.' },
   invalid_identity: { status: 401, message: 'Không xác minh được danh tính đăng nhập.' },
   invalid_token: { status: 401, message: 'API token không hợp lệ hoặc đã bị thu hồi.' },
+  invalid_mfa_code: { status: 401, message: 'Mã xác thực MFA hoặc mã dự phòng không hợp lệ.' },
   session_revoked: { status: 401, message: 'Phiên đăng nhập đã bị thu hồi.' },
   missing_internal_key: { status: 401, message: 'Thiếu khoá xác thực nội bộ.' },
   forbidden: { status: 403, message: 'Bạn không có quyền thực hiện thao tác này.' },
   csrf: { status: 403, message: 'Yêu cầu không hợp lệ (kiểm tra CSRF thất bại).' },
   account_disabled: { status: 403, message: 'Tài khoản đã bị vô hiệu hoá.' },
+  registration_disabled: {
+    status: 403,
+    message: 'Đăng ký trực tiếp không xác thực đã bị tắt.',
+  },
   code_login_disabled: { status: 403, message: 'Đăng nhập bằng mã đã tắt.' },
   invite_required: { status: 403, message: 'Tài khoản chưa liên kết với mã mời.' },
   lab_locked: {
@@ -60,6 +81,7 @@ export const API_ERROR_CODES = {
   not_found: { status: 404, message: 'Không tìm thấy tài nguyên yêu cầu.' },
   not_enabled: { status: 404, message: 'Tính năng này chưa được bật.' },
   invite_taken: { status: 409, message: 'Mã mời đã được sử dụng bởi tài khoản khác.' },
+  account_exists: { status: 409, message: 'Tài khoản với email này đã tồn tại.' },
   HANDLE_TAKEN: { status: 409, message: 'Tên handle này đã được sử dụng.' },
   payload_too_large: { status: 413, message: 'Kích thước dữ liệu vượt quá giới hạn cho phép.' },
   rate_limited: { status: 429, message: 'Thao tác quá nhanh. Vui lòng thử lại sau.' },
@@ -364,10 +386,15 @@ export function requireAuth(
     if (u.disabled) throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
 
     if (s.sid && store) {
-      const sessions = await store.listSessions(u.id);
-      const match = sessions.find((item) => item.id === s.sid);
-      if (match && (match.revoked || (match.expiresAt && match.expiresAt <= Date.now()))) {
-        throw new HttpError(401, 'Session has been revoked.', 'session_revoked');
+      // P0-5A: Fail-closed O(1) point-lookup session verification.
+      const sess = await store.getSession(s.sid);
+      if (
+        !sess ||
+        sess.revoked ||
+        sess.uid !== u.id ||
+        (sess.expiresAt && sess.expiresAt <= Date.now())
+      ) {
+        throw new HttpError(401, 'Session has been revoked or expired.', 'session_revoked');
       }
     }
 
