@@ -1,9 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import CommandPalette from '../../components/CommandPalette';
-import paletteStyles from '../../components/CommandPalette.module.css';
 import KeyboardShortcutsModal from '../../components/KeyboardShortcutsModal';
 import Logo from '../../components/Logo';
 import Modal from '../../components/Modal';
@@ -14,12 +13,35 @@ import { useApi } from '../../lib/use-api';
 
 const MAINTENANCE_NOTICE = process.env.NEXT_PUBLIC_MAINTENANCE_NOTICE ?? '';
 
+const PRIMARY_NAV = [
+  { href: '/home', label: 'Home' },
+  { href: '/topics', label: 'Learn' },
+  { href: '/labs', label: 'Labs' },
+  { href: '/exam', label: 'Exams' },
+  { href: '/community', label: 'Community' },
+] as const;
+
+function getInitials(name?: string | null): string {
+  if (!name) return 'U';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
+}
+
+function getShortName(name?: string | null): string {
+  if (!name) return 'Account';
+  const first = name.trim().split(/\s+/)[0] ?? name;
+  return first.length > 14 ? `${first.slice(0, 13)}…` : first;
+}
+
 export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const { data: me, reload } = useApi<Me>('/me');
   const [offline, setOffline] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [versionModalOpen, setVersionModalOpen] = useState(false);
@@ -29,6 +51,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     message: string;
     eta: string | null;
   } | null>(null);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const onMeUpdated = () => {
@@ -58,33 +81,40 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setDrawerOpen(false);
+    setMenuOpen(false);
   }, [path]);
 
   useEffect(() => {
-    if (!drawerOpen) return;
+    if (!drawerOpen && !menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        setMenuOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuOpen && userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [drawerOpen]);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [drawerOpen, menuOpen]);
 
   async function logout() {
+    setMenuOpen(false);
+    setDrawerOpen(false);
     await api('/logout', { method: 'POST', body: {} }).catch(() => {});
     router.replace('/');
   }
-  const cur = (p: string) => (path.startsWith(p) ? 'page' : undefined);
 
-  const navItems = [
-    { href: '/home', label: 'Dashboard' },
-    { href: '/topics', label: 'Learn' },
-    { href: '/labs', label: 'All labs' },
-    { href: '/exam', label: 'Exams' },
-    { href: '/progress', label: 'Progress' },
-    { href: '/leaderboard', label: 'Ranking' },
-    { href: '/community', label: 'Community' },
-    { href: '/profile', label: me?.name ?? 'Account', extraMatch: '/account' },
-  ];
+  const cur = (p: string) => (path.startsWith(p) ? 'page' : undefined);
+  const initials = getInitials(me?.name);
+  const shortName = getShortName(me?.name);
 
   const versionTag = versionInfo
     ? versionInfo.commit
@@ -97,34 +127,143 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       <ThemeSync preference={me?.preferences?.theme} />
       <header className="nav">
         <div className="wrap nav-in">
-          <Logo href="/labs" />
-          <nav aria-label="Primary" className="nav-desktop-links">
-            {navItems.map((item) => (
+          <Logo href="/home" />
+
+          <nav aria-label="Primary" className="nav-desktop-links nav-center">
+            {PRIMARY_NAV.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                aria-current={
-                  cur(item.href) || (item.extraMatch ? cur(item.extraMatch) : undefined)
-                }
+                aria-current={cur(item.href)}
                 className="navlink"
               >
                 {item.label}
               </Link>
             ))}
+          </nav>
+
+          <div className="nav-right-actions nav-desktop-links">
             <button
               type="button"
-              className={paletteStyles.triggerPill}
+              className="nav-cmd-btn"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open Command Palette (Ctrl+K)"
-              title="Quick search & command palette (Ctrl+K / ⌘K)"
+              title="Quick search & command palette (⌘K / Ctrl+K)"
             >
-              <span>Search</span>
-              <kbd className={paletteStyles.triggerKbd}>⌘K / Ctrl+K</kbd>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <kbd className="nav-cmd-kbd">⌘K</kbd>
             </button>
-            <button type="button" className="btn btn-ghost" onClick={logout}>
-              Sign out
-            </button>
-          </nav>
+
+            <div className="user-menu-wrap" ref={userMenuRef}>
+              <button
+                type="button"
+                className="user-menu-trigger"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                aria-label="Open account menu"
+                onClick={() => setMenuOpen((prev) => !prev)}
+              >
+                <span className="user-avatar" aria-hidden="true">
+                  {initials}
+                </span>
+                <span className="user-menu-name">{shortName}</span>
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className={menuOpen ? 'user-chevron-open' : undefined}
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+
+              {menuOpen && (
+                <div className="user-popover" role="menu" aria-label="Account menu">
+                  <div className="user-popover-head">
+                    <strong>{me?.name ?? 'Learner'}</strong>
+                    <span className="muted small">
+                      {me?.handle ? `@${me.handle}` : 'Try2AT Academy'}
+                    </span>
+                  </div>
+                  <div className="user-popover-group">
+                    <Link
+                      href="/progress"
+                      role="menuitem"
+                      className="user-popover-item"
+                      aria-current={cur('/progress')}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span>Progress &amp; Skills</span>
+                      <kbd className="kbd">g p</kbd>
+                    </Link>
+                    <Link
+                      href="/leaderboard"
+                      role="menuitem"
+                      className="user-popover-item"
+                      aria-current={cur('/leaderboard')}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span>Leaderboard</span>
+                      <kbd className="kbd">g r</kbd>
+                    </Link>
+                    <Link
+                      href="/profile"
+                      role="menuitem"
+                      className="user-popover-item"
+                      aria-current={cur('/profile') || cur('/account')}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span>Account Settings</span>
+                      <kbd className="kbd">g a</kbd>
+                    </Link>
+                  </div>
+                  <div className="user-popover-divider" />
+                  <div className="user-popover-group">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="user-popover-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setShortcutsOpen(true);
+                      }}
+                    >
+                      <span>Keyboard Shortcuts</span>
+                      <kbd className="kbd">?</kbd>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="user-popover-item user-popover-danger"
+                      onClick={logout}
+                    >
+                      <span>Sign out</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
           <button
             type="button"
             className="btn btn-ghost mobile-menu-btn"
@@ -157,27 +296,31 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 ✕
               </button>
             </div>
-            {navItems.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={
-                  cur(item.href) || (item.extraMatch ? cur(item.extraMatch) : undefined)
-                }
-              >
+            {PRIMARY_NAV.map((item) => (
+              <Link key={item.href} href={item.href} aria-current={cur(item.href)}>
                 {item.label}
               </Link>
             ))}
+            <div className="user-popover-divider" />
+            <Link href="/progress" aria-current={cur('/progress')}>
+              Progress &amp; Skills
+            </Link>
+            <Link href="/leaderboard" aria-current={cur('/leaderboard')}>
+              Leaderboard
+            </Link>
+            <Link href="/profile" aria-current={cur('/profile') || cur('/account')}>
+              Account Settings
+            </Link>
             <button
               type="button"
               className="btn btn-ghost"
-              style={{ justifyContent: 'flex-start' }}
+              style={{ justifyContent: 'flex-start', marginTop: 8 }}
               onClick={() => {
                 setDrawerOpen(false);
                 setPaletteOpen(true);
               }}
             >
-              Quick Search (Ctrl+K)
+              Quick Search (⌘K)
             </button>
             <button
               type="button"
@@ -258,9 +401,6 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </Link>
             <Link href="/terms" aria-current={cur('/terms')} className="link small">
               Terms
-            </Link>
-            <Link href="/design-system" aria-current={cur('/design-system')} className="link small">
-              Design system
             </Link>
           </nav>
         </div>

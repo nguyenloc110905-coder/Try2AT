@@ -11,7 +11,6 @@ function greeting() {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
-const fmtMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
 
 export default function HomePage() {
   const { data, error, loading, reload } = useApi<Home>('/home');
@@ -42,9 +41,18 @@ export default function HomePage() {
         </button>
       </div>
     );
+
   const { user, stats, next, allSolved } = data;
   const nextMeta = next ? getTopicForLab(next) : null;
   const a = analytics.data;
+
+  // Pick the most relevant active learning path: first started & incomplete, or first incomplete, or first path
+  const paths = a?.learningPaths ?? [];
+  const activePath =
+    paths.find((p) => !p.completed && p.solvedCount > 0) ??
+    paths.find((p) => !p.completed) ??
+    paths[0] ??
+    null;
 
   return (
     <>
@@ -55,8 +63,8 @@ export default function HomePage() {
         <h1 className="h-page">{user.name}</h1>
         <p className="muted">
           {stats.solved === 0
-            ? 'No labs solved yet. Pick a topic or jump straight into your first live lab.'
-            : `Solved ${stats.solved}/${stats.total} live labs · ${a?.totalPoints ?? 0} points earned.`}
+            ? 'Ready to begin — launch your first isolated lab workspace below.'
+            : `${stats.solved} of ${stats.total} live labs solved · ${a?.league ?? 'Bronze'} League.`}
         </p>
       </header>
 
@@ -68,8 +76,8 @@ export default function HomePage() {
               How Try2AT works in one minute
             </h2>
             <p className="muted small">
-              Quick overview of isolated lab targets, per-user flags, progressive hints, and testing
-              scope.
+              Isolated lab targets, per-user dynamic flags, progressive hints, and authorized
+              testing scope.
             </p>
           </div>
           <div className="row">
@@ -83,29 +91,31 @@ export default function HomePage() {
         </section>
       )}
 
-      <dl className="stats home-stats">
-        <div>
+      {/* Slim inline 4-stat bar */}
+      <dl className="home-stat-bar" aria-label="Account summary">
+        <div className="home-stat-cell">
           <dt>Solved</dt>
           <dd>
-            {stats.solved}
-            <span className="of">/{stats.total}</span>
+            <span>
+              {stats.solved}
+              <span className="of">/{stats.total}</span>
+            </span>
           </dd>
         </div>
-        <div>
-          <dt>Points</dt>
-          <dd>{(a?.totalPoints ?? 0).toLocaleString()}</dd>
+        <div className="home-stat-cell">
+          <dt>XP &amp; League</dt>
+          <dd>
+            <span>{(a?.totalPoints ?? 0).toLocaleString()} XP</span>
+            <span className="pill">{a?.league ?? 'Bronze'}</span>
+          </dd>
         </div>
-        <div>
-          <dt>Global Rank</dt>
-          <dd>{a?.rankPosition ? `#${a.rankPosition}` : '—'}</dd>
-        </div>
-        <div>
-          <dt>Active Streak</dt>
+        <div className="home-stat-cell">
+          <dt>Streak</dt>
           <dd>{a?.currentStreak ?? 0}d</dd>
         </div>
-        <div>
-          <dt>Active Time</dt>
-          <dd>{fmtMinutes(stats.activeMinutes)}</dd>
+        <div className="home-stat-cell">
+          <dt>Global Rank</dt>
+          <dd>{a?.rankPosition ? `#${a.rankPosition}` : '—'}</dd>
         </div>
       </dl>
 
@@ -115,116 +125,121 @@ export default function HomePage() {
             {next && nextMeta ? (
               <>
                 <p className="eyebrow">
-                  {next.inProgress ? 'Continue' : 'Recommended next'} · {nextMeta.topic.title}
+                  {next.inProgress ? 'Continue' : 'Recommended Next Lab'} · {nextMeta.topic.title}
                 </p>
                 <h2 id="next-lab" className="next-title">
-                  Lab: {nextMeta.titleEn ?? next.title}
+                  {nextMeta.titleEn ?? next.title}
                 </h2>
                 <p className="muted next-d">
                   {nextMeta.summary ??
-                    'A live target with a deliberate security flaw. Identify the issue, exploit it, and submit your flag.'}
+                    'A live target with an intentional security flaw. Inspect traffic, exploit the issue, and capture your personal flag.'}
                 </p>
-                <Link href={`/labs/${next.id}`} className="btn btn-primary">
-                  {next.inProgress ? 'Continue lab' : 'Open lab'}
-                </Link>
+                <div className="row" style={{ alignItems: 'center', gap: 14 }}>
+                  <Link href={`/labs/${next.id}/workspace`} className="btn btn-primary">
+                    Launch Workspace
+                  </Link>
+                  <Link href={`/labs/${next.id}`} className="link-arrow">
+                    Read lab brief →
+                  </Link>
+                </div>
               </>
             ) : allSolved ? (
               <>
                 <p className="eyebrow">All live labs solved</p>
                 <h2 id="next-lab" className="next-title">
-                  You have solved every live lab
+                  Every live lab completed
                 </h2>
                 <p className="muted next-d">
-                  Revisit any solution writeup, inspect your earned certificates, or try Mystery Lab
-                  mode for unguided recon practice.
+                  Review official writeups, download earned certificates, or test your skills under
+                  timed exam conditions.
                 </p>
-                <Link href="/progress" className="btn btn-primary">
-                  View certificates &amp; badges
-                </Link>
+                <div className="row" style={{ alignItems: 'center', gap: 14 }}>
+                  <Link href="/exam" className="btn btn-primary">
+                    Open Certification Exams
+                  </Link>
+                  <Link href="/progress" className="link-arrow">
+                    View credentials →
+                  </Link>
+                </div>
               </>
             ) : (
               <>
                 <h2 id="next-lab" className="next-title">
                   No labs available right now
                 </h2>
-                <p className="muted">Check back soon.</p>
+                <p className="muted">Check back soon or explore learning topics.</p>
               </>
             )}
           </section>
 
+          <MissionsCard compact onClaimed={() => void analytics.reload()} />
+        </div>
+
+        <aside className="stack" aria-label="Daily focus and active path">
           {a?.dailyFeaturedLab && (
             <section className="panel" aria-labelledby="daily-lab">
-              <p className="eyebrow">Daily Featured Lab · {a.dailyFeaturedLab.difficulty}</p>
+              <p className="eyebrow" style={{ marginBottom: '0.45rem' }}>
+                Daily Featured · {a.dailyFeaturedLab.difficulty}
+              </p>
               <h2 id="daily-lab" className="h-panel">
                 {a.dailyFeaturedLab.title}
               </h2>
               <p className="muted small">
-                Topic: {a.dailyFeaturedLab.topic}. Rotates every 24 hours across all live runnable
-                labs.
+                {a.dailyFeaturedLab.topic}. Rotates every 24 hours across live playable labs.
               </p>
               <Link href={`/labs/${a.dailyFeaturedLab.id}`} className="link-arrow">
-                Launch today&apos;s featured lab →
+                Open featured lab →
               </Link>
             </section>
           )}
 
-          <MissionsCard onClaimed={() => void analytics.reload()} />
-
-          <section className="panel" aria-labelledby="topics-panel">
-            <h2 id="topics-panel" className="h-panel">
-              Practice by security topic
-            </h2>
-            <p className="muted small">
-              Explore 31 vulnerability classes across OWASP Top 10, WSTG, API Security, and AI/LLM
-              &amp; MCP security — plus structured Learning Paths and Mystery Lab challenges.
+          <section className="panel" aria-labelledby="active-path">
+            <p className="eyebrow" style={{ marginBottom: '0.45rem' }}>
+              Active Learning Path
             </p>
-            <div className="row" style={{ gap: '1.25rem' }}>
-              <Link href="/labs" className="link-arrow">
-                Open all 31 security topics →
-              </Link>
-              <Link href="/progress" className="link-arrow">
-                Skill Matrix &amp; Paths →
-              </Link>
-            </div>
-          </section>
-        </div>
-
-        <aside className="stack" aria-label="Quick reference">
-          <section className="panel" aria-labelledby="rank-quick">
-            <h2 id="rank-quick" className="h-panel">
-              Hall of Fame &amp; Badges
-            </h2>
-            <p className="muted small">
-              Current tier: <strong>{a?.rankTier ?? 'Apprentice'}</strong>
-              {a?.nextTier ? ` · ${a.pointsToNext} pts to ${a.nextTier}` : ''}
-            </p>
-            <p className="muted small">
-              Unlocked{' '}
-              <strong>
-                {a ? a.badges.filter((b) => b.unlocked).length : 0}/{a?.badges.length ?? 8}
-              </strong>{' '}
-              badges · <strong>{a?.certificates.length ?? 0}</strong> certificates.
-            </p>
-            <Link href="/leaderboard" className="link-arrow">
-              View Hall of Fame →
-            </Link>
-          </section>
-
-          <section className="panel" aria-labelledby="rules-quick">
-            <h2 id="rules-quick" className="h-panel">
-              Quick rules
-            </h2>
-            <ul className="checks">
-              <li>Only attack the isolated lab tab, never the portal.</li>
-              <li>Flags are unique per account and derived dynamically.</li>
-              <li>Use the progressive hint ladder (L0–L3) whenever you get stuck.</li>
-              <li>Full solution writeups (L4) unlock automatically after you solve the lab.</li>
-            </ul>
-            <p className="welcome-note">
-              <Link href="/welcome" className="link-arrow">
-                Read the 1-minute guide →
-              </Link>
-            </p>
+            {activePath ? (
+              <>
+                <h2 id="active-path" className="h-panel">
+                  {activePath.title}
+                </h2>
+                <p className="muted small">{activePath.subtitle}</p>
+                <div className="chap-row" style={{ marginTop: 12 }}>
+                  <span className="muted small">
+                    {activePath.solvedCount}/{activePath.totalCount} live labs solved
+                  </span>
+                  <strong className="small mono">{activePath.percent}%</strong>
+                </div>
+                <div className="bar" style={{ marginBottom: 14 }}>
+                  <span style={{ width: `${activePath.percent}%` }} />
+                </div>
+                <div className="row between" style={{ marginTop: 0 }}>
+                  <Link href={`/paths/${activePath.id}`} className="link-arrow">
+                    Continue path →
+                  </Link>
+                  <Link href="/progress" className="muted small">
+                    All paths &amp; skills
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 id="active-path" className="h-panel">
+                  Structured Curriculum
+                </h2>
+                <p className="muted small">
+                  Follow curated vulnerability tracks across OWASP Top 10, API Security, and AI/LLM
+                  defenses.
+                </p>
+                <div className="row" style={{ gap: 16 }}>
+                  <Link href="/topics" className="link-arrow">
+                    Browse topics →
+                  </Link>
+                  <Link href="/labs" className="link-arrow">
+                    Playable labs →
+                  </Link>
+                </div>
+              </>
+            )}
           </section>
         </aside>
       </div>

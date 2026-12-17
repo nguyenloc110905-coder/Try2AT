@@ -21,45 +21,45 @@ export const MIN_NOTE_LINES_FOR_L3 = 3;
 export const MIN_NOTE_LINE_LENGTH = 4;
 
 const HINT_DESCRIPTIONS: Record<ConfirmableHintLevel, string> = {
-  1: 'Gợi ý mức L1 chỉ ra vùng cần quan sát trước trong ứng dụng để bạn thu hẹp phạm vi tìm hiểu.',
-  2: 'Gợi ý mức L2 đặt ra các câu hỏi dẫn hướng giúp bạn tự kiểm chứng giả thuyết về hành vi hệ thống.',
-  3: 'Gợi ý mức L3 nêu hướng tiếp cận kỹ thuật và tài liệu tham khảo liên quan dựa trên những gì bạn đã thử.',
+  1: 'Level L1 hint points you to the area of the application to inspect first so you can narrow down your investigation.',
+  2: 'Level L2 hint provides guiding questions to help you test your own hypotheses about server behavior.',
+  3: 'Level L3 hint outlines the relevant technique and reference documentation based on what you have already tried.',
 };
 
 const RECORDING_NOTICE =
-  'Lượt mở gợi ý được ghi nhận vào hành trình học để bạn và giảng viên theo dõi tiến độ. Dùng gợi ý khi cần là bình thường.';
+  'Hint unlocks are recorded in your learning timeline so you and your instructor can track progress. Using hints when stuck is completely normal.';
 
-/** Kiểm tra mức gợi ý có cần hộp thoại xác nhận cố ý hay không (L1–L3). */
+/** Checks whether a hint level requires deliberate confirmation before unlocking (L1-L3). */
 export function isConfirmableHintLevel(level: number): level is ConfirmableHintLevel {
   return level === 1 || level === 2 || level === 3;
 }
 
-/** Đếm số dòng ghi chú có nội dung (đồng bộ với tiêu chí phía server: > 3 ký tự sau trim). */
+/** Counts non-empty note lines matching server criteria (>= 4 chars after trim). */
 export function countValidNoteLines(note: string): number {
   return note.split('\n').filter((line) => line.trim().length >= MIN_NOTE_LINE_LENGTH).length;
 }
 
-/** Kiểm tra ghi chú đã đủ tối thiểu 3 dòng có nội dung để mở L3 chưa. */
+/** Checks whether a reflection note meets the minimum 3-line requirement to unlock L3. */
 export function hasEnoughNoteLinesForL3(note: string): boolean {
   return countValidNoteLines(note) >= MIN_NOTE_LINES_FOR_L3;
 }
 
-/** Trả về nội dung trung tính, rõ ràng cho hộp thoại xác nhận mở gợi ý L1–L3. */
+/** Returns calm, neutral copy for the deliberate hint-unlock confirmation dialog (L1-L3). */
 export function getHintConfirmCopy(level: ConfirmableHintLevel): HintConfirmCopy {
   return {
     level,
-    title: `Mở gợi ý mức L${level}?`,
+    title: `Unlock Level L${level} hint?`,
     description: HINT_DESCRIPTIONS[level],
     recordingNotice: RECORDING_NOTICE,
-    confirmLabel: `Mở gợi ý mức L${level}`,
-    cancelLabel: 'Để sau',
+    confirmLabel: `Unlock Level L${level} hint`,
+    cancelLabel: 'Not now',
     requiresNote: level === 3,
   };
 }
 
 /**
- * Kiểm tra điều kiện cho phép xác nhận mở gợi ý.
- * Riêng mức L3 yêu cầu đã có ghi chú hợp lệ trên hệ thống hoặc ghi chú hiện tại đủ ít nhất 3 dòng.
+ * Evaluates whether the learner can confirm unlocking a hint level.
+ * Level L3 requires either an already-saved valid note or at least 3 valid lines in the current draft.
  */
 export function evaluateHintConfirmReadiness(
   level: ConfirmableHintLevel,
@@ -98,6 +98,6 @@ export function evaluateHintConfirmReadiness(
     canConfirm: false,
     validNoteLines,
     missingNoteLines,
-    requirementMessage: `Để mở gợi ý mức L3, cần ghi chú tối thiểu ${MIN_NOTE_LINES_FOR_L3} dòng có nội dung về những gì bạn đã thử (hiện có ${validNoteLines}/${MIN_NOTE_LINES_FOR_L3} dòng).`,
+    requirementMessage: `To unlock the L3 hint, write at least ${MIN_NOTE_LINES_FOR_L3} lines describing what you have tried (${validNoteLines}/${MIN_NOTE_LINES_FOR_L3} lines so far).`,
   };
 }

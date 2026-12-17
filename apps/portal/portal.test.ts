@@ -296,10 +296,12 @@ describe('trang chủ (/api/home)', () => {
     assert.equal((await new Client(base).get('/api/home')).status, 401));
   it('học viên mới: chưa giải gì, gợi ý bài đầu tiên, không thấy số hàng chờ', async () => {
     const c = await login('d');
-    const labs = (await c.get('/api/labs')).json() as { id: string; chapter: number }[];
-    const expectedFirst = [...labs].sort(
-      (a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id),
-    )[0];
+    const labs = (await c.get('/api/labs')).json() as {
+      id: string;
+      chapter: number;
+      locked?: boolean;
+    }[];
+    const expectedFirst = labs.find((l) => !l.locked) ?? labs[0];
     const h = (await c.get('/api/home')).json();
     assert.equal(h.stats.solved, 0);
     assert.equal(h.stats.total, labs.length);

@@ -112,7 +112,7 @@ export default function LoginPanel() {
 
   const done = () => {
     void clientSignOut();
-    let target = '/labs';
+    let target = '/home';
     if (typeof window !== 'undefined') {
       const nextParam = new URLSearchParams(window.location.search).get('next');
       const hasControlChar = (s: string) =>

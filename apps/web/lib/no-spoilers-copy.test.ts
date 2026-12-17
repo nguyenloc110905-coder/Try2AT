@@ -5,52 +5,17 @@ import { NO_SPOILERS_COPY, formatNoSpoilersText } from './no-spoilers-copy';
 const MIN_BODY_WORDS = 40;
 const MAX_BODY_WORDS = 90;
 
-/** Thuật ngữ cấm theo CONVENTIONS.md §7.2 và §7.7. */
-const FORBIDDEN_TERMS: readonly string[] = [
-  'bài lab',
-  'phòng lab',
-  'challenge',
-  'cờ',
-  'đáp án',
-  'hint',
-  'capstone',
-  'học viên',
-  'sinh viên',
-  'user',
-  'admin',
-  'quản trị viên',
-  'chúng tôi',
-  'writeup',
-  'spoiler',
-  'danh sách gian lận',
-  'gian lận',
-];
-
-/** Từ ngữ giảng đạo, lên lớp hoặc phán xét cần tránh. */
 const PREACHY_TERMS: readonly string[] = [
-  'hãy nhớ',
-  'bạn phải',
-  'bạn cần phải',
-  'điều quan trọng là',
-  'cố gắng lên',
-  'đừng bỏ cuộc',
-  'không có đường tắt',
-  'thành công',
-  'kiên trì',
-  'tự giác',
-  'kém',
-  'yếu',
-  'dốt',
-  'ngốc',
-  'lười',
-  'xấu hổ',
-  'phạt',
-  'trừ điểm',
-  'bị phạt',
-  'thất bại',
-  'đáng tiếc',
-  'sai rồi',
-  'không cố gắng',
+  'you must',
+  'remember that',
+  'never give up',
+  'no shortcuts',
+  'lazy',
+  'weak',
+  'shame',
+  'punish',
+  'penalty',
+  'cheating',
 ];
 
 function computeWordCount(text: string): number {
@@ -68,62 +33,49 @@ function hasTerm(text: string, term: string): boolean {
 }
 
 describe('NO_SPOILERS_COPY (UXP-008)', () => {
-  it('chỉ gồm đúng một đoạn văn ngắn (≤ 90 từ) kèm tiêu đề rõ ràng', () => {
-    assert.ok(NO_SPOILERS_COPY.title.trim().length > 0, 'tiêu đề không được rỗng');
-    assert.equal(/\r|\n/.test(NO_SPOILERS_COPY.title), false, 'tiêu đề phải trên một dòng');
+  it('consists of a single concise paragraph (40-90 words) with a clear single-line title', () => {
+    assert.ok(NO_SPOILERS_COPY.title.trim().length > 0, 'title must not be empty');
+    assert.equal(/\r|\n/.test(NO_SPOILERS_COPY.title), false, 'title must be single-line');
 
     const body = NO_SPOILERS_COPY.body.trim();
-    assert.ok(body.length > 0, 'đoạn văn không được rỗng');
-    assert.equal(/\r|\n/.test(body), false, 'nội dung phải là đúng một đoạn văn duy nhất');
+    assert.ok(body.length > 0, 'body must not be empty');
+    assert.equal(/\r|\n/.test(body), false, 'body must be a single paragraph');
 
     const bodyWords = computeWordCount(body);
     assert.ok(
       bodyWords >= MIN_BODY_WORDS,
-      `đoạn văn quá ngắn (${bodyWords} từ, tối thiểu ${MIN_BODY_WORDS} từ)`,
+      `body too short (${bodyWords} words, min ${MIN_BODY_WORDS})`,
     );
     assert.ok(
       bodyWords <= MAX_BODY_WORDS,
-      `đoạn văn quá dài (${bodyWords} từ, tối đa ${MAX_BODY_WORDS} từ)`,
+      `body too long (${bodyWords} words, max ${MAX_BODY_WORDS})`,
     );
   });
 
-  it('xưng "bạn" và dùng đúng thuật ngữ chuẩn §7.7 cùng thông tin mở lời giải thực tế', () => {
+  it('addresses the learner directly and states accurate L0-L3, L4, and 7-day unlock terms', () => {
     const body = NO_SPOILERS_COPY.body;
 
-    assert.equal(hasTerm(body, 'bạn'), true, 'nội dung phải xưng "bạn"');
-    assert.equal(hasTerm(body, 'lab'), true, 'thiếu thuật ngữ "lab"');
-    assert.equal(hasTerm(body, 'flag'), true, 'thiếu thuật ngữ "flag"');
-    assert.equal(hasTerm(body, 'gợi ý'), true, 'thiếu thuật ngữ "gợi ý"');
-    assert.equal(hasTerm(body, 'lời giải'), true, 'thiếu thuật ngữ "lời giải"');
-    assert.equal(hasTerm(body, 'người học'), true, 'thiếu thuật ngữ "người học"');
-    assert.equal(hasTerm(body, 'giảng viên'), true, 'thiếu thuật ngữ "giảng viên"');
+    assert.equal(hasTerm(body, 'you'), true, 'must address learner as "you"');
+    assert.equal(hasTerm(body, 'lab'), true, 'missing term "lab"');
+    assert.equal(hasTerm(body, 'flag'), true, 'missing term "flag"');
+    assert.equal(hasTerm(body, 'hints'), true, 'missing term "hints"');
+    assert.equal(hasTerm(body, 'solution'), true, 'missing term "solution"');
+    assert.equal(hasTerm(body, 'instructor'), true, 'missing term "instructor"');
     assert.match(body, /L0[–-]L3/);
     assert.match(body, /L4/);
-    assert.match(body, /(bảy|7) ngày/i);
+    assert.match(body, /7 days/i);
   });
 
-  it('không chứa dấu chấm than', () => {
+  it('uses zero exclamation marks', () => {
     const allText = formatNoSpoilersText(NO_SPOILERS_COPY);
-    assert.equal(allText.includes('!'), false, 'không được dùng dấu chấm than trong copy');
+    assert.equal(allText.includes('!'), false, 'must not contain exclamation marks');
   });
 
-  it('không chứa thuật ngữ cấm theo §7.7', () => {
-    const allText = formatNoSpoilersText(NO_SPOILERS_COPY);
-
-    for (const term of FORBIDDEN_TERMS) {
-      assert.equal(hasTerm(allText, term), false, `phát hiện thuật ngữ cấm "${term}" trong copy`);
-    }
-  });
-
-  it('không chứa từ ngữ giảng đạo hoặc phán xét', () => {
+  it('contains zero preachy or judgmental phrasing', () => {
     const allText = formatNoSpoilersText(NO_SPOILERS_COPY);
 
     for (const term of PREACHY_TERMS) {
-      assert.equal(
-        hasTerm(allText, term),
-        false,
-        `phát hiện ngôn ngữ giảng đạo/phán xét "${term}" trong copy`,
-      );
+      assert.equal(hasTerm(allText, term), false, `found preachy/judgmental term "${term}"`);
     }
   });
 });

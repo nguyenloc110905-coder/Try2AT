@@ -12,8 +12,10 @@ import type { AnalyticsResponse, LabSummary } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import styles from './labs.module.css';
 
+type CatalogTab = 'live' | 'roadmap';
 type StatusFilter = 'all' | 'live' | 'unsolved' | 'solved' | 'saved';
 
+const VALID_TABS = new Set(['live', 'roadmap']);
 const VALID_DIFFS = new Set(['all', 'apprentice', 'practitioner', 'expert']);
 const VALID_STATUS = new Set(['all', 'live', 'unsolved', 'solved', 'saved']);
 
@@ -32,10 +34,13 @@ function LabsCatalogInner() {
   const analytics = useApi<AnalyticsResponse>('/me/analytics');
 
   const urlQ = searchParams.get('q') ?? '';
+  const rawTab = searchParams.get('tab') ?? 'live';
   const rawDiff = searchParams.get('difficulty') ?? 'all';
   const rawStatus = searchParams.get('status') ?? 'all';
+  const selectedTopic = searchParams.get('topic') ?? 'all';
 
   const [query, setQuery] = useState(urlQ);
+  const activeTab: CatalogTab = VALID_TABS.has(rawTab) ? (rawTab as CatalogTab) : 'live';
   const difficulty: 'all' | Difficulty = VALID_DIFFS.has(rawDiff)
     ? (rawDiff as 'all' | Difficulty)
     : 'all';
@@ -45,23 +50,35 @@ function LabsCatalogInner() {
   const [localBookmarks, setLocalBookmarks] = useState<Set<string> | null>(null);
 
   const updateUrlParams = useCallback(
-    (patch: { q?: string; difficulty?: 'all' | Difficulty; status?: StatusFilter }) => {
+    (patch: {
+      q?: string;
+      tab?: CatalogTab;
+      difficulty?: 'all' | Difficulty;
+      status?: StatusFilter;
+      topic?: string;
+    }) => {
       const next = new URLSearchParams(searchParams.toString());
       const nextQ = patch.q !== undefined ? patch.q : query;
+      const nextTab = patch.tab !== undefined ? patch.tab : activeTab;
       const nextDiff = patch.difficulty !== undefined ? patch.difficulty : difficulty;
       const nextStatus = patch.status !== undefined ? patch.status : statusFilter;
+      const nextTopic = patch.topic !== undefined ? patch.topic : selectedTopic;
 
       if (nextQ.trim()) next.set('q', nextQ.trim());
       else next.delete('q');
+      if (nextTab !== 'live') next.set('tab', nextTab);
+      else next.delete('tab');
       if (nextDiff !== 'all') next.set('difficulty', nextDiff);
       else next.delete('difficulty');
       if (nextStatus !== 'all') next.set('status', nextStatus);
       else next.delete('status');
+      if (nextTopic && nextTopic !== 'all') next.set('topic', nextTopic);
+      else next.delete('topic');
 
       const qs = next.toString();
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
-    [difficulty, pathname, query, router, searchParams, statusFilter],
+    [activeTab, difficulty, pathname, query, router, searchParams, selectedTopic, statusFilter],
   );
 
   const liveLabs = useMemo(() => data ?? [], [data]);
@@ -74,9 +91,17 @@ function LabsCatalogInner() {
 
   const allSections = useMemo(() => mergeTopicsWithLiveLabs(liveLabs), [liveLabs]);
 
+  const topicOptions = useMemo(() => {
+    if (activeTab === 'live') {
+      return allSections.filter((sec) => sec.liveCount > 0);
+    }
+    return allSections;
+  }, [activeTab, allSections]);
+
   const filteredSections = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allSections
+      .filter((sec) => selectedTopic === 'all' || sec.slug === selectedTopic)
       .map((sec) => {
         const topicMatches =
           !q ||
@@ -85,6 +110,7 @@ function LabsCatalogInner() {
           sec.summary.toLowerCase().includes(q);
 
         const labs = sec.labs.filter((lab) => {
+          if (activeTab === 'live' && !lab.live) return false;
           if (difficulty !== 'all' && lab.difficulty !== difficulty) return false;
           if (statusFilter === 'live' && !lab.live) return false;
           if (statusFilter === 'solved' && !lab.solved) return false;
@@ -104,7 +130,7 @@ function LabsCatalogInner() {
         return { ...sec, labs };
       })
       .filter((sec) => sec.labs.length > 0);
-  }, [allSections, bookmarkedSet, difficulty, query, statusFilter]);
+  }, [activeTab, allSections, bookmarkedSet, difficulty, query, selectedTopic, statusFilter]);
 
   async function toggleBookmark(e: React.MouseEvent, labId: string) {
     e.preventDefault();
@@ -133,14 +159,14 @@ function LabsCatalogInner() {
 
   function clearFilters() {
     setQuery('');
-    updateUrlParams({ q: '', difficulty: 'all', status: 'all' });
+    updateUrlParams({ q: '', difficulty: 'all', status: 'all', topic: 'all' });
   }
 
   if (loading) {
     return (
       <section aria-busy="true" aria-label="Loading lab catalog">
         <div className="page-head">
-          <h1 className="h-page">All labs</h1>
+          <h1 className="h-page">Labs</h1>
         </div>
         <div className="stack">
           <Skeleton lines={4} />
@@ -169,59 +195,106 @@ function LabsCatalogInner() {
   const totalCatalogLabs = allSections.reduce((sum, s) => sum + s.labs.length, 0);
   const daily = analytics.data?.dailyFeaturedLab ?? null;
 
+  const statusChoices =
+    activeTab === 'live'
+      ? ([
+          ['all', 'All'],
+          ['unsolved', 'Unsolved'],
+          ['solved', 'Solved'],
+          ['saved', `Saved (${bookmarkedSet.size})`],
+        ] as const)
+      : ([
+          ['all', 'All'],
+          ['live', 'Live now'],
+          ['unsolved', 'Unsolved'],
+          ['solved', 'Solved'],
+          ['saved', `Saved (${bookmarkedSet.size})`],
+        ] as const);
+
   return (
     <>
       <div className="page-head">
         <div>
-          <h1 className="h-page">All labs</h1>
-          <p className="muted">
-            Solved {solvedCount}/{liveLabs.length} live labs · {allSections.length} topics ·{' '}
-            {totalCatalogLabs} curriculum labs (OWASP Top 10, WSTG, API &amp; LLM 2026).
+          <h1 className="h-page">Labs</h1>
+          <p className="muted small" style={{ margin: '4px 0 0' }}>
+            {solvedCount} of {liveLabs.length} playable labs solved · {allSections.length} OWASP
+            &amp; AI security topics
           </p>
         </div>
       </div>
 
-      <div className={styles.featuredRow}>
-        <section className={styles.mysteryCard} aria-labelledby="mystery-title">
-          <div>
-            <p className={styles.mysteryEyebrow}>Recon &amp; Analysis</p>
-            <h2 id="mystery-title" className={styles.mysteryTitle}>
-              Mystery lab challenge
-            </h2>
-            <p className={styles.mysteryDesc}>
-              Solve a random live lab with its title, topic, and difficulty hidden until you submit
-              the flag. Ideal for practicing unguided recon.
-            </p>
-          </div>
+      {/* Slim single-row utility bar: Mystery Lab + Daily Featured */}
+      <div className={styles.utilityBar} aria-label="Quick lab challenges">
+        <div className={styles.utilityItem}>
+          <span className={styles.utilityBadge}>Mystery</span>
+          <span className={styles.utilityText}>Random unguided live target</span>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-sm"
             onClick={launchMysteryLab}
             disabled={liveLabs.length === 0}
           >
-            Launch mystery lab
+            Launch Mystery
           </button>
-        </section>
+        </div>
 
         {daily && (
-          <section className={styles.dailyCard} aria-labelledby="daily-title">
-            <div>
-              <p className={styles.mysteryEyebrow}>Daily Featured · {daily.difficulty}</p>
-              <h2 id="daily-title" className={styles.mysteryTitle}>
-                {daily.title}
-              </h2>
-              <p className={styles.mysteryDesc}>
-                Today&apos;s highlighted scenario in <strong>{daily.topic}</strong>. Complete it to
-                extend your daily research streak.
-              </p>
+          <>
+            <span className={styles.utilitySep} aria-hidden="true" />
+            <div className={styles.utilityItem}>
+              <span className={`${styles.utilityBadge} ${styles.utilityBadgeDaily}`}>
+                Daily · {daily.difficulty}
+              </span>
+              <span className={styles.utilityTitle}>{daily.title}</span>
+              <Link href={`/labs/${daily.id}`} className="link-arrow">
+                Open →
+              </Link>
             </div>
-            <Link href={`/labs/${daily.id}`} className="btn btn-ghost">
-              Open featured lab →
-            </Link>
-          </section>
+          </>
         )}
       </div>
 
+      {/* Top-level 2-tab switcher: Playable Labs (default) vs Full Roadmap */}
+      <div className={styles.catalogTabsRow}>
+        <div className={styles.catalogTabs} role="tablist" aria-label="Lab catalog view">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'live'}
+            className={`${styles.catalogTab} ${activeTab === 'live' ? styles.catalogTabActive : ''}`}
+            onClick={() => updateUrlParams({ tab: 'live', topic: 'all', status: 'all' })}
+          >
+            <span>Playable Labs</span>
+            <span className={styles.catalogCount}>{liveLabs.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'roadmap'}
+            className={`${styles.catalogTab} ${activeTab === 'roadmap' ? styles.catalogTabActive : ''}`}
+            onClick={() => updateUrlParams({ tab: 'roadmap', topic: 'all' })}
+          >
+            <span>Full Roadmap</span>
+            <span className={styles.catalogCount}>{totalCatalogLabs}</span>
+          </button>
+        </div>
+
+        <select
+          className={styles.topicSelect}
+          aria-label="Filter by topic"
+          value={topicOptions.some((t) => t.slug === selectedTopic) ? selectedTopic : 'all'}
+          onChange={(e) => updateUrlParams({ topic: e.target.value })}
+        >
+          <option value="all">All topics ({topicOptions.length})</option>
+          {topicOptions.map((sec) => (
+            <option key={sec.slug} value={sec.slug}>
+              {sec.title} ({activeTab === 'live' ? sec.liveCount : sec.labs.length})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Compact search + difficulty + status toolbar */}
       <div className={styles.toolbar} role="search" aria-label="Filter labs">
         <input
           type="search"
@@ -233,7 +306,7 @@ function LabsCatalogInner() {
             setQuery(val);
             updateUrlParams({ q: val });
           }}
-          placeholder="Search topics or labs (press / to focus — e.g. SQLi, XSS, SSRF, JWT…)"
+          placeholder="Search labs or topics (press / — e.g. SQLi, IDOR, SSRF, JWT…)"
           aria-label="Search topics or labs"
         />
 
@@ -252,15 +325,7 @@ function LabsCatalogInner() {
         </div>
 
         <div className={styles.filterGroup} role="group" aria-label="Filter by status">
-          {(
-            [
-              ['all', 'All'],
-              ['live', 'Live now'],
-              ['unsolved', 'Unsolved'],
-              ['solved', 'Solved'],
-              ['saved', `Saved (${bookmarkedSet.size})`],
-            ] as const
-          ).map(([val, label]) => (
+          {statusChoices.map(([val, label]) => (
             <button
               key={val}
               type="button"
@@ -274,19 +339,10 @@ function LabsCatalogInner() {
         </div>
       </div>
 
-      <nav className={styles.topicNav} aria-label="Jump to topic">
-        {allSections.map((sec) => (
-          <a key={sec.slug} href={`#${sec.slug}`} className={styles.topicChip}>
-            {sec.liveCount > 0 && <span className={styles.liveDot} aria-label="Live lab ready" />}
-            <span>{sec.title}</span>
-          </a>
-        ))}
-      </nav>
-
       {filteredSections.length === 0 ? (
         <EmptyState
           title="No labs match your current filter"
-          description="Try clearing the search query or switching back to All levels and All statuses."
+          description="Try clearing your search or switching back to all levels and topics."
           actionLabel="Clear filters"
           onAction={clearFilters}
         />
@@ -307,11 +363,10 @@ function LabsCatalogInner() {
               </div>
               <span className="muted small">
                 {sec.liveCount > 0
-                  ? `${sec.solvedCount}/${sec.liveCount} live solved`
+                  ? `${sec.solvedCount}/${sec.liveCount} solved`
                   : `${sec.labs.length} planned`}
               </span>
             </div>
-            <p className={styles.topicSummary}>{sec.summary}</p>
             <ul className={styles.labList}>
               {sec.labs.map((lab) => {
                 const diffClass = DIFF_CLASS[lab.difficulty];
@@ -329,13 +384,13 @@ function LabsCatalogInner() {
                           {DIFFICULTY_LABEL[lab.difficulty]}
                         </span>
                         <div className={styles.labBody}>
-                          <strong className={styles.labTitle}>Lab: {lab.title}</strong>
+                          <strong className={styles.labTitle}>{lab.title}</strong>
                           <p className={styles.labDesc}>
                             Locked — complete the prerequisite chapter capstone to unlock this lab.
                           </p>
                         </div>
                         <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
-                          🔒 Locked
+                          Locked
                         </span>
                       </div>
                     </li>
@@ -352,7 +407,7 @@ function LabsCatalogInner() {
                             {DIFFICULTY_LABEL[lab.difficulty]}
                           </span>
                           <div className={styles.labBody}>
-                            <strong className={styles.labTitle}>Lab: {lab.title}</strong>
+                            <strong className={styles.labTitle}>{lab.title}</strong>
                             <p className={styles.labDesc}>{lab.summary}</p>
                           </div>
                           <span
@@ -360,7 +415,7 @@ function LabsCatalogInner() {
                               lab.solved ? styles.statusSolved : styles.statusReady
                             }`}
                           >
-                            {lab.solved ? 'Solved' : lab.started ? 'In progress' : 'Access lab'}
+                            {lab.solved ? 'Solved' : lab.started ? 'In progress' : 'Open lab'}
                           </span>
                         </Link>
                         <button
@@ -384,11 +439,11 @@ function LabsCatalogInner() {
                         {DIFFICULTY_LABEL[lab.difficulty]}
                       </span>
                       <div className={styles.labBody}>
-                        <strong className={styles.labTitle}>Lab: {lab.title}</strong>
+                        <strong className={styles.labTitle}>{lab.title}</strong>
                         <p className={styles.labDesc}>{lab.summary}</p>
                       </div>
                       <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
-                        Coming soon
+                        Roadmap
                       </span>
                     </div>
                   </li>
@@ -408,7 +463,7 @@ export default function LabsPage() {
       fallback={
         <section aria-busy="true" aria-label="Loading lab catalog">
           <div className="page-head">
-            <h1 className="h-page">All labs</h1>
+            <h1 className="h-page">Labs</h1>
           </div>
           <Skeleton lines={8} />
         </section>

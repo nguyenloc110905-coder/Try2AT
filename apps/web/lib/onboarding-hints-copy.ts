@@ -28,52 +28,52 @@ export interface OnboardingHintsCopy {
 }
 
 /**
- * UXP-007: Nội dung giải thích cơ chế gợi ý trước khi người học mở gợi ý lần đầu.
- * Khớp điều kiện mở khoá thực tế trong docs/HINTS-SYSTEM.md và quy ước ngôn ngữ trung tính §7.7.
+ * UXP-007: Explains the 5-level progressive hint ladder before a learner unlocks their first hint.
+ * Matches unlock rules in docs/HINTS-SYSTEM.md using calm, non-judgmental language.
  */
 export const ONBOARDING_HINTS_COPY: OnboardingHintsCopy = {
-  title: 'Cơ chế gợi ý năm mức',
+  title: 'Five-level progressive hint ladder',
   intro:
-    'Mỗi lab chuyên đề có năm mức gợi ý từ L0 đến L4, mở dần theo tiến độ thực tế và hiển thị rõ điều kiện còn thiếu.',
+    'Each topic lab includes five hint levels from L0 to L4 that unlock progressively based on your active effort and clearly display any remaining criteria.',
   neutralTrackingNote:
-    'Mở gợi ý khi bế tắc là việc bình thường. Lượt mở được ghi lại để giảng viên biết phần nào người học hay vướng.',
+    'Using hints when stuck is completely normal. Unlocks are recorded so your instructor can see which concepts learners find most challenging.',
   activityNote:
-    'Thời gian hoạt động chỉ tính khi bạn thao tác; khoảng nghỉ quá năm phút không cộng dồn.',
+    'Active time is counted only while you are working; idle gaps longer than 5 minutes are excluded.',
   levels: [
     {
       level: 'L0',
-      title: 'Nguyên lý',
-      unlockCondition: 'Luôn mở',
-      summary: 'Giải thích lớp lỗ hổng nói chung, không nhắc tới lab hiện tại.',
+      title: 'Background concept',
+      unlockCondition: 'Always open',
+      summary: 'Explains the general vulnerability class without referencing the specific lab.',
     },
     {
       level: 'L1',
-      title: 'Vùng cần nhìn',
-      unlockCondition: 'Luôn mở',
-      summary: 'Chỉ ra khu vực chức năng đáng quan sát, chưa gọi tên lỗ hổng.',
+      title: 'Area to inspect',
+      unlockCondition: 'Always open',
+      summary: 'Points to the feature area worth examining without naming the exact bug.',
     },
     {
       level: 'L2',
-      title: 'Câu hỏi dẫn',
-      unlockCondition: '30 phút hoạt động hoặc năm lần nộp sai',
-      summary: 'Đặt một câu hỏi giúp bạn tự kiểm chứng giả thuyết ở máy chủ.',
+      title: 'Guiding question',
+      unlockCondition: '30 active minutes or 5 wrong submissions',
+      summary: 'Poses a targeted question to help you validate your hypothesis against the server.',
     },
     {
       level: 'L3',
-      title: 'Kỹ thuật và tài liệu',
-      unlockCondition: 'Sau L2 và ghi chú ít nhất ba dòng về những gì đã thử',
-      summary: 'Nêu tên kỹ thuật và tài liệu tham khảo, không kèm chuỗi khai thác.',
+      title: 'Technique and references',
+      unlockCondition: 'After L2 and a reflection note of at least 3 lines',
+      summary: 'Names the technique and external documentation without providing exploit payloads.',
     },
     {
       level: 'L4',
-      title: 'Lời giải',
-      unlockCondition: 'Sau khi giải xong hoặc sau bảy ngày từ lần mở đầu',
-      summary: 'Trình bày đầy đủ suy luận, cách khai thác và cách vá đúng.',
+      title: 'Full solution',
+      unlockCondition: 'After solving the lab or 7 days from first launch',
+      summary: 'Walks through the complete reasoning, exploitation path, and secure remediation.',
     },
   ],
   capstoneNote: {
-    title: 'Bài thi cuối chương',
-    body: 'Bài thi cuối chương không có gợi ý nội dung, chỉ hiển thị số bước bạn đã đạt để tự đối chiếu hướng đi.',
+    title: 'Chapter assessments',
+    body: 'Chapter assessments do not provide content hints and only display your completed milestone count so you can verify progress independently.',
   },
 };
 

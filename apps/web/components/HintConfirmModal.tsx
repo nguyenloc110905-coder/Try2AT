@@ -16,7 +16,7 @@ export interface HintConfirmModalProps {
   onCancel: () => void;
 }
 
-/** Hộp thoại xác nhận cố ý trước khi mở gợi ý mức L1–L3, dùng ngôn ngữ trung tính. */
+/** Deliberate confirmation modal before unlocking L1-L3 hints using neutral, supportive wording. */
 export default function HintConfirmModal({
   level,
   note,
@@ -55,7 +55,7 @@ export default function HintConfirmModal({
           disabled={busy || !readiness.canConfirm}
           onClick={() => onConfirm(level)}
         >
-          {busy ? 'Đang mở…' : copy.confirmLabel}
+          {busy ? 'Unlocking…' : copy.confirmLabel}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={handleClose}>
           {copy.cancelLabel}

@@ -2,78 +2,96 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 1.5rem;
+  gap: 1.25rem;
   flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+}
+
+.pageTabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--bg2);
   margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.pageTab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 600 0.88rem var(--sans);
+  padding: 0.5rem 1rem;
+  border-radius: 7px;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.pageTab:hover {
+  color: var(--fg);
+}
+
+.pageTabActive {
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--shadow-sm);
 }
 
 .kpiGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
-  margin-bottom: 1.15rem;
+  margin-bottom: 1.5rem;
+}
+
+@media (max-width: 900px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .kpiCard {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   padding: 1.15rem 1.25rem;
 }
 
 .kpiLabel {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
 .kpiValue {
-  font-size: 1.7rem;
+  font-size: 1.55rem;
   font-weight: 700;
-  margin-top: 0.25rem;
-  line-height: 1.1;
+  margin-top: 0.3rem;
+  line-height: 1.15;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
 }
 
 .kpiSub {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--muted);
   margin-top: 0.35rem;
 }
 
-.telemetryStrip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
-  gap: 0.85rem;
-  margin-bottom: 1.65rem;
-}
-
-.telemetryTile {
-  background: var(--bg2);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 0.9rem 1.05rem;
-}
-
-.telemetryValue {
-  font-size: 1.25rem;
-  font-weight: 700;
-  margin-top: 0.2rem;
-  color: var(--fg);
-}
-
-.telemetrySub {
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin-top: 0.2rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .studyGrid {
   display: grid;
-  grid-template-columns: minmax(240px, 290px) 1fr;
+  grid-template-columns: minmax(230px, 270px) 1fr;
   gap: 1.35rem;
   align-items: start;
 }
@@ -87,7 +105,7 @@
 .goalPanel {
   background: var(--bg2);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   padding: 1.2rem;
   display: flex;
   flex-direction: column;
@@ -106,14 +124,14 @@
 }
 
 .goalInput {
-  width: 68px;
-  padding: 0.38rem 0.55rem;
-  border-radius: 8px;
+  width: 64px;
+  padding: 0.36rem 0.5rem;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--fg);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   text-align: center;
 }
 
@@ -125,7 +143,7 @@
 .recCard {
   background: var(--bg2);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 0.95rem 1.1rem;
   display: flex;
   align-items: center;
@@ -135,46 +153,46 @@
 }
 
 .recCard:hover {
-  border-color: rgba(94, 234, 212, 0.4);
+  border-color: var(--accent);
 }
 
 .reasonTag {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  padding: 0.16rem 0.55rem;
+  padding: 0.14rem 0.52rem;
   border-radius: 999px;
-  background: rgba(94, 234, 212, 0.12);
-  border: 1px solid rgba(94, 234, 212, 0.35);
+  background: var(--card);
+  border: 1px solid var(--accent);
   color: var(--accent);
   margin-bottom: 0.35rem;
 }
 
 .reasonWarn {
-  background: rgba(251, 191, 36, 0.12);
-  border-color: rgba(251, 191, 36, 0.38);
+  border-color: var(--warn);
   color: var(--warn);
 }
 
 .twoCol {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 1.25rem;
-  margin-bottom: 1.65rem;
+  margin-bottom: 1.5rem;
 }
 
 .section {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   padding: 1.35rem 1.5rem;
   margin-bottom: 1.5rem;
 }
 
 .sectionTitle {
-  font-size: 1.15rem;
+  font-size: 1.1rem;
   font-weight: 700;
   margin-bottom: 0.35rem;
+  color: var(--fg);
 }
 
 .radarWrap {
@@ -195,7 +213,7 @@
   width: 100%;
   margin-top: 0.75rem;
   padding: 0.75rem 0.95rem;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg2);
   border: 1px solid var(--line);
   display: flex;
@@ -229,12 +247,12 @@
 
 .velBarTrack {
   width: 100%;
-  max-width: 36px;
+  max-width: 34px;
   flex: 1;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg2);
   border-radius: 6px 6px 2px 2px;
   overflow: hidden;
 }
@@ -242,7 +260,7 @@
 .velBar {
   width: 100%;
   border-radius: 6px 6px 2px 2px;
-  background: linear-gradient(180deg, #5eead4, #0f766e);
+  background: var(--accent);
   transition:
     height 0.25s ease,
     filter 0.15s ease;
@@ -250,11 +268,11 @@
 }
 
 .velBarZero {
-  background: #232a37;
+  background: var(--line);
 }
 
 .velCol:hover .velBar {
-  filter: brightness(1.18);
+  filter: brightness(1.12);
 }
 
 .velCount {
@@ -277,7 +295,7 @@
   gap: 0.75rem;
   margin-top: 0.85rem;
   padding: 0.7rem 0.9rem;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg2);
   border: 1px solid var(--line);
   font-size: 0.84rem;
@@ -285,28 +303,47 @@
 
 .heatmapGrid {
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
+  grid-template-columns: repeat(21, 1fr);
   gap: 5px;
   margin-top: 1rem;
+}
+
+@media (max-width: 720px) {
+  .heatmapGrid {
+    grid-template-columns: repeat(12, 1fr);
+  }
 }
 
 .heatCell {
   aspect-ratio: 1;
   border-radius: 4px;
-  background: #1b2230;
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg2);
+  border: 1px solid var(--line);
 }
+
+.heatEmpty {
+  background: var(--bg2);
+  border: 1px solid var(--line);
+}
+
 .heatL1 {
-  background: #134e4a;
+  background: rgba(20, 184, 166, 0.28);
+  border-color: rgba(20, 184, 166, 0.35);
 }
+
 .heatL2 {
-  background: #0f766e;
+  background: rgba(20, 184, 166, 0.5);
+  border-color: rgba(20, 184, 166, 0.55);
 }
+
 .heatL3 {
-  background: #14b8a6;
+  background: rgba(20, 184, 166, 0.75);
+  border-color: rgba(20, 184, 166, 0.8);
 }
+
 .heatL4 {
-  background: #5eead4;
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .legend {
@@ -326,21 +363,29 @@
   display: inline-block;
 }
 
+.tierGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+  margin: 0.85rem 0 1.25rem;
+}
+
 .tierRow {
-  margin-bottom: 1rem;
+  margin-bottom: 0;
 }
 
 .tierHead {
   display: flex;
   justify-content: space-between;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   margin-bottom: 0.35rem;
 }
 
 .barTrack {
-  height: 9px;
+  height: 8px;
   border-radius: 999px;
-  background: #1b2230;
+  background: var(--bg2);
+  border: 1px solid var(--line);
   overflow: hidden;
 }
 
@@ -351,13 +396,15 @@
 }
 
 .barApprentice {
-  background: #4ade80;
+  background: var(--success);
 }
+
 .barPractitioner {
-  background: #fbbf24;
+  background: var(--warn);
 }
+
 .barExpert {
-  background: #f87171;
+  background: var(--danger);
 }
 
 .pathGrid {
@@ -370,7 +417,7 @@
 .pathCard {
   background: var(--bg2);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 1.15rem;
   display: flex;
   flex-direction: column;
@@ -378,7 +425,7 @@
 }
 
 .pathComplete {
-  border-color: rgba(94, 234, 212, 0.5);
+  border-color: var(--accent);
 }
 
 .pathActions {
@@ -400,27 +447,22 @@
 .badgeCard {
   background: var(--bg2);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 1rem;
-  opacity: 0.62;
+  opacity: 0.64;
 }
 
 .badgeUnlocked {
   opacity: 1;
-  border-color: rgba(94, 234, 212, 0.5);
-  background: linear-gradient(180deg, rgba(94, 234, 212, 0.08), var(--bg2));
+  border-color: var(--accent);
+  background: var(--card);
 }
 
 .certCard {
-  background: linear-gradient(
-    135deg,
-    rgba(251, 191, 36, 0.1),
-    rgba(94, 234, 212, 0.09) 45%,
-    rgba(19, 23, 32, 0.95)
-  );
-  border: 1px solid rgba(94, 234, 212, 0.45);
-  border-radius: 14px;
-  padding: 1.25rem 1.5rem;
+  background: var(--bg2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  padding: 1.2rem 1.4rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -431,7 +473,7 @@
 .certButtons {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.5rem;
   flex-wrap: wrap;
 }
 
@@ -446,9 +488,9 @@
 
 .filterTabs {
   display: inline-flex;
-  gap: 0.35rem;
-  padding: 0.25rem;
-  border-radius: 10px;
+  gap: 0.3rem;
+  padding: 0.22rem;
+  border-radius: var(--radius-md);
   background: var(--bg2);
   border: 1px solid var(--line);
 }
@@ -460,7 +502,7 @@
   font: inherit;
   font-size: 0.82rem;
   font-weight: 600;
-  padding: 0.35rem 0.75rem;
+  padding: 0.34rem 0.72rem;
   border-radius: 7px;
   cursor: pointer;
 }
@@ -481,7 +523,7 @@
 .activityItem {
   background: var(--bg2);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 0.8rem 1rem;
   display: flex;
   align-items: center;
@@ -505,33 +547,33 @@
 }
 
 .typeSolve {
-  color: #4ade80;
-  border-color: rgba(74, 222, 128, 0.38);
-  background: rgba(74, 222, 128, 0.1);
+  color: var(--success);
+  border-color: var(--success);
+  background: var(--success-bg);
 }
 
 .typeLaunch {
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.38);
-  background: rgba(56, 189, 248, 0.1);
+  color: var(--info);
+  border-color: var(--info);
+  background: var(--info-bg);
 }
 
 .typeLogin {
-  color: #a78bfa;
-  border-color: rgba(167, 139, 250, 0.38);
-  background: rgba(167, 139, 250, 0.1);
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--card);
 }
 
 .topicList {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 0.85rem;
-  margin-top: 1rem;
+  margin-top: 0.5rem;
 }
 
 .topicItem {
   background: var(--bg2);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 0.85rem 1rem;
 }

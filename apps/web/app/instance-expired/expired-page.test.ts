@@ -8,8 +8,8 @@ import {
   sanitizeReturnUrl,
 } from './expired-helpers';
 
-describe('ORC-042: trang báo instance đã hết hạn', () => {
-  it('chấp nhận returnUrl nội bộ hợp lệ bắt đầu bằng /', () => {
+describe('ORC-042: expired lab instance page', () => {
+  it('accepts valid internal returnUrl paths starting with /', () => {
     assert.equal(sanitizeReturnUrl('/labs'), '/labs');
     assert.equal(sanitizeReturnUrl('/labs/ch01-orders-idor'), '/labs/ch01-orders-idor');
     assert.equal(
@@ -20,7 +20,7 @@ describe('ORC-042: trang báo instance đã hết hạn', () => {
     assert.equal(sanitizeReturnUrl(['/labs/ch02-sqli', 'https://evil.com']), '/labs/ch02-sqli');
   });
 
-  it('từ chối mọi returnUrl có nguy cơ open redirect hoặc vòng lặp', () => {
+  it('rejects any returnUrl that risks open redirect or redirect loops', () => {
     const unsafeInputs = [
       '',
       '   ',
@@ -41,11 +41,11 @@ describe('ORC-042: trang báo instance đã hết hạn', () => {
     ];
 
     for (const candidate of unsafeInputs) {
-      assert.equal(sanitizeReturnUrl(candidate), null, `phải từ chối: ${candidate}`);
+      assert.equal(sanitizeReturnUrl(candidate), null, `must reject: ${candidate}`);
     }
   });
 
-  it('kiểm tra labId hợp lệ và loại bỏ ký tự không an toàn', () => {
+  it('validates safe labId slugs and rejects unsafe values', () => {
     assert.equal(sanitizeLabId('ch01-orders-idor'), 'ch01-orders-idor');
     assert.equal(sanitizeLabId('ch04-ssrf'), 'ch04-ssrf');
     assert.equal(sanitizeLabId('../admin'), null);
@@ -54,28 +54,28 @@ describe('ORC-042: trang báo instance đã hết hạn', () => {
     assert.equal(sanitizeLabId('CH01'), null);
   });
 
-  it('tạo đầy đủ thông báo 3 phần và nút mặc định khi không có query', () => {
+  it('creates complete 3-part copy and default actions when no query params are supplied', () => {
     const model = resolveExpiredPageModel({});
 
     assert.equal(model.labId, null);
-    assert.equal(model.title, 'Phiên lab đã hết hạn');
-    assert.match(model.whatHappened, /hết hạn/i);
-    assert.match(model.whatHappened, /bạn/i);
-    assert.match(model.whyItHappened, /bảo vệ tài nguyên/i);
-    assert.match(model.whyItHappened, /người học/i);
-    assert.match(model.whatToDoNext, /mở lại lab/i);
-    assert.match(model.whatToDoNext, /danh sách lab/i);
+    assert.equal(model.title, 'Lab session expired');
+    assert.match(model.whatHappened, /expired/i);
+    assert.match(model.whatHappened, /your/i);
+    assert.match(model.whyItHappened, /server resources/i);
+    assert.match(model.whyItHappened, /learner/i);
+    assert.match(model.whatToDoNext, /reopen the lab/i);
+    assert.match(model.whatToDoNext, /all labs/i);
     assert.deepEqual(model.primaryAction, {
-      label: 'Quay lại danh sách lab',
+      label: 'Back to all labs',
       href: EXPIRED_DEFAULT_RETURN_PATH,
     });
     assert.deepEqual(model.secondaryAction, {
-      label: 'Về trang chủ',
+      label: 'Back to home',
       href: EXPIRED_HOME_PATH,
     });
   });
 
-  it('ưu tiên nút Mở lại lab khi có lab hợp lệ và bỏ qua returnUrl độc hại', () => {
+  it('prioritizes Reopen lab when valid lab is given and ignores malicious returnUrl', () => {
     const model = resolveExpiredPageModel({
       lab: 'ch04-ssrf',
       returnUrl: 'https://evil.example/steal',
@@ -84,22 +84,22 @@ describe('ORC-042: trang báo instance đã hết hạn', () => {
     assert.equal(model.labId, 'ch04-ssrf');
     assert.match(model.whatHappened, /ch04-ssrf/);
     assert.deepEqual(model.primaryAction, {
-      label: 'Mở lại lab',
+      label: 'Reopen lab',
       href: '/labs/ch04-ssrf',
     });
     assert.deepEqual(model.secondaryAction, {
-      label: 'Quay lại danh sách lab',
+      label: 'Back to all labs',
       href: EXPIRED_DEFAULT_RETURN_PATH,
     });
   });
 
-  it('dùng returnUrl nội bộ hợp lệ cho nút hành động chính', () => {
+  it('uses valid internal returnUrl for the primary action', () => {
     const labReturn = resolveExpiredPageModel({
       lab: 'ch04-ssrf',
       returnUrl: '/labs/ch04-ssrf?reopen=1',
     });
     assert.deepEqual(labReturn.primaryAction, {
-      label: 'Mở lại lab',
+      label: 'Reopen lab',
       href: '/labs/ch04-ssrf?reopen=1',
     });
 
@@ -107,11 +107,11 @@ describe('ORC-042: trang báo instance đã hết hạn', () => {
       returnUrl: '/home',
     });
     assert.deepEqual(otherInternal.primaryAction, {
-      label: 'Quay lại trang trước',
+      label: 'Go back',
       href: '/home',
     });
     assert.deepEqual(otherInternal.secondaryAction, {
-      label: 'Quay lại danh sách lab',
+      label: 'Back to all labs',
       href: EXPIRED_DEFAULT_RETURN_PATH,
     });
   });

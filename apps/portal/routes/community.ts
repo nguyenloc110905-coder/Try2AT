@@ -125,22 +125,22 @@ function buildSeededWriteups(): StoredWriteup[] {
       upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3']),
     },
     {
-      id: 'cw-seed-sqli-filter',
-      labId: 'ch03-sqli-filter',
-      title: 'Identifying Dynamic Query Predicates & Parameterized Fixes',
+      id: 'cw-seed-checkout-workflow',
+      labId: 'ch01-checkout-workflow',
+      title: 'Validating Server-Side Checkout State Machine Transitions',
       summary:
-        'How to recognize string-concatenated catalog filters and refactor them to strict parameterized statements.',
+        'How multi-step e-commerce workflows break when step completion is tracked only in client navigation rather than persisted server state.',
       body: [
-        '## 1. Observing Filter Behavior',
-        'Inspect how category query parameters alter the catalog response size and status codes. Compare valid category names, empty inputs, and boundary characters to see whether user input influences query parsing.',
+        '## 1. Mapping the Checkout State Machine',
+        'Walk through cart review, payment confirmation, and order fulfillment while watching every POST request in HTTP History. Note which server state transitions are enforced before final order creation.',
         '',
-        '## 2. Root Cause in Data Access Layer',
-        'When untrusted query parameters are interpolated directly into SQL text, the database engine cannot distinguish intended syntax from caller-supplied data.',
+        '## 2. Root Cause in Business Logic',
+        'Multi-step workflows must verify prerequisite server-side states before executing downstream actions. If confirmation or fulfillment accepts a request without validating that payment succeeded on the server, callers can jump straight to the final step.',
         '',
-        '## 3. Secure Engineering Pattern',
-        '- Replace string interpolation with prepared statements and positional or named bind parameters.',
-        '- Validate category filters against a strict server-side allowlist before querying.',
-        '- Enforce visibility flags (such as published status) in a separate non-overridable clause.',
+        '## 3. Remediation Checklist',
+        '- Persist explicit order state transitions (draft -> paid -> fulfilled) in the database inside a transaction.',
+        '- Reject out-of-order requests with 409 Conflict whenever prerequisite states are missing.',
+        '- Cover skipped-step workflow calls in automated negative security tests.',
       ].join('\n'),
       authorUid: 'seed-researcher-3',
       authorName: 'David Park',
@@ -149,28 +149,100 @@ function buildSeededWriteups(): StoredWriteup[] {
       upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3', 'seed-u4']),
     },
     {
-      id: 'cw-seed-jwt-unverified',
-      labId: 'ch02-jwt-unverified',
-      title: 'Reviewing JWT Verification Pipelines & Algorithm Pinning',
+      id: 'cw-seed-mfa-step',
+      labId: 'ch02-mfa-step',
+      title: 'Enforcing Two-Step Verification State Across Protected Vault Routes',
       summary:
-        'Understanding the difference between decoding base64url token claims and cryptographically verifying signatures.',
+        'Why authenticating factor one must never grant access to sensitive account endpoints until factor two is verified in the session.',
       body: [
-        '## 1. Inspecting Token Lifecycle',
-        'Examine how session tokens are issued, stored, and presented on subsequent requests. Decode the JWT header and payload structure to inspect identity and privilege claims.',
+        '## 1. Inspecting Authentication Milestones',
+        'Trace the login flow from password submission through the two-step verification prompt. Check which session flags are set immediately after factor one versus after completing the secondary verification step.',
         '',
-        '## 2. Common Verification Pitfalls',
-        'Using decode-only helpers instead of full signature verification allows arbitrary claim modification. Always confirm signature integrity, issuer, audience, expiration, and an explicit algorithm allowlist.',
+        '## 2. Identifying Incomplete Auth Middleware',
+        'Applications often issue a partially authenticated session after password verification so the user can submit an OTP code. If sensitive routes only check that a session exists instead of verifying full MFA completion, the second factor can be bypassed.',
         '',
         '## 3. Production Hardening',
-        '- Use a vetted verification call that rejects unsigned tokens and pins allowed algorithms.',
-        '- Keep signing keys rotated and never fall back to unverified claim parsing.',
-        '- Pair token claims with server-side session revocation checks for privileged roles.',
+        '- Track an explicit mfaVerified boolean or separate pre-MFA token scope on server-side sessions.',
+        '- Gate all sensitive account and vault routes behind middleware requiring full authentication.',
+        '- Rotate session identifiers immediately after completing the second verification factor.',
       ].join('\n'),
       authorUid: 'seed-researcher-4',
       authorName: 'Linh Tran',
       authorHandle: 'linhtran',
       createdAt: baseTs + 3 * 86_400_000,
+      upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3']),
+    },
+    {
+      id: 'cw-seed-file-viewer',
+      labId: 'ch03-file-viewer',
+      title: 'Containment Patterns for Virtual File Storage & Brochure Downloads',
+      summary:
+        'Canonicalizing user-supplied document paths and verifying strict root-directory prefix containment before reading files.',
+      body: [
+        '## 1. Observing Document Lookup Parameters',
+        'Inspect how the storefront serves downloadable brochures and static guides. Note how file path parameters are passed to the backend file lookup handler.',
+        '',
+        '## 2. Why Naive Prefix Checks Fail',
+        'Concatenating untrusted paths onto a base directory without canonical normalization allows relative traversal segments to escape the intended public directory.',
+        '',
+        '## 3. Secure Engineering Pattern',
+        '- Canonicalize both the base root and resolved target path, then assert the target stays strictly within the root boundary.',
+        '- Prefer opaque document IDs mapped server-side to fixed filenames instead of accepting raw paths.',
+        '- Strip directory separators and reject encoded traversal patterns early in input validation.',
+      ].join('\n'),
+      authorUid: 'seed-researcher-5',
+      authorName: 'Kenji Sato',
+      authorHandle: 'ksato_appsec',
+      createdAt: baseTs + 4 * 86_400_000,
       upvoters: new Set(['seed-u1', 'seed-u2']),
+    },
+    {
+      id: 'cw-seed-cors-config',
+      labId: 'ch04-cors-config',
+      title: 'Auditing Credentialed CORS Policies & Origin Allowlists',
+      summary:
+        'Why reflecting arbitrary Origin headers alongside Access-Control-Allow-Credentials exposes authenticated API data cross-origin.',
+      body: [
+        '## 1. Testing Cross-Origin Preflight & Response Headers',
+        'Send requests with a custom Origin header in the Workspace Repeater and examine Access-Control-Allow-Origin and Access-Control-Allow-Credentials in the response.',
+        '',
+        '## 2. Impact of Dynamic Origin Reflection',
+        'Combining dynamic Origin reflection with Access-Control-Allow-Credentials: true allows untrusted origins to read authenticated responses from a victim browser session.',
+        '',
+        '## 3. Hardening Recommendations',
+        '- Match Origin headers strictly against an exact-match allowlist of trusted production origins.',
+        '- Never reflect arbitrary origins or allow null origins on credentialed endpoints.',
+        '- Always include Vary: Origin whenever CORS headers depend on the incoming request origin.',
+      ].join('\n'),
+      authorUid: 'seed-researcher-6',
+      authorName: 'Sofia Alvarez',
+      authorHandle: 'salvarez_sec',
+      createdAt: baseTs + 5 * 86_400_000,
+      upvoters: new Set(['seed-u1', 'seed-u2']),
+    },
+    {
+      id: 'cw-seed-api-docs',
+      labId: 'ch05-api-docs',
+      title: 'Securing Exposed OpenAPI Specifications & Undocumented Admin Routes',
+      summary:
+        'Reviewing API discovery endpoints and ensuring every documented or internal route enforces consistent authorization middleware.',
+      body: [
+        '## 1. Enumerating API Metadata Endpoints',
+        'Inspect public API documentation paths and schema endpoints to inventory all exposed routes, HTTP verbs, and expected parameters.',
+        '',
+        '## 2. Eliminating Security-by-Obscurity Gaps',
+        'Internal or administrative endpoints discovered through API schemas must enforce identical authentication and role checks as primary storefront routes.',
+        '',
+        '## 3. Remediation Checklist',
+        '- Restrict OpenAPI/Swagger documentation endpoints to authorized environments or authenticated developers.',
+        '- Apply centralized role-based authorization middleware across every API router.',
+        '- Continuously verify API specs against live route tables in CI security tests.',
+      ].join('\n'),
+      authorUid: 'seed-researcher-7',
+      authorName: 'Hana Kim',
+      authorHandle: 'hanakim_sec',
+      createdAt: baseTs + 6 * 86_400_000,
+      upvoters: new Set(['seed-u1', 'seed-u2', 'seed-u3']),
     },
   ];
 }
@@ -178,6 +250,7 @@ function buildSeededWriteups(): StoredWriteup[] {
 export function communityRoutes(store: PortalStore, labs: LabsService, auth: RequestHandler) {
   const r = Router();
   const writeups: StoredWriteup[] = buildSeededWriteups();
+  const storeWriteupUpvotes = new Map<string, Set<string>>();
 
   r.use(auth);
 
@@ -233,7 +306,13 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
 
       const visible = labs.visible();
       const labLookup = new Map(visible.map((l) => [l.id, l]));
-      const userProgress = await store.listUserProgress(uid);
+      const [userProgress, approvedStoreWriteups, allUsers] = await Promise.all([
+        store.listUserProgress(uid),
+        store.listCommunityWriteups
+          ? store.listCommunityWriteups({ status: 'approved' })
+          : Promise.resolve([]),
+        store.listUsers(),
+      ]);
       const solvedSet = new Set<string>();
       for (const entry of userProgress) {
         if (entry.progress.solvedAt && labLookup.has(entry.labId)) {
@@ -241,7 +320,35 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
         }
       }
 
-      let views = writeups
+      const userMap = new Map(allUsers.map((u) => [u.id, u]));
+      const seenIds = new Set(writeups.map((w) => w.id));
+      const mergedWriteups: StoredWriteup[] = [...writeups];
+      for (const sw of approvedStoreWriteups) {
+        if (seenIds.has(sw.id)) continue;
+        seenIds.add(sw.id);
+        const author = userMap.get(sw.uid);
+        const cleanTitle = scrubFlagTokens(sw.title).text;
+        const cleanBody = scrubFlagTokens(sw.content).text;
+        let upvoters = storeWriteupUpvotes.get(sw.id);
+        if (!upvoters) {
+          upvoters = new Set<string>([sw.uid]);
+          storeWriteupUpvotes.set(sw.id, upvoters);
+        }
+        mergedWriteups.push({
+          id: sw.id,
+          labId: sw.labId,
+          title: cleanTitle,
+          summary: deriveSummary(cleanBody),
+          body: cleanBody,
+          authorUid: sw.uid,
+          authorName: author?.name ?? 'Try2AT Researcher',
+          authorHandle: author?.handle ?? null,
+          createdAt: sw.createdAt,
+          upvoters,
+        });
+      }
+
+      let views = mergedWriteups
         .map((w) => toView(w, uid, solvedSet, labLookup))
         .filter((v): v is CommunityWriteupView => v !== null);
 
@@ -340,23 +447,47 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
       const uid = (req as Authed).user.id;
       const writeupId = String(req.params.id ?? '').trim();
       const found = writeups.find((w) => w.id === writeupId);
-      if (!found) {
+      if (found) {
+        let upvoted: boolean;
+        if (found.upvoters.has(uid)) {
+          found.upvoters.delete(uid);
+          upvoted = false;
+        } else {
+          found.upvoters.add(uid);
+          upvoted = true;
+        }
+
+        return void res.json({
+          id: found.id,
+          upvoted,
+          upvoteCount: found.upvoters.size,
+        });
+      }
+
+      const approved = store.listCommunityWriteups
+        ? await store.listCommunityWriteups({ status: 'approved' })
+        : [];
+      const storeFound = approved.find((w) => w.id === writeupId);
+      if (!storeFound) {
         throw new HttpError(404, 'Community writeup not found.', 'not_found');
       }
-
+      let upvoters = storeWriteupUpvotes.get(storeFound.id);
+      if (!upvoters) {
+        upvoters = new Set<string>([storeFound.uid]);
+        storeWriteupUpvotes.set(storeFound.id, upvoters);
+      }
       let upvoted: boolean;
-      if (found.upvoters.has(uid)) {
-        found.upvoters.delete(uid);
+      if (upvoters.has(uid)) {
+        upvoters.delete(uid);
         upvoted = false;
       } else {
-        found.upvoters.add(uid);
+        upvoters.add(uid);
         upvoted = true;
       }
-
       res.json({
-        id: found.id,
+        id: storeFound.id,
         upvoted,
-        upvoteCount: found.upvoters.size,
+        upvoteCount: upvoters.size,
       });
     }),
   );

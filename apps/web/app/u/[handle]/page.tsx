@@ -131,7 +131,7 @@ export default function PublicResearcherProfilePage() {
               explore the Hall of Fame.
             </p>
             <div className="row" style={{ justifyContent: 'center', gap: '0.75rem' }}>
-              <Link href="/welcome" className="btn btn-primary">
+              <Link href="/" className="btn btn-primary">
                 Explore Try2AT Academy
               </Link>
               <Link href="/login" className="btn btn-ghost">

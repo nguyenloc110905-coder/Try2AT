@@ -1036,10 +1036,10 @@ export function renderPage(opts: LayoutOpts): string {
     <div class="solved-banner-inner">
       <div class="solved-banner-title">
         <span>✓</span>
-        <span>Congratulations, you solved the lab!</span>
+        <span>Token verified in sandbox — submit it on Try2AT Portal to record XP &amp; official solve status!</span>
       </div>
       <div>
-        <a href="${escHtml(portalLabUrl)}">Return to Try2AT Academy portal →</a>
+        <a href="${escHtml(portalLabUrl)}" target="_blank" rel="noreferrer">Open Portal Submit ↗</a>
       </div>
     </div>
   </div>
@@ -1070,13 +1070,13 @@ export function renderPage(opts: LayoutOpts): string {
       </section>
 
       <section class="drawer-pane" data-pane="flag">
-        <p style="margin-top:0;font-size:0.85rem;color:#cbd5e1">Paste the recovered lab verification token below to verify immediately and mark this sandbox solved.</p>
+        <p style="margin-top:0;font-size:0.85rem;color:#cbd5e1">Check your recovered token locally against this lab instance. To record official solve status, XP, and unlock writeups, submit the verified flag on Try2AT Portal.</p>
         <form id="try2at-flag-form">
           <label for="try2at-flag-input" style="display:block;font-size:0.78rem;font-weight:700;margin-bottom:0.35rem;color:#94a3b8">VERIFICATION TOKEN</label>
           <input id="try2at-flag-input" class="drawer-input" name="flag" placeholder="Enter recovered token..." autocomplete="off" required />
           <div style="margin-top:0.75rem;display:flex;gap:0.5rem;flex-wrap:wrap">
-            <button type="submit" class="academy-btn academy-btn-primary" id="try2at-flag-submit">Verify Flag</button>
-            <a class="academy-btn" href="${escHtml(portalLabUrl)}" target="_blank" rel="noreferrer">Submit on Portal ↗</a>
+            <button type="submit" class="academy-btn academy-btn-primary" id="try2at-flag-submit">Verify Locally</button>
+            <button type="button" class="academy-btn" id="try2at-copy-open-portal" data-portal-url="${escHtml(portalLabUrl)}">Copy Flag &amp; Open Portal Submit ↗</button>
           </div>
         </form>
         <div id="try2at-flag-feedback" class="drawer-feedback" role="alert"></div>
@@ -1253,6 +1253,8 @@ export function renderPage(opts: LayoutOpts): string {
       var flagInput = document.getElementById('try2at-flag-input');
       var flagFeedback = document.getElementById('try2at-flag-feedback');
       var flagSubmitBtn = document.getElementById('try2at-flag-submit');
+      var copyOpenPortalBtn = document.getElementById('try2at-copy-open-portal');
+      var lastVerifiedFlag = '';
 
       async function submitFlagValue(val) {
         if (!flagFeedback || !flagSubmitBtn) return;
@@ -1266,9 +1268,13 @@ export function renderPage(opts: LayoutOpts): string {
           });
           var data = await res.json();
           if (data && data.correct) {
+            lastVerifiedFlag = val;
             markSolvedUI();
             flagFeedback.className = 'drawer-feedback ok';
-            flagFeedback.textContent = 'Flag verified! Lab status updated to SOLVED.';
+            flagFeedback.textContent = 'Token verified for this lab instance — submit it on Try2AT Portal to record XP & official solve status!';
+            if (copyOpenPortalBtn) {
+              copyOpenPortalBtn.classList.add('academy-btn-primary');
+            }
           } else {
             flagFeedback.className = 'drawer-feedback err';
             flagFeedback.textContent = (data && data.message) || 'Incorrect flag. Keep investigating.';
@@ -1286,6 +1292,23 @@ export function renderPage(opts: LayoutOpts): string {
           ev.preventDefault();
           var v = flagInput.value.trim();
           if (v) submitFlagValue(v);
+        });
+      }
+
+      if (copyOpenPortalBtn) {
+        copyOpenPortalBtn.addEventListener('click', function(){
+          var portalTarget = copyOpenPortalBtn.getAttribute('data-portal-url') || '';
+          var candidate = (flagInput && flagInput.value.trim()) || lastVerifiedFlag || '';
+          if (!candidate) {
+            var detEl = document.getElementById('try2at-detected-code');
+            candidate = (detEl && detEl.textContent && detEl.textContent.trim()) || '';
+          }
+          if (candidate) {
+            copyText(candidate, copyOpenPortalBtn);
+          }
+          if (portalTarget) {
+            window.open(portalTarget, '_blank', 'noopener,noreferrer');
+          }
         });
       }
 

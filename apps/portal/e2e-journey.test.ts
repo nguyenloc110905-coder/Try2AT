@@ -221,6 +221,14 @@ test('QAT E2E Journey 1: Learner Onboarding -> Live Lab Solve -> Leaderboard & A
     assert.equal(submit2.status, 200);
     assert.equal(submit2.json().correct, true);
 
+    // 8b. Solve third owasp-core live lab (ch01-info-errors) to complete the 3-lab Learning Path!
+    const expectedInfoFlag = flagFor(labSecret(MASTER_SECRET, 'ch01-info-errors'), 'u_e2e_alice');
+    const submit3 = await alice.post('/api/labs/ch01-info-errors/submit', {
+      flag: expectedInfoFlag,
+    });
+    assert.equal(submit3.status, 200);
+    assert.equal(submit3.json().correct, true);
+
     // 9. Verify Leaderboard reflects XP, ELO, League, First Bloods, and rank 1.
     const lbRes = await alice.get('/api/leaderboard');
     assert.equal(lbRes.status, 200);
@@ -236,7 +244,7 @@ test('QAT E2E Journey 1: Learner Onboarding -> Live Lab Solve -> Leaderboard & A
     const analyticsRes = await alice.get('/api/me/analytics');
     assert.equal(analyticsRes.status, 200);
     const analytics = analyticsRes.json();
-    assert.equal(analytics.solvedCount, 2);
+    assert.equal(analytics.solvedCount, 3);
     assert.ok(analytics.totalPoints > 0);
     assert.ok(
       Array.isArray(analytics.weeklyVelocity),
@@ -284,7 +292,7 @@ test('QAT E2E Journey 1: Learner Onboarding -> Live Lab Solve -> Leaderboard & A
     assert.equal(pubUserRes.status, 200);
     const pubUser = pubUserRes.json();
     assert.equal(pubUser.handle, 'alice_sec');
-    assert.equal(pubUser.solvedCount, 2);
+    assert.equal(pubUser.solvedCount, 3);
     assert.ok(pubUser.xp > 0);
     assert.ok(pubUser.certificates.some((c: { id: string }) => c.id === cert.id));
     assert.equal('tokenHash' in pubUser, false);

@@ -1,4 +1,9 @@
-export const TOPIC_PROGRESS_STORAGE_KEY = 'try2at:topic-progress:v1';
+export function topicProgressStorageKey(uid?: string | null): string {
+  const safeUid = typeof uid === 'string' && uid.trim() ? uid.trim() : 'anon';
+  return `try2at:topic-progress:v2:${safeUid}`;
+}
+
+export const TOPIC_PROGRESS_STORAGE_KEY = topicProgressStorageKey();
 export const TOPIC_PROGRESS_EVENT = 'try2at:topic-progress-updated';
 
 export interface TopicProgressEntry {
@@ -12,10 +17,10 @@ export interface TopicProgressEntry {
 
 export type TopicProgressMap = Record<string, TopicProgressEntry>;
 
-export function readTopicProgress(): TopicProgressMap {
+export function readTopicProgress(uid?: string | null): TopicProgressMap {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.localStorage.getItem(TOPIC_PROGRESS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(topicProgressStorageKey(uid));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -25,18 +30,18 @@ export function readTopicProgress(): TopicProgressMap {
   }
 }
 
-export function writeTopicProgress(map: TopicProgressMap): void {
+export function writeTopicProgress(map: TopicProgressMap, uid?: string | null): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(TOPIC_PROGRESS_STORAGE_KEY, JSON.stringify(map));
+    window.localStorage.setItem(topicProgressStorageKey(uid), JSON.stringify(map));
     window.dispatchEvent(new CustomEvent(TOPIC_PROGRESS_EVENT));
   } catch {
     // Ignore storage quota or private-mode errors
   }
 }
 
-export function setTopicRead(slug: string, read: boolean): TopicProgressMap {
-  const current = readTopicProgress();
+export function setTopicRead(slug: string, read: boolean, uid?: string | null): TopicProgressMap {
+  const current = readTopicProgress(uid);
   const prev = current[slug] ?? { read: false };
   const next: TopicProgressMap = {
     ...current,
@@ -46,12 +51,17 @@ export function setTopicRead(slug: string, read: boolean): TopicProgressMap {
       readAt: read ? Date.now() : undefined,
     },
   };
-  writeTopicProgress(next);
+  writeTopicProgress(next, uid);
   return next;
 }
 
-export function saveTopicQuizResult(slug: string, score: number, total: number): TopicProgressMap {
-  const current = readTopicProgress();
+export function saveTopicQuizResult(
+  slug: string,
+  score: number,
+  total: number,
+  uid?: string | null,
+): TopicProgressMap {
+  const current = readTopicProgress(uid);
   const prev = current[slug] ?? { read: false };
   const mastered = total > 0 && score === total;
   const next: TopicProgressMap = {
@@ -63,12 +73,16 @@ export function saveTopicQuizResult(slug: string, score: number, total: number):
       quizMastered: prev.quizMastered || mastered,
     },
   };
-  writeTopicProgress(next);
+  writeTopicProgress(next, uid);
   return next;
 }
 
-export function toggleTopicChecklistItem(slug: string, index: number): TopicProgressMap {
-  const current = readTopicProgress();
+export function toggleTopicChecklistItem(
+  slug: string,
+  index: number,
+  uid?: string | null,
+): TopicProgressMap {
+  const current = readTopicProgress(uid);
   const prev = current[slug] ?? { read: false };
   const existing = new Set<number>(prev.checklistDone ?? []);
   if (existing.has(index)) {
@@ -83,6 +97,6 @@ export function toggleTopicChecklistItem(slug: string, index: number): TopicProg
       checklistDone: Array.from(existing).sort((a, b) => a - b),
     },
   };
-  writeTopicProgress(next);
+  writeTopicProgress(next, uid);
   return next;
 }

@@ -719,6 +719,14 @@ export class ExamService {
           createdAt: now,
         });
       }
+    } else {
+      // Increment wrongSubmits on the underlying lab progress so unearned Precision Bonuses aren't granted.
+      const prevProg = await this.store.getProgress(uid, stage.labId);
+      const nextProg = touch(prevProg, now);
+      await this.store.putProgress(uid, stage.labId, {
+        ...nextProg,
+        wrongSubmits: (prevProg.wrongSubmits ?? 0) + 1,
+      });
     }
 
     this.repo.put(attempt);

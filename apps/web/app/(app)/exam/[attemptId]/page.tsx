@@ -452,7 +452,7 @@ export default function ExamCommandRoomPage() {
                     {isLaunching ? 'Launching Target…' : 'Launch Target App ↗'}
                   </button>
                   <Link
-                    href={stage.workspaceUrl}
+                    href={`${stage.workspaceUrl}${stage.workspaceUrl.includes('?') ? '&' : '?'}examAttempt=${encodeURIComponent(attempt.id)}&stage=${stage.stageIndex}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-ghost"
