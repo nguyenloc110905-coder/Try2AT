@@ -1,0 +1,156 @@
+name: deploy-staging
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: deploy-staging-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # INF-015 / CID-032: Pre-deploy verification gate (never deploy on red CI)
+  verify-before-deploy:
+    # CID-041 / CID-042: Never expose deployment secrets to PRs from external forks
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run check:flags
+      - run: npm run preflight
+      - run: npm test
+      - run: npm run web:build
+
+  # INF-014 / CID-033: Ephemeral Firebase Hosting Preview Channel for trusted PRs
+  pr-preview:
+    needs: verify-before-deploy
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - name: Build web preview bundle
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+        run: npm run web:build
+      - name: Authenticate via Workload Identity Federation (if configured)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_STAGING_SERVICE_ACCOUNT }}
+      - name: Deploy Firebase Hosting PR preview channel
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -z "${FIREBASE_TOKEN:-}" ] && [ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
+            echo "No Firebase staging credentials configured; skipping live preview deploy."
+            exit 0
+          fi
+          npx -y firebase-tools@latest hosting:channel:deploy "pr-${{ github.event.pull_request.number }}" \
+            --project staging \
+            --expires 7d \
+            --non-interactive
+
+  # INF-014 / CID-033: Clean up preview channel automatically when PR closes
+  pr-preview-cleanup:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Delete expired PR preview channel
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -z "${FIREBASE_TOKEN:-}" ]; then
+            echo "No FIREBASE_TOKEN configured; skipping preview channel cleanup."
+            exit 0
+          fi
+          npx -y firebase-tools@latest hosting:channel:delete "pr-${{ github.event.pull_request.number }}" \
+            --project staging \
+            --force \
+            --non-interactive || true
+
+  # INF-013 / INF-018 / INF-019 / CID-032..CID-038 / CID-040: Deploy full stack to staging
+  deploy-staging:
+    needs: verify-before-deploy
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - name: Build portal web & Cloud Functions v2
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          npm run web:build
+          npm --prefix functions ci
+          npm --prefix functions run build
+      - name: Authenticate via Workload Identity Federation (if configured)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_STAGING_SERVICE_ACCOUNT }}
+      - name: Deploy Firestore rules/indexes, Storage rules, Functions v2 & Hosting to staging
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -z "${FIREBASE_TOKEN:-}" ] && [ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
+            echo "Firebase staging credentials not set in repository secrets; dry-run complete."
+            exit 0
+          fi
+          npx -y firebase-tools@latest deploy \
+            --project staging \
+            --only firestore:rules,firestore:indexes,storage,functions,hosting \
+            --non-interactive
+      - name: Publish staging deployment summary (CID-040)
+        if: always()
+        run: |
+          echo "### Staging Deployment Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Project alias: \`staging\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Status: \`${{ job.status }}\`" >> "$GITHUB_STEP_SUMMARY"

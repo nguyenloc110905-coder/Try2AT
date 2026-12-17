@@ -1,0 +1,127 @@
+name: deploy-production
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_ref:
+        description: 'Git tag or commit SHA to deploy to production'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  # INF-015 / CID-026: Mandatory full release verification gate before production approval
+  verify-release-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run check:flags
+      - run: npm run preflight
+      - run: npm test
+      - name: Run 4-stage lab verifier
+        env:
+          MASTER_SECRET: ci-release-gate-verifier-secret-not-for-prod-0001
+        run: npm run verify -- --json --report verify-report.json
+      - run: npm run web:build
+      - name: Upload release verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verify-report-${{ github.run_id }}
+          path: verify-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # INF-016 / INF-017 / INF-018 / INF-019 / CID-032..CID-040: Manual-approval production release
+  deploy-production:
+    needs: verify-release-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.PROD_PORTAL_URL || 'https://academy.try2at.dev' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - name: Build production web bundle & Cloud Functions v2 (CID-038)
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          npm run web:build
+          npm --prefix functions ci
+          npm --prefix functions run build
+      - name: Authenticate via Workload Identity Federation (if configured)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PROD_SERVICE_ACCOUNT }}
+      - name: Deploy Firebase production stack (rules, indexes, storage, functions, hosting)
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -z "${FIREBASE_TOKEN:-}" ] && [ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
+            echo "::error::Missing production Firebase credentials (configure GCP Workload Identity Federation or FIREBASE_TOKEN in production environment)."
+            exit 1
+          fi
+          npx -y firebase-tools@latest deploy \
+            --project prod \
+            --only firestore:rules,firestore:indexes,storage,functions,hosting \
+            --non-interactive
+      - name: Post-deploy /api/healthz & /api/version smoke check
+        id: smoke
+        env:
+          PROD_PORTAL_URL: ${{ vars.PROD_PORTAL_URL || 'https://academy.try2at.dev' }}
+        run: |
+          set -e
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS "${PROD_PORTAL_URL}/api/healthz" | grep -q '"ok":true'; then
+              echo "Health check passed on attempt ${attempt}"
+              curl -fsS "${PROD_PORTAL_URL}/api/version"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Production /api/healthz smoke check failed after 5 attempts"
+          exit 1
+      - name: Print one-command rollback instructions on failure (INF-016 / CID-039)
+        if: failure()
+        run: |
+          echo "### Production Deployment Failed — Immediate Rollback" >> "$GITHUB_STEP_SUMMARY"
+          echo "Run the following command to roll back Firebase Hosting immediately:" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`bash" >> "$GITHUB_STEP_SUMMARY"
+          echo "npx -y firebase-tools@latest hosting:rollback --project prod --non-interactive" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "See docs/runbooks/DEPLOYMENT.md for full Cloud Functions & Cloud Run revision rollback." >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish production release summary (CID-040)
+        if: success()
+        run: |
+          echo "### Production Release Succeeded" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Release ref: \`${{ github.ref }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Portal URL: ${{ vars.PROD_PORTAL_URL || 'https://academy.try2at.dev' }}" >> "$GITHUB_STEP_SUMMARY"

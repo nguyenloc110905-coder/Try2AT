@@ -27,7 +27,25 @@ export interface Config {
   invites: Map<string, Invite>;
 }
 
+export function assertSafeEnvironment(env: NodeJS.ProcessEnv = process.env): void {
+  const projectId = (env.FIREBASE_PROJECT_ID ?? '').trim();
+  if (!projectId) return;
+  const isProdRuntime = env.NODE_ENV === 'production';
+  const usingEmulator = Boolean(env.FIRESTORE_EMULATOR_HOST || env.FIREBASE_AUTH_EMULATOR_HOST);
+  const prodOverride = env.ALLOW_DEV_TO_PROD === '1';
+  const explicitProdId = (env.PROD_FIREBASE_PROJECT_ID ?? '').trim();
+  const looksLikeProd =
+    (explicitProdId !== '' && projectId === explicitProdId) ||
+    /(^|[-_])(prod|production)$/i.test(projectId);
+  if (!isProdRuntime && !usingEmulator && !prodOverride && looksLikeProd) {
+    throw new Error(
+      `INF-010: Refusing to start non-production environment against production Firebase project "${projectId}". Set NODE_ENV=production or use the Firebase Emulator Suite.`,
+    );
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  assertSafeEnvironment(env);
   const master = env.MASTER_SECRET ?? '';
   if (master.length < 32) throw new Error('MASTER_SECRET phải có ≥32 ký tự (xem .env.example)');
   const previousMasters = (env.PREVIOUS_MASTER_SECRETS ?? '')

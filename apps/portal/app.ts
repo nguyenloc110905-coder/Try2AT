@@ -83,6 +83,7 @@ export function createApp(
       return '0.0.0';
     }
   })();
+  const buildCommit = (process.env.BUILD_COMMIT || process.env.GITHUB_SHA || 'dev').slice(0, 12);
   const labs = new LabsService(store, cfg, opts?.catalogOverride);
 
   app.get('/healthz', (_q, r) => void r.send('ok'));
@@ -94,6 +95,7 @@ export function createApp(
       ok: true,
       status: 'ok',
       version: pkgVersion,
+      commit: buildCommit,
       uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
       ts: Date.now(),
       checks: {
@@ -103,8 +105,16 @@ export function createApp(
     });
   });
 
-  /** INF-017: Hiển thị phiên bản đang chạy trên portal. */
-  app.get('/api/version', (_q, r) => void r.json({ version: pkgVersion }));
+  /** INF-017 / CID-038: Hiển thị phiên bản & mã commit đang chạy trên portal. */
+  app.get(
+    '/api/version',
+    (_q, r) =>
+      void r.json({
+        version: pkgVersion,
+        commit: buildCommit,
+        env: process.env.NODE_ENV || 'development',
+      }),
+  );
 
   /** Live maintenance banner state (non-sensitive public status). */
   app.get('/api/maintenance', (_q, r) => {

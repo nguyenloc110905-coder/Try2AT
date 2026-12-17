@@ -1,0 +1,45 @@
+[Unit]
+Description=Try2AT Web Security Academy Orchestrator Service
+Documentation=https://github.com/try2at/websec-lab/blob/main/docs/INFRASTRUCTURE.md
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=try2at
+Group=try2at
+WorkingDirectory=/opt/try2at/current
+EnvironmentFile=/etc/try2at/orchestrator.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npx tsx apps/orchestrator/server.ts
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=60
+StartLimitBurst=5
+TimeoutStopSec=20s
+
+# Systemd sandboxing & least-privilege hardening (INF-021, INF-044)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/try2at
+UMask=0027
+
+# Bounded resource & log quotas
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=128
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=try2at-orchestrator
+
+[Install]
+WantedBy=multi-user.target

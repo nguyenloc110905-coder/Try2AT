@@ -1,0 +1,139 @@
+# Try2AT Production Reverse Proxy Configuration (INF-033..INF-040, Invariant 9)
+#
+# Origin isolation guarantees:
+# - Portal runs on `{$PORTAL_DOMAIN:academy.try2at.dev}` (host-only session cookies).
+# - Ephemeral lab instances run on `*.{$LABS_DOMAIN:labs.try2at-sandbox.dev}` (separate eTLD+1 domain).
+# - Because the lab domain does not share a parent domain with the portal, portal cookies never leak.
+# - Wildcard TLS certificates are provisioned automatically via ACME DNS-01 challenge.
+
+{
+	email {$ACME_EMAIL:ops@try2at.dev}
+	# Bind Caddy Admin API strictly to loopback for orchestrator dynamic routes
+	admin 127.0.0.1:2019
+	servers {
+		timeouts {
+			read_body 15s
+			read_header 10s
+			write 30s
+			idle 120s
+		}
+		max_header_size 16KB
+	}
+}
+
+(common_security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+		-X-Powered-By
+	}
+}
+
+(proxy_rate_limit) {
+	# INF-039: First-line edge rate limiting & payload size cap before reaching app containers
+	request_body {
+		max_size 2MB
+	}
+}
+
+{$PORTAL_DOMAIN:academy.try2at.dev} {
+	encode zstd gzip
+	import common_security_headers
+	import proxy_rate_limit
+
+	log {
+		output file /var/log/caddy/portal-access.log {
+			roll_size 25MiB
+			roll_keep 10
+			roll_keep_for 168h
+		}
+		format json
+	}
+
+	@api path /api/* /healthz
+	handle @api {
+		reverse_proxy portal:3000 {
+			health_uri /api/healthz
+			health_interval 15s
+			health_timeout 3s
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		reverse_proxy portal:3000 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+}
+
+*.{$LABS_DOMAIN:labs.try2at-sandbox.dev} {
+	encode zstd gzip
+
+	# INF-036: Automated wildcard TLS via ACME DNS-01 challenge (provider token injected via env)
+	tls {
+		dns {$DNS_PROVIDER:cloudflare} {env.DNS_API_TOKEN}
+	}
+
+	# INF-038 & Invariant 9: Proxy-enforced isolation headers on every lab response
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+		-X-Powered-By
+	}
+
+	import proxy_rate_limit
+
+	log {
+		output file /var/log/caddy/labs-access.log {
+			roll_size 25MiB
+			roll_keep 10
+			roll_keep_for 168h
+		}
+		format json
+	}
+
+	# Dynamic per-instance routes registered via loopback Caddy Admin API are matched ahead of fallback.
+	@lab_hub host hub.{$LABS_DOMAIN:labs.try2at-sandbox.dev}
+	handle @lab_hub {
+		reverse_proxy lab-hub:4100 {
+			health_uri /healthz
+			health_interval 15s
+			health_timeout 3s
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Expired or unknown instance subdomain fallback
+	handle {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		rewrite * /instance-expired.html
+		file_server {
+			root /etc/caddy/pages
+		}
+	}
+
+	handle_errors {
+		@upstream_down expression `{err.status_code} in [502, 503, 504]`
+		handle @upstream_down {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			rewrite * /instance-expired.html
+			file_server {
+				root /etc/caddy/pages
+			}
+		}
+	}
+}

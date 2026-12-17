@@ -1,0 +1,222 @@
+# Try2AT Production Hybrid Self-Hosted Node Compose Stack (INF-030, INF-041..INF-045)
+#
+# Security & operational invariants:
+# - Invariant 7: ZERO Docker socket mounts across all services.
+# - Invariant 8: Strict network segmentation (`edge`, `control-plane`, `lab-isolated`).
+#   Lab containers NEVER join `control-plane` and NEVER receive MASTER_SECRET or INTERNAL_API_KEY.
+# - INF-030: Bounded JSON log rotation on every service.
+# - INF-043: Environment switching via `ENV_FILE` (e.g. `.env.staging`, `.env.production`).
+# - INF-044 / INF-045: `restart: unless-stopped` + genuine `healthcheck` on every service.
+
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
+services:
+  portal:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: ghcr.io/try2at/portal:${IMAGE_TAG:-latest}
+    command: ['npx', 'tsx', 'apps/portal/server.ts']
+    restart: unless-stopped
+    user: '1000:1000'
+    env_file:
+      - ${ENV_FILE:-../.env.example}
+    environment:
+      NODE_ENV: production
+      PORTAL_PORT: '3000'
+      STORE: firestore
+      REQUIRE_FIRESTORE: '1'
+      TRUST_PROXY: '1'
+      CODE_LOGIN: '0'
+      BUILD_COMMIT: '${BUILD_COMMIT:-release}'
+      LAB_ORCHESTRATOR_URL: 'http://orchestrator:4010'
+    networks:
+      - control-plane
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging: *default-logging
+
+  orchestrator:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: ghcr.io/try2at/orchestrator:${IMAGE_TAG:-latest}
+    command: ['npx', 'tsx', 'apps/orchestrator/server.ts']
+    restart: unless-stopped
+    user: '1000:1000'
+    expose:
+      - '4010'
+    environment:
+      NODE_ENV: production
+      ORCHESTRATOR_HOST: '0.0.0.0'
+      ORCHESTRATOR_PORT: '4010'
+      ORCHESTRATOR_MODE: '${ORCHESTRATOR_MODE:-serverless}'
+      PORTAL_INTERNAL_URL: 'http://portal:3000'
+      LAB_DOMAIN: '${LABS_DOMAIN:-labs.try2at-sandbox.dev}'
+      PORTAL_ORIGIN: 'https://${PORTAL_DOMAIN:-academy.try2at.dev}'
+      INTERNAL_API_KEY: '${INTERNAL_API_KEY}'
+    depends_on:
+      portal:
+        condition: service_healthy
+    networks:
+      - control-plane
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4010/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
+
+  lab-hub:
+    build:
+      context: ..
+      dockerfile: apps/lab-shop/Dockerfile
+    image: ghcr.io/try2at/lab-hub:${IMAGE_TAG:-latest}
+    command: ['npx', 'tsx', 'apps/lab-shop/server.ts']
+    restart: unless-stopped
+    user: '1000:1000'
+    # Closed allowlist ONLY (Invariant 8): NEVER MASTER_SECRET, NEVER INTERNAL_API_KEY, NEVER Firebase credentials
+    environment:
+      NODE_ENV: production
+      PORT: '4100'
+      MULTI_LAB: '1'
+      LAB_STORAGE: memory
+      LAB_SECRETS_JSON: '${LAB_SECRETS_JSON}'
+    networks:
+      - lab-isolated
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./isolation/seccomp-lab.json
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 2048
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2.9.1-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      PORTAL_DOMAIN: '${PORTAL_DOMAIN:-academy.try2at.dev}'
+      LABS_DOMAIN: '${LABS_DOMAIN:-labs.try2at-sandbox.dev}'
+      ACME_EMAIL: '${ACME_EMAIL:-ops@try2at.dev}'
+      DNS_PROVIDER: '${DNS_PROVIDER:-cloudflare}'
+      DNS_API_TOKEN: '${DNS_API_TOKEN}'
+    volumes:
+      - './Caddyfile.production:/etc/caddy/Caddyfile:ro'
+      - './caddy:/etc/caddy/pages:ro'
+      - 'caddy_data:/data'
+      - 'caddy_config:/config'
+      - 'caddy_logs:/var/log/caddy'
+    depends_on:
+      portal:
+        condition: service_healthy
+      lab-hub:
+        condition: service_healthy
+    networks:
+      - edge
+      - lab-isolated
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:2019/config/']
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
+
+volumes:
+  caddy_data:
+  caddy_config:
+  caddy_logs:
+
+networks:
+  edge:
+    driver: bridge
+  control-plane:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.enable_icc: 'true'
+  lab-isolated:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.enable_icc: 'false'
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24

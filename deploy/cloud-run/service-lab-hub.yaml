@@ -1,0 +1,72 @@
+# Google Cloud Run Service Manifest — Try2AT Serverless Lab Hub (VPS-less Primary / Cloud Run Option)
+# Deploy: gcloud run services replace deploy/cloud-run/service-lab-hub.yaml --region us-central1
+#
+# Invariant 8: Dedicated zero-privilege service account; receives ONLY LAB_SECRETS_JSON (per-lab derived
+# HMAC keys). NEVER receives MASTER_SECRET, INTERNAL_API_KEY, or Firestore write credentials.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: try2at-lab-hub
+  labels:
+    app.kubernetes.io/name: try2at-lab-hub
+    app.kubernetes.io/part-of: try2at-academy
+    try2at.dev/tier: lab-sandbox
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/launch-stage: GA
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: '0'
+        autoscaling.knative.dev/maxScale: '20'
+        run.googleapis.com/cpu-throttling: 'true'
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      containerConcurrency: 40
+      timeoutSeconds: 30
+      serviceAccountName: try2at-lab-hub-sa@try2at-prod.iam.gserviceaccount.com
+      containers:
+        - name: lab-hub
+          image: us-central1-docker.pkg.dev/try2at-prod/try2at/lab-hub:latest
+          command: ['npx', 'tsx', 'apps/lab-shop/server.ts']
+          ports:
+            - name: http1
+              containerPort: 4100
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          resources:
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: '4100'
+            - name: MULTI_LAB
+              value: '1'
+            - name: LAB_STORAGE
+              value: memory
+            - name: LAB_SECRETS_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: LAB_SECRETS_JSON
+                  key: latest
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 4100
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 4100
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3

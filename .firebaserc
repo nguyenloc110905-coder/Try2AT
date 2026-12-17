@@ -1,1 +1,8 @@
-{ "projects": { "default": "demo-try2at" } }
+{
+  "projects": {
+    "default": "demo-try2at",
+    "dev": "try2at-dev",
+    "staging": "try2at-staging",
+    "prod": "try2at-prod"
+  }
+}
