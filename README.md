@@ -1,41 +1,95 @@
-# Nền tảng thực hành bảo mật web (v2.1)
+# Try2AT Web Security Academy
 
-Một chương hoàn chỉnh trước. Thiết kế đầy đủ: xem bản v2 + v2.1 (dữ liệu). Đọc [12 nguyên tắc bất biến](docs/INVARIANTS.md) trước khi sửa code; hướng dẫn cài đặt chi tiết cho người mới: [docs/ONBOARDING.md](docs/ONBOARDING.md).
+Nền tảng thực hành bảo mật web kiểu PortSwigger Web Security Academy với kiến trúc cách ly nhiều tầng (Class A per-tenant SQLite + Class B sandbox container), hệ thống flag mật mã suy diễn động không lưu trữ, thang gợi ý tiến bộ `L0–L4`, tiến độ chuyên sâu và xác minh tự động cho từng bài lab.
 
-- `core/` flag HMAC, token, spec lab.yaml, thang gợi ý, `PortalStore` (Memory | Firestore)
-- `apps/portal/` API portal (đăng nhập mời, launch, nộp flag, gợi ý, ghi chú). UI Next.js: chưa làm.
-- `apps/lab-shop/` template shop, Class A, SQLite một file cho mỗi (lab, tenant), theme theo `themes/*.json`
-- `labs/` mỗi lab một thư mục; `labs/ch01-orders-idor` là lab đầu
-- `cli/lab.ts` `lab verify`, ghi `data/health.json` để portal ẩn lab fail
-- `deploy/` Caddy + compose (chưa kiểm thử)
+> Đọc [12 nguyên tắc bất biến](docs/INVARIANTS.md) trước khi sửa mã.
+> Toàn bộ tài liệu dự án được lập chỉ mục tại [docs/README.md](docs/README.md); hướng dẫn đóng góp xem tại [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Chi tiết cây thư mục và nơi đặt code mới: [docs/STRUCTURE.md](docs/STRUCTURE.md).
+---
 
-## Chạy dev (không cần tài khoản Google)
+## Kiến trúc Monorepo
 
-```
+| Thư mục              | Vai trò                                                                                                                          |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `core/`              | Lõi dùng chung chỉ-server: flag HMAC (`crypto.ts`), `PortalStore` (Memory \| Firestore), `spec.ts`, `hints.ts`, `identity.ts`    |
+| `apps/portal/`       | API Portal (Express): xác thực phiên/token, launch lab, nộp flag chống oracle, tiến độ, xếp hạng, chứng chỉ, quản trị            |
+| `apps/web/`          | Giao diện học viện (Next.js 15 App Router): danh mục chủ đề, trang bài lab, tiến độ, hồ sơ, bảng xếp hạng                        |
+| `apps/lab-shop/`     | Runtime cho lab Class A (Express + SQLite riêng theo từng `(lab, tenant)`), hỗ trợ chạy đơn lẻ, Multi-Lab Hub và Serverless      |
+| `apps/orchestrator/` | Bộ điều phối instance cho lab Class B (hàng đợi, giới hạn tài nguyên, truyền `FLAG` qua biến môi trường)                         |
+| `packages/`          | Thư viện nội bộ dùng chung: `@try2at/lab-contract` và `@try2at/shared`                                                           |
+| `labs/`              | Mỗi bài lab một thư mục (`lab.yaml`, `seed.ts`, `routes.ts`, `brief.md`, `hints.md`, `verify.intended.ts`, `verify.negative.ts`) |
+| `cli/`               | Công cụ dòng lệnh: `dev.ts`, `setup.ts`, `lab.ts`, `flag.ts`, `check-flag-security.ts`, `db.ts`, `e2e-portal.ts`                 |
+| `deploy/`            | Cấu hình triển khai: `Dockerfile`, `docker-compose.yml`, `Caddyfile`                                                             |
+| `docs/`              | Tài liệu kiến trúc, hợp đồng API, quy chuẩn repo và runbook ([mục lục](docs/README.md))                                          |
+
+Chi tiết ranh giới thư mục và nơi đặt mã mới: [docs/STRUCTURE.md](docs/STRUCTURE.md).
+
+---
+
+## Cài đặt & Chạy từ đầu (Clone mới — không cần tài khoản Google/Firebase)
+
+### 1. Yêu cầu môi trường
+
+- **Node.js 24 LTS** (`>= 24.12`, khớp `.nvmrc`) và **npm `>= 10`**.
+- _(Tuỳ chọn)_ **Java 21+** và `firebase-tools` chỉ cần khi chạy bộ test Firestore Emulator.
+
+### 2. Khởi tạo dự án cục bộ
+
+```bash
+git clone https://github.com/nguyenloc110905-coder/Try2AT.git
+cd Try2AT
 npm install
-npm run setup            # tạo .env với MASTER_SECRET ngẫu nhiên + mã mời staff
-npm run verify           # intended + negative cho mọi lab
-npm test                 # test portal + PortalStore (bộ nhớ)
-npm run db -- init       # khởi tạo/kiểm tra Firestore (xem docs/DATA-MODEL.md)
-npm run test:firestore   # cùng bộ test trên Firestore emulator (cần: npm i -g firebase-tools, Java 21+)
+npm run setup            # Tự sinh file .env với MASTER_SECRET ngẫu nhiên (>=32 ký tự) + mã mời mẫu
 ```
 
-Chạy ba tiến trình (mỗi cái một terminal), nạp `.env` trước (`set -a; . ./.env; set +a`):
+### 3. Chạy kiểm tra xác minh (Verification Gate)
 
+```bash
+npm run typecheck        # Kiểm tra kiểu TypeScript (monorepo gốc + apps/web)
+npm test                 # Unit & integration tests (core, flag system, client boundary, portal, lab-shop)
+npm run check:flags      # Quét bảo mật hệ thống flag (client bundle, Dockerfile, seed, toàn repo)
+npx tsx cli/lab.ts lint  # Kiểm tra schema lab.yaml và cấu trúc hints.md
+npm run verify           # Chạy initial-flag-check + intended + negative cho toàn bộ bài lab
 ```
-npm run portal                                   # :3000
-npm run web                                      # :3001
-LAB_ID=ch01-orders-idor LAB_SECRET=<labSecret> PORT=4100 npx tsx apps/lab-shop/server.ts
+
+### 4. Chạy toàn bộ hệ thống ở chế độ phát triển
+
+Lệnh `npm run dev` tự nạp `.env` và khởi động đồng thời **Portal (`:3000`)**, **Web UI (`:3001`)**, **Orchestrator (`:4010`)** và **Multi-Lab Hub (`:4100`)** (tự cấp `LAB_SECRETS_JSON`, không truyền `MASTER_SECRET` sang runtime lab):
+
+```bash
+npm run dev
 ```
-`labSecret` = `labSecret(MASTER_SECRET, labId)` trong `core/crypto.ts` (compose sẽ tự truyền).
-Dùng Firestore emulator: `npm run emulator`, rồi `STORE=firestore FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run portal`.
 
-## Firebase thật (production)
+Sau khi khởi động, mở trình duyệt tại `http://localhost:3001` và đăng nhập bằng một trong các mã mời in ra trên terminal.
 
-1. Tạo project trên console.firebase.google.com, bật **Firestore** (chế độ Native, chọn region gần VPS).
-2. Triển khai rules và indexes: `firebase deploy --only firestore --project <id>` (rules từ chối mọi truy cập client).
-3. Project settings → Service accounts → tạo khoá. Gán vai trò **Cloud Datastore User** (không cần Owner). Lưu `deploy/firebase.json`, không commit.
-4. `.env`: `STORE=firestore`, `FIREBASE_PROJECT_ID=<id>`. Chỉ service portal được mount khoá này, không bao giờ vào container lab.
-5. Đặt ngân sách cảnh báo trên Google Cloud để phòng chi phí bất ngờ.
+> **Chạy từng tiến trình riêng (tuỳ chọn):**
+>
+> - Linux/macOS: `set -a; . ./.env; set +a` rồi chạy `npm run portal`, `npm run web`.
+> - Windows PowerShell: nạp biến từ `.env` hoặc dùng thẳng `npm.cmd run dev`.
+
+---
+
+## Firestore Emulator & Triển khai Production
+
+### Chạy với Firestore Emulator (local)
+
+```bash
+npm run emulator         # Terminal 1: khởi động Firestore + Auth emulator
+npm run test:firestore   # Terminal 2: chạy bộ test trên Firestore emulator
+npm run e2e:firestore    # Kiểm thử end-to-end với STORE=firestore
+```
+
+### Triển khai Firebase thật (production)
+
+Xem hướng dẫn đầy đủ tại [docs/FIREBASE-SETUP.md](docs/FIREBASE-SETUP.md):
+
+1. Tạo project trên Firebase Console, bật **Firestore** (chế độ Native).
+2. Triển khai rules (deny-all mọi truy cập trực tiếp từ client) và indexes: `firebase deploy --only firestore --project <id>`.
+3. Tạo Service Account với vai trò **Cloud Datastore User**, lưu khoá ngoài Git (`deploy/firebase.json`, đã chặn trong `.gitignore` và `.dockerignore`).
+4. Cấu hình biến môi trường production (`STORE=firestore`, `FIREBASE_PROJECT_ID=<id>`, `MASTER_SECRET` ngẫu nhiên ≥32 byte). Chỉ Portal được quyền truy cập `MASTER_SECRET` và khoá Service Account — tuyệt đối không mount vào container lab.
+
+---
+
+## Giấy phép
+
+Phát hành theo giấy phép **MIT** — xem chi tiết tại [LICENSE](LICENSE).

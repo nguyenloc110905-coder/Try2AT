@@ -1,19 +1,30 @@
-## Task / Jira
-- Mã Jira: `TR2-XXXX`
-- Nhánh gốc: `main` (hoặc PR nền nếu stack)
+## Làm gì (What)
 
-## Tiêu chí nghiệm thu ("Xong khi")
-- [ ] Đạt đủ tiêu chí "Xong khi" trên card Jira
-- [ ] Tuân thủ [12 nguyên tắc bất biến](docs/INVARIANTS.md)
-- [ ] Không chứa secret, key hoặc dữ liệu thật
+- Mô tả ngắn gọn các thay đổi chính trong PR này.
+- Mã task / issue liên quan (nếu có): `...`
 
-## Thay đổi chính
-- 
+## Vì sao (Why)
 
-## Bằng chứng kiểm tra
+- Bối cảnh và lý do cần thay đổi này (sửa lỗi gì, đáp ứng yêu cầu nào, hoặc cải thiện điều gì).
+
+## Đã test thế nào (How Tested)
+
 - [ ] `npm run typecheck`
-- [ ] `npm run lint` / `npm run format:check` (nếu áp dụng)
-- [ ] `npx tsx cli/lab.ts lint` / `npm run verify` (nếu chạm `labs/`)
+- [ ] `npm test`
+- [ ] `npm run check:flags`
+- [ ] `npm run lint` / `npm run format:check`
+- [ ] `npx tsx cli/lab.ts lint` & `npm run verify` (bắt buộc nếu chạm `labs/` hoặc `apps/lab-shop/`)
+- [ ] `npm run web:build` (nếu chạm `apps/web/`)
 
-## Bảo mật (bắt buộc đánh dấu nếu chạm `core/`, `firestore.rules`, `apps/portal/`, `apps/lab-shop/`, `labs/`)
-- [ ] Cần **2 reviewer** duyệt (có Security Lead `@nguyenloc110905-coder`) trước khi merge vào `main`
+Ghi chú kết quả chạy thực tế (số test pass/fail, kịch bản đã kiểm thủ công):
+-
+
+## Có đụng nguyên tắc bất biến nào không (Invariant Check)
+
+Đối chiếu với [12 nguyên tắc bất biến](docs/INVARIANTS.md):
+
+- [ ] **Không** hardcode flag, `MASTER_SECRET`, `LAB_SECRET` hay credential trong repo/seed/HTML đầu
+- [ ] **Không** import module chỉ-server (`core/`, `firebase-admin`, `node:crypto`) vào `apps/web/`
+- [ ] **Không** nới lỏng cách ly tenant (Class A SQLite) hoặc sandbox/container (Class B)
+- [ ] Nếu có thay đổi contract hoặc kiến trúc: đã ghi mục mới trong `docs/04-DECISIONS.md`
+- [ ] Chạm phạm vi bảo mật trọng yếu (`core/`, `firestore.rules`, `apps/portal/`, `apps/lab-shop/`, `apps/orchestrator/`, `deploy/`, `labs/`): đánh dấu rõ để kiểm duyệt kỹ trước khi merge

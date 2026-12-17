@@ -2,7 +2,7 @@ import express from 'express';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { LabSpec } from '@try2at/lab-contract';
-import { labSecret } from '../../core/crypto.ts';
+import { labSecret, redactFlags } from '../../core/crypto.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import { createLabRouter } from './lab-router.ts';
 import type { Tenants, TenantsOptions } from './tenant.ts';
@@ -209,7 +209,7 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
           ) => {
             console.error(
               '[lab-serverless] unhandled error:',
-              err instanceof Error ? err.message : err,
+              redactFlags(err instanceof Error ? err.message : String(err)),
             );
             if (req.path.includes('/api/')) {
               return void res.status(500).json({ error: 'Internal server error.' });

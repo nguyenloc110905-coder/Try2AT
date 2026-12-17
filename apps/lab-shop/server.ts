@@ -1,8 +1,16 @@
 import express from 'express';
 import { join } from 'node:path';
+import { redactSecrets } from '../../core/crypto.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import { createLabRouter } from './lab-router.ts';
 import { escHtml } from './ui.ts';
+
+// FLG-021: Lab runtimes MUST NEVER receive MASTER_SECRET. Fail closed if misconfigured.
+if (process.env.MASTER_SECRET) {
+  throw new Error(
+    'SECURITY VIOLATION (FLG-021): lab-shop runtime must receive only LAB_SECRET / LAB_SECRETS_JSON, never MASTER_SECRET.',
+  );
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -64,7 +72,10 @@ if (process.env.MULTI_LAB === '1') {
 
   app.use(
     (err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-      console.error('[lab-hub] unhandled error:', err instanceof Error ? err.message : err);
+      console.error(
+        '[lab-hub] unhandled error:',
+        redactSecrets(err instanceof Error ? err.message : String(err), Object.values(secrets)),
+      );
       if (req.path.includes('/api/')) {
         return void res.status(500).json({ error: 'Internal server error.' });
       }
@@ -96,7 +107,10 @@ if (process.env.MULTI_LAB === '1') {
 
   app.use(
     (err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-      console.error('[lab-shop] unhandled error:', err instanceof Error ? err.message : err);
+      console.error(
+        '[lab-shop] unhandled error:',
+        redactSecrets(err instanceof Error ? err.message : String(err), [SECRET]),
+      );
       if (req.path.startsWith('/api/')) {
         return void res.status(500).json({ error: 'Internal server error.' });
       }

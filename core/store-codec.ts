@@ -77,6 +77,8 @@ export const SubmissionSchema: z.ZodType<Submission> = z.object({
   value: z.string(),
   correct: z.boolean(),
   ts: z.number(),
+  mismatchReason: z.enum(['other_user', 'wrong_lab']).optional(),
+  matchedLabId: z.string().min(1).optional(),
 });
 
 export const ReviewSchema: z.ZodType<Review> = z.object({

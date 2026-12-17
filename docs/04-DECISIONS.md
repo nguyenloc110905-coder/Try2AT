@@ -123,3 +123,37 @@ _Đánh đổi:_ cần giữ đồng bộ các tệp mô tả/gợi ý lab mới
 _Vì sao:_ đáp ứng định hướng phát triển Try2AT thành học viện bảo mật web thương mại chuyên nghiệp, cho phép học viên chạy hàng chục lab thực chiến ngay tại máy cục bộ mà không phụ thuộc VPS/Docker, đồng thời sẵn sàng triển khai lên Firebase/Cloud Run bất cứ lúc nào.
 
 _Đánh đổi:_ tăng nhẹ bề mặt dữ liệu trong `PortalStore` (thêm `bookmarks`, `certificates`, `listAllProgress`) và cần đảm bảo mọi lab Class A mới đều tuân thủ nghiêm 12 nguyên tắc bất biến (1 lỗ hổng chủ đích, cách ly SQLite theo tenant, không hardcode flag, đủ `verify.intended` + `verify.negative`).
+
+---
+
+## REP-053 · Chọn giấy phép MIT cho kho mã nguồn
+
+- **Mã task:** REP-053
+- **Ngày:** 2026-12-17
+- **Trạng thái:** Đã chốt
+
+**Quyết định:** Phát hành kho mã nguồn nền tảng Try2AT theo giấy phép **MIT License** (file `LICENSE` ở thư mục gốc).
+
+_Vì sao:_ MIT là giấy phép nguồn mở phổ biến nhất trong cộng đồng giảng dạy và công cụ bảo mật, ngắn gọn, dễ tuân thủ khi chia sẻ template lab, tài liệu học thuật hoặc tích hợp vào môi trường đào tạo nội bộ mà không tạo rào cản pháp lý phức tạp như copyleft mạnh (GPL/AGPL).
+
+_Đánh đổi:_ Cho phép bên thứ ba tái sử dụng thương mại mà không bắt buộc mở lại mã nguồn sửa đổi; phù hợp với mục tiêu lan tỏa nền tảng thực hành chuẩn mở ở giai đoạn hiện tại.
+
+---
+
+## FLG-001 / FLG-002 · Thuật toán mật mã, độ dài cắt, bảng mã và định dạng hiển thị của Flag
+
+- **Mã task:** FLG-001, FLG-002
+- **Ngày:** 2026-12-17
+- **Trạng thái:** Đã chốt
+
+**Quyết định:**
+
+1. **Hàm băm có khoá (Keyed PRF):** Dùng **`HMAC-SHA256`** theo cấu trúc phân tầng hai bước:
+   - `labSecret = HMAC-SHA256(MASTER_SECRET, "lab:" + labId [+ ":" + keyVersion])` (giữ đủ 256 bit / 64 ký tự hex).
+   - `flagFor(labSecret, uid) = "FLAG{" + HMAC-SHA256(labSecret, "flag:" + uid).slice(0, 20) + "}"`.
+2. **Độ dài cắt:** **20 ký tự hex (80 bit entropy)**.
+   - _Vì sao:_ Không gian $2^{80} \approx 1.2 \times 10^{24}$ hoàn toàn bất khả thi để dò vét trực tuyến (kết hợp giới hạn tốc độ 10 lần / 5 phút trên Portal) lẫn ngoại tuyến khi không có `labSecret`, đồng thời đủ ngắn gọn để học viên sao chép không nhầm lẫn.
+3. **Bảng mã đầu ra:** **Hex viết thường (`[0-9a-f]`)**.
+   - _Vì sao:_ Tránh hoàn toàn các ký tự dễ gây lỗi khi copy/paste hoặc truyền qua URL/shell/JSON như `+`, `/`, `=` của Base64 và tránh nhầm lẫn chữ hoa/thường (`O/0`, `I/l`).
+4. **Định dạng hiển thị (`FLG-002`):** Tiền tố cố định `FLAG{` và hậu tố `}` — biểu thức chính quy `/^FLAG\{[0-9a-f]{20}\}$/`.
+   - _Vì sao:_ Giúp học viên nhận diện ngay lập tức khi khai thác thành công trong HTML, JSON hoặc header HTTP, đồng thời cho phép hệ thống CI (`check:flags`) và bộ lọc log (`redactFlags`) phát hiện và che chắn chính xác mọi nguy cơ rò rỉ flag.

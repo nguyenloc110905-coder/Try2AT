@@ -7,6 +7,8 @@ export interface Invite {
 
 export interface Config {
   master: string;
+  previousMasters?: string[];
+  labKeyVersions?: Record<string, string>;
   port: number;
   labUrlTemplate: string;
   orchestratorUrl?: string;
@@ -24,6 +26,18 @@ export interface Config {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const master = env.MASTER_SECRET ?? '';
   if (master.length < 32) throw new Error('MASTER_SECRET phải có ≥32 ký tự (xem .env.example)');
+  const previousMasters = (env.PREVIOUS_MASTER_SECRETS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 32);
+  const labKeyVersions: Record<string, string> = {};
+  for (const entry of (env.LAB_KEY_VERSIONS ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)) {
+    const [labId, version] = entry.split(':');
+    if (labId && version) labKeyVersions[labId.trim()] = version.trim();
+  }
   const invites = new Map<string, Invite>();
   // INVITES="code:userId:Tên[:staff]"
   for (const e of (env.INVITES ?? '')
@@ -36,6 +50,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   return {
     master,
+    ...(previousMasters.length ? { previousMasters } : {}),
+    ...(Object.keys(labKeyVersions).length ? { labKeyVersions } : {}),
     invites,
     port: Number(env.PORTAL_PORT ?? 3000),
     labUrlTemplate: env.LAB_URL_TEMPLATE ?? 'http://localhost:4100',

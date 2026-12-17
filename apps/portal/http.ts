@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError, type ZodTypeAny, type z } from 'zod';
 import { parseCookies } from '@try2at/shared';
-import { verify } from '../../core/crypto.ts';
+import { redactFlags, verify } from '../../core/crypto.ts';
 import type { PortalStore, User } from '../../core/store.ts';
 import type { Config } from './config.ts';
 
@@ -153,7 +153,7 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return void res.status(400).json({ error: 'dữ liệu không hợp lệ', code: 'bad_request' });
   if (err?.type === 'entity.parse.failed')
     return void res.status(400).json({ error: 'JSON không hợp lệ', code: 'bad_request' });
-  console.error(err);
+  console.error(redactFlags(err instanceof Error ? `${err.name}: ${err.message}` : String(err)));
   res.status(500).json({ error: 'lỗi máy chủ', code: 'internal' });
 };
 

@@ -1,6 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { flagFor, labSecret, safeEqual, sign } from '../../core/crypto.ts';
+import {
+  detectCrossLabFlag,
+  detectCrossUserFlag,
+  isValidFlagFormat,
+  labSecret,
+  normalizeFlag,
+  sign,
+  verifyFlag,
+} from '../../core/crypto.ts';
 import {
   type Progress,
   conditions,
@@ -218,7 +226,7 @@ export class LabsService {
     url: string;
     runtime: 'hub' | 'sandbox' | 'orchestrator';
   } {
-    const secret = labSecret(this.cfg.master, l.id);
+    const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
     if (l.class === 'B' && this.cfg.orchestratorUrl) {
       const token = sign(secret, { uid, lab: l.id, sandbox: true }, 120);
       const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
@@ -263,6 +271,7 @@ export class LabsService {
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
+    this.trackActiveLabUid(id, uid);
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
     await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
     const { url, runtime } = this.buildLaunchUrl(uid, l);
@@ -271,6 +280,7 @@ export class LabsService {
 
   async heartbeat(uid: string, id: string) {
     this.get(id);
+    this.trackActiveLabUid(id, uid);
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
   }
 
@@ -278,6 +288,20 @@ export class LabsService {
   private hintHistory: { uid: string; labId: string; level: number; reason: string; ts: number }[] =
     [];
   private fastSolves: { uid: string; labId: string; elapsedMs: number; ts: number }[] = [];
+  /**
+   * FLG-017 / FLG-027: Track ONLY participant user IDs per lab (NEVER flag values) so peer-flag
+   * detection checks active participants in O(active) with zero extra DB queries before falling back.
+   */
+  private activeLabUids = new Map<string, Set<string>>();
+
+  private trackActiveLabUid(labId: string, uid: string) {
+    let set = this.activeLabUids.get(labId);
+    if (!set) {
+      set = new Set<string>();
+      this.activeLabUids.set(labId, set);
+    }
+    set.add(uid);
+  }
 
   getHintHistory() {
     return [...this.hintHistory].reverse();
@@ -303,16 +327,23 @@ export class LabsService {
   }
 
   async submit(uid: string, id: string, raw: string) {
-    const l = this.get(id);
+    this.get(id);
     if (!(await this.store.rateHit(`submit_${uid}_${id}`, 10, 5 * 60_000)))
       throw new HttpError(429, 'Nộp quá nhanh. Thử lại sau vài phút.', 'rate_limited');
-    const value = raw.trim();
-    const secret = labSecret(this.cfg.master, id);
-    const correct = safeEqual(value, flagFor(secret, uid));
-    await this.store.addSubmission({ uid, labId: id, value, correct, ts: Date.now() });
+    this.trackActiveLabUid(id, uid);
+    const value = normalizeFlag(raw);
+    const keyVersion = this.cfg.labKeyVersions?.[id];
+    const secret = labSecret(this.cfg.master, id, keyVersion);
+    const correct = verifyFlag(this.cfg.master, id, uid, value, {
+      keyVersion,
+      previousMasters: this.cfg.previousMasters,
+    });
+    const now = Date.now();
+    let mismatchReason: 'other_user' | 'wrong_lab' | undefined;
+    let matchedLabId: string | undefined;
+
     let p = touch(await this.store.getProgress(uid, id));
     if (correct) {
-      const now = Date.now();
       if (!p.solvedAt) {
         await this.store.addEvent({ uid, type: 'solve', labId: id, ts: now });
         // CHT-016 / ADM-028: Ghi nhận giải nhanh bất thường (<30s) để giảng viên tham khảo, không tự động phạt.
@@ -323,12 +354,43 @@ export class LabsService {
       p = { ...p, solvedAt: p.solvedAt ?? now };
     } else {
       p = { ...p, wrongSubmits: p.wrongSubmits + 1 };
-      // Flag của người khác: vào hàng chờ cho người đứng lớp, người nộp không thấy khác biệt, không tự phạt.
-      for (const u of await this.store.listUsers())
-        if (u.id !== uid && safeEqual(value, flagFor(secret, u.id)))
-          await this.store.addReview({ uid, labId: id, value, ownerUid: u.id, ts: Date.now() });
+      if (isValidFlagFormat(value)) {
+        // FLG-018: Phát hiện học viên nộp nhầm flag của lab khác (ghi nội bộ vào bản ghi nộp).
+        const otherLab = detectCrossLabFlag(
+          this.cfg.master,
+          uid,
+          id,
+          listLabIds(),
+          value,
+          this.cfg.labKeyVersions,
+        );
+        // FLG-017: Phát hiện flag thuộc về người học khác cùng lab. Ưu tiên tập uid đang hoạt động (0 truy vấn DB).
+        const activeCandidates = [...(this.activeLabUids.get(id) ?? [])];
+        let ownerUid = detectCrossUserFlag(secret, uid, activeCandidates, value);
+        if (!ownerUid && !otherLab) {
+          const allUids = (await this.store.listUsers()).map((u) => u.id);
+          ownerUid = detectCrossUserFlag(secret, uid, allUids, value);
+        }
+        if (ownerUid) {
+          mismatchReason = 'other_user';
+          await this.store.addReview({ uid, labId: id, value, ownerUid, ts: now });
+        } else if (otherLab) {
+          mismatchReason = 'wrong_lab';
+          matchedLabId = otherLab;
+        }
+      }
     }
+    await this.store.addSubmission({
+      uid,
+      labId: id,
+      value,
+      correct,
+      ts: now,
+      ...(mismatchReason ? { mismatchReason } : {}),
+      ...(matchedLabId ? { matchedLabId } : {}),
+    });
     await this.store.putProgress(uid, id, p);
+    // FLG-020: Mọi trường hợp sai (flag sai, flag người khác, flag lab khác) trả về cùng cấu trúc phản hồi.
     return { correct, solved: !!p.solvedAt };
   }
 

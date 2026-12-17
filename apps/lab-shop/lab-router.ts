@@ -1,11 +1,10 @@
 import express, { Router } from 'express';
-import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseCookies } from '@try2at/shared';
 import type { LabSpec } from '@try2at/lab-contract';
-import { flagFor, sign, verify } from '../../core/crypto.ts';
+import { flagFor, sign, verify, verifyFlagWithLabSecret } from '../../core/crypto.ts';
 import type { LabContext, LabReq, Sess } from './context.ts';
 import { loadModules } from './modules/registry.ts';
 import { registerBlogTemplate, migrateBlog } from './templates/blog.ts';
@@ -16,13 +15,6 @@ import { countUnreadEmails, registerEmailClientRoutes } from './tools/email-clie
 import { registerResponseSandboxRoutes } from './tools/response-sandbox.ts';
 import { countWebhookEvents, registerWebhookInspectorRoutes } from './tools/webhook-inspector.ts';
 import { escHtml, fmtPrice, productSvg, renderPage, renderThemeCss } from './ui.ts';
-
-function safeFlagEquals(submitted: string, expected: string): boolean {
-  const a = Buffer.from(submitted.trim(), 'utf8');
-  const b = Buffer.from(expected.trim(), 'utf8');
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
 
 function getLabSolvedState(db: Db): { solved: boolean; solvedAt: number | null } {
   const row = db.prepare("SELECT value, updated_at FROM lab_meta WHERE key = 'solved'").get() as
@@ -286,8 +278,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         message: 'Flag token is required.',
       });
     }
-    const expected = flagFor(secret, s.tenant);
-    if (!safeFlagEquals(submitted, expected)) {
+    if (!verifyFlagWithLabSecret(secret, s.tenant, submitted)) {
       return void res.status(400).json({
         correct: false,
         solved: getLabSolvedState(db).solved,

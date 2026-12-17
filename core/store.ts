@@ -125,6 +125,8 @@ export interface Submission {
   value: string;
   correct: boolean;
   ts: number;
+  mismatchReason?: 'other_user' | 'wrong_lab';
+  matchedLabId?: string;
 }
 
 export interface Review {
