@@ -17,6 +17,22 @@ const LabFeedbackBody = z.object({
   rating: z.number().int().min(1).max(5).optional(),
   message: z.string().trim().min(5).max(2000),
 });
+const LabProxyBody = z.object({
+  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']).default('GET'),
+  path: z.string().min(1).max(2048),
+  headers: z
+    .record(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9-]+$/)
+        .max(64),
+      z.string().max(4096),
+    )
+    .refine((h) => Object.keys(h).length <= 40, { message: 'Maximum 40 request headers allowed.' })
+    .optional(),
+  body: z.string().max(65_536).optional(),
+  resetCookies: z.boolean().optional(),
+});
 const StepBody = z
   .object({
     uid: z.string().trim().min(1).max(64),
@@ -97,6 +113,14 @@ export function labRoutes(svc: LabsService, auth: any, cfg?: Config) {
   r.post(
     '/:id/launch',
     wrap(async (req, res) => res.json(await svc.launch(uid(req), req.params.id, res))),
+  );
+  // Strict same-origin HTTP Repeater proxy scoped exclusively to the learner's assigned lab origin.
+  r.post(
+    '/:id/proxy',
+    wrap(async (req, res) => {
+      const body = parse(LabProxyBody, req.body);
+      res.json(await svc.proxyRequest(uid(req), req.params.id, body, res));
+    }),
   );
   r.post(
     '/:id/heartbeat',

@@ -184,6 +184,36 @@ export interface LabNoteItem {
   updatedAt?: number;
 }
 
+export type LabProxyMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+export interface LabProxyRequest {
+  method: LabProxyMethod;
+  path: string;
+  headers?: Record<string, string>;
+  body?: string;
+  resetCookies?: boolean;
+}
+
+export interface LabProxyResponse {
+  ok: true;
+  request: {
+    method: LabProxyMethod;
+    path: string;
+  };
+  response: {
+    status: number;
+    statusText: string;
+    durationMs: number;
+    headers: Record<string, string>;
+    setCookies: string[];
+    body: string;
+    sizeBytes: number;
+    truncated: boolean;
+    contentType: string;
+  };
+  cookies: Array<{ name: string; value: string }>;
+}
+
 export interface CommunityWriteupItem {
   id: string;
   uid: string;

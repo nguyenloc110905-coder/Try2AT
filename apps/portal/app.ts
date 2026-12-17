@@ -55,7 +55,8 @@ export function createApp(
     ]),
   );
 
-  // API-011 / SEC-013: Early body-size enforcement: 16 KB for lab notes, 32 KB default for all other JSON bodies.
+  // API-011 / SEC-013: Early body-size enforcement: 16 KB for lab notes, 72 KB envelope for Repeater proxy (64 KB strict cap inside route), 32 KB default elsewhere.
+  const json72kb = express.json({ limit: '72kb' });
   const json32kb = express.json({ limit: '32kb' });
   const json16kb = express.json({ limit: '16kb' });
   app.use((req, res, next) => {
@@ -64,6 +65,9 @@ export function createApp(
       /^\/api\/labs\/[^/]+\/notes(?:\/[^/]+)?\/?$/.test(req.path)
     ) {
       return json16kb(req, res, next);
+    }
+    if (req.method === 'POST' && /^\/api\/labs\/[^/]+\/proxy\/?$/.test(req.path)) {
+      return json72kb(req, res, next);
     }
     return json32kb(req, res, next);
   });

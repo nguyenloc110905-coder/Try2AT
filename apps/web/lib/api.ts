@@ -8,6 +8,8 @@ import type {
   FirstBloodsResponse,
   InstanceStatusResponse,
   LabNoteItem,
+  LabProxyRequest,
+  LabProxyResponse,
   LeaderboardResponse,
   LeaderboardWindow,
   LeagueName,
@@ -225,6 +227,16 @@ export function resetLab(labId: string): Promise<{ ok: boolean }> {
   return api<{ ok: boolean }>(`/labs/${encodeURIComponent(labId)}/reset`, {
     method: 'POST',
     body: {},
+  });
+}
+
+export function sendLabProxyRequest(
+  labId: string,
+  payload: LabProxyRequest,
+): Promise<LabProxyResponse> {
+  return api<LabProxyResponse>(`/labs/${encodeURIComponent(labId)}/proxy`, {
+    method: 'POST',
+    body: payload,
   });
 }
 
