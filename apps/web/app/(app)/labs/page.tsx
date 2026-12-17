@@ -374,6 +374,13 @@ function LabsCatalogInner() {
                 const isLocked = Boolean(liveMeta?.locked);
 
                 if (lab.live && isLocked) {
+                  const lockText =
+                    liveMeta?.lockReason ??
+                    (liveMeta?.mode === 'capstone'
+                      ? `Complete all Chapter ${liveMeta.chapter} guided labs to unlock this Capstone assessment`
+                      : liveMeta && liveMeta.chapter > 1
+                        ? `Complete Chapter 1 Capstone to unlock Chapter ${liveMeta.chapter} labs`
+                        : 'Complete the prerequisite labs to unlock this lab');
                   return (
                     <li key={lab.id}>
                       <div
@@ -385,9 +392,7 @@ function LabsCatalogInner() {
                         </span>
                         <div className={styles.labBody}>
                           <strong className={styles.labTitle}>{lab.title}</strong>
-                          <p className={styles.labDesc}>
-                            Locked — complete the prerequisite chapter capstone to unlock this lab.
-                          </p>
+                          <p className={styles.labDesc}>Locked — {lockText}</p>
                         </div>
                         <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
                           Locked

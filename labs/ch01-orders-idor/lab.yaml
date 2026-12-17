@@ -7,6 +7,8 @@ template: shop
 theme: minimart
 mode: guided # guided | capstone
 title: Insecure direct object references on customer order receipts
+difficulty: apprentice
+topic: access-control
 tags: [idor]
 modules: []
 seed: seed.ts

@@ -167,7 +167,9 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
         assert.equal(startExam.json.stages[0].labId, undefined);
         const storedExam = await store1.getExamAttempt(examAttemptId);
         assert.ok(storedExam);
-        examStage0LabId = storedExam.stages[0].labId;
+        examStage0LabId = (
+          storedExam.stages.find((s) => s.labId !== 'ch03-filter-scope') ?? storedExam.stages[0]
+        ).labId;
 
         // 4. Unified community writeups: publish via hub + upvote seeded writeup + submit via lab route & approve
         const longBody =
@@ -398,7 +400,9 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
 
     // 1. assertLabUnlocked on gated Chapter 2 lab -> <= 1 listUserProgress call, 0 getProgress calls
     const ch2Spec = catalog.find((l) => l.id === 'ch02-mfa-step')!;
-    await assert.rejects(() => labs.assertLabUnlocked('u_alice', ch2Spec), /lab_locked|khoá/);
+    await assert.rejects(() => labs.assertLabUnlocked('u_alice', ch2Spec), {
+      code: 'lab_locked',
+    });
     assert.equal(getProgressCalls, 0, 'assertLabUnlocked must execute 0 per-lab getProgress calls');
     assert.ok(
       listUserProgressCalls <= 1,

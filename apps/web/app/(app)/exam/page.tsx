@@ -129,7 +129,7 @@ export default function ExamHallPage() {
           Practical Web Security Certifications
         </h1>
         <p className={styles.heroSubtitle}>
-          Exploit randomized, tenant-isolated applications under BSCP-style timed conditions with
+          Exploit randomized, tenant-isolated applications under proctored timed conditions with
           zero hints to earn a verifiable PDF credential.
         </p>
         <div className={styles.specStrip} aria-label="Exam guarantees">

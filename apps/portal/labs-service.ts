@@ -57,6 +57,7 @@ import {
 } from '../lab-shop/traffic.ts';
 import type { Config } from './config.ts';
 import { HttpError, checkRateLimit } from './http.ts';
+import { difficultyForLab } from './ranking.ts';
 import { scrubFlagTokens } from './routes/community.ts';
 
 const LEVEL_TITLES = [
@@ -106,6 +107,41 @@ export function computeLabLocks(
     }
   }
   return locks;
+}
+
+/**
+ * Compute an accurate human-readable lock explanation for a gated lab or capstone:
+ * - Earlier chapter capstone gate -> "Complete Chapter 1 Capstone to unlock Chapter N labs"
+ * - Capstone with guided prerequisites -> "Complete all Chapter N guided labs to unlock this Capstone assessment"
+ */
+export function computeLabLockReason(
+  target: Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] },
+  labs: ReadonlyArray<Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] }>,
+  solvedIds: ReadonlySet<string>,
+): string | null {
+  const visibleIds = new Set(labs.map((l) => l.id));
+  const missingCapstones = labs.filter(
+    (l) => l.mode === 'capstone' && l.chapter < target.chapter && !solvedIds.has(l.id),
+  );
+  if (missingCapstones.length > 0) {
+    const chapters = [...new Set(missingCapstones.map((c) => c.chapter))].sort((a, b) => a - b);
+    if (chapters.length === 1) {
+      return `Complete Chapter ${chapters[0]} Capstone to unlock Chapter ${target.chapter} labs`;
+    }
+    return `Complete Chapters ${chapters.join(', ')} Capstones to unlock Chapter ${target.chapter} labs`;
+  }
+
+  const missingPrereqs = (target.prerequisites ?? []).filter(
+    (pid) => visibleIds.has(pid) && !solvedIds.has(pid),
+  );
+  if (missingPrereqs.length > 0) {
+    if (target.mode === 'capstone') {
+      return `Complete all Chapter ${target.chapter} guided labs to unlock this Capstone assessment`;
+    }
+    return `Complete prerequisite labs to unlock this lab (${missingPrereqs.length} remaining)`;
+  }
+
+  return null;
 }
 
 export interface StoredInstanceState {
@@ -987,23 +1023,23 @@ export class LabsService {
           return { id: pid, chapter: dep?.chapter ?? target.chapter, title: dep?.title ?? pid };
         });
       if (requiredCapstones.length > 0) {
-        const chaptersList = [...new Set(requiredCapstones.map((c) => c.chapter))].join(', ');
-        throw new HttpError(
-          403,
-          `Lab này đang bị khoá. Hoàn thành capstone chương ${chaptersList} trước để mở khoá.`,
-          'lab_locked',
-          {
-            requiredCapstones,
-            ...(requiredPrerequisites.length ? { requiredPrerequisites } : {}),
-          },
+        const chapters = [...new Set(requiredCapstones.map((c) => c.chapter))].sort(
+          (a, b) => a - b,
         );
+        const message =
+          chapters.length === 1
+            ? `Complete Chapter ${chapters[0]} Capstone to unlock Chapter ${target.chapter} labs.`
+            : `Complete Chapters ${chapters.join(', ')} Capstones to unlock Chapter ${target.chapter} labs.`;
+        throw new HttpError(403, message, 'lab_locked', {
+          requiredCapstones,
+          ...(requiredPrerequisites.length ? { requiredPrerequisites } : {}),
+        });
       }
-      throw new HttpError(
-        403,
-        `Bài đánh giá này đang bị khoá. Hoàn thành các bài tiên quyết trước để mở khoá (${requiredPrerequisites.length} bài còn lại).`,
-        'lab_locked',
-        { requiredPrerequisites },
-      );
+      const prereqMessage =
+        target.mode === 'capstone'
+          ? `Complete all Chapter ${target.chapter} guided labs to unlock this Capstone assessment (${requiredPrerequisites.length} remaining).`
+          : `Complete prerequisite labs to unlock this lab (${requiredPrerequisites.length} remaining).`;
+      throw new HttpError(403, prereqMessage, 'lab_locked', { requiredPrerequisites });
     }
   }
 
@@ -1033,18 +1069,20 @@ export class LabsService {
     }
   }
 
-  private summary(l: LabSpec, p: Progress, locked = false) {
+  private summary(l: LabSpec, p: Progress, locked = false, lockReason: string | null = null) {
     return {
       id: l.id,
       chapter: l.chapter,
       title: l.title,
       mode: l.mode,
+      difficulty: difficultyForLab(l),
       // HNT-023: Capstone never leaks class or vulnerability tags.
       ...(l.mode === 'capstone' ? {} : { class: l.class }),
       tags: l.mode === 'capstone' ? [] : l.tags,
       solved: !!p.solvedAt,
       started: !!p.firstOpenAt,
       locked,
+      lockReason: locked ? lockReason : null,
     };
   }
 
@@ -1065,7 +1103,8 @@ export class LabsService {
         isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
           ? false
           : (locks.get(l.id) ?? false);
-      return this.summary(l, p, locked);
+      const lockReason = locked ? computeLabLockReason(l, labs, solvedIds) : null;
+      return this.summary(l, p, locked, lockReason);
     });
   }
 
@@ -1087,8 +1126,9 @@ export class LabsService {
         isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
           ? false
           : (locks.get(l.id) ?? false);
+      const lockReason = locked ? computeLabLockReason(l, labs, solvedIds) : null;
       return {
-        ...this.summary(l, p, locked),
+        ...this.summary(l, p, locked, lockReason),
         activeMinutes: p.activeMinutes,
         wrongSubmits: p.wrongSubmits,
         solvedAt: p.solvedAt ?? null,

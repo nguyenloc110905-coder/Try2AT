@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MemoryStore } from '../../core/store.ts';
 import { loadConfig } from './config.ts';
-import { LabsService, computeLabLocks, sortLabs } from './labs-service.ts';
+import { LabsService, computeLabLockReason, computeLabLocks, sortLabs } from './labs-service.ts';
 
 describe('API-022: computeLabLocks', () => {
   const sample = [
@@ -67,6 +67,33 @@ describe('API-022: computeLabLocks', () => {
     assert.deepEqual(
       sortLabs(unsorted).map((x) => x.id),
       ['c1-a', 'c1-b', 'c1-cap', 'c2-a'],
+    );
+  });
+
+  it('computeLabLockReason gives non-self-referential lock message for ch01-capstone and chapter gates', () => {
+    const labs = [
+      { id: 'ch01-orders-idor', chapter: 1, mode: 'guided' as const },
+      { id: 'ch01-info-errors', chapter: 1, mode: 'guided' as const },
+      {
+        id: 'ch01-capstone',
+        chapter: 1,
+        mode: 'capstone' as const,
+        prerequisites: ['ch01-orders-idor', 'ch01-info-errors'],
+      },
+      { id: 'ch02-mfa-step', chapter: 2, mode: 'guided' as const },
+    ];
+
+    assert.equal(
+      computeLabLockReason(labs[2], labs, new Set(['ch01-orders-idor'])),
+      'Complete all Chapter 1 guided labs to unlock this Capstone assessment',
+    );
+    assert.equal(
+      computeLabLockReason(labs[3], labs, new Set(['ch01-orders-idor'])),
+      'Complete Chapter 1 Capstone to unlock Chapter 2 labs',
+    );
+    assert.equal(
+      computeLabLockReason(labs[2], labs, new Set(['ch01-orders-idor', 'ch01-info-errors'])),
+      null,
     );
   });
 });

@@ -7,6 +7,8 @@ template: shop
 theme: fashion
 mode: guided
 title: Multi-step checkout state validation
+difficulty: practitioner
+topic: business-logic
 tags: [business-logic]
 modules: []
 seed: seed.ts

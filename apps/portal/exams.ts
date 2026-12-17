@@ -65,7 +65,7 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     difficultyMix: ['practitioner', 'expert'],
     passThresholdPct: 100,
     summary:
-      'Commercial BSCP-caliber practical certification testing real-world vulnerability discovery and exploitation across 3 live targets.',
+      'Practical certification testing real-world vulnerability discovery and exploitation across 3 live targets drawn from Practitioner and Expert modules.',
     rules: [
       '90-minute proctored countdown across 3 distinct randomized targets.',
       'Practitioner–Expert difficulty mix — 100% pass threshold (3/3 flags).',
@@ -85,7 +85,7 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     difficultyMix: ['expert', 'practitioner'],
     passThresholdPct: 100,
     summary:
-      'Flagship senior offensive security exam spanning 4 live multi-chapter targets covering auth, injection, client-side, API, and AI/MCP flaws.',
+      'Flagship senior offensive security exam spanning 4 live multi-chapter targets covering access control, authentication, business logic, path traversal, CORS, and API authorization flaws.',
     rules: [
       '120-minute endurance assessment spanning multiple vulnerability domains.',
       '4 randomized live targets across distinct chapters — 100% pass rule (4/4).',

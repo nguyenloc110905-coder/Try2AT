@@ -174,7 +174,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     trafficStore.clear(tenantId);
   });
 
-  const rawDifficulty = spec.difficulty ?? 'practitioner';
+  const rawDifficulty = spec.difficulty ?? (spec.mode === 'capstone' ? 'expert' : 'practitioner');
   const difficulty = rawDifficulty.charAt(0).toUpperCase() + rawDifficulty.slice(1);
   const briefSummary = loadBriefSummary(spec.dir, spec.title);
 
@@ -372,6 +372,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
             actor: null,
             activeNav: '',
             portalOrigin: effectivePortalOrigin,
+            difficulty,
             body: `<div class="panel"><h2>Lab Session Required</h2><p>Launch this lab via <strong>Access the lab</strong> on the Try2AT portal to receive an isolated tenant session.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/labs/${escHtml(spec.id)}">Return to Lab Page</a></div>`,
           }),
         );
@@ -528,7 +529,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       spec.mode === 'capstone'
         ? 'Capstone Assessment'
         : (spec.topic ?? (spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB')),
-    difficulty: spec.mode === 'capstone' ? 'Capstone' : difficulty,
+    difficulty,
     briefSummary,
     extraNav: getModuleNavItems(enabledModules, basePath),
     reportCapstoneStep,

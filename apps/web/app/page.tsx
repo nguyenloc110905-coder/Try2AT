@@ -40,10 +40,19 @@ const promises = [
 ];
 
 const topicHighlights = [
-  ['Access control', 'IDOR, mass assignment, vertical privilege escalation'],
-  ['Injection & Server-side', 'SQLi, NoSQLi, SSTI, OS command injection, XXE, SSRF'],
-  ['Client-side & Browser', 'XSS, CSRF, Clickjacking, DOM flaws, CORS, Prototype pollution'],
-  ['Auth, APIs & AI', 'JWT, OAuth 2.0, Race conditions, GraphQL, LLM & MCP security'],
+  [
+    'Access control & IDOR',
+    'Customer order IDOR, hidden admin console, unpublished draft filter scope, Chapter 1 Capstone',
+  ],
+  [
+    'Business logic & Auth',
+    'Client-supplied price trust, multi-step checkout bypass, omitted MFA vault verification',
+  ],
+  ['Files & Client-side', 'Virtual storage path traversal, credentialed CORS origin reflection'],
+  [
+    'Diagnostics & APIs',
+    'Exposed runtime error diagnostics, undocumented admin routes via OpenAPI discovery',
+  ],
 ] as const;
 
 export default function LandingPage() {
@@ -77,24 +86,24 @@ export default function LandingPage() {
                 <span className="grad">Master web defense.</span>
               </h1>
               <p className="lead">
-                {BRAND} is an interactive web security lab platform built around OWASP Top 10, WSTG,
-                API Security, and LLM/MCP security topics. Practice on isolated targets from
-                Apprentice to Expert.
+                {BRAND} is an interactive web security academy featuring 11 verified live labs and a
+                31-topic OWASP Top 10, WSTG, and API security curriculum. Practice on isolated
+                targets from Apprentice to Expert.
               </p>
               <div className="cta">
                 <Link href="/login" className="btn btn-primary">
                   Start for free
                 </Link>
                 <a href="#topics" className="btn btn-ghost">
-                  Explore 31 topics
+                  Explore live catalog
                 </a>
               </div>
               <ul className="facts" aria-label="Platform highlights">
                 <li>
-                  <strong>31</strong> security topics
+                  <strong>11</strong> verified live labs
                 </li>
                 <li>
-                  <strong>3</strong> skill tiers
+                  <strong>31</strong> study topics
                 </li>
                 <li>
                   <strong>100%</strong> isolated tenants
@@ -175,10 +184,11 @@ Cookie: sess=eyJ0ZW5hbnQi…
 
         <section id="topics" className="section" aria-labelledby="tp">
           <div className="wrap">
-            <h2 id="tp">Curriculum across 31 web security topics</h2>
+            <h2 id="tp">11 live playable labs &amp; 31 security study guides</h2>
             <p className="muted lead-sm">
-              Structured around OWASP Top 10, WSTG, OWASP API Top 10, and OWASP LLM Top 10 (2026) —
-              plus Mystery Lab challenges for unguided recon.
+              11 verified live labs spanning isolated storefront, bookstore, fashion, electronics,
+              and marketplace targets alongside 31 structured OWASP Top 10, WSTG, and API Security
+              study guides — plus Mystery Lab challenges for unguided recon.
             </p>
             <ul className="road">
               {topicHighlights.map(([cat, desc]) => (

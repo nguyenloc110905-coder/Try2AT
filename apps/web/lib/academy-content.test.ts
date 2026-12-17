@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+// eslint-disable-next-line no-restricted-imports -- Node test-only file reading labs/*/lab.yaml for metadata parity
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
 import {
   ACADEMY_TOPICS,
   ACADEMY_TOPIC_BY_SLUG,
@@ -9,7 +14,13 @@ import {
   getTopicsByTrack,
   type DiagramType,
 } from './academy-content';
-import { SECURITY_TOPICS } from './topics';
+import {
+  LAB_TOPIC_MAP,
+  SECURITY_TOPICS,
+  getTopicForLab,
+  type Difficulty,
+  type RoadmapLabItem,
+} from './topics';
 
 const VALID_DIAGRAM_TYPES = new Set<DiagramType>([
   'request-flow',
@@ -188,5 +199,85 @@ test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all
   ];
   for (const id of liveLabIds) {
     assert.ok(seenIds.has(id), `Live lab "${id}" must be mapped into SECURITY_TOPICS`);
+  }
+});
+
+test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/web/lib/topics.ts', () => {
+  const validDifficulties = new Set<Difficulty>(['apprentice', 'practitioner', 'expert']);
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const labsRoot = path.resolve(here, '../../../labs');
+
+  const labDirs = fs
+    .readdirSync(labsRoot, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .filter((name) => fs.existsSync(path.join(labsRoot, name, 'lab.yaml')))
+    .sort();
+
+  assert.ok(labDirs.length >= 11, `Expected at least 11 live labs on disk, got ${labDirs.length}`);
+
+  const roadmapById = new Map<string, { topicSlug: string; item: RoadmapLabItem }>();
+  for (const topic of SECURITY_TOPICS) {
+    for (const item of topic.roadmapLabs) {
+      roadmapById.set(item.id, { topicSlug: topic.slug, item });
+    }
+  }
+
+  const diskIds = new Set<string>();
+  for (const dirName of labDirs) {
+    const yamlPath = path.join(labsRoot, dirName, 'lab.yaml');
+    const parsed = parseYaml(fs.readFileSync(yamlPath, 'utf8')) as {
+      id?: string;
+      difficulty?: string;
+      mode?: string;
+    };
+
+    assert.equal(parsed.id, dirName, `${yamlPath}: id must match directory name`);
+    assert.ok(
+      typeof parsed.difficulty === 'string' &&
+        validDifficulties.has(parsed.difficulty as Difficulty),
+      `${yamlPath}: must declare explicit valid difficulty (apprentice | practitioner | expert), got "${String(parsed.difficulty)}"`,
+    );
+
+    const yamlDifficulty = parsed.difficulty as Difficulty;
+    diskIds.add(dirName);
+
+    const mapEntry = LAB_TOPIC_MAP[dirName];
+    assert.ok(mapEntry, `Live lab "${dirName}" is missing from LAB_TOPIC_MAP in topics.ts`);
+    assert.equal(
+      mapEntry.difficulty,
+      yamlDifficulty,
+      `${dirName}: LAB_TOPIC_MAP difficulty ("${mapEntry.difficulty}") must match lab.yaml ("${yamlDifficulty}")`,
+    );
+
+    const resolved = getTopicForLab({ id: dirName });
+    assert.equal(
+      resolved.difficulty,
+      yamlDifficulty,
+      `${dirName}: getTopicForLab().difficulty ("${resolved.difficulty}") must match lab.yaml ("${yamlDifficulty}")`,
+    );
+
+    const roadmapEntry = roadmapById.get(dirName);
+    assert.ok(
+      roadmapEntry,
+      `Live lab "${dirName}" is missing from SECURITY_TOPICS[].roadmapLabs in topics.ts`,
+    );
+    assert.equal(
+      roadmapEntry.item.difficulty,
+      yamlDifficulty,
+      `${dirName}: SECURITY_TOPICS roadmap difficulty ("${roadmapEntry.item.difficulty}") must match lab.yaml ("${yamlDifficulty}")`,
+    );
+    assert.equal(
+      roadmapEntry.topicSlug,
+      mapEntry.topic,
+      `${dirName}: LAB_TOPIC_MAP topic ("${mapEntry.topic}") must match SECURITY_TOPICS slug ("${roadmapEntry.topicSlug}")`,
+    );
+  }
+
+  for (const mappedId of Object.keys(LAB_TOPIC_MAP)) {
+    assert.ok(
+      diskIds.has(mappedId),
+      `LAB_TOPIC_MAP contains "${mappedId}" which does not exist in labs/*/lab.yaml`,
+    );
   }
 });

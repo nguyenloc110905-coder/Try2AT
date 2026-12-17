@@ -144,11 +144,13 @@ export interface LabSummary {
   chapter: number;
   title: string;
   mode: 'guided' | 'capstone';
+  difficulty?: Difficulty;
   class?: 'A' | 'B';
   tags: string[];
   solved: boolean;
   started: boolean;
   locked?: boolean;
+  lockReason?: string | null;
 }
 
 export interface LabDetail extends LabSummary {

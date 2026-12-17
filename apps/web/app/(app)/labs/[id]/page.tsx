@@ -141,7 +141,8 @@ export default function LabPage() {
   }
 
   const d = lab.data;
-  const { topic, difficulty, titleEn } = getTopicForLab(d);
+  const { topic, difficulty: mappedDifficulty, titleEn } = getTopicForLab(d);
+  const difficulty = d.difficulty ?? mappedDifficulty;
   const hideSpoilers = isCapstone || (isMystery && !d.solved);
   const displayTitle =
     isMystery && !d.solved
@@ -180,7 +181,12 @@ export default function LabPage() {
 
       <div className={styles.headerRow}>
         {isCapstone ? (
-          <span className={`${styles.diffPill} ${styles.diffAdvanced}`}>Capstone</span>
+          <>
+            <span className={`${styles.diffPill} ${DIFF_CLASS[difficulty]}`}>
+              {DIFFICULTY_LABEL[difficulty]}
+            </span>
+            <span className="pill">Capstone</span>
+          </>
         ) : hideSpoilers ? (
           <span className={`${styles.diffPill} ${styles.diffIntermediate}`}>Mystery</span>
         ) : (
