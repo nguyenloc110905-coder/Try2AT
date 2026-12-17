@@ -105,16 +105,15 @@ export default function TopicsHubPage() {
       <section className={styles.hero} aria-label="Academy learning progress">
         <div className={styles.heroTop}>
           <div>
-            <div className={styles.eyebrow}>Web Security Academy · Learning Materials</div>
-            <h1 className={styles.title}>31-Topic Defensive Engineering Curriculum</h1>
+            <div className={styles.eyebrow}>Web Security Academy · Curriculum</div>
+            <h1 className={styles.title}>Learning Materials</h1>
             <p className={styles.subtitle}>
-              Master modern web, API, authentication, and AI agent security through structured
-              architecture blueprints, vulnerable-vs-secure code diffs, knowledge checks, and
-              isolated hands-on labs.
+              31 vulnerability classes across OWASP Top 10, API security, and AI agents —
+              architecture notes, secure code diffs, quizzes, and live labs.
             </p>
           </div>
-          <Link href="/labs" className="btn btn-primary">
-            Browse all live labs →
+          <Link href="/labs" className="btn btn-primary btn-sm">
+            Playable labs →
           </Link>
         </div>
 
@@ -123,20 +122,19 @@ export default function TopicsHubPage() {
             <div className={styles.statHeader}>
               <span className={styles.statLabel}>Topics Read</span>
               <span className={styles.statValue}>
-                {topicsReadCount} / {totalTopics}
+                {topicsReadCount}/{totalTopics}
               </span>
             </div>
             <div className={styles.progressTrack} aria-hidden="true">
               <div className={styles.progressFill} style={{ width: `${readPct}%` }} />
             </div>
-            <span className={styles.statSub}>{readPct}% of curriculum guides completed</span>
           </div>
 
           <div className={styles.statCard}>
             <div className={styles.statHeader}>
               <span className={styles.statLabel}>Quizzes Mastered</span>
               <span className={styles.statValue}>
-                {quizzesMasteredCount} / {totalTopics}
+                {quizzesMasteredCount}/{totalTopics}
               </span>
             </div>
             <div className={styles.progressTrack} aria-hidden="true">
@@ -145,16 +143,13 @@ export default function TopicsHubPage() {
                 style={{ width: `${quizPct}%` }}
               />
             </div>
-            <span className={styles.statSub}>
-              {quizPct}% knowledge checks passed with full marks
-            </span>
           </div>
 
           <div className={styles.statCard}>
             <div className={styles.statHeader}>
               <span className={styles.statLabel}>Live Labs Solved</span>
               <span className={styles.statValue}>
-                {solvedLiveLabs} / {totalLiveLabs}
+                {solvedLiveLabs}/{totalLiveLabs}
               </span>
             </div>
             <div className={styles.progressTrack} aria-hidden="true">
@@ -163,11 +158,6 @@ export default function TopicsHubPage() {
                 style={{ width: `${labsPct}%` }}
               />
             </div>
-            <span className={styles.statSub}>
-              {totalLiveLabs > 0
-                ? `${labsPct}% of active hands-on labs solved`
-                : 'Synced with your live lab progress'}
-            </span>
           </div>
         </div>
       </section>
@@ -289,22 +279,21 @@ export default function TopicsHubPage() {
             const liveCount = labSec?.liveCount ?? 0;
             const totalLabCount = labSec?.labs.length ?? 0;
             const entry = progress[topic.slug];
-            const isRead = Boolean(entry?.read);
-            const isQuizMastered = Boolean(entry?.quizMastered);
+            const isDone = Boolean(entry?.read || entry?.quizMastered);
 
             return (
-              <article key={topic.slug} className={styles.card}>
+              <Link key={topic.slug} href={`/topics/${topic.slug}`} className={styles.card}>
                 <div className={styles.cardMeta}>
                   <span className={styles.trackPill}>{getTrackShortLabel(topic.category)}</span>
                   <span className={styles.readTime}>{topic.estimatedReadMinutes} min read</span>
                 </div>
 
-                <h2 className={styles.cardTitle}>{topic.title}</h2>
-                <p className={styles.cardSummary}>{topic.summary}</p>
+                <div>
+                  <h2 className={styles.cardTitle}>{topic.title}</h2>
+                  <p className={styles.cardSummary}>{topic.summary}</p>
+                </div>
 
-                <div className={styles.pillsRow}>
-                  <span className={styles.refPill}>{topic.cweIds[0]}</span>
-                  <span className={styles.refPill}>{topic.owaspRef.split(' · ')[0]}</span>
+                <div className={styles.cardBottom}>
                   {liveCount > 0 ? (
                     <span className={styles.liveBadge}>
                       {liveCount} live {liveCount === 1 ? 'lab' : 'labs'}
@@ -314,23 +303,11 @@ export default function TopicsHubPage() {
                       {totalLabCount} roadmap {totalLabCount === 1 ? 'lab' : 'labs'}
                     </span>
                   )}
-                </div>
-
-                <div className={styles.statusRow}>
-                  <span className={isRead ? styles.statusDone : styles.statusPending}>
-                    {isRead ? '✓ Guide read' : '○ Guide unread'}
-                  </span>
-                  <span className={isQuizMastered ? styles.statusDone : styles.statusPending}>
-                    {isQuizMastered ? '✓ Quiz mastered' : `○ ${topic.quiz.length} quiz Qs`}
+                  <span className={styles.cardArrow} aria-hidden="true">
+                    {isDone ? '✓ ' : ''}→
                   </span>
                 </div>
-
-                <div className={styles.cardFooter}>
-                  <Link href={`/topics/${topic.slug}`} className={styles.ctaLink}>
-                    Read Guide &amp; Practice →
-                  </Link>
-                </div>
-              </article>
+              </Link>
             );
           })}
         </div>

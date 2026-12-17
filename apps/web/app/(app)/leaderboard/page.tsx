@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import InlineError from '../../../components/InlineError';
+import Modal from '../../../components/Modal';
 import Skeleton from '../../../components/Skeleton';
 import { buildFirstBloodsPath, buildLeaderboardPath } from '../../../lib/api';
 import type {
@@ -23,20 +24,28 @@ const WINDOW_TABS: { id: LeaderboardWindow; label: string }[] = [
 ];
 
 const LEAGUE_STYLE: Record<LeagueName, { color: string; bg: string; border: string }> = {
-  Bronze: { color: '#cd7f32', bg: 'rgba(205, 127, 50, 0.16)', border: 'rgba(205, 127, 50, 0.4)' },
-  Silver: { color: '#cbd5e1', bg: 'rgba(203, 213, 225, 0.16)', border: 'rgba(203, 213, 225, 0.4)' },
-  Gold: { color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.16)', border: 'rgba(251, 191, 36, 0.42)' },
+  Bronze: { color: '#b45309', bg: 'rgba(180, 83, 9, 0.12)', border: 'rgba(180, 83, 9, 0.35)' },
+  Silver: {
+    color: '#64748b',
+    bg: 'rgba(100, 116, 139, 0.12)',
+    border: 'rgba(100, 116, 139, 0.35)',
+  },
+  Gold: { color: '#d97706', bg: 'rgba(217, 119, 6, 0.14)', border: 'rgba(217, 119, 6, 0.4)' },
   Platinum: {
-    color: '#38bdf8',
-    bg: 'rgba(56, 189, 248, 0.16)',
-    border: 'rgba(56, 189, 248, 0.42)',
+    color: '#0284c7',
+    bg: 'rgba(2, 132, 199, 0.12)',
+    border: 'rgba(2, 132, 199, 0.38)',
   },
   Diamond: {
-    color: '#a78bfa',
-    bg: 'rgba(167, 139, 250, 0.18)',
-    border: 'rgba(167, 139, 250, 0.45)',
+    color: '#7c3aed',
+    bg: 'rgba(124, 58, 237, 0.12)',
+    border: 'rgba(124, 58, 237, 0.38)',
   },
-  Master: { color: '#5eead4', bg: 'rgba(94, 234, 212, 0.18)', border: 'rgba(94, 234, 212, 0.48)' },
+  Master: {
+    color: 'var(--accent)',
+    bg: 'var(--bg2)',
+    border: 'var(--accent)',
+  },
 };
 
 function LeagueShield({ league, color }: { league: LeagueName; color: string }) {
@@ -51,7 +60,7 @@ function LeagueShield({ league, color }: { league: LeagueName; color: string }) 
       <path
         d="M24 4L41 11V24.5C41 34.4 33.7 41.9 24 45C14.3 41.9 7 34.4 7 24.5V11L24 4Z"
         fill={color}
-        fillOpacity="0.18"
+        fillOpacity="0.14"
         stroke={color}
         strokeWidth="2.4"
       />
@@ -74,6 +83,31 @@ function LeagueBadge({ league }: { league: LeagueName }) {
       {league}
     </span>
   );
+}
+
+function RankBadge({ rank }: { rank: number }) {
+  if (rank === 1) {
+    return (
+      <span className={`${styles.rankBadge} ${styles.rankGold}`} aria-label="Rank 1">
+        #1
+      </span>
+    );
+  }
+  if (rank === 2) {
+    return (
+      <span className={`${styles.rankBadge} ${styles.rankSilver}`} aria-label="Rank 2">
+        #2
+      </span>
+    );
+  }
+  if (rank === 3) {
+    return (
+      <span className={`${styles.rankBadge} ${styles.rankBronze}`} aria-label="Rank 3">
+        #3
+      </span>
+    );
+  }
+  return <span className={styles.rankPlain}>#{rank}</span>;
 }
 
 function PlayerIdentity({ entry }: { entry: LeaderboardEntry }) {
@@ -108,13 +142,6 @@ function formatShortDate(ts: number): string {
   });
 }
 
-function medalLabel(rank: number): string {
-  if (rank === 1) return '🥇 #1';
-  if (rank === 2) return '🥈 #2';
-  if (rank === 3) return '🥉 #3';
-  return `#${rank}`;
-}
-
 export default function LeaderboardPage() {
   const [windowMode, setWindowMode] = useState<LeaderboardWindow>('all');
   const [topic, setTopic] = useState<string>('');
@@ -122,6 +149,7 @@ export default function LeaderboardPage() {
   const [search, setSearch] = useState<string>('');
   const [page, setPage] = useState<number>(1);
   const [showAroundMe, setShowAroundMe] = useState<boolean>(false);
+  const [rulesOpen, setRulesOpen] = useState<boolean>(false);
   const aroundMeRef = useRef<HTMLDivElement | null>(null);
 
   const limit = 25;
@@ -139,7 +167,7 @@ export default function LeaderboardPage() {
   );
 
   const fbPath = useMemo(
-    () => buildFirstBloodsPath({ limit: 10, topic: topic || undefined }),
+    () => buildFirstBloodsPath({ limit: 8, topic: topic || undefined }),
     [topic],
   );
 
@@ -151,7 +179,6 @@ export default function LeaderboardPage() {
   if (error) return <InlineError message={error.message} />;
 
   const items = data?.items ?? data?.entries ?? [];
-  const top3 = data?.top3 ?? items.slice(0, 3);
   const me = data?.myEntry ?? data?.me ?? null;
   const aroundMe = data?.aroundMe ?? [];
   const season = data?.season ?? seasonsData?.active ?? null;
@@ -196,38 +223,33 @@ export default function LeaderboardPage() {
 
   return (
     <section className={styles.page} aria-labelledby="lb-title">
-      {/* ===== Season Hero Banner ===== */}
+      {/* ===== Compact Season Header + User Standing ===== */}
       <div className={styles.seasonHero}>
         <div className={styles.seasonTop}>
           <div>
             <div className={styles.seasonEyebrow}>
               <span className={styles.liveDot} aria-hidden="true" />
-              <span>Active Competitive Season · {season?.shortName ?? 'Season 1'}</span>
+              <span>Active Season · {season?.shortName ?? 'Season 1'}</span>
             </div>
             <h1 id="lb-title" className={styles.seasonTitle}>
-              {season?.name ?? 'Hall of Fame — Season 1'}
+              {season?.name ?? 'Leaderboard — Season 1'}
             </h1>
             <p className={styles.seasonSub}>
               {season?.highlights ??
-                'Compete across OWASP domains, claim First Blood bounties, climb ELO tiers, and push into the top 20% Promotion Zone.'}
+                'Rank across live OWASP labs by XP, ELO precision, and First Blood solves.'}
             </p>
           </div>
 
-          {season && (
-            <div className={styles.seasonCountdownBox}>
-              <div className={styles.countdownBadge}>
-                <span>⏱</span>
-                <span>
-                  {season.remainingDays > 0
-                    ? `${season.remainingDays} days remaining`
-                    : 'Season concluding'}
-                </span>
-              </div>
-              <div className={styles.seasonTimeline}>
-                <div className={styles.seasonTimelineMeta}>
-                  <span>{formatShortDate(season.startsAt)}</span>
-                  <span>{season.progressPercent}% elapsed</span>
-                  <span>{formatShortDate(season.endsAt)}</span>
+          <div className={styles.seasonMetaRight}>
+            {season && (
+              <div className={styles.seasonCountdownBox}>
+                <div className={styles.countdownBadge}>
+                  <span>
+                    {season.remainingDays > 0
+                      ? `${season.remainingDays}d left`
+                      : 'Season concluding'}
+                  </span>
+                  <span className="muted">· {season.progressPercent}%</span>
                 </div>
                 <div className={styles.progressTrack} aria-label="Season elapsed progress">
                   <div
@@ -236,11 +258,22 @@ export default function LeaderboardPage() {
                   />
                 </div>
               </div>
+            )}
+            <div className={styles.heroActions}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setRulesOpen(true)}
+              >
+                Scoring rules
+              </button>
+              <Link href="/profile" className="btn btn-ghost btn-sm">
+                Privacy &amp; Handle
+              </Link>
             </div>
-          )}
+          </div>
         </div>
 
-        {/* User's Competitive Standing Card */}
         <div className={styles.standingCard}>
           <div className={styles.leagueShieldWrap}>
             <LeagueShield
@@ -248,33 +281,25 @@ export default function LeaderboardPage() {
               color={me?.leagueColor ?? LEAGUE_STYLE.Bronze.color}
             />
             <div className={styles.standingIdentity}>
-              <div className={styles.metricLabel}>Your Competitive Standing</div>
+              <div className={styles.metricLabel}>Your Standing</div>
               {me ? (
                 <>
                   <div className={styles.standingNameRow}>
                     <span>{me.name}</span>
-                    {me.handle && (
-                      <Link
-                        href={`/u/${encodeURIComponent(me.handle)}`}
-                        className={styles.handleLink}
-                      >
-                        @{me.handle}
-                      </Link>
-                    )}
                     <LeagueBadge league={me.league} />
                     {me.zone === 'promotion' ? (
-                      <span className={styles.zonePromo}>▲ Promotion Zone</span>
+                      <span className={styles.zonePromo}>Promotion Zone</span>
                     ) : (
                       <span className={styles.zoneSafe}>Safe Zone</span>
                     )}
                   </div>
                   <div className="muted small">
-                    League rank #{me.leagueRank} of {me.leagueSize} · {me.eloTier} Tier
+                    League #{me.leagueRank} of {me.leagueSize} · {me.eloTier} Tier
                   </div>
                 </>
               ) : (
                 <div className="muted small">
-                  You are currently hidden from public rankings. Opt in from your profile settings.
+                  Hidden from public rankings. Opt in from Account Settings.
                 </div>
               )}
             </div>
@@ -289,26 +314,16 @@ export default function LeaderboardPage() {
               <div className={styles.metricValue}>
                 {me ? me.eloRating.toLocaleString() : '1,000'}
               </div>
-              <div className={styles.metricLabel}>ELO Rating</div>
+              <div className={styles.metricLabel}>ELO</div>
             </div>
             <div className={styles.metricItem}>
               <div className={styles.metricValue}>{me ? me.points.toLocaleString() : '0'}</div>
               <div className={styles.metricLabel}>Total XP</div>
             </div>
             <div className={styles.metricItem}>
-              <div className={styles.metricValue}>{me?.firstBloods ?? 0}</div>
-              <div className={styles.metricLabel}>First Bloods</div>
+              <div className={styles.metricValue}>{me?.solvedCount ?? 0}</div>
+              <div className={styles.metricLabel}>Solved</div>
             </div>
-            <div className={styles.metricItem}>
-              <div className={styles.metricValue}>{me?.streak ?? 0}d</div>
-              <div className={styles.metricLabel}>Streak</div>
-            </div>
-          </div>
-
-          <div className={styles.heroActions}>
-            <Link href="/profile" className="btn btn-ghost">
-              Privacy &amp; Handle
-            </Link>
           </div>
 
           {me && (
@@ -321,7 +336,7 @@ export default function LeaderboardPage() {
                       <strong>{me.nextLeague} League</strong>
                     </>
                   ) : (
-                    <strong>Master League Achieved — Top Competitive Division</strong>
+                    <strong>Master League Achieved</strong>
                   )}
                 </span>
                 <span className="muted mono">
@@ -374,7 +389,7 @@ export default function LeaderboardPage() {
               <input
                 type="search"
                 className={styles.searchInput}
-                placeholder="Search researcher or @handle..."
+                placeholder="Search researcher or @handle…"
                 aria-label="Search researcher or handle"
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
@@ -397,7 +412,7 @@ export default function LeaderboardPage() {
               value={topic}
               onChange={(e) => handleTopicChange(e.target.value)}
             >
-              <option value="">All OWASP Topics ({availableTopics.length})</option>
+              <option value="">All Topics ({availableTopics.length})</option>
               {availableTopics.map((t) => (
                 <option key={t.slug} value={t.slug}>
                   {t.title} ({t.labCount})
@@ -410,12 +425,11 @@ export default function LeaderboardPage() {
               className={`${styles.jumpBtn} ${showAroundMe ? styles.jumpBtnActive : ''}`}
               onClick={handleJumpToMyRank}
             >
-              {showAroundMe ? 'Hide My Rank Slice' : 'Jump to My Rank'}
+              {showAroundMe ? 'Hide My Rank' : 'My Rank'}
             </button>
           </div>
         </div>
 
-        {/* League Filter Pills */}
         <div className={styles.leaguePills} role="group" aria-label="Filter by league">
           <button
             type="button"
@@ -442,7 +456,7 @@ export default function LeaderboardPage() {
         </div>
       </div>
 
-      {/* ===== Jump to My Rank (Around Me) Highlighted Panel ===== */}
+      {/* ===== Jump to My Rank Panel ===== */}
       {showAroundMe && (
         <div
           ref={aroundMeRef}
@@ -452,9 +466,7 @@ export default function LeaderboardPage() {
           <div className={styles.aroundMeHead}>
             <div>
               <strong>Your Rank Neighborhood</strong>{' '}
-              <span className="muted small">
-                (2 researchers above and 2 below your current standing)
-              </span>
+              <span className="muted small">(researchers immediately above and below you)</span>
             </div>
             <button type="button" className={styles.pageBtn} onClick={() => setShowAroundMe(false)}>
               Close
@@ -464,7 +476,7 @@ export default function LeaderboardPage() {
             <p className="muted small" style={{ margin: 0 }}>
               You are currently opted out of the public leaderboard. Enable public ranking in{' '}
               <Link href="/profile" className="link">
-                Profile &amp; Privacy
+                Account Settings
               </Link>{' '}
               to see your rank neighborhood.
             </p>
@@ -475,7 +487,7 @@ export default function LeaderboardPage() {
                   key={row.uid}
                   className={`${styles.aroundMeRow} ${row.isMe ? styles.aroundMeSelf : ''}`}
                 >
-                  <strong>#{row.rank}</strong>
+                  <RankBadge rank={row.rank} />
                   <PlayerIdentity entry={row} />
                   <LeagueBadge league={row.league} />
                   <span className="mono small">{row.eloRating} ELO</span>
@@ -487,64 +499,8 @@ export default function LeaderboardPage() {
         </div>
       )}
 
-      {/* ===== Top 3 Champions Podium ===== */}
-      {top3.length > 0 && (
-        <div className={styles.podium} aria-label="Top 3 Champions">
-          {top3.map((e) => (
-            <article
-              key={e.uid}
-              className={`${styles.podiumCard} ${
-                e.rank === 1
-                  ? styles.podiumFirst
-                  : e.rank === 2
-                    ? styles.podiumSecond
-                    : styles.podiumThird
-              }`}
-            >
-              <div className={styles.podiumTopRow}>
-                <span className={styles.podiumRank}>
-                  {e.rank === 1 ? '🥇 1st Place' : e.rank === 2 ? '🥈 2nd Place' : '🥉 3rd Place'}
-                </span>
-                <LeagueBadge league={e.league} />
-              </div>
-
-              <div className={styles.podiumName}>
-                {e.handle ? (
-                  <Link href={`/u/${encodeURIComponent(e.handle)}`} className={styles.playerLink}>
-                    {e.name}
-                  </Link>
-                ) : (
-                  <span>{e.name}</span>
-                )}
-                {e.country && <span className={styles.countryTag}>{e.country}</span>}
-                {e.isMe && <span className={styles.tierPill}>You</span>}
-              </div>
-
-              {e.handle && (
-                <Link href={`/u/${encodeURIComponent(e.handle)}`} className={styles.handleLink}>
-                  @{e.handle}
-                </Link>
-              )}
-
-              <div className={styles.podiumPoints}>{e.points.toLocaleString()} XP</div>
-
-              <div className={styles.podiumStats}>
-                <span className="mono">{e.eloRating} ELO</span>
-                <span>·</span>
-                <span>🩸 {e.firstBloods} FB</span>
-                <span>·</span>
-                <span>{e.solvedCount} solved</span>
-                <span>·</span>
-                <span>🔥 {e.streak}d</span>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-
-      {/* ===== Main Grid: Rankings Table + First Blood Sidebar ===== */}
+      {/* ===== Main Grid: Crisp 6-Column Rankings Table + First Blood Sidebar ===== */}
       <div className={styles.mainGrid}>
-        {/* Interactive Rankings Table */}
         <div className={styles.tableCard}>
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -554,17 +510,15 @@ export default function LeaderboardPage() {
                   <th>Researcher</th>
                   <th>League</th>
                   <th>ELO</th>
-                  <th>First Bloods</th>
-                  <th>Breakdown (A / P / E)</th>
-                  <th>Streak</th>
-                  <th>Total XP</th>
+                  <th>Solved</th>
+                  <th>XP</th>
                 </tr>
               </thead>
               <tbody>
                 {items.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={6}
                       className="muted"
                       style={{ textAlign: 'center', padding: '2.25rem' }}
                     >
@@ -574,17 +528,24 @@ export default function LeaderboardPage() {
                   </tr>
                 ) : (
                   items.map((e) => (
-                    <tr key={e.uid} className={e.isMe ? styles.rowMe : undefined}>
+                    <tr
+                      key={e.uid}
+                      className={`${e.isMe ? styles.rowMe : ''} ${
+                        e.rank <= 3 ? styles.rowTopThree : ''
+                      }`}
+                    >
                       <td>
-                        <strong>{medalLabel(e.rank)}</strong>
-                        {e.zone === 'promotion' && (
-                          <span
-                            className={styles.zonePromo}
-                            title="Top 20% of League — Promotion Zone"
-                          >
-                            ▲
-                          </span>
-                        )}
+                        <div className={styles.rankCell}>
+                          <RankBadge rank={e.rank} />
+                          {e.zone === 'promotion' && (
+                            <span
+                              className={styles.zonePromoArrow}
+                              title="Top 20% of League — Promotion Zone"
+                            >
+                              ↑
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td>
                         <PlayerIdentity entry={e} />
@@ -599,33 +560,27 @@ export default function LeaderboardPage() {
                         </div>
                       </td>
                       <td>
-                        {e.firstBloods > 0 ? (
-                          <span className={styles.fbBadge}>🩸 {e.firstBloods}</span>
-                        ) : (
-                          <span className="muted">0</span>
-                        )}
+                        <div className={styles.solvedCell}>
+                          <strong className="mono">{e.solvedCount}</strong>
+                          <span
+                            className={styles.diffSummary}
+                            title={`Apprentice: ${e.apprenticeSolved}, Practitioner: ${e.practitionerSolved}, Expert: ${e.expertSolved}`}
+                          >
+                            {e.apprenticeSolved}A · {e.practitionerSolved}P · {e.expertSolved}E
+                          </span>
+                        </div>
                       </td>
-                      <td>
-                        <span className={styles.diffPills}>
-                          <span className={styles.diffA}>{e.apprenticeSolved}A</span>
-                          <span className="muted">/</span>
-                          <span className={styles.diffP}>{e.practitionerSolved}P</span>
-                          <span className="muted">/</span>
-                          <span className={styles.diffE}>{e.expertSolved}E</span>
-                        </span>
-                      </td>
-                      <td>{e.streak > 0 ? `🔥 ${e.streak}d` : '0d'}</td>
                       <td>
                         <div className={styles.xpCell}>
-                          <strong>{e.points.toLocaleString()}</strong>
-                          {e.bonusPoints > 0 && (
-                            <span
-                              className={styles.xpBonus}
-                              title={`Base ${e.basePoints} + FB ${e.firstBloodBonus} + Precision ${e.precisionBonus} + Speed ${e.speedBonus}`}
-                            >
-                              +{e.bonusPoints} bonus
+                          <strong className="mono">{e.points.toLocaleString()}</strong>
+                          {e.firstBloods > 0 ? (
+                            <span className={styles.fbTag}>
+                              {e.firstBloods} FB
+                              {e.bonusPoints > 0 ? ` · +${e.bonusPoints}` : ''}
                             </span>
-                          )}
+                          ) : e.bonusPoints > 0 ? (
+                            <span className={styles.xpBonus}>+{e.bonusPoints} bonus</span>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -635,7 +590,6 @@ export default function LeaderboardPage() {
             </table>
           </div>
 
-          {/* Pagination Controls */}
           <div className={styles.pagination}>
             <span className="muted">
               {total === 0
@@ -649,10 +603,10 @@ export default function LeaderboardPage() {
                 disabled={currentPage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
-                ← Previous
+                ← Prev
               </button>
               <span className="mono small">
-                Page {currentPage} / {totalPages}
+                {currentPage} / {totalPages}
               </span>
               <button
                 type="button"
@@ -666,17 +620,17 @@ export default function LeaderboardPage() {
           </div>
         </div>
 
-        {/* Sidebar: First Blood Hall of Fame + Scoring Legend + Seasons */}
-        <aside className={styles.sidebar} aria-label="First Blood Hall of Fame and Scoring Rules">
+        {/* Clean Sidebar: First Bloods + Competitive Seasons */}
+        <aside className={styles.sidebar} aria-label="First Blood Hall of Fame">
           <div className={styles.sideCard}>
             <div className={styles.sideHead}>
-              <h2 className={styles.sideTitle}>🩸 First Blood Hall of Fame</h2>
+              <h2 className={styles.sideTitle}>First Bloods</h2>
               <span className={styles.fbBadge}>+75 XP</span>
             </div>
             {!firstBloods || firstBloods.items.length === 0 ? (
               <p className="muted small" style={{ margin: 0 }}>
                 No First Bloods claimed yet{topic ? ' in this topic' : ''}. Be the first to solve a
-                live lab and lock your name here!
+                live lab.
               </p>
             ) : (
               <ul className={styles.fbList}>
@@ -708,52 +662,10 @@ export default function LeaderboardPage() {
             )}
           </div>
 
-          <div className={styles.sideCard}>
-            <div className={styles.sideHead}>
-              <h2 className={styles.sideTitle}>XP &amp; ELO Scoring</h2>
-            </div>
-            <ul className={styles.rulesList}>
-              <li>
-                <span className="muted">Apprentice Lab</span>
-                <strong className="mono">+100 XP</strong>
-              </li>
-              <li>
-                <span className="muted">Practitioner Lab</span>
-                <strong className="mono">+250 XP</strong>
-              </li>
-              <li>
-                <span className="muted">Expert Capstone</span>
-                <strong className="mono">+500 XP</strong>
-              </li>
-              <li>
-                <span className="muted">🩸 First Blood (Earliest Solver)</span>
-                <strong className="mono" style={{ color: '#fb7185' }}>
-                  +75 XP
-                </strong>
-              </li>
-              <li>
-                <span className="muted">🎯 Precision (0 Wrong Submits)</span>
-                <strong className="mono" style={{ color: '#4ade80' }}>
-                  +25 XP
-                </strong>
-              </li>
-              <li>
-                <span className="muted">⚡ Speed Solve (≤ 15 min)</span>
-                <strong className="mono" style={{ color: '#fbbf24' }}>
-                  +20 XP
-                </strong>
-              </li>
-              <li>
-                <span className="muted">▲ Promotion Zone</span>
-                <strong className="mono">Top 20%</strong>
-              </li>
-            </ul>
-          </div>
-
           {seasonsData && seasonsData.seasons.length > 0 && (
             <div className={styles.sideCard}>
               <div className={styles.sideHead}>
-                <h2 className={styles.sideTitle}>Competitive Seasons</h2>
+                <h2 className={styles.sideTitle}>Seasons</h2>
               </div>
               <div className={styles.seasonArchiveList}>
                 {seasonsData.seasons.map((s) => (
@@ -781,6 +693,50 @@ export default function LeaderboardPage() {
           )}
         </aside>
       </div>
+
+      {/* Scoring Rules Modal */}
+      <Modal open={rulesOpen} title="XP & ELO Scoring Rules" onClose={() => setRulesOpen(false)}>
+        <p className="muted small" style={{ margin: 0 }}>
+          Points and ELO ratings reward clean, independent vulnerability exploitation across live
+          labs.
+        </p>
+        <ul className={styles.rulesList}>
+          <li>
+            <span className="muted">Apprentice Lab</span>
+            <strong className="mono">+100 XP</strong>
+          </li>
+          <li>
+            <span className="muted">Practitioner Lab</span>
+            <strong className="mono">+250 XP</strong>
+          </li>
+          <li>
+            <span className="muted">Expert Capstone</span>
+            <strong className="mono">+500 XP</strong>
+          </li>
+          <li>
+            <span className="muted">First Blood (Earliest Solver)</span>
+            <strong className="mono" style={{ color: 'var(--danger)' }}>
+              +75 XP
+            </strong>
+          </li>
+          <li>
+            <span className="muted">Precision (0 Wrong Submits)</span>
+            <strong className="mono" style={{ color: 'var(--success)' }}>
+              +25 XP
+            </strong>
+          </li>
+          <li>
+            <span className="muted">Speed Solve (≤ 15 min)</span>
+            <strong className="mono" style={{ color: 'var(--warn)' }}>
+              +20 XP
+            </strong>
+          </li>
+          <li>
+            <span className="muted">Promotion Zone</span>
+            <strong className="mono">Top 20% of League</strong>
+          </li>
+        </ul>
+      </Modal>
     </section>
   );
 }

@@ -125,64 +125,21 @@ export default function ExamHallPage() {
 
   return (
     <div className={styles.page}>
-      {/* Hero Banner */}
+      {/* Compact Hero Header so all 3 Certification Tiers sit above the fold */}
       <section className={styles.hero} aria-labelledby="exam-hall-title">
         <span className={styles.eyebrow}>Practical Certification Exam Hall</span>
         <h1 id="exam-hall-title" className={styles.heroTitle}>
-          Try2AT Practical Web Security Certifications
+          Practical Web Security Certifications
         </h1>
         <p className={styles.heroSubtitle}>
-          Prove real-world offensive web security skills on live, tenant-isolated applications under
-          BSCP-style exam conditions. No multiple-choice trivia, zero hints, zero vulnerability
-          spoilers — exploit every assigned target before the clock hits zero to earn a verifiable
-          PDF 1.4 credential.
+          Exploit randomized, tenant-isolated applications under BSCP-style timed conditions with
+          zero hints to earn a verifiable PDF credential.
         </p>
-        <div className={styles.pillars}>
-          <div className={styles.pillar}>
-            <span className={styles.pillarIcon} aria-hidden="true">
-              ⏱
-            </span>
-            <div>
-              <p className={styles.pillarTitle}>Timed Hands-On Targets</p>
-              <p className={styles.pillarDesc}>
-                Randomized live VPS-less apps with built-in Split-Screen HTTP Repeater access.
-              </p>
-            </div>
-          </div>
-          <div className={styles.pillar}>
-            <span className={styles.pillarIcon} aria-hidden="true">
-              ⊘
-            </span>
-            <div>
-              <p className={styles.pillarTitle}>Strict Zero-Hint Guard</p>
-              <p className={styles.pillarDesc}>
-                Hints, writeups, and vulnerability tags are cryptographically blocked server-side.
-              </p>
-            </div>
-          </div>
-          <div className={styles.pillar}>
-            <span className={styles.pillarIcon} aria-hidden="true">
-              ⚡
-            </span>
-            <div>
-              <p className={styles.pillarTitle}>Instant Auto-Grading</p>
-              <p className={styles.pillarDesc}>
-                Timing-safe verification of your unique tenant flags with immediate pass grading.
-              </p>
-            </div>
-          </div>
-          <div className={styles.pillar}>
-            <span className={styles.pillarIcon} aria-hidden="true">
-              ✦
-            </span>
-            <div>
-              <p className={styles.pillarTitle}>Verifiable PDF 1.4 Certs</p>
-              <p className={styles.pillarDesc}>
-                Download official PDF certificates and share public verification links with
-                employers.
-              </p>
-            </div>
-          </div>
+        <div className={styles.specStrip} aria-label="Exam guarantees">
+          <span className={styles.specChip}>Timed Live Targets</span>
+          <span className={styles.specChip}>Strict Zero-Hint Guard</span>
+          <span className={styles.specChip}>Instant Auto-Grading</span>
+          <span className={styles.specChip}>Verifiable PDF Certs</span>
         </div>
       </section>
 

@@ -21,47 +21,48 @@ export interface PlatformHowItWorksCopy {
   readonly boundary: PlatformBoundary;
 }
 
-/** UXP-006: Nội dung giải thích cách nền tảng hoạt động, đọc gọn trong một phút trên một màn hình. */
+/** UXP-006: Concise 1-minute overview of how the Try2AT platform works. */
 export const PLATFORM_HOW_IT_WORKS: PlatformHowItWorksCopy = {
-  title: 'Nền tảng hoạt động thế nào',
-  readingTime: '1 phút',
-  lead: 'Try2AT giúp bạn rèn bảo mật web trên ứng dụng thật có lỗ hổng gài sẵn qua bốn bước.',
-  flowSummary: 'Chọn lab → Mở môi trường riêng → Tìm flag của riêng bạn → Nộp flag và đọc lời giải',
+  title: 'How the platform works',
+  readingTime: '1 minute',
+  lead: 'Try2AT trains web security on real applications with intentional vulnerabilities in four clear steps.',
+  flowSummary:
+    'Pick a lab → Open isolated environment → Capture your personal flag → Submit and review solution',
   steps: [
     {
       order: 1,
       id: 'select-lab',
-      title: 'Chọn lab',
-      summary: 'Đọc bối cảnh và mục tiêu của lab theo chương tại portal.',
+      title: 'Pick a lab',
+      summary: 'Read the target context and objective for your selected topic in the portal.',
     },
     {
       order: 2,
       id: 'open-environment',
-      title: 'Mở môi trường riêng',
-      summary: 'Mở ứng dụng đích ở tab riêng cùng dữ liệu tách biệt cho bạn.',
+      title: 'Open isolated environment',
+      summary: 'Launch the target application in your own tenant-isolated session and database.',
     },
     {
       order: 3,
       id: 'find-flag',
-      title: 'Tìm flag của riêng bạn',
+      title: 'Capture your personal flag',
       summary:
-        'Quan sát và khai thác lỗ hổng để lấy flag gắn với tài khoản của bạn. Khi bế tắc, dùng thang gợi ý bốn mức; bài thi cuối chương không mở gợi ý nội dung.',
+        'Inspect traffic and exploit the flaw to retrieve your account-bound flag. Use the progressive hint ladder when stuck; chapter assessments do not provide content hints.',
     },
     {
       order: 4,
       id: 'submit-and-review',
-      title: 'Nộp flag và đọc lời giải',
-      summary: 'Dán flag vào portal để ghi nhận tiến độ và mở lời giải sau khi hoàn thành.',
+      title: 'Submit and review solution',
+      summary: 'Submit your flag in the portal to record progress and unlock the full solution.',
     },
   ],
   boundary: {
-    title: 'Ranh giới portal và lab',
-    portalRole: 'Portal quản lý tài khoản, tiến độ, gợi ý và nhận flag.',
-    labRole: 'Lab chạy trên miền riêng và là phạm vi duy nhất bạn kiểm thử lỗ hổng.',
+    title: 'Portal and lab boundaries',
+    portalRole: 'The portal manages accounts, progress, progressive hints, and flag verification.',
+    labRole: 'Each lab runs in an isolated scope and is the only authorized testing target.',
     outOfScope: [
-      'Không tấn công portal, không quét hạ tầng và không can thiệp dữ liệu của người học khác.',
-      'Không nộp flag mượn; flag suy riêng theo tài khoản và trường hợp mượn sẽ chuyển tới giảng viên xem xét.',
-      'Nếu gặp lỗi ở portal, hãy báo cho giảng viên.',
+      'Do not test the portal, scan shared infrastructure, or access another learner’s data.',
+      'Do not submit another learner’s flag; flags are derived per account and cross-account submissions are flagged for instructor review.',
+      'Report any portal bug or broken target directly to your instructor.',
     ],
   },
 };

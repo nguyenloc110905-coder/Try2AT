@@ -42,12 +42,12 @@ export type FormatReturnTimeOptions = {
   readonly timeZone?: string;
 };
 
-export const DEFAULT_MAINTENANCE_TITLE = 'Hệ thống đang bảo trì';
+export const DEFAULT_MAINTENANCE_TITLE = 'Platform under maintenance';
 export const DEFAULT_MAINTENANCE_REASON =
-  'Hệ thống đang nâng cấp định kỳ để cải thiện độ ổn định và bảo mật.';
+  'The platform is undergoing scheduled maintenance to improve reliability and security.';
 export const DEFAULT_FALLBACK_WINDOW_MINUTES = 15;
 export const DEFAULT_MAINTENANCE_CONTACT =
-  'Liên hệ giảng viên phụ trách lớp qua kênh trao đổi của lớp nếu bạn cần hỗ trợ.';
+  'Reach out to your course instructor through your class channel if you need assistance.';
 
 const MAX_REASON_LENGTH = 240;
 const MAX_CONTACT_LENGTH = 200;
@@ -58,9 +58,9 @@ const ISO_TIMESTAMP_RE =
 const SAFE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const MAINTENANCE_COMMITMENTS: readonly string[] = [
-  'Các phiên lab đang chạy của bạn không bị cắt ngang trong lúc bảo trì.',
-  'Tiến độ học tập, flag đã nộp và ghi chú đã lưu của bạn vẫn được giữ nguyên.',
-  'Sau khi hệ thống hoạt động trở lại, bạn có thể tiếp tục từ đúng vị trí đang làm dở.',
+  'Your currently running lab sessions are not interrupted during maintenance.',
+  'Your solved progress, submitted flags, and saved reflection notes remain intact.',
+  'Once maintenance completes, you can resume right where you left off.',
 ];
 
 function pickFirstParam(value: string | readonly string[] | undefined): string | undefined {
@@ -83,13 +83,12 @@ function stripControlChars(input: string): string {
 
 function sanitizeText(raw: string | undefined, maxLength: number): string | null {
   if (typeof raw !== 'string') return null;
-  // Loại bỏ ký tự điều khiển và gộp khoảng trắng để tránh vỡ bố cục khi nhận từ query params.
   const cleaned = stripControlChars(raw).replace(/\s+/g, ' ').trim();
   if (!cleaned) return null;
   return cleaned.length > maxLength ? cleaned.slice(0, maxLength).trimEnd() : cleaned;
 }
 
-/** Phân tích mốc thời gian ISO 8601 có múi giờ rõ ràng; trả về null nếu chuỗi sai định dạng hoặc ngày không hợp lệ. */
+/** Parses an ISO 8601 timestamp with explicit timezone offset; returns null if invalid. */
 export function parseMaintenanceUntil(raw: string | undefined): { iso: string; ms: number } | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
@@ -128,9 +127,9 @@ export function parseMaintenanceUntil(raw: string | undefined): { iso: string; m
   return { iso: new Date(ms).toISOString(), ms };
 }
 
-/** Định dạng mốc thời gian dự kiến theo giờ địa phương (hoặc múi giờ chỉ định) dạng "HH:MM ngày DD/MM/YYYY". */
+/** Formats the estimated return time in the local (or specified) timezone as "HH:MM on YYYY-MM-DD". */
 export function formatLocalReturnTime(untilMs: number, options?: FormatReturnTimeOptions): string {
-  const formatter = new Intl.DateTimeFormat('vi-VN', {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
     day: '2-digit',
@@ -144,19 +143,21 @@ export function formatLocalReturnTime(untilMs: number, options?: FormatReturnTim
     parts.find((part) => part.type === type)?.value ?? '';
   const rawHour = partValue('hour');
   const hour = rawHour === '24' ? '00' : rawHour;
-  return `${hour}:${partValue('minute')} ngày ${partValue('day')}/${partValue('month')}/${partValue('year')}`;
+  return `${hour}:${partValue('minute')} on ${partValue('year')}-${partValue('month')}-${partValue('day')}`;
 }
 
-/** Định dạng thời lượng bằng đơn vị tiếng Việt đầy đủ (phút, giờ), không viết tắt. */
+/** Formats duration in full English units (minutes, hours) without terse abbreviations. */
 export function formatDurationVi(totalMinutes: number): string {
   const normalized = Math.max(1, Math.round(totalMinutes));
-  if (normalized < 60) return `${normalized} phút`;
+  if (normalized < 60) return `${normalized} ${normalized === 1 ? 'minute' : 'minutes'}`;
   const hours = Math.floor(normalized / 60);
   const minutes = normalized % 60;
-  return minutes === 0 ? `${hours} giờ` : `${hours} giờ ${minutes} phút`;
+  const hourLabel = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  if (minutes === 0) return hourLabel;
+  return `${hourLabel} ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
 }
 
-/** Chuẩn hoá thông tin liên hệ giảng viên từ biến môi trường và chỉ cho phép liên kết an toàn (mailto/http/https). */
+/** Normalizes instructor contact info from env, allowing only safe mailto/http/https links. */
 export function resolveMaintenanceContact(raw: string | undefined): MaintenanceContact {
   const cleaned = sanitizeText(raw, MAX_CONTACT_LENGTH);
   if (!cleaned) {
@@ -180,10 +181,8 @@ export function resolveMaintenanceContact(raw: string | undefined): MaintenanceC
     if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
       return { label: cleaned, href: parsedUrl.toString() };
     }
-    // Chặn các lược đồ không an toàn như javascript: hoặc data:.
     return { label: DEFAULT_MAINTENANCE_CONTACT, href: null };
   } catch {
-    // Không phải URL; giữ nguyên dạng văn bản thuần để hiển thị kênh liên hệ lớp.
     return { label: cleaned, href: null };
   }
 }
@@ -196,7 +195,7 @@ export type ScheduledDisplay = {
   readonly returnGuidance: string;
 };
 
-/** Tạo nội dung mô tả thời điểm dự kiến quay lại từ mốc thời gian đã xác thực. */
+/** Generates clear display copy for a scheduled maintenance end timestamp. */
 export function describeScheduledReturn(
   untilMs: number,
   nowMs: number,
@@ -208,12 +207,12 @@ export function describeScheduledReturn(
   const formattedReturnTime = formatLocalReturnTime(untilMs, options);
 
   const returnSummary = isPast
-    ? `Mốc dự kiến ban đầu là ${formattedReturnTime}, hiện đã quá giờ dự kiến.`
-    : `Dự kiến quay lại lúc ${formattedReturnTime} (còn khoảng ${formatDurationVi(remainingMinutes)}).`;
+    ? `The initial estimate was ${formattedReturnTime}, which has now passed.`
+    : `Estimated return at ${formattedReturnTime} (about ${formatDurationVi(remainingMinutes)} remaining).`;
 
   const returnGuidance = isPast
-    ? 'Quá trình nâng cấp có thể kéo dài thêm vài phút. Bạn hãy bấm Kiểm tra lại trạng thái hoặc quay lại sau 10 phút.'
-    : 'Thời điểm hiển thị theo giờ địa phương của bạn. Bạn có thể bấm Kiểm tra lại trạng thái khi đến mốc dự kiến.';
+    ? 'Upgrades can occasionally take a few extra minutes. Select Check status again or return in 10 minutes.'
+    : 'Times are shown in your local timezone. Select Check status again once the estimated window ends.';
 
   return {
     isPast,
@@ -224,7 +223,7 @@ export function describeScheduledReturn(
   };
 }
 
-/** Tổng hợp thông tin hiển thị cho trang bảo trì từ query params an toàn và biến môi trường. */
+/** Resolves complete maintenance page data from safe query parameters and environment defaults. */
 export function resolveMaintenanceInfo(options?: {
   readonly env?: MaintenanceEnv;
   readonly searchParams?: MaintenanceSearchParams;
@@ -243,7 +242,6 @@ export function resolveMaintenanceInfo(options?: {
   const envUntil = parseMaintenanceUntil(env.NEXT_PUBLIC_MAINTENANCE_UNTIL);
   const resolvedUntil = queryUntil ?? envUntil;
 
-  // Chỉ nhận thông tin liên hệ từ biến môi trường để tránh chèn liên kết ngoài ý muốn qua query URL.
   const contact = resolveMaintenanceContact(env.NEXT_PUBLIC_MAINTENANCE_CONTACT);
 
   if (resolvedUntil) {
@@ -281,8 +279,8 @@ export function resolveMaintenanceInfo(options?: {
     reason,
     schedule,
     formattedReturnTime: null,
-    returnSummary: `Chưa chốt giờ kết thúc cụ thể; dự kiến hệ thống hoạt động trở lại sau khoảng ${DEFAULT_FALLBACK_WINDOW_MINUTES} phút.`,
-    returnGuidance: `Bạn hãy đợi khoảng ${DEFAULT_FALLBACK_WINDOW_MINUTES} phút rồi bấm Kiểm tra lại trạng thái, hoặc mở lại trang chủ sau.`,
+    returnSummary: `No fixed end time has been set yet; the platform is expected back in about ${DEFAULT_FALLBACK_WINDOW_MINUTES} minutes.`,
+    returnGuidance: `Wait about ${DEFAULT_FALLBACK_WINDOW_MINUTES} minutes and select Check status again, or return to Home later.`,
     commitments: MAINTENANCE_COMMITMENTS,
     contact,
   };

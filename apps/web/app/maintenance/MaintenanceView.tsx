@@ -78,19 +78,19 @@ export default function MaintenanceView({
       if (response.ok) {
         setCheckState({
           kind: 'ready',
-          message: 'Hệ thống đã phản hồi bình thường. Bạn có thể bấm Về trang chủ để tiếp tục.',
+          message: 'The platform is responding normally again. You can return to Home to continue.',
         });
       } else {
         setCheckState({
           kind: 'busy',
-          message: 'Hệ thống vẫn đang bảo trì. Bạn hãy thử kiểm tra lại sau vài phút.',
+          message: 'Maintenance is still in progress. Please check again in a few minutes.',
         });
       }
     } catch {
       setCheckState({
         kind: 'busy',
         message:
-          'Hệ thống vẫn đang bảo trì hoặc tạm chưa phản hồi. Bạn hãy kiểm tra lại sau vài phút.',
+          'Maintenance is still in progress or the server is temporarily unreachable. Please check again shortly.',
       });
     } finally {
       window.clearTimeout(timeoutId);
@@ -104,11 +104,11 @@ export default function MaintenanceView({
     <main className="wrap app-main maint-wrap">
       <div className="maint-head">
         <Logo href="/home" size={30} />
-        <span className="pill">Trạng thái bảo trì</span>
+        <span className="pill">Maintenance Status</span>
       </div>
 
       <section className="panel maint-card" aria-labelledby="maint-title">
-        <p className="eyebrow">Thông báo bảo trì</p>
+        <p className="eyebrow">Maintenance Notice</p>
         <h1 id="maint-title" className="h-page">
           {initialInfo.title}
         </h1>
@@ -116,7 +116,7 @@ export default function MaintenanceView({
 
         <div className="maint-schedule" aria-labelledby="maint-return-heading">
           <h2 id="maint-return-heading" className="h-panel">
-            Thời điểm dự kiến quay lại
+            Estimated return time
           </h2>
           {initialInfo.schedule.kind === 'scheduled' && scheduleDisplay.formattedReturnTime ? (
             <p className="maint-time">
@@ -126,11 +126,11 @@ export default function MaintenanceView({
             </p>
           ) : (
             <p className="maint-time">
-              Sau khoảng{' '}
+              In about{' '}
               {initialInfo.schedule.kind === 'estimated'
                 ? initialInfo.schedule.checkAgainMinutes
                 : 15}{' '}
-              phút
+              minutes
             </p>
           )}
           <p>{scheduleDisplay.returnSummary}</p>
@@ -139,7 +139,7 @@ export default function MaintenanceView({
 
         <div className="maint-section" aria-labelledby="maint-commitments-heading">
           <h2 id="maint-commitments-heading" className="h-panel">
-            Trạng thái phiên lab và tiến độ của bạn
+            Your lab sessions and progress
           </h2>
           <ul className="checks">
             {initialInfo.commitments.map((item) => (
@@ -157,12 +157,10 @@ export default function MaintenanceView({
             }}
             disabled={checkState.kind === 'checking'}
           >
-            {checkState.kind === 'checking'
-              ? 'Đang kiểm tra trạng thái…'
-              : 'Kiểm tra lại trạng thái'}
+            {checkState.kind === 'checking' ? 'Checking status…' : 'Check status again'}
           </button>
           <Link href="/home" className="btn btn-ghost">
-            Về trang chủ
+            Back to home
           </Link>
         </div>
 
@@ -179,11 +177,11 @@ export default function MaintenanceView({
 
         <div className="maint-contact" aria-labelledby="maint-contact-heading">
           <h2 id="maint-contact-heading" className="h-panel">
-            Kênh liên hệ giảng viên
+            Instructor contact
           </h2>
           {initialInfo.contact.href ? (
             <p className="small muted">
-              Nếu bạn cần hỗ trợ trong thời gian bảo trì, hãy liên hệ giảng viên qua{' '}
+              If you need assistance during maintenance, contact your instructor via{' '}
               <a
                 href={initialInfo.contact.href}
                 className="link"

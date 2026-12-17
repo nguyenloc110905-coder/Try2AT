@@ -5,9 +5,9 @@ import { type QueryParamValue, resolveExpiredPageModel } from './expired-helpers
 import styles from './expired.module.css';
 
 export const metadata: Metadata = {
-  title: 'Phiên lab đã hết hạn',
+  title: 'Lab Session Expired',
   description:
-    'Môi trường thực hành của bạn đã hết thời lượng phiên và dừng hoạt động. Mở lại lab để tiếp tục.',
+    'Your isolated lab environment has reached its session timeout and stopped. Reopen the lab to continue.',
   robots: { index: false, follow: false },
 };
 
@@ -15,7 +15,7 @@ interface InstanceExpiredPageProps {
   searchParams: Promise<Record<string, QueryParamValue>>;
 }
 
-/** ORC-042: Trang báo instance lab đã hết hạn rõ ràng (3 phần), chống open redirect ở returnUrl. */
+/** ORC-042: Clear 3-part expired lab session page with open-redirect protection on returnUrl. */
 export default async function InstanceExpiredPage({ searchParams }: InstanceExpiredPageProps) {
   const params = await searchParams;
   const model = resolveExpiredPageModel({
@@ -47,11 +47,11 @@ export default async function InstanceExpiredPage({ searchParams }: InstanceExpi
 
         <div className={styles.details}>
           <div className={styles.box}>
-            <h2 className={styles.boxTitle}>Vì sao phiên bị đóng?</h2>
+            <h2 className={styles.boxTitle}>Why did the session close?</h2>
             <p className={`muted ${styles.boxText}`}>{model.whyItHappened}</p>
           </div>
           <div className={styles.box}>
-            <h2 className={styles.boxTitle}>Bạn cần làm gì tiếp?</h2>
+            <h2 className={styles.boxTitle}>What should you do next?</h2>
             <p className={`muted ${styles.boxText}`}>{model.whatToDoNext}</p>
           </div>
         </div>

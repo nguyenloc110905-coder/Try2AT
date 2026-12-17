@@ -4,12 +4,11 @@ export interface NoSpoilersCopy {
 }
 
 /**
- * UXP-008: Giải thích ngắn gọn, thực tế, không giảng đạo về việc không mở sẵn lời giải.
- * Dùng thuật ngữ chuẩn §7.7 (lab, flag, gợi ý, lời giải, người học, giảng viên) và xưng "bạn".
+ * UXP-008: Concise, non-preachy explanation of why solutions remain locked until solved or after 7 days.
  */
 export const NO_SPOILERS_COPY: NoSpoilersCopy = {
-  title: 'Vì sao không có lời giải sẵn',
-  body: 'Try2AT không mở sẵn lời giải trước khi hoàn thành lab vì đọc trước cách làm chỉ cho biết kết quả, không giúp người học rèn cách đọc ứng dụng và kiểm chứng giả thuyết. Khi bế tắc, bạn có bốn mức gợi ý L0–L3 hoặc trao đổi hướng suy luận với giảng viên; lời giải L4 mở ngay khi bạn nộp đúng flag hoặc sau bảy ngày.',
+  title: 'Why solutions stay locked until you solve',
+  body: 'Try2AT keeps each lab solution locked before completion because reading steps in advance shows the answer without building the habit of inspecting applications and testing hypotheses. Whenever you get stuck, you can use progressive hints L0–L3 or discuss your reasoning with an instructor; the full L4 solution unlocks immediately after you submit the correct flag or 7 days after your first launch.',
 };
 
 export function formatNoSpoilersText(copy: NoSpoilersCopy = NO_SPOILERS_COPY): string {

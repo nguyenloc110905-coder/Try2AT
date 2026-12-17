@@ -13,22 +13,19 @@ import {
 const LEVELS: readonly ConfirmableHintLevel[] = [1, 2, 3];
 
 const JUDGMENTAL_PATTERNS: readonly RegExp[] = [
-  /lười/i,
-  /kém/i,
-  /yếu/i,
-  /bỏ cuộc/i,
-  /thất bại/i,
-  /phạt/i,
-  /trừ điểm/i,
-  /đáng tiếc/i,
-  /xấu hổ/i,
-  /đừng mở/i,
-  /cảnh báo/i,
-  /gian lận/i,
-  /ngại/i,
+  /\blazy\b/i,
+  /\bweak\b/i,
+  /\bfailed\b/i,
+  /\bgive up\b/i,
+  /\bpenalt/i,
+  /\bpunish/i,
+  /\bshame/i,
+  /\bcheat/i,
+  /\bwarning\b/i,
+  /don't unlock/i,
 ];
 
-test('UXP-022: chỉ các mức L1–L3 nằm trong nhóm cần xác nhận cố ý', () => {
+test('UXP-022: only L1-L3 levels require deliberate confirmation', () => {
   assert.equal(isConfirmableHintLevel(0), false);
   assert.equal(isConfirmableHintLevel(1), true);
   assert.equal(isConfirmableHintLevel(2), true);
@@ -37,34 +34,35 @@ test('UXP-022: chỉ các mức L1–L3 nằm trong nhóm cần xác nhận cố
   assert.equal(isConfirmableHintLevel(-1), false);
 });
 
-test('UXP-022: mỗi mức L1–L3 có tiêu đề, mô tả riêng, ghi nhận hành trình học và nhãn nút rõ ràng', () => {
+test('UXP-022: each L1-L3 level provides distinct copy, timeline recording notice, and clear buttons', () => {
   const descriptions = new Set<string>();
   for (const level of LEVELS) {
     const copy = getHintConfirmCopy(level);
     assert.equal(copy.level, level);
-    assert.equal(copy.title, `Mở gợi ý mức L${level}?`);
-    assert.equal(copy.confirmLabel, `Mở gợi ý mức L${level}`);
-    assert.equal(copy.cancelLabel, 'Để sau');
+    assert.equal(copy.title, `Unlock Level L${level} hint?`);
+    assert.equal(copy.confirmLabel, `Unlock Level L${level} hint`);
+    assert.equal(copy.cancelLabel, 'Not now');
     assert.equal(copy.requiresNote, level === 3);
-    assert.ok(copy.description.includes(`L${level}`), `mô tả mức L${level} cần nêu rõ mức`);
+    assert.ok(copy.description.includes(`L${level}`), `description for L${level} must state level`);
     assert.ok(
-      copy.recordingNotice.includes('ghi nhận') && copy.recordingNotice.includes('hành trình học'),
-      'cần nêu trung tính việc ghi nhận vào hành trình học',
+      copy.recordingNotice.includes('recorded') &&
+        copy.recordingNotice.includes('learning timeline'),
+      'recording notice must neutrally explain timeline tracking',
     );
     descriptions.add(copy.description);
   }
-  assert.equal(descriptions.size, 3, 'mỗi mức L1–L3 cần có mô tả khác nhau');
+  assert.equal(descriptions.size, 3, 'L1-L3 descriptions must be distinct');
 });
 
-test('UXP-022: điều kiện mở L3 yêu cầu tối thiểu 3 dòng ghi chú có nội dung', () => {
+test('UXP-022: L3 unlock requires at least 3 valid lines of reflection notes', () => {
   assert.equal(MIN_NOTE_LINES_FOR_L3, 3);
   assert.equal(countValidNoteLines(''), 0);
   assert.equal(countValidNoteLines('a\nbb\nccc\n   \n'), 0);
-  assert.equal(countValidNoteLines('Đã thử A\nKết quả B'), 2);
-  assert.equal(hasEnoughNoteLinesForL3('Đã thử A\nKết quả B'), false);
+  assert.equal(countValidNoteLines('Tried A\nResult B'), 2);
+  assert.equal(hasEnoughNoteLinesForL3('Tried A\nResult B'), false);
   assert.equal(
     hasEnoughNoteLinesForL3(
-      'Đã thử thay đổi tham số id\n   \nabc\nKết quả trả về 403\nGiả thuyết: cần kiểm tra cookie',
+      'Modified the orderId parameter\n   \nabc\nServer returned 403\nHypothesis: inspect session cookie',
     ),
     true,
   );
@@ -77,14 +75,14 @@ test('UXP-022: điều kiện mở L3 yêu cầu tối thiểu 3 dòng ghi chú 
   assert.equal(l2.canConfirm, true);
   assert.equal(l2.requirementMessage, null);
 
-  const l3NotReady = evaluateHintConfirmReadiness(3, { note: 'Đã thử A\nKết quả B' });
+  const l3NotReady = evaluateHintConfirmReadiness(3, { note: 'Tried A\nResult B' });
   assert.equal(l3NotReady.canConfirm, false);
   assert.equal(l3NotReady.validNoteLines, 2);
   assert.equal(l3NotReady.missingNoteLines, 1);
-  assert.ok(l3NotReady.requirementMessage?.includes('3 dòng'));
+  assert.ok(l3NotReady.requirementMessage?.includes('3 lines'));
 
   const l3ReadyByNote = evaluateHintConfirmReadiness(3, {
-    note: 'Đã thử A trên API\nKết quả trả về 200\nTôi nghĩ lỗi nằm ở kiểm tra quyền',
+    note: 'Tested endpoint A on API\nReceived 200 OK\nSuspect missing ownership check on server',
   });
   assert.equal(l3ReadyByNote.canConfirm, true);
   assert.equal(l3ReadyByNote.validNoteLines, 3);
@@ -96,7 +94,7 @@ test('UXP-022: điều kiện mở L3 yêu cầu tối thiểu 3 dòng ghi chú 
   assert.equal(l3ReadyBySaved.requirementMessage, null);
 });
 
-test('UXP-022: toàn bộ thông điệp trung tính, không dùng ngôn ngữ phán xét hay dấu chấm than', () => {
+test('UXP-022: all messages stay neutral with zero judgmental wording or exclamation marks', () => {
   const texts: string[] = [];
   for (const level of LEVELS) {
     const copy = getHintConfirmCopy(level);
@@ -108,18 +106,18 @@ test('UXP-022: toàn bộ thông điệp trung tính, không dùng ngôn ngữ p
       copy.cancelLabel,
     );
   }
-  const l3Blocked = evaluateHintConfirmReadiness(3, { note: 'Một dòng duy nhất' });
+  const l3Blocked = evaluateHintConfirmReadiness(3, { note: 'Single line only' });
   if (l3Blocked.requirementMessage) {
     texts.push(l3Blocked.requirementMessage);
   }
 
   for (const text of texts) {
-    assert.equal(text.includes('!'), false, `không dùng dấu chấm than trong: ${text}`);
+    assert.equal(text.includes('!'), false, `must not use exclamation mark in: ${text}`);
     for (const pattern of JUDGMENTAL_PATTERNS) {
       assert.equal(
         pattern.test(text),
         false,
-        `không dùng từ ngữ phán xét (${pattern}) trong: ${text}`,
+        `must not use judgmental pattern (${pattern}) in: ${text}`,
       );
     }
   }

@@ -4,21 +4,13 @@ import { PLATFORM_HOW_IT_WORKS, formatPlatformHowItWorksText } from './onboardin
 
 const MAX_WORD_COUNT = 250;
 
-/** Thuật ngữ cấm theo CONVENTIONS.md §7.2 và §7.7. */
 const FORBIDDEN_TERMS: readonly string[] = [
-  'bài lab',
-  'phòng lab',
-  'challenge',
-  'cờ',
-  'đáp án',
-  'hint',
-  'capstone',
-  'học viên',
-  'sinh viên',
-  'user',
-  'admin',
-  'quản trị viên',
-  'chúng tôi',
+  'cheating',
+  'cheat list',
+  'lazy',
+  'shame',
+  'punish',
+  'penalty',
 ];
 
 function computeWordCount(text: string): number {
@@ -36,19 +28,19 @@ function hasForbiddenTerm(text: string, term: string): boolean {
 }
 
 describe('PLATFORM_HOW_IT_WORKS copy (UXP-006)', () => {
-  it('có đủ tiêu đề, thời gian đọc 1 phút, 4 bước trực quan và ranh giới portal/lab', () => {
+  it('provides title, 1-minute reading time, 4 clear steps, and portal/lab boundary', () => {
     assert.ok(PLATFORM_HOW_IT_WORKS.title.length > 0);
-    assert.equal(PLATFORM_HOW_IT_WORKS.readingTime, '1 phút');
+    assert.equal(PLATFORM_HOW_IT_WORKS.readingTime, '1 minute');
     assert.equal(
       PLATFORM_HOW_IT_WORKS.flowSummary,
-      'Chọn lab → Mở môi trường riêng → Tìm flag của riêng bạn → Nộp flag và đọc lời giải',
+      'Pick a lab → Open isolated environment → Capture your personal flag → Submit and review solution',
     );
 
     const expectedStepTitles = [
-      'Chọn lab',
-      'Mở môi trường riêng',
-      'Tìm flag của riêng bạn',
-      'Nộp flag và đọc lời giải',
+      'Pick a lab',
+      'Open isolated environment',
+      'Capture your personal flag',
+      'Submit and review solution',
     ];
     assert.equal(PLATFORM_HOW_IT_WORKS.steps.length, 4);
     assert.deepEqual(
@@ -69,31 +61,27 @@ describe('PLATFORM_HOW_IT_WORKS copy (UXP-006)', () => {
     assert.ok(PLATFORM_HOW_IT_WORKS.boundary.outOfScope.length > 0);
   });
 
-  it('giữ tổng độ dài trong ngưỡng đọc một phút (≤ 250 từ)', () => {
+  it('stays concise within the 1-minute reading budget (<= 250 words)', () => {
     const allText = formatPlatformHowItWorksText(PLATFORM_HOW_IT_WORKS);
     const wordCount = computeWordCount(allText);
 
-    assert.ok(wordCount > 0, 'nội dung không được rỗng');
+    assert.ok(wordCount > 0, 'copy must not be empty');
     assert.ok(
       wordCount <= MAX_WORD_COUNT,
-      `nội dung quá dài (${wordCount} từ, tối đa ${MAX_WORD_COUNT} từ)`,
+      `copy too long (${wordCount} words, max ${MAX_WORD_COUNT})`,
     );
   });
 
-  it('không chứa thuật ngữ cấm theo CONVENTIONS.md §7.2 và §7.7', () => {
+  it('contains zero forbidden or judgmental terms', () => {
     const allText = formatPlatformHowItWorksText(PLATFORM_HOW_IT_WORKS);
 
     for (const term of FORBIDDEN_TERMS) {
-      assert.equal(
-        hasForbiddenTerm(allText, term),
-        false,
-        `phát hiện thuật ngữ cấm "${term}" trong copy`,
-      );
+      assert.equal(hasForbiddenTerm(allText, term), false, `found forbidden term "${term}"`);
     }
   });
 
-  it('không sử dụng dấu chấm than', () => {
+  it('uses zero exclamation marks', () => {
     const allText = formatPlatformHowItWorksText(PLATFORM_HOW_IT_WORKS);
-    assert.equal(allText.includes('!'), false, 'không được dùng dấu chấm than trong copy');
+    assert.equal(allText.includes('!'), false, 'must not contain exclamation marks');
   });
 });

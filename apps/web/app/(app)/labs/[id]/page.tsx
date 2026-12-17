@@ -498,7 +498,7 @@ function LaunchAndSubmit({
             </Link>
             <button
               type="button"
-              className={`btn btn-ghost ${styles.launchBtn}`}
+              className="btn btn-ghost"
               onClick={() => void launch(false)}
               disabled={busyLaunch}
             >
@@ -506,7 +506,7 @@ function LaunchAndSubmit({
                 ? 'Starting target…'
                 : isProvisioning
                   ? 'Provisioning instance…'
-                  : 'Access the lab'}
+                  : 'Open in New Tab ↗'}
             </button>
             <button
               type="button"
@@ -514,7 +514,7 @@ function LaunchAndSubmit({
               onClick={() => setResetConfirmOpen(true)}
               disabled={busyReset}
             >
-              Reset lab
+              Reset
             </button>
           </>
         ) : (

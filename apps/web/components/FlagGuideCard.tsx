@@ -2,31 +2,31 @@ import Image from 'next/image';
 
 export const FLAG_GUIDE_IMAGE_SRC = '/images/flag-submission-guide.svg';
 export const FLAG_GUIDE_IMAGE_ALT =
-  'Sơ đồ ba bước tìm chuỗi FLAG trong môi trường lab, dán vào ô Nộp flag trên trang chi tiết lab của portal và mở lời giải L4';
-export const FLAG_GUIDE_EXAMPLE = 'FLAG{vi-du-minh-hoa-khong-phai-flag-that}';
+  'Three-step diagram showing how to capture your personal FLAG string inside a lab, paste it into the Submit flag field on the portal, and unlock the official L4 solution writeup';
+export const FLAG_GUIDE_EXAMPLE = 'FLAG{example-format-not-a-real-flag}';
 
 export interface FlagGuideCardProps {
   className?: string;
 }
 
-/** UXP-009: Thẻ giải thích ngắn gọn flag là gì và quy trình nộp flag kèm hình minh hoạ. */
+/** UXP-009: Concise card explaining what a flag is and how flag submission works. */
 export default function FlagGuideCard({ className = '' }: FlagGuideCardProps) {
   const cls = `panel ${className}`.trim();
 
   return (
     <section className={cls} aria-labelledby="flag-guide-heading">
       <h2 id="flag-guide-heading" className="h-panel">
-        Flag là gì và nộp ở đâu
+        What is a flag and where to submit it
       </h2>
       <p className="muted">
-        Flag là chuỗi có dạng <code className="mono">FLAG&#123;...&#125;</code> xuất hiện khi bạn
-        khai thác đúng lỗ hổng trong tab lab. Ví dụ minh hoạ:{' '}
-        <code className="mono">{FLAG_GUIDE_EXAMPLE}</code>.
+        A flag is a string formatted as <code className="mono">FLAG&#123;...&#125;</code> that
+        appears once you successfully exploit the target vulnerability inside your lab environment.
+        Format example: <code className="mono">{FLAG_GUIDE_EXAMPLE}</code>.
       </p>
       <p className="muted">
-        Bạn dán trọn chuỗi vào khung <strong>Nộp flag</strong> ngay dưới mục{' '}
-        <strong>Môi trường lab</strong> trên trang chi tiết lab rồi bấm <strong>Nộp</strong>. Mỗi
-        người học có flag riêng cho từng lab và được nộp tối đa 10 lần trong 5 phút.
+        Paste the full string into the <strong>Submit flag</strong> input on the lab detail or
+        workspace page and click <strong>Submit flag</strong>. Every learner receives a unique
+        dynamically derived flag per lab, with up to 10 submissions per 5-minute window.
       </p>
       <figure style={{ margin: '14px 0 0' }}>
         <Image

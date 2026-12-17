@@ -25,7 +25,7 @@ export interface ExpiredPageModel {
   secondaryAction: ExpiredAction;
 }
 
-/** Chuẩn hoá một giá trị query string đơn hoặc mảng về chuỗi đã cắt khoảng trắng. */
+/** Normalizes a single or multi-value query parameter into a trimmed string. */
 export function normalizeQueryParam(value: QueryParamValue): string | null {
   const raw = Array.isArray(value) ? value[0] : value;
   if (typeof raw !== 'string') return null;
@@ -33,7 +33,7 @@ export function normalizeQueryParam(value: QueryParamValue): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/** Chỉ chấp nhận mã lab dạng slug chữ thường và dấu gạch ngang để ghép đường dẫn an toàn. */
+/** Accepts only lowercase slug lab IDs to construct safe internal routes. */
 export function sanitizeLabId(value: QueryParamValue): string | null {
   const normalized = normalizeQueryParam(value);
   if (!normalized || !LAB_ID_PATTERN.test(normalized)) return null;
@@ -41,8 +41,8 @@ export function sanitizeLabId(value: QueryParamValue): string | null {
 }
 
 /**
- * Kiểm tra returnUrl chỉ cho phép đường dẫn nội bộ bắt đầu bằng `/`.
- * Chặn tuyệt đối URL tuyệt đối, protocol-relative (`//`), dấu `\`, ký tự điều khiển và vòng lặp tự chuyển hướng.
+ * Validates returnUrl so only relative internal paths starting with `/` are allowed.
+ * Blocks absolute URLs, protocol-relative (`//`), backslashes, control chars, and self-redirect loops.
  */
 export function sanitizeReturnUrl(value: QueryParamValue): string | null {
   const normalized = normalizeQueryParam(value);
@@ -70,7 +70,7 @@ export function sanitizeReturnUrl(value: QueryParamValue): string | null {
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
-/** Tạo nội dung 3 phần và các nút hành động an toàn cho trang báo instance đã hết hạn. */
+/** Builds a safe 3-part expired session view model and action links. */
 export function resolveExpiredPageModel(params: {
   lab?: QueryParamValue;
   returnUrl?: QueryParamValue;
@@ -79,39 +79,39 @@ export function resolveExpiredPageModel(params: {
   const safeReturnUrl = sanitizeReturnUrl(params.returnUrl);
 
   const whatHappened = labId
-    ? `Môi trường thực hành của lab ${labId} đã hết hạn và dừng hoạt động. Liên kết cũ bạn vừa mở không còn sử dụng được.`
-    : 'Môi trường thực hành bạn vừa truy cập đã hết hạn và dừng hoạt động. Liên kết cũ không còn sử dụng được.';
+    ? `Your isolated environment for lab ${labId} has expired and stopped. The previous link is no longer active.`
+    : 'Your isolated lab environment has expired and stopped. The previous link is no longer active.';
 
   const whyItHappened =
-    'Hệ thống tự đóng instance khi hết thời lượng phiên để bảo vệ tài nguyên máy chủ và giữ dữ liệu thực hành tách biệt giữa các người học.';
+    'Lab instances automatically close after their session window to protect server resources and keep learner environments strictly isolated.';
 
   const whatToDoNext =
-    'Tiến độ học và các flag bạn đã nộp trên portal vẫn được lưu nguyên. Bạn có thể mở lại lab để nhận phiên mới sạch sẽ hoặc quay lại danh sách lab.';
+    'Your progress and submitted flags on the portal remain safely saved. You can reopen the lab for a fresh environment or return to all labs.';
 
   let primaryAction: ExpiredAction;
   if (safeReturnUrl) {
     if (labId !== null || LAB_DETAIL_PATH_PATTERN.test(safeReturnUrl)) {
-      primaryAction = { label: 'Mở lại lab', href: safeReturnUrl };
+      primaryAction = { label: 'Reopen lab', href: safeReturnUrl };
     } else if (safeReturnUrl === EXPIRED_DEFAULT_RETURN_PATH) {
-      primaryAction = { label: 'Quay lại danh sách lab', href: EXPIRED_DEFAULT_RETURN_PATH };
+      primaryAction = { label: 'Back to all labs', href: EXPIRED_DEFAULT_RETURN_PATH };
     } else {
-      primaryAction = { label: 'Quay lại trang trước', href: safeReturnUrl };
+      primaryAction = { label: 'Go back', href: safeReturnUrl };
     }
   } else if (labId) {
-    primaryAction = { label: 'Mở lại lab', href: `/labs/${labId}` };
+    primaryAction = { label: 'Reopen lab', href: `/labs/${labId}` };
   } else {
-    primaryAction = { label: 'Quay lại danh sách lab', href: EXPIRED_DEFAULT_RETURN_PATH };
+    primaryAction = { label: 'Back to all labs', href: EXPIRED_DEFAULT_RETURN_PATH };
   }
 
   const secondaryAction: ExpiredAction =
     primaryAction.href !== EXPIRED_DEFAULT_RETURN_PATH
-      ? { label: 'Quay lại danh sách lab', href: EXPIRED_DEFAULT_RETURN_PATH }
-      : { label: 'Về trang chủ', href: EXPIRED_HOME_PATH };
+      ? { label: 'Back to all labs', href: EXPIRED_DEFAULT_RETURN_PATH }
+      : { label: 'Back to home', href: EXPIRED_HOME_PATH };
 
   return {
     labId,
-    eyebrow: 'Môi trường thực hành · Phiên đã đóng',
-    title: 'Phiên lab đã hết hạn',
+    eyebrow: 'Lab Environment · Session Closed',
+    title: 'Lab session expired',
     whatHappened,
     whyItHappened,
     whatToDoNext,
