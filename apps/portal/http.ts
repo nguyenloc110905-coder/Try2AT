@@ -3,6 +3,7 @@ import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Respon
 import { ZodError, type ZodTypeAny, type z } from 'zod';
 import { parseCookies } from '@try2at/shared';
 import { redactFlags, verify } from '../../core/crypto.ts';
+import { normalizePortalRole, type AnyRole } from '../../core/identity.ts';
 import type { PortalStore, User } from '../../core/store.ts';
 import type { Config } from './config.ts';
 
@@ -57,7 +58,7 @@ export function securityHeaders(): RequestHandler {
 
 /**
  * Chống CSRF: yêu cầu ghi phải mang header tuỳ biến (form chéo trang không gửi được
- * mà không qua preflight) và, nếu có Origin, phải đúng origin của web.
+ * mà không qua preflight) và, nếu có Origin hoặc Referer, phải đúng origin của web.
  */
 export function csrf(cfg: Config): RequestHandler {
   return (req, _res, next) => {
@@ -69,7 +70,18 @@ export function csrf(cfg: Config): RequestHandler {
     if (req.headers['x-requested-with'] !== 'fetch')
       return next(new HttpError(403, 'thiếu header yêu cầu', 'csrf'));
     const o = req.headers.origin;
-    if (o && o !== cfg.webOrigin) return next(new HttpError(403, 'origin không được phép', 'csrf'));
+    if (o !== undefined) {
+      if (o !== cfg.webOrigin) return next(new HttpError(403, 'origin không được phép', 'csrf'));
+    } else if (typeof req.headers.referer === 'string' && req.headers.referer.trim()) {
+      let refOrigin = '';
+      try {
+        refOrigin = new URL(req.headers.referer).origin;
+      } catch {
+        return next(new HttpError(403, 'referer không hợp lệ', 'csrf'));
+      }
+      if (refOrigin !== cfg.webOrigin)
+        return next(new HttpError(403, 'origin không được phép', 'csrf'));
+    }
     next();
   };
 }
@@ -138,10 +150,22 @@ export function requireAuth(
   });
 }
 
-export const requireStaff: RequestHandler = (req, _res, next) =>
-  (req as Authed).user.role === 'staff'
-    ? next()
-    : next(new HttpError(403, 'chỉ dành cho người đứng lớp', 'forbidden'));
+/** AUT-020: Canonical alias for requireAuth on authenticated server routes. */
+export const requireUser = requireAuth;
+
+/** AUT-033: Role-based access control guard for server routes. */
+export function requireRole(...allowedRoles: AnyRole[]): RequestHandler {
+  const allowed = new Set(allowedRoles.map(normalizePortalRole));
+  return (req, _res, next) => {
+    const user = (req as Partial<Authed>).user;
+    if (!user) return next(new HttpError(401, 'chưa đăng nhập', 'unauthenticated'));
+    if (!allowed.has(user.role))
+      return next(new HttpError(403, 'chỉ dành cho người đứng lớp', 'forbidden'));
+    next();
+  };
+}
+
+export const requireStaff: RequestHandler = requireRole('staff');
 
 export const notFound: RequestHandler = (_q, _r, next) =>
   next(new HttpError(404, 'không tìm thấy', 'not_found'));

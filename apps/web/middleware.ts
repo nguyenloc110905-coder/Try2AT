@@ -10,7 +10,12 @@ export function middleware(req: NextRequest) {
   if (!req.cookies.has('psess')) {
     const loginUrl = new URL('/login', req.url);
     const { pathname, search } = req.nextUrl;
-    if (pathname !== '/' && pathname.startsWith('/') && !pathname.startsWith('//')) {
+    if (
+      pathname !== '/' &&
+      pathname.startsWith('/') &&
+      !pathname.startsWith('//') &&
+      !pathname.includes('\\')
+    ) {
       loginUrl.searchParams.set('next', `${pathname}${search}`);
     }
     return NextResponse.redirect(loginUrl);

@@ -2,10 +2,11 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
 import { parseCookies } from '@try2at/shared';
-import { sign, verify } from '@core/crypto.ts';
-import type { IdentityVerifier } from '@core/identity.ts';
-import type { PortalStore, UserSocialLinks } from '@core/store.ts';
-import type { Config } from '../config.ts';
+import { safeEqual, sign, verify } from '@core/crypto.ts';
+import { revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
+import { mapPortalRoleToFirebaseClaim, type IdentityVerifier } from '@core/identity.ts';
+import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/store.ts';
+import type { Config, Invite } from '../config.ts';
 import { HttpError, SESSION_COOKIE, type Authed, parse, wrap } from '../http.ts';
 
 const HANDLE_RE = /^[a-zA-Z0-9_-]{3,24}$/;
@@ -116,7 +117,61 @@ const Social = z.object({
   code: z.string().max(100).optional(),
 });
 
+const AcceptRules = z.object({
+  version: z.string().trim().min(1).max(32).default('2026-01'),
+});
+
+const PasswordResetRequest = z.object({
+  email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
+});
+
 const hash = (c: string) => createHash('sha256').update(c).digest('hex');
+
+/** Constant-time lookup across static invites (avoids timing side-channels on invalid codes). */
+function findStaticInvite(invites: Map<string, Invite>, candidate: string): Invite | undefined {
+  let matched: Invite | undefined;
+  for (const [k, v] of invites.entries()) {
+    if (safeEqual(k, candidate)) matched = v;
+  }
+  return matched;
+}
+
+/** Resolve an invite code from static config or dynamic store (enforcing revocation & expiration). */
+async function resolveInvite(
+  cfg: Config,
+  store: PortalStore,
+  rawCode: string,
+): Promise<{
+  code: string;
+  id: string;
+  name: string;
+  role: 'student' | 'staff';
+  invitedBy?: string;
+  dynamic?: InviteRecord;
+} | null> {
+  const staticInv = findStaticInvite(cfg.invites, rawCode);
+  if (staticInv) {
+    return {
+      code: staticInv.code,
+      id: staticInv.id,
+      name: staticInv.name,
+      role: staticInv.role,
+    };
+  }
+  const dyn = await store.getInvite(rawCode);
+  if (!dyn) return null;
+  if (dyn.revoked) return null;
+  if (dyn.expiresAt && dyn.expiresAt <= Date.now()) return null;
+  if (dyn.singleUse && dyn.usedAt) return null;
+  return {
+    code: dyn.code,
+    id: dyn.uid,
+    name: dyn.name,
+    role: dyn.role,
+    invitedBy: dyn.createdBy,
+    dynamic: dyn,
+  };
+}
 
 const PROVIDER_LABELS: Record<string, string> = {
   'google.com': 'Google',
@@ -141,12 +196,7 @@ export function authRoutes(
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
 
-  const startSession = async (
-    req: Request,
-    res: any,
-    user: { id: string; name: string; role: 'student' | 'staff' },
-    provider = 'code',
-  ) => {
+  const startSession = async (req: Request, res: any, user: User, provider = 'code') => {
     const now = Date.now();
     const sid = `sess_${randomBytes(12).toString('hex')}`;
     const rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
@@ -172,7 +222,8 @@ export function authRoutes(
       'Set-Cookie',
       `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id, sid }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
     );
-    res.json(user);
+    const saved = (await store.getUser(user.id)) ?? user;
+    res.json(saved);
   };
 
   r.get('/auth/config', (_req, res) => {
@@ -228,21 +279,48 @@ export function authRoutes(
         throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
       const { code } = parse(Login, req.body);
       const rawCode = code.trim();
-      let inv: { id: string; name: string; role: 'student' | 'staff' } | undefined =
-        cfg.invites.get(rawCode);
-      if (!inv) {
-        const dyn = await store.getInvite(rawCode);
-        if (dyn && !dyn.revoked && (!dyn.expiresAt || dyn.expiresAt > Date.now())) {
-          inv = { id: dyn.uid, name: dyn.name, role: dyn.role };
-        }
-      }
+      const inv = await resolveInvite(cfg, store, rawCode);
+      // Constant non-leaking 401 response for missing, expired, revoked, or consumed codes (AUT-011).
       if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+      if (inv.dynamic?.singleUse) {
+        const claimToken = `single_${randomBytes(8).toString('hex')}`;
+        const claimed = await store.claimInvite(hash(rawCode), claimToken);
+        if (!claimed) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+        await store.createInvite({
+          ...inv.dynamic,
+          usedAt: Date.now(),
+          usedBy: inv.id,
+        });
+      }
       const existing = await store.getUser(inv.id);
       if (existing?.disabled)
         throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
-      const user = { id: inv.id, name: existing?.name || inv.name, role: inv.role };
+      const user: User = {
+        ...existing,
+        id: inv.id,
+        name: existing?.name || inv.name,
+        role: existing?.role ?? inv.role,
+        ...(inv.invitedBy && !existing?.invitedBy ? { invitedBy: inv.invitedBy } : {}),
+      };
       await store.putUser(user);
       await startSession(req, res, user);
+    }),
+  );
+
+  /** AUT-053 / AUT-054: Rate-limited password reset endpoint that never leaks whether an email exists. */
+  r.post(
+    '/auth/password-reset',
+    wrap(async (req, res) => {
+      if (!(await store.rateHit(`pwreset_${req.ip}`, 5, 15 * 60_000)))
+        throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
+      const { email } = parse(PasswordResetRequest, req.body);
+      const emailKey = `pwreset_email_${hash(email.toLowerCase()).slice(0, 24)}`;
+      if (!(await store.rateHit(emailKey, 3, 15 * 60_000)))
+        throw new HttpError(429, 'Thử quá nhiều lần. Đợi vài phút.', 'rate_limited');
+      res.json({
+        ok: true,
+        message: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được gửi.',
+      });
     }),
   );
 
@@ -268,7 +346,11 @@ export function authRoutes(
       const linked = await store.getIdentity(ident.key);
       if (linked) {
         const u = await store.getUser(linked);
-        if (u) return startSession(req, res, u, ident.provider);
+        if (u) {
+          if (u.disabled)
+            throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+          return startSession(req, res, u, ident.provider);
+        }
       }
       if (!code?.trim()) {
         if (cfg.openSignup) {
@@ -281,7 +363,8 @@ export function authRoutes(
             ident.name?.trim() ||
             ident.email?.split('@')[0] ||
             `Learner ${uid.slice(-4)}`;
-          const user = {
+          const user: User = {
+            ...existing,
             id: uid,
             name: displayName,
             role: (existing?.role ?? 'student') as 'student' | 'staff',
@@ -289,6 +372,9 @@ export function authRoutes(
           };
           await store.putUser(user);
           await store.linkIdentity(ident.key, user.id);
+          if (ident.firebaseUid) {
+            await syncUserRoleClaim(ident.firebaseUid, mapPortalRoleToFirebaseClaim(user.role));
+          }
           return startSession(req, res, user, ident.provider);
         }
         throw new HttpError(
@@ -297,16 +383,33 @@ export function authRoutes(
           'invite_required',
         );
       }
-      const inv = cfg.invites.get(code.trim());
+      const rawCode = code.trim();
+      const inv = await resolveInvite(cfg, store, rawCode);
       if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
       if (!(await store.claimInvite(hash(inv.code), ident.key)))
         throw new HttpError(409, 'Mã mời này đã được dùng bởi một tài khoản khác.', 'invite_taken');
-      const user = { id: inv.id, name: inv.name, role: inv.role };
-      const existing = await store.getUser(user.id);
+      if (inv.dynamic) {
+        await store.createInvite({
+          ...inv.dynamic,
+          usedAt: Date.now(),
+          usedBy: ident.key,
+        });
+      }
+      const existing = await store.getUser(inv.id);
       if (existing?.disabled)
         throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+      const user: User = {
+        ...existing,
+        id: inv.id,
+        name: existing?.name || inv.name,
+        role: existing?.role ?? inv.role,
+        ...(inv.invitedBy && !existing?.invitedBy ? { invitedBy: inv.invitedBy } : {}),
+      };
       await store.putUser(user);
       await store.linkIdentity(ident.key, user.id);
+      if (ident.firebaseUid) {
+        await syncUserRoleClaim(ident.firebaseUid, mapPortalRoleToFirebaseClaim(user.role));
+      }
       await startSession(req, res, user, ident.provider);
     }),
   );
@@ -326,7 +429,58 @@ export function authRoutes(
     }),
   );
 
+  /** AUT-024 / AUT-056: Logout from ALL devices (revokes every portal session + Firebase refresh tokens). */
+  r.post(
+    '/logout-all',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      let revokedCount = 0;
+      if (store.revokeAllSessions) {
+        revokedCount = await store.revokeAllSessions(uid);
+      } else {
+        const sessions = await store.listSessions(uid);
+        for (const s of sessions) {
+          if (!s.revoked && (await store.revokeSession(uid, s.id))) revokedCount += 1;
+        }
+      }
+      await revokeUserTokens(uid);
+      await store.addAuditLog?.({
+        uid,
+        action: 'logout_all_devices',
+        metadata: { revokedCount },
+        createdAt: Date.now(),
+      });
+      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      res.json({ ok: true, revokedCount });
+    }),
+  );
+
   r.get('/me', auth, (req, res) => res.json((req as Authed).user));
+
+  /** Record learner acceptance of academy rules/ethics agreement (`rulesAcceptedAt` / `rulesVersion`). */
+  r.post(
+    '/me/accept-rules',
+    auth,
+    wrap(async (req, res) => {
+      const { version } = parse(AcceptRules, req.body ?? {});
+      const cur = (req as Authed).user;
+      const existing = (await store.getUser(cur.id)) ?? cur;
+      const rulesAcceptedAt = Date.now();
+      await store.putUser({
+        ...existing,
+        rulesAcceptedAt,
+        rulesVersion: version,
+      });
+      await store.addAuditLog?.({
+        uid: cur.id,
+        action: 'rules_accepted',
+        metadata: { version },
+        createdAt: rulesAcceptedAt,
+      });
+      res.json({ ok: true, rulesAcceptedAt, rulesVersion: version });
+    }),
+  );
 
   /** Update current user profile, unique handle, social showcase, and commercial preferences. */
   r.patch(
@@ -528,20 +682,25 @@ export function authRoutes(
     }),
   );
 
-  /** ACC-05: Revoke all sessions except the current one. */
+  /** ACC-05 / AUT-056: Revoke all sessions except the current one (+ revoke Firebase refresh tokens). */
   r.post(
     '/me/sessions/revoke-others',
     auth,
     wrap(async (req, res) => {
       const authed = req as Authed;
-      const sessions = await store.listSessions(authed.user.id);
       let revokedCount = 0;
-      for (const s of sessions) {
-        if (!s.revoked && s.id !== authed.sessionId) {
-          const ok = await store.revokeSession(authed.user.id, s.id);
-          if (ok) revokedCount += 1;
+      if (store.revokeAllSessions) {
+        revokedCount = await store.revokeAllSessions(authed.user.id, authed.sessionId);
+      } else {
+        const sessions = await store.listSessions(authed.user.id);
+        for (const s of sessions) {
+          if (!s.revoked && s.id !== authed.sessionId) {
+            const ok = await store.revokeSession(authed.user.id, s.id);
+            if (ok) revokedCount += 1;
+          }
         }
       }
+      await revokeUserTokens(authed.user.id);
       res.json({ ok: true, revokedCount });
     }),
   );
@@ -689,13 +848,14 @@ export function authRoutes(
     }),
   );
 
-  /** LEG-007: Người học tự xoá tài khoản và toàn bộ bản ghi liên quan. */
+  /** LEG-007 / AUT-051: Người học tự xoá tài khoản và toàn bộ bản ghi liên quan. */
   r.delete(
     '/me',
     auth,
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       await store.deleteUserData(uid);
+      await revokeUserTokens(uid);
       res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
       res.json({ ok: true });
     }),

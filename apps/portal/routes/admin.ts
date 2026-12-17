@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
+import { revokeUserTokens, syncUserRoleClaim } from '../../../core/firebase.ts';
+import { mapPortalRoleToFirebaseClaim, normalizePortalRole } from '../../../core/identity.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { PortalStore } from '../../../core/store.ts';
 import type { LabsService } from '../labs-service.ts';
@@ -9,6 +11,7 @@ const CreateInviteSchema = z.object({
   uid: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(80),
   role: z.enum(['student', 'staff']).optional(),
+  singleUse: z.boolean().optional(),
   ttlHours: z
     .number()
     .positive()
@@ -20,6 +23,9 @@ const BulkInviteSchema = z.object({
 });
 const DisableUserSchema = z.object({
   disabled: z.boolean().default(true),
+});
+const UpdateRoleSchema = z.object({
+  role: z.enum(['student', 'staff', 'instructor', 'admin']),
 });
 
 /** Nhóm endpoint giảng viên (`/api/admin/*`), bắt buộc đã đăng nhập với vai trò `staff`. */
@@ -120,10 +126,11 @@ export function adminRoutes(
       }
       const now = Date.now();
       const inv = {
-        code: randomBytes(9).toString('base64url'),
+        code: randomBytes(12).toString('base64url'),
         uid: body.uid,
         name: body.name,
         role: body.role ?? ('student' as const),
+        ...(body.singleUse ? { singleUse: true } : {}),
         expiresAt: body.ttlHours ? now + Math.round(body.ttlHours * 3600_000) : undefined,
         createdAt: now,
         createdBy: creator,
@@ -148,10 +155,11 @@ export function adminRoutes(
       const created = [];
       for (const item of items) {
         const inv = {
-          code: randomBytes(9).toString('base64url'),
+          code: randomBytes(12).toString('base64url'),
           uid: item.uid,
           name: item.name,
           role: item.role ?? ('student' as const),
+          ...(item.singleUse ? { singleUse: true } : {}),
           expiresAt: item.ttlHours ? now + Math.round(item.ttlHours * 3600_000) : undefined,
           createdAt: now,
           createdBy: creator,
@@ -184,16 +192,106 @@ export function adminRoutes(
     }),
   );
 
-  /** AUT-049: Vô hiệu hoá / mở lại tài khoản người học. */
+  /** AUT-049 / AUT-050: Vô hiệu hoá / mở lại tài khoản người học (thu hồi ngay phiên & token khi khoá). */
   r.post(
     '/users/:uid/disable',
     wrap(async (req, res) => {
+      const actor = (req as Authed).user;
       const { disabled } = parse(DisableUserSchema, req.body ?? {});
-      const target = await store.getUser(String(req.params.uid));
-      if (!target) throw new HttpError(404, 'Không tìm thấy người dùng.');
+      const targetUid = String(req.params.uid);
+      if (disabled && actor.id === targetUid) {
+        throw new HttpError(
+          400,
+          'Không thể tự vô hiệu hoá tài khoản của chính mình.',
+          'cannot_disable_self',
+        );
+      }
+      const target = await store.getUser(targetUid);
+      if (!target) throw new HttpError(404, 'Không tìm thấy người dùng.', 'not_found');
       const next = { ...target, disabled };
       await store.putUser(next);
-      res.json(next);
+      let revokedSessions = 0;
+      if (disabled) {
+        if (store.revokeAllSessions) {
+          revokedSessions = await store.revokeAllSessions(targetUid);
+        } else {
+          const sessions = await store.listSessions(targetUid);
+          for (const s of sessions) {
+            if (!s.revoked && (await store.revokeSession(targetUid, s.id))) revokedSessions += 1;
+          }
+        }
+        await revokeUserTokens(targetUid);
+      }
+      await store.addAuditLog?.({
+        uid: actor.id,
+        action: disabled ? 'admin_disable_user' : 'admin_enable_user',
+        targetId: targetUid,
+        metadata: { disabled, revokedSessions },
+        createdAt: Date.now(),
+      });
+      res.json({ ...next, revokedSessions });
+    }),
+  );
+
+  /** AUT-030 / AUT-032: Đổi vai trò người dùng kèm đồng bộ Custom Claims, chặn tự hạ/tự nâng quyền. */
+  r.patch(
+    '/users/:uid/role',
+    wrap(async (req, res) => {
+      const actor = (req as Authed).user;
+      const targetUid = String(req.params.uid);
+      if (actor.id === targetUid) {
+        throw new HttpError(
+          400,
+          'Không thể tự thay đổi vai trò của chính mình.',
+          'self_role_change_forbidden',
+        );
+      }
+      const { role } = parse(UpdateRoleSchema, req.body ?? {});
+      const target = await store.getUser(targetUid);
+      if (!target) throw new HttpError(404, 'Không tìm thấy người dùng.', 'not_found');
+      const normalizedRole = normalizePortalRole(role);
+      const claim = mapPortalRoleToFirebaseClaim(role);
+      const next = { ...target, role: normalizedRole };
+      await store.putUser(next);
+      await syncUserRoleClaim(targetUid, claim);
+      if (target.role !== normalizedRole) {
+        await revokeUserTokens(targetUid);
+      }
+      await store.addAuditLog?.({
+        uid: actor.id,
+        action: 'admin_update_role',
+        targetId: targetUid,
+        metadata: { from: target.role, to: normalizedRole, claim },
+        createdAt: Date.now(),
+      });
+      res.json({ ...next, claim });
+    }),
+  );
+
+  /** AUT-051: Giảng viên xoá tài khoản và toàn bộ dữ liệu liên quan. */
+  r.delete(
+    '/users/:uid',
+    wrap(async (req, res) => {
+      const actor = (req as Authed).user;
+      const targetUid = String(req.params.uid);
+      if (actor.id === targetUid) {
+        throw new HttpError(
+          400,
+          'Không thể tự xoá tài khoản quản trị tại đây.',
+          'self_delete_forbidden',
+        );
+      }
+      const target = await store.getUser(targetUid);
+      if (!target) throw new HttpError(404, 'Không tìm thấy người dùng.', 'not_found');
+      await store.deleteUserData(targetUid);
+      await revokeUserTokens(targetUid);
+      await store.addAuditLog?.({
+        uid: actor.id,
+        action: 'admin_delete_user',
+        targetId: targetUid,
+        createdAt: Date.now(),
+      });
+      res.json({ ok: true, id: targetUid });
     }),
   );
 

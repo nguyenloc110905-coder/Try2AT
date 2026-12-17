@@ -82,6 +82,7 @@ export default function LoginPanel() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -114,7 +115,20 @@ export default function LoginPanel() {
     let target = '/labs';
     if (typeof window !== 'undefined') {
       const nextParam = new URLSearchParams(window.location.search).get('next');
-      if (nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')) {
+      const hasControlChar = (s: string) =>
+        Array.from(s).some((ch) => {
+          const code = ch.charCodeAt(0);
+          return code <= 0x1f || code === 0x7f;
+        });
+      if (
+        nextParam &&
+        nextParam.startsWith('/') &&
+        !nextParam.startsWith('//') &&
+        !nextParam.includes('\\') &&
+        !hasControlChar(nextParam) &&
+        nextParam !== '/login' &&
+        !nextParam.startsWith('/login?')
+      ) {
         target = nextParam;
       }
     }
@@ -188,12 +202,20 @@ export default function LoginPanel() {
     setBusy('reset');
     setErr('');
     setInfo('');
+    const genericMsg =
+      'If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.';
     try {
       await emailPasswordReset(email.trim());
-      setInfo('Password reset link sent. Check your inbox and spam folder.');
+      setInfo(genericMsg);
     } catch (ex) {
-      const m = friendlyAuthError(ex);
-      if (m) setErr(m);
+      const code = (ex as { code?: string })?.code ?? '';
+      // AUT-053: Never leak whether an email address is registered.
+      if (code === 'auth/user-not-found') {
+        setInfo(genericMsg);
+      } else {
+        const m = friendlyAuthError(ex);
+        if (m) setErr(m);
+      }
     } finally {
       setBusy('');
     }
@@ -434,18 +456,29 @@ export default function LoginPanel() {
                         Forgot password?
                       </button>
                     </div>
-                    <input
-                      id="signin-password"
-                      name="password"
-                      type="password"
-                      className="input"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      autoComplete="current-password"
-                      required
-                      minLength={6}
-                    />
+                    <div className={styles.passwordWrap}>
+                      <input
+                        id="signin-password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        className={`input ${styles.passwordInput}`}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        autoComplete="current-password"
+                        required
+                        minLength={6}
+                      />
+                      <button
+                        type="button"
+                        className={styles.passwordToggle}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
                   </div>
                   <button type="submit" className="btn btn-primary" disabled={!!busy}>
                     {busy === 'signin' ? 'Signing in…' : 'Sign in with Email'}
@@ -496,18 +529,29 @@ export default function LoginPanel() {
                     <label htmlFor="signup-password" className={styles.label}>
                       Password (min. 6 characters)
                     </label>
-                    <input
-                      id="signup-password"
-                      name="password"
-                      type="password"
-                      className="input"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Create a strong password"
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                    />
+                    <div className={styles.passwordWrap}>
+                      <input
+                        id="signup-password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        className={`input ${styles.passwordInput}`}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Create a strong password"
+                        autoComplete="new-password"
+                        required
+                        minLength={6}
+                      />
+                      <button
+                        type="button"
+                        className={styles.passwordToggle}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
                   </div>
                   <button type="submit" className="btn btn-primary" disabled={!!busy}>
                     {busy === 'signup' ? 'Creating account…' : 'Create Free Account'}

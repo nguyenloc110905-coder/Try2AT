@@ -1,13 +1,24 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { adminApp, hasFirebaseConfig } from './firebase.ts';
-import { C, type ActivityEvent } from './schema.ts';
+import {
+  C,
+  bookmarkDocId,
+  certificateDocId,
+  docPath,
+  progressDocId,
+  type ActivityEvent,
+  type AuditLogEntry,
+} from './schema.ts';
 import { type Progress, emptyProgress } from './hints.ts';
 import {
   ActivityEventSchema,
   ApiTokenSchema,
+  AuditLogSchema,
   BookmarkSchema,
   CertificateSchema,
+  InviteRecordSchema,
+  NoteRecordSchema,
   ProgressSchema,
   ReviewSchema,
   SubmissionSchema,
@@ -41,6 +52,9 @@ export interface User {
   createdAt?: number;
   lastLoginAt?: number;
   disabled?: boolean;
+  invitedBy?: string;
+  rulesAcceptedAt?: number;
+  rulesVersion?: string;
   handle?: string;
   handleLower?: string;
   bio?: string;
@@ -115,6 +129,9 @@ export interface InviteRecord {
   role: 'student' | 'staff';
   expiresAt?: number;
   revoked?: boolean;
+  singleUse?: boolean;
+  usedAt?: number;
+  usedBy?: string;
   createdAt: number;
   createdBy: string;
 }
@@ -191,6 +208,9 @@ export interface PortalStore {
   recordSession(session: UserSession): Promise<void>;
   listSessions(uid: string): Promise<UserSession[]>;
   revokeSession(uid: string, sessionId: string): Promise<boolean>;
+  revokeAllSessions?(uid: string, exceptSessionId?: string): Promise<number>;
+  addAuditLog?(entry: AuditLogEntry): Promise<void>;
+  listAuditLogs?(limit?: number): Promise<AuditLogEntry[]>;
   listUserIdentities?(uid: string): Promise<string[]>;
   addSubmission(s: Submission): Promise<void>;
   addNote(uid: string, labId: string, text: string): Promise<void>;
@@ -217,8 +237,8 @@ export interface PortalStore {
   getInvite(code: string): Promise<InviteRecord | null>;
   listInvites(): Promise<InviteRecord[]>;
   revokeInvite(code: string): Promise<boolean>;
-  /** LEG-005: Xoá lịch sử nộp flag quá hạn lưu trữ. */
-  pruneOldSubmissions(maxAgeMs: number): Promise<number>;
+  /** LEG-005 / DAT-054: Xoá lịch sử nộp flag quá hạn lưu trữ (hỗ trợ dryRun). */
+  pruneOldSubmissions(maxAgeMs: number, opts?: { dryRun?: boolean }): Promise<number>;
 }
 
 interface Data {
@@ -231,6 +251,7 @@ interface Data {
   identities: Record<string, string>;
   claims: Record<string, string>;
   events: ActivityEvent[];
+  auditLogs?: AuditLogEntry[];
   invites?: Record<string, InviteRecord>;
   bookmarks?: Record<string, Bookmark>;
   certificates?: Record<string, Certificate>;
@@ -305,11 +326,11 @@ export class MemoryStore implements PortalStore {
     return Object.values(this.d.users);
   }
   async getProgress(u: string, l: string) {
-    const raw = this.d.progress[`${u}_${l}`];
+    const raw = this.d.progress[progressDocId(u, l)];
     return raw ? stripProgressMeta(raw) : emptyProgress();
   }
   async putProgress(u: string, l: string, p: Progress) {
-    this.d.progress[`${u}_${l}`] = {
+    this.d.progress[progressDocId(u, l)] = {
       ...p,
       uid: u,
       labId: l,
@@ -368,7 +389,7 @@ export class MemoryStore implements PortalStore {
       .sort((a, b) => b.createdAt - a.createdAt);
   }
   async addBookmark(uid: string, labId: string): Promise<Bookmark> {
-    const key = `${uid}_${labId}`;
+    const key = bookmarkDocId(uid, labId);
     const existing = this.d.bookmarks?.[key];
     if (existing) return existing;
     const item: Bookmark = { uid, labId, createdAt: Date.now() };
@@ -377,8 +398,9 @@ export class MemoryStore implements PortalStore {
     return item;
   }
   async removeBookmark(uid: string, labId: string): Promise<void> {
-    if (this.d.bookmarks?.[`${uid}_${labId}`]) {
-      delete this.d.bookmarks[`${uid}_${labId}`];
+    const key = bookmarkDocId(uid, labId);
+    if (this.d.bookmarks?.[key]) {
+      delete this.d.bookmarks[key];
       this.save();
     }
   }
@@ -394,7 +416,7 @@ export class MemoryStore implements PortalStore {
     return null;
   }
   async putCertificate(cert: Certificate): Promise<void> {
-    (this.d.certificates ??= {})[`${cert.uid}_${cert.pathId}`] = cert;
+    (this.d.certificates ??= {})[certificateDocId(cert.uid, cert.pathId)] = cert;
     this.save();
   }
   async createApiToken(token: ApiTokenRecord): Promise<void> {
@@ -447,6 +469,26 @@ export class MemoryStore implements PortalStore {
     session.revokedAt = Date.now();
     this.save();
     return true;
+  }
+  async revokeAllSessions(uid: string, exceptSessionId?: string): Promise<number> {
+    let count = 0;
+    const now = Date.now();
+    for (const session of Object.values(this.d.sessions ?? {})) {
+      if (session.uid === uid && !session.revoked && session.id !== exceptSessionId) {
+        session.revoked = true;
+        session.revokedAt = now;
+        count += 1;
+      }
+    }
+    if (count > 0) this.save();
+    return count;
+  }
+  async addAuditLog(entry: AuditLogEntry): Promise<void> {
+    (this.d.auditLogs ??= []).push(entry);
+    this.save();
+  }
+  async listAuditLogs(limit = 100): Promise<AuditLogEntry[]> {
+    return [...(this.d.auditLogs ?? [])].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
   }
   async addSubmission(s: Submission) {
     this.d.submissions.push(s);
@@ -577,13 +619,15 @@ export class MemoryStore implements PortalStore {
     this.save();
     return true;
   }
-  async pruneOldSubmissions(maxAgeMs: number): Promise<number> {
+  async pruneOldSubmissions(maxAgeMs: number, opts?: { dryRun?: boolean }): Promise<number> {
     const cutoff = Date.now() - maxAgeMs;
-    const before = this.d.submissions.length;
-    this.d.submissions = this.d.submissions.filter((s) => s.ts >= cutoff);
-    const removed = before - this.d.submissions.length;
-    if (removed > 0) this.save();
-    return removed;
+    const oldCount = this.d.submissions.filter((s) => s.ts < cutoff).length;
+    if (opts?.dryRun) return oldCount;
+    if (oldCount > 0) {
+      this.d.submissions = this.d.submissions.filter((s) => s.ts >= cutoff);
+      this.save();
+    }
+    return oldCount;
   }
 }
 
@@ -597,11 +641,11 @@ export async function firestoreStore(): Promise<PortalStore> {
   // Tên database: mặc định "(default)"; console mới có thể tạo tên "default" (không ngoặc).
   const dbId = process.env.FIRESTORE_DATABASE_ID;
   const db = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore();
-  const pid = (u: string, l: string) => `${u}_${l}`;
+  const pid = progressDocId;
   return {
     async getUser(id) {
-      const s = await db.doc(`${C.users}/${id}`).get();
-      return s.exists ? parseDoc(UserSchema, s.data(), `users/${id}`) : null;
+      const s = await db.doc(docPath.user(id)).get();
+      return s.exists ? parseDoc(UserSchema, s.data(), docPath.user(id)) : null;
     },
     async findUserByHandle(handle) {
       const norm = normalizeHandle(handle);
@@ -609,18 +653,18 @@ export async function firestoreStore(): Promise<PortalStore> {
       const byLower = await db.collection(C.users).where('handleLower', '==', norm).limit(1).get();
       if (!byLower.empty) {
         const doc = byLower.docs[0];
-        return parseDoc(UserSchema, doc.data(), `users/${doc.id}`);
+        return parseDoc(UserSchema, doc.data(), docPath.user(doc.id));
       }
       const trimmed = handle.trim().replace(/^@+/, '');
       const byExact = await db.collection(C.users).where('handle', '==', trimmed).limit(1).get();
       if (!byExact.empty) {
         const doc = byExact.docs[0];
-        return parseDoc(UserSchema, doc.data(), `users/${doc.id}`);
+        return parseDoc(UserSchema, doc.data(), docPath.user(doc.id));
       }
       return null;
     },
     async putUser(u) {
-      const ref = db.doc(`${C.users}/${u.id}`);
+      const ref = db.doc(docPath.user(u.id));
       await db.runTransaction(async (tx: any) => {
         const x = await tx.get(ref);
         // createdAt chỉ đặt lần đầu; các lần sau giữ nguyên, merge để không mất trường khác.
@@ -654,13 +698,13 @@ export async function firestoreStore(): Promise<PortalStore> {
       );
     },
     async getProgress(u, l) {
-      const s = await db.doc(`${C.progress}/${pid(u, l)}`).get();
+      const s = await db.doc(docPath.progress(u, l)).get();
       return s.exists
-        ? (parseDoc(ProgressSchema, s.data(), `progress/${pid(u, l)}`) ?? emptyProgress())
+        ? (parseDoc(ProgressSchema, s.data(), docPath.progress(u, l)) ?? emptyProgress())
         : emptyProgress();
     },
     async putProgress(u, l, p) {
-      await db.doc(`${C.progress}/${pid(u, l)}`).set({
+      await db.doc(docPath.progress(u, l)).set({
         ...serializeDoc(ProgressSchema, p),
         uid: u,
         labId: l,
@@ -719,14 +763,10 @@ export async function firestoreStore(): Promise<PortalStore> {
       ).sort((a, b) => b.createdAt - a.createdAt);
     },
     async addBookmark(uid, labId) {
-      const ref = db.doc(`${C.bookmarks}/${pid(uid, labId)}`);
+      const ref = db.doc(docPath.bookmark(uid, labId));
       const existing = await ref.get();
       if (existing.exists) {
-        const parsed = parseDoc(
-          BookmarkSchema,
-          existing.data(),
-          `${C.bookmarks}/${pid(uid, labId)}`,
-        );
+        const parsed = parseDoc(BookmarkSchema, existing.data(), docPath.bookmark(uid, labId));
         if (parsed) return parsed;
       }
       const item: Bookmark = { uid, labId, createdAt: Date.now() };
@@ -734,7 +774,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       return item;
     },
     async removeBookmark(uid, labId) {
-      await db.doc(`${C.bookmarks}/${pid(uid, labId)}`).delete();
+      await db.doc(docPath.bookmark(uid, labId)).delete();
     },
     async listCertificates(uid) {
       const snap = await db.collection(C.certificates).where('uid', '==', uid).get();
@@ -752,11 +792,11 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async putCertificate(cert) {
       await db
-        .doc(`${C.certificates}/${pid(cert.uid, cert.pathId)}`)
+        .doc(docPath.certificate(cert.uid, cert.pathId))
         .set(serializeDoc(CertificateSchema, cert));
     },
     async createApiToken(token) {
-      await db.doc(`${C.apiTokens}/${token.id}`).set(serializeDoc(ApiTokenSchema, token));
+      await db.doc(docPath.apiToken(token.id)).set(serializeDoc(ApiTokenSchema, token));
     },
     async listApiTokens(uid) {
       const snap = await db.collection(C.apiTokens).where('uid', '==', uid).get();
@@ -770,20 +810,20 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.apiTokens).where('tokenHash', '==', hash).limit(1).get();
       if (snap.empty) return null;
       const doc = snap.docs[0];
-      return parseDoc(ApiTokenSchema, doc.data(), `${C.apiTokens}/${doc.id}`);
+      return parseDoc(ApiTokenSchema, doc.data(), docPath.apiToken(doc.id));
     },
     async touchApiToken(tokenId, lastUsedAt) {
-      await db.doc(`${C.apiTokens}/${tokenId}`).set({ lastUsedAt }, { merge: true });
+      await db.doc(docPath.apiToken(tokenId)).set({ lastUsedAt }, { merge: true });
     },
     async revokeApiToken(uid, tokenId) {
-      const ref = db.doc(`${C.apiTokens}/${tokenId}`);
+      const ref = db.doc(docPath.apiToken(tokenId));
       const snap = await ref.get();
       if (!snap.exists || snap.data()?.uid !== uid) return false;
       await ref.update({ revoked: true, revokedAt: Date.now() });
       return true;
     },
     async recordSession(session) {
-      const ref = db.doc(`${C.sessions}/${session.id}`);
+      const ref = db.doc(docPath.session(session.id));
       await ref.set(serializeDoc(UserSessionSchema, session), { merge: true });
     },
     async listSessions(uid) {
@@ -795,11 +835,36 @@ export async function firestoreStore(): Promise<PortalStore> {
       ).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     },
     async revokeSession(uid, sessionId) {
-      const ref = db.doc(`${C.sessions}/${sessionId}`);
+      const ref = db.doc(docPath.session(sessionId));
       const snap = await ref.get();
       if (!snap.exists || snap.data()?.uid !== uid) return false;
       await ref.update({ revoked: true, revokedAt: Date.now() });
       return true;
+    },
+    async revokeAllSessions(uid, exceptSessionId) {
+      const snap = await db.collection(C.sessions).where('uid', '==', uid).get();
+      const now = Date.now();
+      const updates: Promise<unknown>[] = [];
+      for (const doc of snap.docs) {
+        const data = doc.data();
+        if (!data?.revoked && doc.id !== exceptSessionId) {
+          updates.push(doc.ref.update({ revoked: true, revokedAt: now }));
+        }
+      }
+      await Promise.all(updates);
+      return updates.length;
+    },
+    async addAuditLog(entry) {
+      await db.collection(C.auditLogs).add(serializeDoc(AuditLogSchema, entry));
+    },
+    async listAuditLogs(limit = 100) {
+      return parseDocList(
+        AuditLogSchema,
+        (await db.collection(C.auditLogs).orderBy('createdAt', 'desc').limit(limit).get()).docs.map(
+          (d: any) => d.data(),
+        ),
+        C.auditLogs,
+      );
     },
     async addSubmission(s) {
       await db.collection(C.submissions).add({
@@ -808,22 +873,26 @@ export async function firestoreStore(): Promise<PortalStore> {
       });
     },
     async addNote(u, l, t) {
-      await db.collection(C.notes(pid(u, l))).add({ text: t, ts: Date.now() });
+      await db
+        .collection(C.notes(pid(u, l)))
+        .add(serializeDoc(NoteRecordSchema, { text: t, ts: Date.now() }));
     },
     async listNotes(u, l) {
-      return (await db.collection(C.notes(pid(u, l))).get()).docs
-        .map((d: any) => d.data()?.text)
-        .filter((t: unknown): t is string => typeof t === 'string');
+      return parseDocList(
+        NoteRecordSchema,
+        (await db.collection(C.notes(pid(u, l))).get()).docs.map((d: any) => d.data()),
+        docPath.notes(u, l),
+      ).map((n) => n.text);
     },
     async addReview(r) {
       await db.collection(C.reviewQueue).add(serializeDoc(ReviewSchema, r));
     },
     async getIdentity(k) {
-      const x = await db.doc(`${C.identities}/${k}`).get();
+      const x = await db.doc(docPath.identity(k)).get();
       return x.exists ? (x.data()!.userId as string) : null;
     },
     async linkIdentity(k, u) {
-      await db.doc(`${C.identities}/${k}`).set({ userId: u, ts: Date.now() });
+      await db.doc(docPath.identity(k)).set({ userId: u, ts: Date.now() });
     },
     async listUserIdentities(uid) {
       return (await db.collection(C.identities).where('userId', '==', uid).get()).docs.map(
@@ -831,7 +900,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       );
     },
     async claimInvite(h, k) {
-      const ref = db.doc(`${C.inviteClaims}/${h}`);
+      const ref = db.doc(docPath.inviteClaim(h));
       return db.runTransaction(async (tx: any) => {
         const x = await tx.get(ref);
         if (x.exists && x.data().identity !== k) return false;
@@ -877,7 +946,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       );
     },
     async rateHit(key, limit, windowMs) {
-      const ref = db.doc(`${C.rate}/${key}`);
+      const ref = db.doc(docPath.rate(key));
       try {
         return await db.runTransaction(
           async (tx: any) => {
@@ -901,9 +970,9 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async exportUserData(uid) {
       const prefix = `${uid}_`;
-      const userSnap = await db.doc(`${C.users}/${uid}`).get();
+      const userSnap = await db.doc(docPath.user(uid)).get();
       const user = userSnap.exists
-        ? parseDoc(UserSchema, userSnap.data(), `${C.users}/${uid}`)
+        ? parseDoc(UserSchema, userSnap.data(), docPath.user(uid))
         : null;
       const progress: Record<string, Progress> = {};
       const notes: Record<string, string[]> = {};
@@ -990,7 +1059,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       };
     },
     async deleteUserData(uid) {
-      const refs: any[] = [db.doc(`${C.users}/${uid}`)];
+      const refs: any[] = [db.doc(docPath.user(uid))];
       // Indexed query by uid — eliminates full-collection scan on progress.
       const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
       for (const doc of progSnap.docs) {
@@ -1014,26 +1083,31 @@ export async function firestoreStore(): Promise<PortalStore> {
       await Promise.all(refs.map((ref) => ref.delete()));
     },
     async createInvite(inv) {
-      await db.doc(`${C.invites}/${inv.code}`).set(inv);
+      await db.doc(docPath.invite(inv.code)).set(serializeDoc(InviteRecordSchema, inv));
     },
     async getInvite(code) {
-      const s = await db.doc(`${C.invites}/${code}`).get();
-      return s.exists ? (s.data() as InviteRecord) : null;
+      const s = await db.doc(docPath.invite(code)).get();
+      return s.exists ? parseDoc(InviteRecordSchema, s.data(), docPath.invite(code)) : null;
     },
     async listInvites() {
       const snap = await db.collection(C.invites).orderBy('createdAt', 'desc').get();
-      return snap.docs.map((d: any) => d.data() as InviteRecord);
+      return parseDocList(
+        InviteRecordSchema,
+        snap.docs.map((d: any) => d.data()),
+        C.invites,
+      );
     },
     async revokeInvite(code) {
-      const ref = db.doc(`${C.invites}/${code}`);
+      const ref = db.doc(docPath.invite(code));
       const s = await ref.get();
       if (!s.exists) return false;
       await ref.update({ revoked: true });
       return true;
     },
-    async pruneOldSubmissions(maxAgeMs) {
+    async pruneOldSubmissions(maxAgeMs, opts) {
       const cutoff = Date.now() - maxAgeMs;
       const snap = await db.collection(C.submissions).where('ts', '<', cutoff).get();
+      if (opts?.dryRun) return snap.size;
       await Promise.all(snap.docs.map((d: any) => d.ref.delete()));
       return snap.size;
     },

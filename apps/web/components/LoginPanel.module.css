@@ -174,3 +174,32 @@
   flex-wrap: wrap;
   padding-top: 0.25rem;
 }
+
+.passwordWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.passwordInput {
+  width: 100%;
+  padding-right: 4.5rem;
+}
+
+.passwordToggle {
+  position: absolute;
+  right: 0.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0.25rem 0.45rem;
+  border-radius: 6px;
+}
+
+.passwordToggle:hover {
+  color: var(--fg);
+}

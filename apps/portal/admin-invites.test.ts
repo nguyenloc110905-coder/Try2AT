@@ -82,6 +82,10 @@ describe('AUT-041/046/048/049 & ADM-019/021/022/023: quản lý lời mời & v�
 
     const en = await staff.post('/api/admin/users/u_stu/disable', { disabled: false });
     assert.equal(en.status, 200);
-    assert.equal((await stu.get('/api/me')).status, 200);
+    // Old session was revoked upon disable (AUT-049); fresh login succeeds after re-enable (AUT-050).
+    assert.equal((await stu.get('/api/me')).status, 401);
+    const stuRelogin = new Client(base);
+    assert.equal((await stuRelogin.post('/api/login', { code: 'stu1' })).status, 200);
+    assert.equal((await stuRelogin.get('/api/me')).status, 200);
   });
 });
