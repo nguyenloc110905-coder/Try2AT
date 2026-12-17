@@ -44,7 +44,7 @@ export interface TopicSection {
   solvedCount: number;
 }
 
-const LAB_TOPIC_MAP: Record<
+export const LAB_TOPIC_MAP: Record<
   string,
   { topic: string; difficulty: Difficulty; titleEn?: string; summary?: string }
 > = {
@@ -2183,7 +2183,7 @@ export function mergeTopicsWithLiveLabs(liveLabs: LabSummary[]): TopicSection[] 
         return {
           id: live.id,
           title: item.title,
-          difficulty: item.difficulty,
+          difficulty: live.difficulty ?? item.difficulty,
           summary: item.summary,
           live: true,
           solved: live.solved,

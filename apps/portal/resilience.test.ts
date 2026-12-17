@@ -30,11 +30,12 @@ async function closeServer(server: Server): Promise<void> {
 
 async function createResilienceEnv(studentCount = 12) {
   const store = new MemoryStore();
+  const labIds = ['ch01-orders-idor', 'ch01-admin-access'];
   const labHandler: ServerlessLabHandler = createServerlessLabHandler({
-    masterSecret: MASTER_SECRET,
+    secrets: Object.fromEntries(labIds.map((id) => [id, labSecret(MASTER_SECRET, id)])),
     dataDir: ':memory:',
     portalOrigin: 'http://127.0.0.1:3001',
-    labIds: ['ch01-orders-idor', 'ch01-admin-access'],
+    labIds,
   });
   const labServer = createServer((req, res) => {
     void labHandler(req, res);

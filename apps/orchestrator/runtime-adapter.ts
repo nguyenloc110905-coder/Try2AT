@@ -27,6 +27,7 @@ import {
   type HardenedContainerSpec,
   type SidecarSpecInput,
 } from './isolation.ts';
+import { DockerEngineDriver } from './docker-driver.ts';
 
 export interface ProvisionResources {
   cpus: number;
@@ -378,7 +379,15 @@ export class ContainerSpecRuntimeAdapter implements RuntimeAdapter {
       protocol?: 'http' | 'https';
     } = {},
   ) {
-    this.driver = opts.driver ?? new InMemoryContainerEngineDriver();
+    const useDocker = process.env.ORCHESTRATOR_RUNTIME?.toLowerCase() === 'docker';
+    this.driver =
+      opts.driver ??
+      (useDocker
+        ? new DockerEngineDriver({
+            dockerHost: process.env.DOCKER_HOST,
+            gvisorEnabled: process.env.ORCHESTRATOR_GVISOR === '1',
+          })
+        : new InMemoryContainerEngineDriver());
     this.defaultImage = opts.defaultImage ?? 'try2at/lab-shop:1.0.0';
     this.protocol = opts.protocol ?? 'https';
   }
@@ -560,4 +569,27 @@ export class ContainerSpecRuntimeAdapter implements RuntimeAdapter {
       prunedUnusedImages,
     };
   }
+}
+
+/**
+ * Resolve the active `RuntimeAdapter` from environment configuration:
+ * - `ORCHESTRATOR_RUNTIME=docker` -> Production `ContainerSpecRuntimeAdapter` backed by `DockerEngineDriver`
+ * - `ORCHESTRATOR_MODE=container` -> `ContainerSpecRuntimeAdapter` (dry-run / in-memory driver unless `ORCHESTRATOR_RUNTIME=docker`)
+ * - default -> `ServerlessRuntimeAdapter` (zero-VPS per-tenant SQLite mode)
+ */
+export function createRuntimeAdapterFromEnv(env: NodeJS.ProcessEnv = process.env): RuntimeAdapter {
+  const runtime = (env.ORCHESTRATOR_RUNTIME ?? '').trim().toLowerCase();
+  if (runtime === 'docker') {
+    return new ContainerSpecRuntimeAdapter({
+      driver: new DockerEngineDriver({
+        dockerHost: env.DOCKER_HOST,
+        gvisorEnabled: env.ORCHESTRATOR_GVISOR === '1',
+        isolatedNetworkName: env.ORCHESTRATOR_ISOLATED_NETWORK,
+      }),
+    });
+  }
+  if ((env.ORCHESTRATOR_MODE ?? '').trim().toLowerCase() === 'container') {
+    return new ContainerSpecRuntimeAdapter();
+  }
+  return new ServerlessRuntimeAdapter();
 }

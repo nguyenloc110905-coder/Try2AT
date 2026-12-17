@@ -1,0 +1,318 @@
+import { formatRawHttpRequest, formatRawHttpResponse, parseRawHttpRequest } from '@/lib/decoder';
+import type { LabProxyMethod, LabTrafficEntry } from '@/lib/types';
+
+export type LeftTab = 'history' | 'repeater' | 'decoder' | 'brief';
+export type LayoutMode = 'split' | 'bottom' | 'tools' | 'app';
+export type MobilePane = 'target' | 'tools' | 'brief';
+export type RepeaterEditorMode = 'raw' | 'form';
+export type RequestSubTab = 'headers' | 'body';
+export type ResponseViewMode = 'raw' | 'pretty' | 'headers' | 'html' | 'diff';
+export type InspectorLayout = 'split' | 'request' | 'response';
+export type InspectorReqTab = 'raw' | 'headers';
+export type InspectorResTab = 'raw' | 'pretty' | 'headers';
+export type HistorySourceFilter = 'all' | 'target' | 'repeater';
+export type CompanionTarget = 'app' | 'mail' | 'sandbox' | 'webhooks';
+export type TrafficStreamMode = 'sse' | 'polling' | 'paused';
+
+export interface HeaderRow {
+  id: string;
+  key: string;
+  value: string;
+}
+
+export interface HistoryEntry {
+  key: string;
+  seq: number;
+  ts: number;
+  source: 'target' | 'repeater';
+  method: LabProxyMethod;
+  path: string;
+  requestHeaders: Record<string, string>;
+  requestBody: string;
+  rawRequest: string;
+  status: number;
+  statusText: string;
+  durationMs: number;
+  sizeBytes: number;
+  truncated: boolean;
+  contentType: string;
+  responseHeaders: Record<string, string>;
+  responseBody: string;
+  rawResponse: string;
+}
+
+export interface FlagBannerState {
+  kind: 'ok' | 'err';
+  text: string;
+  linkHref?: string;
+  linkLabel?: string;
+  external?: boolean;
+}
+
+export interface RangeSweepResult {
+  payload: string;
+  status: number;
+  statusText: string;
+  length: number;
+  durationMs: number;
+  detectedFlag: string | null;
+  entry: HistoryEntry;
+}
+
+export const MAX_RANGE_REQUESTS = 20;
+export const RANGE_PACING_MS = 100;
+
+export const HTTP_METHODS: readonly LabProxyMethod[] = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+];
+
+export const HEADER_PRESETS: ReadonlyArray<{ label: string; key: string; value: string }> = [
+  { label: '+ Origin', key: 'Origin', value: 'https://attacker.example' },
+  { label: '+ Authorization', key: 'Authorization', value: 'Bearer <token>' },
+  { label: '+ X-Forwarded-For', key: 'X-Forwarded-For', value: '127.0.0.1' },
+  { label: '+ Content-Type: JSON', key: 'Content-Type', value: 'application/json' },
+  {
+    label: '+ Content-Type: Form',
+    key: 'Content-Type',
+    value: 'application/x-www-form-urlencoded',
+  },
+];
+
+export const COMPANION_TARGETS: ReadonlyArray<{
+  key: CompanionTarget;
+  label: string;
+  title: string;
+  relPath: string;
+}> = [
+  { key: 'app', label: 'Target', title: 'Target App', relPath: '/' },
+  { key: 'mail', label: 'Mail', title: 'Email Client', relPath: '/mail' },
+  { key: 'sandbox', label: 'Sandbox', title: 'Response Sandbox', relPath: '/sandbox' },
+  { key: 'webhooks', label: 'Webhooks', title: 'Webhook Inspector', relPath: '/webhooks' },
+];
+
+export const QUICK_REPEATER_PATHS = ['/', '/api/products', '/account', '/orders', '/api/status'];
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function normalizeMethod(raw: string): LabProxyMethod {
+  const upper = raw.toUpperCase() as LabProxyMethod;
+  return HTTP_METHODS.includes(upper) ? upper : 'GET';
+}
+
+export function trafficToHistoryEntry(e: LabTrafficEntry): HistoryEntry {
+  const method = normalizeMethod(e.method);
+  return {
+    key: `srv-${e.id}`,
+    seq: e.id,
+    ts: e.ts,
+    source: e.source === 'repeater' ? 'repeater' : 'target',
+    method,
+    path: e.path,
+    requestHeaders: e.requestHeaders ?? {},
+    requestBody: e.requestBody ?? '',
+    rawRequest:
+      e.rawRequest ||
+      formatRawHttpRequest(method, e.path, e.requestHeaders ?? {}, e.requestBody ?? ''),
+    status: e.status,
+    statusText: e.statusText ?? '',
+    durationMs: e.durationMs,
+    sizeBytes: e.responseLength,
+    truncated: Boolean(e.responseTruncated),
+    contentType: e.contentType ?? '',
+    responseHeaders: e.responseHeaders ?? {},
+    responseBody: e.responseBody ?? '',
+    rawResponse:
+      e.rawResponse ||
+      formatRawHttpResponse(
+        e.status,
+        e.statusText ?? '',
+        e.responseHeaders ?? {},
+        e.responseBody ?? '',
+      ),
+  };
+}
+
+export function formatPrettyBody(body: string, contentType: string): string {
+  const trimmed = body.trim();
+  if (!trimmed) return '';
+  if (
+    contentType.toLowerCase().includes('json') ||
+    trimmed.startsWith('{') ||
+    trimmed.startsWith('[')
+  ) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2);
+    } catch {
+      return body;
+    }
+  }
+  return body;
+}
+
+export function normalizeLoopbackForIframe(rawUrl: string): string {
+  if (typeof window === 'undefined') return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    const parentHost = window.location.hostname;
+    if (parentHost === 'localhost' && parsed.hostname === '127.0.0.1') {
+      parsed.hostname = 'localhost';
+      return parsed.toString();
+    }
+    if (parentHost === '127.0.0.1' && parsed.hostname === 'localhost') {
+      parsed.hostname = '127.0.0.1';
+      return parsed.toString();
+    }
+  } catch {
+    return rawUrl;
+  }
+  return rawUrl;
+}
+
+export function extractLabBaseFromLaunchUrl(launchUrl: string): string | null {
+  try {
+    const parsed = new URL(launchUrl);
+    const cleanPath = parsed.pathname.replace(/\/enter\/?$/, '');
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
+export function buildSandboxedHtmlPreview(html: string, launchUrl: string | null): string {
+  const base = launchUrl ? extractLabBaseFromLaunchUrl(launchUrl) : null;
+  const safeBase = base
+    ? `${base.replace(/\/+$/, '')}/`.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+    : null;
+  const baseTag = safeBase ? `<base href="${safeBase}">` : '';
+  const styleTag =
+    '<style>.academy-bar, .academy-drawer, .academy-backdrop, .drawer-backdrop { display: none !important; } html, body { margin: 0 !important; padding: 0 !important; }</style>';
+  const injection = `${baseTag}${styleTag}`;
+  if (/<head(\s[^>]*)?>/i.test(html)) {
+    return html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}${injection}`);
+  }
+  return `${injection}${html}`;
+}
+
+export function rowsToHeaderMap(rows: HeaderRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    const k = row.key.trim();
+    if (k && /^[A-Za-z0-9-]+$/.test(k)) {
+      out[k] = row.value;
+    }
+  }
+  return out;
+}
+
+export function headerMapToRows(map: Record<string, string>): HeaderRow[] {
+  const entries = Object.entries(map);
+  if (entries.length === 0) {
+    return [{ id: 'hdr-0', key: 'Accept', value: 'application/json, text/html' }];
+  }
+  return entries.map(([key, value], idx) => ({ id: `hdr-${idx}-${key}`, key, value }));
+}
+
+export function extractCookieNamesFromHeader(rawCookieHeader: string): string[] {
+  if (!rawCookieHeader) return [];
+  const names: string[] = [];
+  for (const part of rawCookieHeader.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf('=');
+    const name = (eqIdx >= 0 ? trimmed.slice(0, eqIdx) : trimmed).trim();
+    if (name) names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Compute accurate active cookie list by merging BOTH:
+ * 1) The server-side Repeater cookie jar (`activeCookies`)
+ * 2) Any `Cookie:` header currently present in the active Repeater request (Raw or Form mode).
+ */
+export function getEffectiveCookieNames(opts: {
+  activeCookies: Array<{ name: string; value: string }>;
+  repeaterMode: RepeaterEditorMode;
+  rawRequestText: string;
+  headerRows: HeaderRow[];
+}): string[] {
+  const names = new Set<string>();
+  for (const c of opts.activeCookies) {
+    if (c.name.trim()) names.add(c.name.trim());
+  }
+
+  let cookieHeaderValue = '';
+  if (opts.repeaterMode === 'raw') {
+    const parsed = parseRawHttpRequest(opts.rawRequestText);
+    if (!parsed.error) {
+      for (const [k, v] of Object.entries(parsed.headers)) {
+        if (k.toLowerCase() === 'cookie' && v) {
+          cookieHeaderValue = cookieHeaderValue ? `${cookieHeaderValue}; ${v}` : v;
+        }
+      }
+    } else {
+      const m = /^cookie\s*:\s*(.+)$/im.exec(opts.rawRequestText);
+      if (m?.[1]) cookieHeaderValue = m[1].trim();
+    }
+  } else {
+    for (const row of opts.headerRows) {
+      if (row.key.trim().toLowerCase() === 'cookie' && row.value.trim()) {
+        cookieHeaderValue = cookieHeaderValue
+          ? `${cookieHeaderValue}; ${row.value.trim()}`
+          : row.value.trim();
+      }
+    }
+  }
+
+  for (const name of extractCookieNamesFromHeader(cookieHeaderValue)) {
+    names.add(name);
+  }
+
+  return [...names];
+}
+
+export interface ParsedRangePlaceholder {
+  token: string;
+  start: number;
+  end: number;
+  values: string[];
+  error?: string;
+}
+
+/**
+ * Parse an educational Intruder-Lite numeric range marker `§start-end§` inside a request template.
+ * Strictly caps sweeps at MAX_RANGE_REQUESTS (20) to keep lab testing fast and safe.
+ */
+export function parseRangePlaceholder(template: string): ParsedRangePlaceholder | null {
+  const match = /§(\d{1,6})-(\d{1,6})§/.exec(template);
+  if (!match) return null;
+  const start = Number.parseInt(match[1], 10);
+  const end = Number.parseInt(match[2], 10);
+  const step = start <= end ? 1 : -1;
+  const count = Math.abs(end - start) + 1;
+  if (count > MAX_RANGE_REQUESTS) {
+    return {
+      token: match[0],
+      start,
+      end,
+      values: [],
+      error: `Range ${match[0]} has ${count} requests, exceeding the educational limit of ${MAX_RANGE_REQUESTS}. Narrow the range (e.g. §${start}-${start + MAX_RANGE_REQUESTS - 1}§).`,
+    };
+  }
+  const values: string[] = [];
+  for (let i = 0; i < count; i++) {
+    values.push(String(start + i * step));
+  }
+  return { token: match[0], start, end, values };
+}

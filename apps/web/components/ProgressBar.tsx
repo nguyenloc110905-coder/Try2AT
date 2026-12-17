@@ -14,14 +14,14 @@ export default function ProgressBar({ value, max = 100, label }: ProgressBarProp
     <div className="progress-wrap">
       {label && (
         <div className="progress-head">
-          <span>{label}</span>
-          <span className="muted">{pct}%</span>
+          <span className="progress-label">{label}</span>
+          <span className="progress-pct muted">{pct}%</span>
         </div>
       )}
       <div
         className="progress-track"
         role="progressbar"
-        aria-label={label ?? 'Tiến trình'}
+        aria-label={label ?? 'Progress'}
         aria-valuenow={clamped}
         aria-valuemin={0}
         aria-valuemax={safeMax}

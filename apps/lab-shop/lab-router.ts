@@ -46,7 +46,12 @@ import type { ThemeTokens } from './themes/tokens.ts';
 import { countUnreadEmails, registerEmailClientRoutes } from './tools/email-client.ts';
 import { registerResponseSandboxRoutes } from './tools/response-sandbox.ts';
 import { countWebhookEvents, registerWebhookInspectorRoutes } from './tools/webhook-inspector.ts';
-import { TrafficStore, captureRawBodyVerify, createTrafficCaptureMiddleware } from './traffic.ts';
+import {
+  MAX_TRAFFIC_ENTRIES,
+  TrafficStore,
+  captureRawBodyVerify,
+  createTrafficCaptureMiddleware,
+} from './traffic.ts';
 import { escHtml, renderPage, renderThemeCss } from './ui.ts';
 
 function getLabSolvedState(db: Db): { solved: boolean; solvedAt: number | null } {
@@ -121,6 +126,8 @@ export interface LabMountOptions {
   onCapstoneStep?: (payload: CapstoneStepPayload) => void | Promise<void>;
   /** Optional structured request log sink (`SHP-056`). */
   logSink?: (entry: StructuredLabLog) => void;
+  /** Optional explicit override for secure/partitioned cross-origin cookies (auto-detected via HTTPS/LAB_COOKIE_SECURE). */
+  secureCookies?: boolean;
 }
 
 export type LabRoutesRegistrar = (
@@ -166,13 +173,13 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     opts.activityPingThrottleMs ?? INTERNAL_HTTP_POLICY.activityPingThrottleMs;
   const lastActivityPingByTenant = new Map<string, number>();
   const reportedCapstoneSteps = new Map<string, Set<number>>();
-  const trafficStore = new TrafficStore();
+  const trafficStore = new TrafficStore(MAX_TRAFFIC_ENTRIES, spec.id);
   tenants.onReset((tenantId) => {
     reportedCapstoneSteps.delete(tenantId);
     trafficStore.clear(tenantId);
   });
 
-  const rawDifficulty = spec.difficulty ?? 'practitioner';
+  const rawDifficulty = spec.difficulty ?? (spec.mode === 'capstone' ? 'expert' : 'practitioner');
   const difficulty = rawDifficulty.charAt(0).toUpperCase() + rawDifficulty.slice(1);
   const briefSummary = loadBriefSummary(spec.dir, spec.title);
 
@@ -191,6 +198,21 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     return payload;
   };
 
+  const isSecureCookieContext = (res: express.Response): boolean => {
+    if (opts.secureCookies !== undefined) return opts.secureCookies;
+    if (process.env.LAB_COOKIE_SECURE === '1') return true;
+    const req = (res as express.Response & { req?: express.Request }).req;
+    if (!req) return false;
+    const forwardedProto = String(req.headers?.['x-forwarded-proto'] ?? '')
+      .split(',')[0]
+      ?.trim()
+      .toLowerCase();
+    return Boolean(req.secure || forwardedProto === 'https');
+  };
+
+  const cookieSecurityAttrs = (res: express.Response): string =>
+    isSecureCookieContext(res) ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
+
   const setSess = (res: express.Response, s: Sess, ttlSec = 3600): void => {
     const validTenant = assertValidTenantId(s.tenant);
     const safeTtlSec =
@@ -199,18 +221,16 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         : 3600;
     const exp = Math.floor(Date.now() / 1000) + safeTtlSec;
     const bound: Sess = { ...s, tenant: validTenant, lab: spec.id, exp };
-    const secureFlag = process.env.LAB_COOKIE_SECURE === '1' ? '; Secure' : '';
     res.setHeader(
       'Set-Cookie',
-      `${cookieName}=${sign(secret, bound, safeTtlSec)}; HttpOnly; Path=${cookiePath}; SameSite=Lax${secureFlag}`,
+      `${cookieName}=${sign(secret, bound, safeTtlSec)}; HttpOnly; Path=${cookiePath}; ${cookieSecurityAttrs(res)}`,
     );
   };
 
   const clearSess = (res: express.Response): void => {
-    const secureFlag = process.env.LAB_COOKIE_SECURE === '1' ? '; Secure' : '';
     res.setHeader(
       'Set-Cookie',
-      `${cookieName}=; Max-Age=0; HttpOnly; Path=${cookiePath}; SameSite=Lax${secureFlag}`,
+      `${cookieName}=; Max-Age=0; HttpOnly; Path=${cookiePath}; ${cookieSecurityAttrs(res)}`,
     );
   };
 
@@ -357,6 +377,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
             actor: null,
             activeNav: '',
             portalOrigin: effectivePortalOrigin,
+            difficulty,
             body: `<div class="panel"><h2>Lab Session Required</h2><p>Launch this lab via <strong>Access the lab</strong> on the Try2AT portal to receive an isolated tenant session.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/labs/${escHtml(spec.id)}">Return to Lab Page</a></div>`,
           }),
         );
@@ -513,7 +534,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       spec.mode === 'capstone'
         ? 'Capstone Assessment'
         : (spec.topic ?? (spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB')),
-    difficulty: spec.mode === 'capstone' ? 'Capstone' : difficulty,
+    difficulty,
     briefSummary,
     extraNav: getModuleNavItems(enabledModules, basePath),
     reportCapstoneStep,
@@ -682,6 +703,60 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     res.json({ ok: true, labId: spec.id, ...result });
   });
 
+  router.get('/api/traffic/stream', (req, res) => {
+    const authTenant = resolveRuntimeAuthTenant(req, TRAFFIC_SCOPES);
+    if (!authTenant) {
+      return void res.status(401).json({ error: 'Authentication required to stream lab traffic.' });
+    }
+    const rawAfter = String(req.query.after ?? '0').trim();
+    const afterId = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const writeEvent = (event: string, payload: unknown) => {
+      if (res.writableEnded || res.destroyed) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    const initial = trafficStore.list(authTenant.tenantId, afterId);
+    writeEvent('init', {
+      ok: true,
+      labId: spec.id,
+      entries: initial.entries,
+      latestId: initial.latestId,
+    });
+
+    const unsubscribe = trafficStore.subscribe(authTenant.tenantId, (entry) => {
+      writeEvent('traffic', {
+        ok: true,
+        labId: spec.id,
+        entry,
+        latestId: entry.id,
+      });
+    });
+
+    const heartbeat = setInterval(() => {
+      if (res.writableEnded || res.destroyed) return;
+      res.write(': heartbeat\n\n');
+    }, 20_000);
+    heartbeat.unref?.();
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearInterval(heartbeat);
+      unsubscribe();
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+  });
+
   router.post('/api/traffic/clear', (req, res) => {
     const authTenant = resolveRuntimeAuthTenant(req, TRAFFIC_SCOPES);
     if (!authTenant) {
@@ -766,7 +841,12 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   // Default commercial storefront routes (skipped where template/custom routes already matched)
   registerShopRoutes(router, ctx);
 
-  for (const mod of enabledModules) mod.registerRoutes(router as any, { needTenant, needActor });
+  for (const mod of enabledModules) {
+    mod.registerRoutes(router as unknown as Parameters<typeof mod.registerRoutes>[0], {
+      needTenant,
+      needActor,
+    });
+  }
 
   // SHP-006: Clean 404 handler (structured JSON for APIs, themed HTML for browser routes)
   router.use((req, res) => {

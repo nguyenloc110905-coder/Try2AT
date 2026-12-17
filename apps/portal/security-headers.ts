@@ -6,6 +6,7 @@
  */
 import type { Request, RequestHandler } from 'express';
 import { extractTraceContext } from '../../core/logger.ts';
+import { extractOrCreateTraceparent } from '../../core/telemetry.ts';
 
 export interface SecurityHeadersOptions {
   /** Force Strict-Transport-Security header (auto-enabled in production or HTTPS requests). */
@@ -57,13 +58,30 @@ export function createSecurityHeadersMiddleware(opts: SecurityHeadersOptions = {
 
   return (req, res, next) => {
     const trace = extractTraceContext(req.headers);
+    const w3c = extractOrCreateTraceparent(req.headers);
+    const hasExplicitTraceHeader =
+      typeof req.headers['x-trace-id'] === 'string' && req.headers['x-trace-id'].trim().length > 0;
+    const effectiveTraceId = hasExplicitTraceHeader ? trace.traceId : w3c.traceId;
+
     res.locals.requestId = trace.requestId;
-    res.locals.traceId = trace.traceId;
-    (req as { requestId?: string; traceId?: string }).requestId = trace.requestId;
-    (req as { requestId?: string; traceId?: string }).traceId = trace.traceId;
+    res.locals.traceId = effectiveTraceId;
+    res.locals.spanId = w3c.spanId;
+    res.locals.traceparent = w3c.raw;
+
+    const tracedReq = req as {
+      requestId?: string;
+      traceId?: string;
+      spanId?: string;
+      traceparent?: string;
+    };
+    tracedReq.requestId = trace.requestId;
+    tracedReq.traceId = effectiveTraceId;
+    tracedReq.spanId = w3c.spanId;
+    tracedReq.traceparent = w3c.raw;
 
     res.setHeader('X-Request-Id', trace.requestId);
-    res.setHeader('X-Trace-Id', trace.traceId);
+    res.setHeader('X-Trace-Id', effectiveTraceId);
+    res.setHeader('traceparent', w3c.raw);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', REFERRER_POLICY);

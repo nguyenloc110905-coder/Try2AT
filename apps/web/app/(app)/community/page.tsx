@@ -18,6 +18,7 @@ import type {
   LabSummary,
 } from '../../../lib/types';
 import { useApi } from '../../../lib/use-api';
+import { formatDifficulty } from '../../../lib/format';
 import styles from './community.module.css';
 
 function formatDate(ts: number): string {
@@ -298,7 +299,7 @@ export default function CommunityPage() {
                       {item.labTitle}
                     </Link>
                     <span className={`${styles.diffBadge} ${diffClass(item.difficulty)}`}>
-                      {item.difficulty}
+                      {formatDifficulty(item.difficulty)}
                     </span>
                     <span className="muted small">{item.topicTitle}</span>
                     <span className="muted small">· {item.readingTimeMin} min read</span>

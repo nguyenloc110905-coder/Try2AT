@@ -57,13 +57,26 @@ export {
   ContainerSpecRuntimeAdapter,
   InMemoryContainerEngineDriver,
   ServerlessRuntimeAdapter,
+  createRuntimeAdapterFromEnv,
   withTimeout,
 } from './runtime-adapter.ts';
+export {
+  DEFAULT_DOCKER_API_VERSION,
+  DEFAULT_DOCKER_SOCKET,
+  DEFAULT_ISOLATED_NETWORK,
+  DockerEngineDriver,
+  assertSafeContainerSpec,
+  buildDockerCreatePayload,
+  resolveDockerTransport,
+  type DockerCreateContainerPayload,
+  type DockerEngineDriverOptions,
+  type DockerInspectSummary,
+} from './docker-driver.ts';
 export { InstanceReaper } from './reaper.ts';
 export { QuotaQueueManager } from './quota.ts';
 export { getExpiredPageHeaders, renderExpiredInstancePage } from './expired-page.ts';
 
-export interface ContainerResources extends ProvisionResources {}
+export type ContainerResources = ProvisionResources;
 
 export interface RawLabResourcesInput {
   cpus?: number;

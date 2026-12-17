@@ -1,7 +1,8 @@
 /**
- * Nguồn sự thật duy nhất cho mô hình dữ liệu Firestore (Schema v4).
+ * Nguồn sự thật duy nhất cho mô hình dữ liệu Firestore (Schema v5).
  * Mô tả đầy đủ: docs/DATA-MODEL.md.
- * Không có collection flag: flag luôn được tính từ HMAC, không lưu ở đâu cả.
+ * Không có collection flag: flag luôn được tính từ HMAC, không lưu ở đâu cả
+ * (`flag_index` chỉ lưu HMAC-SHA256 một chiều không thể đảo ngược để phát hiện nộp chéo O(1)).
  */
 export const C = {
   users: 'users', // users/{userId}
@@ -21,9 +22,20 @@ export const C = {
   apiTokens: 'api_tokens', // api_tokens/{tokenId} personal API tokens (hashed, revocable)
   sessions: 'sessions', // sessions/{sessionId} active browser/API sessions (revocable)
   seasons: 'seasons', // seasons/{seasonId} competitive leaderboard seasons
+  // Schema v5 — 100% persistent stateless control-plane collections:
+  examAttempts: 'exam_attempts', // exam_attempts/{attemptId} practical certification attempts
+  missionClaims: 'mission_claims', // mission_claims/{uid}_{periodKey}_{missionId} claimed daily/weekly quests
+  communityWriteups: 'community_writeups', // community_writeups/{writeupId} unified moderated community writeups & upvotes
+  topicProgress: 'topic_progress', // topic_progress/{uid} synced curriculum reading, quiz & checklist progress
+  platformState: 'platform_state', // platform_state/{key} durable control-plane settings, overrides, capstone steps & feedback
+  flagIndex: 'flag_index', // flag_index/{hmacHash} non-reversible keyed HMAC -> { uid, labId } for O(1) anti-cheat
+  // Reserved for Batch T7 (Commercial Billing & B2B Organizations):
+  entitlements: 'entitlements', // entitlements/{entitlementId} active plans & seats
+  organizations: 'organizations', // organizations/{orgId} B2B cohorts & enterprise tenants
+  processedWebhooks: 'processed_webhooks', // processed_webhooks/{eventId} idempotency ledger for billing webhooks
 } as const;
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Canonical timestamp representation across all Try2AT documents: Unix epoch milliseconds (UTC). */
 export type TimestampMs = number;
@@ -64,6 +76,8 @@ export const bookmarkDocId = (uid: string, labId: string): string => `${uid}_${l
 export const certificateDocId = (uid: string, pathId: string): string => `${uid}_${pathId}`;
 export const identityDocId = (provider: string, firebaseUid: string): string =>
   `${provider}_${firebaseUid}`;
+export const missionClaimDocId = (uid: string, periodKey: string, missionId: string): string =>
+  `${uid}_${periodKey}_${missionId}`;
 
 /** DAT-013: Centralized document path builders (prevents ad-hoc string concatenation). */
 export const docPath = {
@@ -85,6 +99,16 @@ export const docPath = {
   apiToken: (tokenId: string) => `${C.apiTokens}/${tokenId}`,
   session: (sessionId: string) => `${C.sessions}/${sessionId}`,
   season: (seasonId: string) => `${C.seasons}/${seasonId}`,
+  examAttempt: (attemptId: string) => `${C.examAttempts}/${attemptId}`,
+  missionClaim: (uid: string, periodKey: string, missionId: string) =>
+    `${C.missionClaims}/${missionClaimDocId(uid, periodKey, missionId)}`,
+  communityWriteup: (writeupId: string) => `${C.communityWriteups}/${writeupId}`,
+  topicProgress: (uid: string) => `${C.topicProgress}/${uid}`,
+  platformState: (key: string) => `${C.platformState}/${key}`,
+  flagIndex: (hash: string) => `${C.flagIndex}/${hash}`,
+  entitlement: (id: string) => `${C.entitlements}/${id}`,
+  organization: (id: string) => `${C.organizations}/${id}`,
+  processedWebhook: (eventId: string) => `${C.processedWebhooks}/${eventId}`,
 } as const;
 
 export type EventType = 'login' | 'launch' | 'solve';
@@ -115,6 +139,10 @@ export interface SeasonRecord {
   startsAt: TimestampMs;
   endsAt: TimestampMs;
   active: boolean;
+  number?: number;
+  shortName?: string;
+  theme?: string;
+  highlights?: string;
 }
 
 export interface AppliedMigration {
@@ -149,4 +177,13 @@ export const ROOT_COLLECTIONS = [
   'api_tokens',
   'sessions',
   'seasons',
+  'exam_attempts',
+  'mission_claims',
+  'community_writeups',
+  'topic_progress',
+  'platform_state',
+  'flag_index',
+  'entitlements',
+  'organizations',
+  'processed_webhooks',
 ] as const;

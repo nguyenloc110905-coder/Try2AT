@@ -3,7 +3,8 @@
  *
  * Exports:
  *  - `portalApi`: Zero-VPS serverless Try2AT Portal API (`/api/**`)
- *  - `labHub`:    Zero-VPS serverless Multi-Lab Hub (`/lab/**`) with `:memory:` per-tenant SQLite
+ *  - `labHub`:    Zero-VPS serverless Multi-Lab Hub (separate origin, `:memory:` per-tenant SQLite,
+ *                 receives ONLY derived `LAB_SECRETS_JSON` — NEVER `MASTER_SECRET`)
  */
 import { onRequest } from 'firebase-functions/v2/https';
 import { createLabHubHandler, createPortalApiHandler } from './handlers.ts';
@@ -30,7 +31,7 @@ export const labHub = onRequest(
     timeoutSeconds: 60,
     maxInstances: 20,
     concurrency: 40,
-    secrets: ['MASTER_SECRET'],
+    secrets: ['LAB_SECRETS_JSON'],
   },
   (req, res) => labHubHandler(req, res),
 );

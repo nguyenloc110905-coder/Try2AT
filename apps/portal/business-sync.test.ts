@@ -36,7 +36,7 @@ async function startEnv(opts?: { withLabHub?: boolean; nowMs?: number }) {
 
   if (opts?.withLabHub) {
     labHandler = createServerlessLabHandler({
-      masterSecret: MASTER,
+      secrets: Object.fromEntries(listLabIds().map((id) => [id, labSecret(MASTER, id)])),
       dataDir: ':memory:',
       portalOrigin: ORIGIN,
     });
@@ -334,7 +334,10 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
       const start = await env.req('/api/exams/start', { cookie, body: { tierId: 'tcwa' } });
       assert.equal(start.status, 201);
       const attempt = start.json;
-      const stage0LabId: string = attempt.stages[0].labId;
+      assert.equal(attempt.stages[0].labId, undefined);
+      const storedAttempt = await env.store.getExamAttempt(attempt.id);
+      assert.ok(storedAttempt);
+      const stage0LabId: string = storedAttempt.stages[0].labId;
 
       const wrong = await env.req(`/api/exams/${attempt.id}/submit`, {
         cookie,

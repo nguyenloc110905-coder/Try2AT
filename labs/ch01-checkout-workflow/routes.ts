@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { flagFor } from '../../core/crypto.ts';
 import type { LabContext, LabReq } from '../../apps/lab-shop/context.ts';
-import { escHtml, fmtPrice, renderPage } from '../../apps/lab-shop/ui.ts';
+import { escHtml, fmtPrice } from '../../apps/lab-shop/ui.ts';
 
 export default function registerRoutes(router: Router, ctx: LabContext) {
   // VULN(ch01-checkout-workflow): /checkout/confirm does not verify that payment authorization step completed.
@@ -44,15 +44,12 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     `;
 
     res.type('html').send(
-      renderPage({
-        basePath: ctx.basePath,
-        labId: ctx.spec.id,
-        labTitle: ctx.spec.title,
-        topicLabel: 'Business Logic',
-        theme: ctx.theme,
-        actor,
+      ctx.renderLabPage(req, {
         activeNav: 'checkout',
-        extraNav,
+        topicLabel: 'Business Logic',
+        actor,
+        db,
+        session: s,
         body,
       }),
     );
@@ -103,15 +100,12 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     `;
 
     res.type('html').send(
-      renderPage({
-        basePath: ctx.basePath,
-        labId: ctx.spec.id,
-        labTitle: ctx.spec.title,
-        topicLabel: 'Business Logic',
-        theme: ctx.theme,
-        actor,
+      ctx.renderLabPage(req, {
         activeNav: 'checkout',
-        extraNav,
+        topicLabel: 'Business Logic',
+        actor,
+        db,
+        session: s,
         body,
       }),
     );

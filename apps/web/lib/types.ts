@@ -144,11 +144,13 @@ export interface LabSummary {
   chapter: number;
   title: string;
   mode: 'guided' | 'capstone';
+  difficulty?: Difficulty;
   class?: 'A' | 'B';
   tags: string[];
   solved: boolean;
   started: boolean;
   locked?: boolean;
+  lockReason?: string | null;
 }
 
 export interface LabDetail extends LabSummary {
@@ -464,6 +466,8 @@ export interface CertificateRecord {
   pathTitle: string;
   issuedAt: number;
   solvedLabIds: string[];
+  revokedAt?: number | null;
+  revokedReason?: string | null;
 }
 
 export interface LearningPathProgress {
@@ -603,6 +607,10 @@ export interface LearningPathsResponse {
 
 export interface PublicCertificateResponse {
   valid: boolean;
+  revoked?: boolean;
+  revokedAt?: number | null;
+  revokedReason?: string | null;
+  signatureDigest?: string;
   certId: string;
   recipientName: string;
   recipientHandle: string | null;
@@ -683,8 +691,10 @@ export interface ExamTierOverview {
 
 export interface ExamStageView {
   stageIndex: number;
+  stageToken: string;
   label: string;
-  labId: string;
+  labId?: string;
+  labTitle?: string;
   launched: boolean;
   solved: boolean;
   solvedAt: number | null;
@@ -741,8 +751,9 @@ export interface ExamOverviewResponse {
 export interface ExamLaunchStageResponse {
   ok: true;
   stageIndex: number;
+  stageToken: string;
   label: string;
-  labId: string;
+  labId?: string;
   url: string;
   runtime: 'hub' | 'sandbox' | 'orchestrator';
   class?: 'A' | 'B';
@@ -818,4 +829,219 @@ export interface CommunityUpvoteResponse {
   id: string;
   upvoted: boolean;
   upvoteCount: number;
+}
+
+export interface MfaStatusResponse {
+  enabled: boolean;
+  pendingSetup: boolean;
+  backupCodesRemaining: number;
+  enabledAt: number | null;
+}
+
+export interface MfaSetupResponse {
+  secret: string;
+  otpauthUri: string;
+  issuer: string;
+  digits: number;
+  period: number;
+}
+
+export interface MfaEnableResponse {
+  ok: boolean;
+  enabled: boolean;
+  backupCodes: string[];
+  enabledAt: number;
+}
+
+export interface MfaDisableResponse {
+  ok: boolean;
+  enabled: boolean;
+}
+
+export type BillingPlanId = 'free' | 'pro' | 'enterprise';
+export type BillingProvider = 'stripe' | 'payos' | 'sandbox' | 'manual';
+
+export interface BillingPlanSpec {
+  id: BillingPlanId;
+  name: string;
+  tagline: string;
+  priceUsdMonthly: number | null;
+  priceLabel: string;
+  billingCycle: 'free' | 'monthly' | 'custom';
+  highlighted: boolean;
+  features: string[];
+  highlights: string[];
+}
+
+export interface ExamVoucherSku {
+  tierId: ExamTierId;
+  code: 'TCWA' | 'TCWP' | 'TCAE';
+  title: string;
+  priceUsd: number;
+  retakeCooldownHours: number;
+  description: string;
+}
+
+export interface BillingReceiptItem {
+  id: string;
+  provider: BillingProvider;
+  eventId: string;
+  kind: 'plan' | 'voucher';
+  itemId: string;
+  amountUsd: number;
+  currency: string;
+  status: 'paid' | 'refunded';
+  createdAt: number;
+}
+
+export interface BillingPlansResponse {
+  plans: BillingPlanSpec[];
+  voucherSkus: ExamVoucherSku[];
+  providers: ('stripe' | 'payos')[];
+  sandboxEnabled: boolean;
+}
+
+export interface BillingMeResponse {
+  uid: string;
+  plan: BillingPlanId;
+  planSpec: BillingPlanSpec;
+  status: 'active' | 'past_due' | 'canceled' | 'trialing';
+  provider: BillingProvider | null;
+  currentPeriodEnd: number | null;
+  features: string[];
+  vouchers: { tcwa: number; tcwp: number; tcae: number };
+  retakeCooldownUntil: number | null;
+  receipts: BillingReceiptItem[];
+  updatedAt: number;
+  sandboxEnabled: boolean;
+}
+
+export interface BillingCheckoutResponse {
+  ok: boolean;
+  mode: 'sandbox' | 'checkout';
+  activated: boolean;
+  checkoutId: string;
+  provider: 'stripe' | 'payos';
+  itemType: 'plan' | 'voucher';
+  itemId: string;
+  amountUsd: number;
+  currency: string;
+  checkoutUrl?: string;
+  expiresAt?: number;
+}
+
+export type OrgMemberRole = 'owner' | 'manager' | 'member';
+
+export interface OrgSeatUsage {
+  used: number;
+  limit: number;
+  remaining: number;
+  utilizationPct: number;
+}
+
+export interface OrgMemberItem {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  role: OrgMemberRole;
+  cohortId?: string;
+  joinedAt: number;
+  provisionedBy?: 'manual' | 'scim' | 'sso';
+  externalId?: string;
+}
+
+export interface OrgCohortItem {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface OrgSsoConfig {
+  protocol: 'saml2' | 'oidc';
+  enabled: boolean;
+  allowedDomain: string;
+  idpEntityId?: string;
+  ssoUrl?: string;
+  issuerUrl?: string;
+  clientId?: string;
+  certificateFingerprint?: string;
+  updatedAt: number;
+}
+
+export interface OrgSummaryItem {
+  id: string;
+  name: string;
+  slug: string;
+  ownerUid: string;
+  seatLimit: number;
+  ssoDomain: string | null;
+  ssoConfig: OrgSsoConfig | null;
+  scimEnabled: boolean;
+  scimTokenPrefix: string | null;
+  members: OrgMemberItem[];
+  cohorts: OrgCohortItem[];
+  createdAt: number;
+  updatedAt: number;
+  myRole?: OrgMemberRole;
+  seatUsage?: OrgSeatUsage;
+}
+
+export interface OrgLeaderboardItem {
+  rank: number;
+  uid: string;
+  displayName: string;
+  role: OrgMemberRole;
+  cohortId: string | null;
+  solvedCount: number;
+  points: number;
+  activeMinutes: number;
+  lastSolvedAt: number | null;
+}
+
+export interface OrgOwaspSkillItem {
+  topic: string;
+  totalLabs: number;
+  memberSolves: number;
+  possibleSolves: number;
+  coveragePct: number;
+}
+
+export interface OrgAssignmentMemberProgress {
+  uid: string;
+  displayName: string;
+  completedLabIds: string[];
+  completedCount: number;
+  totalLabs: number;
+  completionPct: number;
+}
+
+export interface OrgAssignmentItem {
+  id: string;
+  title: string;
+  labIds: string[];
+  dueAt: number;
+  cohortId?: string;
+  createdBy: string;
+  createdAt: number;
+  averageCompletionPct: number;
+  completedMembersCount: number;
+  totalMembersCount: number;
+  memberProgress: OrgAssignmentMemberProgress[];
+}
+
+export interface OrgDetailResponse {
+  organization: OrgSummaryItem;
+  myRole: OrgMemberRole;
+  seatUsage: OrgSeatUsage;
+  cohorts: OrgCohortItem[];
+  assignments: OrgAssignmentItem[];
+  leaderboard: OrgLeaderboardItem[];
+  owaspSkillMatrix: OrgOwaspSkillItem[];
+  totalLiveLabs: number;
+}
+
+export interface CreateOrgResponse {
+  organization: OrgSummaryItem;
+  seatUsage: OrgSeatUsage;
+  scimToken: string;
 }

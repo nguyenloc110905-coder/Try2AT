@@ -42,6 +42,7 @@ export interface TrafficAugmentedReq extends express.Request {
 const IGNORED_EXACT_PATHS = new Set([
   '/api/status',
   '/api/traffic',
+  '/api/traffic/stream',
   '/api/traffic/clear',
   '/healthz',
   '/favicon.ico',
@@ -56,6 +57,118 @@ const STRIPPED_INTERNAL_REQ_HEADERS = new Set([
   'x-tenant-id',
   'x-try2at-source',
 ]);
+
+/**
+ * P0-2: Identify platform session / host-bound cookies that must NEVER leak into lab traffic
+ * logs, raw HTTP captures, or Repeater proxy jars.
+ */
+export function isSensitivePlatformCookieName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  if (!lower) return false;
+  return (
+    lower === 'psess' ||
+    lower === '__secure-psess' ||
+    lower.startsWith('__host-') ||
+    lower.startsWith('__secure-psess')
+  );
+}
+
+/** Strip sensitive platform cookies (`psess`, `__Host-*`, `__Secure-psess`) from a `Cookie` header value. */
+export function redactCookieHeaderValue(rawCookieHeader: string): string {
+  if (!rawCookieHeader) return '';
+  const kept: string[] = [];
+  for (const part of rawCookieHeader.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf('=');
+    const name = eqIdx >= 0 ? trimmed.slice(0, eqIdx).trim() : trimmed;
+    if (isSensitivePlatformCookieName(name)) continue;
+    kept.push(trimmed);
+  }
+  return kept.join('; ');
+}
+
+/** Strip sensitive platform cookies (`psess`, `__Host-*`, `__Secure-psess`) from a `Set-Cookie` header value. */
+export function redactSetCookieValue(rawSetCookie: string): string | null {
+  const trimmed = rawSetCookie.trim();
+  if (!trimmed) return null;
+  const firstSegment = trimmed.split(';')[0] ?? '';
+  const eqIdx = firstSegment.indexOf('=');
+  const name = eqIdx >= 0 ? firstSegment.slice(0, eqIdx).trim() : firstSegment.trim();
+  if (isSensitivePlatformCookieName(name)) return null;
+  return trimmed;
+}
+
+/** Sanitize an HTTP header map, removing internal headers (optional) and stripping sensitive platform cookies. */
+export function sanitizeTrafficHeaders(
+  headers: Record<string, string>,
+  opts?: { stripInternal?: boolean },
+): Record<string, string> {
+  const stripInternal = Boolean(opts?.stripInternal);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase();
+    if (stripInternal && STRIPPED_INTERNAL_REQ_HEADERS.has(lower)) continue;
+    if (lower === 'cookie') {
+      const cleaned = redactCookieHeaderValue(v);
+      if (cleaned) out[k] = cleaned;
+      continue;
+    }
+    if (lower === 'set-cookie') {
+      const keptLines = v
+        .split('\n')
+        .map((line) => redactSetCookieValue(line))
+        .filter((line): line is string => line !== null);
+      if (keptLines.length > 0) {
+        out[k] = keptLines.join('\n');
+      }
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+/** Defense-in-depth sanitizer for raw HTTP request/response message strings. */
+export function sanitizeRawHttpMessage(raw: string): string {
+  if (!raw) return raw;
+  const sep = raw.includes('\r\n\r\n') ? '\r\n\r\n' : raw.includes('\n\n') ? '\n\n' : null;
+  const lineBreak = raw.includes('\r\n') ? '\r\n' : '\n';
+  const splitIdx = sep ? raw.indexOf(sep) : -1;
+  const head = splitIdx >= 0 ? raw.slice(0, splitIdx) : raw;
+  const body = splitIdx >= 0 ? raw.slice(splitIdx + sep!.length) : null;
+
+  const lines = head.split(/\r?\n/);
+  const sanitizedLines: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (i === 0) {
+      sanitizedLines.push(line);
+      continue;
+    }
+    const colonIdx = line.indexOf(':');
+    if (colonIdx <= 0) {
+      sanitizedLines.push(line);
+      continue;
+    }
+    const name = line.slice(0, colonIdx).trim();
+    const val = line.slice(colonIdx + 1).trim();
+    const lower = name.toLowerCase();
+    if (lower === 'cookie') {
+      const cleaned = redactCookieHeaderValue(val);
+      if (cleaned) sanitizedLines.push(`${name}: ${cleaned}`);
+      continue;
+    }
+    if (lower === 'set-cookie') {
+      const cleaned = redactSetCookieValue(val);
+      if (cleaned) sanitizedLines.push(`${name}: ${cleaned}`);
+      continue;
+    }
+    sanitizedLines.push(line);
+  }
+  const cleanHead = sanitizedLines.join(lineBreak);
+  return body !== null ? `${cleanHead}${sep}${body}` : cleanHead;
+}
 
 export function shouldIgnoreTrafficPath(rawPath: string): boolean {
   const qIdx = rawPath.indexOf('?');
@@ -123,7 +236,7 @@ export function normalizeHeadersRecord(
       out[lower] = String(v);
     }
   }
-  return out;
+  return sanitizeTrafficHeaders(out, { stripInternal });
 }
 
 export function formatRawRequestMessage(
@@ -239,6 +352,60 @@ function isBinaryContentType(contentType: string): boolean {
   );
 }
 
+export type TrafficListener = (entry: CapturedTrafficEntry) => void;
+
+const globalTrafficSubscribers = new Map<string, Set<TrafficListener>>();
+
+/** Build a canonical per-(labId, tenantId) pub/sub key for SSE traffic streaming. */
+export function trafficTenantKey(labId: string, tenantId: string): string {
+  return `${labId}:${assertValidTenantId(tenantId)}`;
+}
+
+/**
+ * Subscribe to real-time captured HTTP traffic for a specific `(labId, tenantId)` key.
+ * Returns an idempotent unsubscribe callback that cleans up empty subscriber sets.
+ */
+export function subscribeTraffic(tenantKey: string, listener: TrafficListener): () => void {
+  let set = globalTrafficSubscribers.get(tenantKey);
+  if (!set) {
+    set = new Set<TrafficListener>();
+    globalTrafficSubscribers.set(tenantKey, set);
+  }
+  set.add(listener);
+  return () => {
+    const current = globalTrafficSubscribers.get(tenantKey);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) {
+      globalTrafficSubscribers.delete(tenantKey);
+    }
+  };
+}
+
+function sanitizeCapturedEntry(entry: CapturedTrafficEntry): CapturedTrafficEntry {
+  return {
+    ...entry,
+    requestHeaders: sanitizeTrafficHeaders(entry.requestHeaders, { stripInternal: true }),
+    responseHeaders: sanitizeTrafficHeaders(entry.responseHeaders),
+    rawRequest: sanitizeRawHttpMessage(entry.rawRequest),
+    rawResponse: sanitizeRawHttpMessage(entry.rawResponse),
+  };
+}
+
+/** Notify all active subscribers for a specific `(labId, tenantId)` key with a sanitized entry. */
+export function emitTraffic(tenantKey: string, entry: CapturedTrafficEntry): void {
+  const set = globalTrafficSubscribers.get(tenantKey);
+  if (!set || set.size === 0) return;
+  const safe = sanitizeCapturedEntry(entry);
+  for (const listener of [...set]) {
+    try {
+      listener(safe);
+    } catch {
+      // Isolate broken stream listeners so other subscribers stay unaffected
+    }
+  }
+}
+
 interface TenantTrafficBucket {
   nextId: number;
   entries: CapturedTrafficEntry[];
@@ -246,8 +413,12 @@ interface TenantTrafficBucket {
 
 export class TrafficStore {
   private buckets = new Map<string, TenantTrafficBucket>();
+  private listeners = new Map<string, Set<TrafficListener>>();
 
-  constructor(private readonly maxEntries = MAX_TRAFFIC_ENTRIES) {}
+  constructor(
+    private readonly maxEntries = MAX_TRAFFIC_ENTRIES,
+    private readonly labId?: string,
+  ) {}
 
   private ensureBucket(tenantId: string): TenantTrafficBucket {
     const valid = assertValidTenantId(tenantId);
@@ -259,28 +430,57 @@ export class TrafficStore {
     return bucket;
   }
 
+  subscribe(tenantId: string, listener: TrafficListener): () => void {
+    const valid = assertValidTenantId(tenantId);
+    let set = this.listeners.get(valid);
+    if (!set) {
+      set = new Set<TrafficListener>();
+      this.listeners.set(valid, set);
+    }
+    set.add(listener);
+    return () => {
+      const current = this.listeners.get(valid);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) {
+        this.listeners.delete(valid);
+      }
+    };
+  }
+
   record(
     tenantId: string,
     input: Omit<CapturedTrafficEntry, 'id' | 'rawRequest' | 'rawResponse'>,
   ): CapturedTrafficEntry {
-    const bucket = this.ensureBucket(tenantId);
+    const valid = assertValidTenantId(tenantId);
+    const bucket = this.ensureBucket(valid);
     const id = ++bucket.nextId;
-    const rawRequest = formatRawRequestMessage(
-      input.method,
-      input.path,
-      input.httpVersion,
-      input.requestHeaders,
-      input.requestBody,
+    const safeRequestHeaders = sanitizeTrafficHeaders(input.requestHeaders, {
+      stripInternal: true,
+    });
+    const safeResponseHeaders = sanitizeTrafficHeaders(input.responseHeaders);
+    const rawRequest = sanitizeRawHttpMessage(
+      formatRawRequestMessage(
+        input.method,
+        input.path,
+        input.httpVersion,
+        safeRequestHeaders,
+        input.requestBody,
+      ),
     );
-    const rawResponse = formatRawResponseMessage(
-      input.httpVersion,
-      input.status,
-      input.statusText,
-      input.responseHeaders,
-      input.responseBody,
+    const rawResponse = sanitizeRawHttpMessage(
+      formatRawResponseMessage(
+        input.httpVersion,
+        input.status,
+        input.statusText,
+        safeResponseHeaders,
+        input.responseBody,
+      ),
     );
     const entry: CapturedTrafficEntry = {
       ...input,
+      requestHeaders: safeRequestHeaders,
+      responseHeaders: safeResponseHeaders,
       id,
       rawRequest,
       rawResponse,
@@ -289,6 +489,22 @@ export class TrafficStore {
     if (bucket.entries.length > this.maxEntries) {
       bucket.entries.splice(0, bucket.entries.length - this.maxEntries);
     }
+
+    const safeEntry = sanitizeCapturedEntry(entry);
+    const tenantListeners = this.listeners.get(valid);
+    if (tenantListeners && tenantListeners.size > 0) {
+      for (const listener of [...tenantListeners]) {
+        try {
+          listener(safeEntry);
+        } catch {
+          // Isolate subscriber errors
+        }
+      }
+    }
+    if (this.labId) {
+      emitTraffic(trafficTenantKey(this.labId, valid), safeEntry);
+    }
+
     return entry;
   }
 
@@ -301,10 +517,11 @@ export class TrafficStore {
     // If client holds a stale higher ID (e.g., lab server restarted), return current buffer.
     const effectiveAfter =
       Number.isFinite(afterId) && afterId > 0 && afterId <= bucket.nextId ? afterId : 0;
-    const entries =
+    const rawEntries =
       effectiveAfter > 0
         ? bucket.entries.filter((e) => e.id > effectiveAfter)
         : [...bucket.entries];
+    const entries = rawEntries.map((e) => sanitizeCapturedEntry(e));
     return { entries, latestId: bucket.nextId };
   }
 
@@ -370,20 +587,28 @@ export function createTrafficCaptureMiddleware(opts: {
       }
     };
 
-    const origWrite = res.write.bind(res);
-    const origEnd = res.end.bind(res);
+    const origWrite = res.write.bind(res) as unknown as (
+      chunk: unknown,
+      encodingOrCb?: unknown,
+      cb?: unknown,
+    ) => boolean;
+    const origEnd = res.end.bind(res) as unknown as (
+      chunk?: unknown,
+      encodingOrCb?: unknown,
+      cb?: unknown,
+    ) => typeof res;
 
-    res.write = ((chunk: any, encodingOrCb?: any, cb?: any) => {
+    res.write = ((chunk: unknown, encodingOrCb?: unknown, cb?: unknown) => {
       appendChunk(chunk, typeof encodingOrCb === 'string' ? encodingOrCb : undefined);
       return origWrite(chunk, encodingOrCb, cb);
-    }) as typeof res.write;
+    }) as unknown as typeof res.write;
 
-    res.end = ((chunk?: any, encodingOrCb?: any, cb?: any) => {
+    res.end = ((chunk?: unknown, encodingOrCb?: unknown, cb?: unknown) => {
       if (chunk !== undefined && typeof chunk !== 'function') {
         appendChunk(chunk, typeof encodingOrCb === 'string' ? encodingOrCb : undefined);
       }
       return origEnd(chunk, encodingOrCb, cb);
-    }) as typeof res.end;
+    }) as unknown as typeof res.end;
 
     res.once('finish', () => {
       const tenantId = opts.resolveTenantId(req);
@@ -393,7 +618,9 @@ export function createTrafficCaptureMiddleware(opts: {
       const { body: requestBody, truncated: requestTruncated } = reconstructRequestBody(
         req as TrafficAugmentedReq,
       );
-      const responseHeaders = normalizeHeadersRecord(res.getHeaders() as Record<string, any>);
+      const responseHeaders = normalizeHeadersRecord(
+        res.getHeaders() as Record<string, string | string[] | number | undefined>,
+      );
       const contentType = responseHeaders['content-type'] ?? '';
       const status = res.statusCode;
       const statusText = res.statusMessage || STATUS_CODES[status] || '';

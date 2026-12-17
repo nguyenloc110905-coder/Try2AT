@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { PortalStore } from '@core/store.ts';
 import { NEUTRAL_SIGNAL_SUMMARIES, resolveReviewItem } from '../anti-cheat.ts';
@@ -11,7 +11,7 @@ const ResolveBody = z.object({
 });
 
 /** Hàng chờ xem xét: flag của người khác bị nộp lên. Chỉ để người đứng lớp đọc, không tự phạt ai. */
-export function staffRoutes(store: PortalStore, auth: any, staffOnly: any) {
+export function staffRoutes(store: PortalStore, auth: RequestHandler, staffOnly: RequestHandler) {
   const r = Router();
   r.use(auth, staffOnly);
 

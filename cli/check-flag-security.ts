@@ -178,10 +178,43 @@ export function checkRepoNoHardcodedFlags(rootDir: string): string[] {
   return issues;
 }
 
+/** FLG-021 (Invariant #2): Verify Cloud Functions `labHub` NEVER declares or reads `MASTER_SECRET`. */
+export function checkFunctionsLabHubNoMasterSecret(rootDir: string): string[] {
+  const issues: string[] = [];
+  const fnSrcDir = join(rootDir, 'functions', 'src');
+  if (!existsSync(fnSrcDir)) return issues;
+
+  const files = walkFiles(fnSrcDir, /\.(ts|js|mjs|cjs)$/);
+  for (const f of files) {
+    const rel = normRel(rootDir, f);
+    const src = readFileSync(f, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+
+    // Inspect any `export const labHub = onRequest(...)` block in functions/src/**
+    const labHubMatch = /export\s+const\s+labHub\s*=[\s\S]*?\);/m.exec(src);
+    if (labHubMatch) {
+      if (/\bMASTER_SECRET\b/.test(labHubMatch[0])) {
+        issues.push(
+          `[FLG-021] Cloud Function labHub in ${rel} must NEVER declare or read MASTER_SECRET (use LAB_SECRETS_JSON only)`,
+        );
+      }
+    }
+
+    // Inspect any `createLabHubHandler` function body in functions/src/**
+    const handlerMatch = /export\s+function\s+createLabHubHandler[\s\S]*?\n\}/m.exec(src);
+    if (handlerMatch && /\bMASTER_SECRET\b/.test(handlerMatch[0])) {
+      issues.push(`[FLG-021] createLabHubHandler in ${rel} must NEVER reference MASTER_SECRET`);
+    }
+  }
+  return issues;
+}
+
 export function runAllFlagSecurityChecks(rootDir = process.cwd()): string[] {
   return [
     ...checkClientBundleSecurity(rootDir),
     ...checkContainerSecretHygiene(rootDir),
+    ...checkFunctionsLabHubNoMasterSecret(rootDir),
     ...checkSeedFilesNoFlags(rootDir),
     ...checkRepoNoHardcodedFlags(rootDir),
   ];

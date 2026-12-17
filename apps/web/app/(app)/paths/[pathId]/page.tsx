@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import InlineError from '../../../../components/InlineError';
 import Skeleton from '../../../../components/Skeleton';
+import { formatDifficulty } from '../../../../lib/format';
 import type { Difficulty, LearningPathDetail } from '../../../../lib/types';
 import { useApi } from '../../../../lib/use-api';
 import styles from './path-detail.module.css';
@@ -46,7 +47,7 @@ export default function LearningPathDetailPage() {
       <header className={styles.hero}>
         <div className={styles.heroLeft}>
           <span className={`${styles.diffBadge} ${diffClass(data.difficulty)}`}>
-            {data.difficulty} Path
+            {formatDifficulty(data.difficulty)} Path
           </span>
           <h1 id="path-detail-title" className="h-page" style={{ marginBottom: '0.45rem' }}>
             {data.title}

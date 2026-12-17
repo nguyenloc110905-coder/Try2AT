@@ -243,7 +243,7 @@ function LabsCatalogInner() {
             <span className={styles.utilitySep} aria-hidden="true" />
             <div className={styles.utilityItem}>
               <span className={`${styles.utilityBadge} ${styles.utilityBadgeDaily}`}>
-                Daily · {daily.difficulty}
+                Daily · {DIFFICULTY_LABEL[daily.difficulty]}
               </span>
               <span className={styles.utilityTitle}>{daily.title}</span>
               <Link href={`/labs/${daily.id}`} className="link-arrow">
@@ -374,6 +374,13 @@ function LabsCatalogInner() {
                 const isLocked = Boolean(liveMeta?.locked);
 
                 if (lab.live && isLocked) {
+                  const lockText =
+                    liveMeta?.lockReason ??
+                    (liveMeta?.mode === 'capstone'
+                      ? `Complete all Chapter ${liveMeta.chapter} guided labs to unlock this Capstone assessment`
+                      : liveMeta && liveMeta.chapter > 1
+                        ? `Complete Chapter 1 Capstone to unlock Chapter ${liveMeta.chapter} labs`
+                        : 'Complete the prerequisite labs to unlock this lab');
                   return (
                     <li key={lab.id}>
                       <div
@@ -385,9 +392,7 @@ function LabsCatalogInner() {
                         </span>
                         <div className={styles.labBody}>
                           <strong className={styles.labTitle}>{lab.title}</strong>
-                          <p className={styles.labDesc}>
-                            Locked — complete the prerequisite chapter capstone to unlock this lab.
-                          </p>
+                          <p className={styles.labDesc}>Locked — {lockText}</p>
                         </div>
                         <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
                           Locked
@@ -401,8 +406,8 @@ function LabsCatalogInner() {
                   const saved = bookmarkedSet.has(lab.id);
                   return (
                     <li key={lab.id}>
-                      <div className={styles.labRowWrap}>
-                        <Link href={`/labs/${lab.id}`} className={styles.labRow}>
+                      <div className={`${styles.labRow} ${styles.labRowInteractive}`}>
+                        <Link href={`/labs/${lab.id}`} className={styles.labRowLink}>
                           <span className={`${styles.diffPill} ${diffClass}`}>
                             {DIFFICULTY_LABEL[lab.difficulty]}
                           </span>
@@ -422,6 +427,7 @@ function LabsCatalogInner() {
                           type="button"
                           className={`${styles.bookmarkBtn} ${saved ? styles.bookmarkSaved : ''}`}
                           aria-label={saved ? 'Remove bookmark' : 'Bookmark lab'}
+                          aria-pressed={saved}
                           title={saved ? 'Remove bookmark' : 'Save for later'}
                           onClick={(e) => toggleBookmark(e, lab.id)}
                         >

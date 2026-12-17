@@ -23,11 +23,13 @@ app.use((req, res, next) => {
 const portalOrigin = process.env.WEB_ORIGIN ?? 'http://localhost:3001';
 const port = Number(process.env.PORT ?? 4100);
 
+const isMemoryStorage = process.env.LAB_STORAGE === 'memory';
+
 if (process.env.MULTI_LAB === '1') {
   const secretsRaw = process.env.LAB_SECRETS_JSON;
   if (!secretsRaw) throw new Error('MULTI_LAB=1 requires LAB_SECRETS_JSON');
   const secrets = JSON.parse(secretsRaw) as Record<string, string>;
-  const dataRoot = process.env.DATA_ROOT ?? 'data';
+  const dataRoot = isMemoryStorage ? ':memory:' : (process.env.DATA_ROOT ?? 'data');
 
   const mounted: {
     id: string;
@@ -47,6 +49,7 @@ if (process.env.MULTI_LAB === '1') {
       basePath: `/lab/${id}`,
       dataDir: dataRoot === ':memory:' ? ':memory:' : join(dataRoot, `lab-${id}`),
       portalOrigin,
+      tenantOptions: dataRoot === ':memory:' ? { memory: true } : undefined,
     });
     app.use(`/lab/${id}`, router);
     mounted.push({
@@ -100,12 +103,16 @@ if (process.env.MULTI_LAB === '1') {
   if (!LAB_ID || !SECRET) throw new Error('LAB_ID and LAB_SECRET are required');
 
   const spec = loadLab(LAB_ID);
+  const singleDataDir = isMemoryStorage
+    ? ':memory:'
+    : (process.env.DATA_DIR ?? `data/lab-${LAB_ID}`);
   const { router, theme } = await createLabRouter({
     spec,
     secret: SECRET,
     basePath: '',
-    dataDir: process.env.DATA_DIR ?? `data/lab-${LAB_ID}`,
+    dataDir: singleDataDir,
     portalOrigin,
+    tenantOptions: singleDataDir === ':memory:' ? { memory: true } : undefined,
   });
   app.use('/', router);
 

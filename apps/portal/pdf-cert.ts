@@ -1,3 +1,6 @@
+import { createHmac } from 'node:crypto';
+import { encodeQrMatrix } from './qr.ts';
+
 export interface CertificatePdfInput {
   certId: string;
   recipientName: string;
@@ -6,6 +9,26 @@ export interface CertificatePdfInput {
   issuedAt: number;
   solvedCount: number;
   verificationUrl: string;
+  signatureDigest?: string;
+}
+
+/**
+ * Compute a deterministic short HMAC-SHA256 verification digest printed on the PDF
+ * and exposed by the public certificate registry for offline tampering checks.
+ */
+export function computeCertificateSignature(params: {
+  secret: string;
+  certId: string;
+  uid: string;
+  pathId: string;
+  issuedAt: number;
+}): string {
+  const hex = createHmac('sha256', params.secret)
+    .update(`${params.certId}:${params.uid}:${params.pathId}:${params.issuedAt}`)
+    .digest('hex')
+    .slice(0, 16)
+    .toUpperCase();
+  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
 }
 
 /**
@@ -64,8 +87,49 @@ function formatIssueDate(ts: number): string {
 }
 
 /**
+ * Render a vector QR Code directly into PDF 1.4 drawing operations (white quiet-zone card + dark module rectangles).
+ */
+function renderVectorQrOps(payload: string, boxX: number, boxY: number, boxSize: number): string[] {
+  const matrix = encodeQrMatrix(payload);
+  const n = matrix.length;
+  const quiet = 2; // 2-module quiet zone around QR matrix inside white card
+  const totalModules = n + quiet * 2;
+  const cell = boxSize / totalModules;
+  const fmt = (v: number) => Number(v.toFixed(2));
+
+  const ops: string[] = [];
+  // White high-contrast background card + subtle teal hairline border
+  ops.push('1 1 1 rg 0.369 0.918 0.831 RG 1 w');
+  ops.push(`${fmt(boxX)} ${fmt(boxY)} ${fmt(boxSize)} ${fmt(boxSize)} re B`);
+
+  // Dark obsidian QR modules (row 0 is top of QR -> highest Y in PDF coordinate space)
+  ops.push('0.045 0.055 0.082 rg');
+  for (let r = 0; r < n; r++) {
+    const row = matrix[r]!;
+    let c = 0;
+    while (c < n) {
+      if (!row[c]) {
+        c += 1;
+        continue;
+      }
+      // Run-length merge horizontally contiguous dark modules for compact PDF size
+      let runEnd = c + 1;
+      while (runEnd < n && row[runEnd]) runEnd += 1;
+      const runLen = runEnd - c;
+      const rx = boxX + (quiet + c) * cell;
+      const ry = boxY + boxSize - (quiet + r + 1) * cell;
+      const rw = runLen * cell;
+      ops.push(`${fmt(rx)} ${fmt(ry)} ${fmt(rw)} ${fmt(cell)} re f`);
+      c = runEnd;
+    }
+  }
+  return ops;
+}
+
+/**
  * Zero-dependency standards-compliant PDF 1.4 Certificate Generator.
- * Produces a Landscape A4 (842 x 595 pt) verifiable Try2AT Academy credential PDF.
+ * Produces a Landscape A4 (842 x 595 pt) verifiable Try2AT Academy credential PDF
+ * with an embedded scannable vector QR Code and HMAC-SHA256 verification signature digest.
  */
 export function generateCertificatePdf(input: CertificatePdfInput): Buffer {
   const W = 842;
@@ -77,7 +141,17 @@ export function generateCertificatePdf(input: CertificatePdfInput): Buffer {
   const pathRaw = input.pathTitle.trim() || 'Web Security Academy Learning Path';
   const dateRaw = formatIssueDate(input.issuedAt);
   const solvedRaw = `${input.solvedCount} Hands-On Security Lab${input.solvedCount === 1 ? '' : 's'} Completed`;
-  const verifyRaw = input.verificationUrl.trim() || `/verify/${certIdRaw}`;
+  const verifyRaw =
+    input.verificationUrl.trim() || `https://academy.try2at.dev/verify/${certIdRaw}`;
+  const sigRaw =
+    input.signatureDigest?.trim() ||
+    computeCertificateSignature({
+      secret: 'try2at-public-digest',
+      certId: certIdRaw,
+      uid: handleRaw || nameRaw,
+      pathId: pathRaw,
+      issuedAt: input.issuedAt,
+    });
 
   const certId = pdfSafeText(certIdRaw);
   const recipientName = pdfSafeText(nameRaw);
@@ -86,6 +160,7 @@ export function generateCertificatePdf(input: CertificatePdfInput): Buffer {
   const issueDate = pdfSafeText(dateRaw);
   const solvedLabel = pdfSafeText(solvedRaw);
   const verifyUrl = pdfSafeText(verifyRaw);
+  const sigDigest = pdfSafeText(sigRaw);
 
   const ops: string[] = [];
 
@@ -180,64 +255,80 @@ export function generateCertificatePdf(input: CertificatePdfInput): Buffer {
   ops.push(`/F2 12 Tf ${centerX(W, solvedLabel, 12)} 234 Td (${solvedLabel}) Tj`);
   ops.push('ET');
 
-  // 9. Verified Credential Metadata Box
+  // 9. Verified Credential Metadata Box (left side, leaving space for Seal + Vector QR on right)
   ops.push('0.055 0.070 0.102 rg 0.20 0.25 0.34 RG 1 w');
-  ops.push('72 118 548 92 re B');
+  ops.push('64 108 486 104 re B');
 
   // Metadata Labels & Values inside box
   ops.push('BT');
   ops.push('0.58 0.64 0.74 rg');
-  ops.push('/F1 9 Tf 92 188 Td (CREDENTIAL ID) Tj');
+  ops.push('/F1 8.5 Tf 82 192 Td (CREDENTIAL ID) Tj');
   ops.push('0.96 0.97 0.99 rg');
-  ops.push(`/F3 12 Tf 0 -17 Td (${certId}) Tj`);
+  ops.push(`/F3 11.5 Tf 0 -15 Td (${certId}) Tj`);
   ops.push('ET');
 
   ops.push('BT');
   ops.push('0.58 0.64 0.74 rg');
-  ops.push('/F1 9 Tf 340 188 Td (ISSUE DATE) Tj');
+  ops.push('/F1 8.5 Tf 314 192 Td (ISSUE DATE) Tj');
   ops.push('0.96 0.97 0.99 rg');
-  ops.push(`/F2 12 Tf 0 -17 Td (${issueDate}) Tj`);
+  ops.push(`/F2 11 Tf 0 -15 Td (${issueDate}) Tj`);
   ops.push('ET');
 
   ops.push('BT');
   ops.push('0.58 0.64 0.74 rg');
-  ops.push('/F1 9 Tf 92 146 Td (PUBLIC VERIFICATION URL) Tj');
+  ops.push('/F1 8.5 Tf 82 152 Td (PUBLIC VERIFICATION URL) Tj');
   ops.push('0.369 0.918 0.831 rg');
-  ops.push(`/F3 10 Tf 0 -15 Td (${verifyUrl}) Tj`);
+  ops.push(`/F3 9.2 Tf 0 -13 Td (${verifyUrl}) Tj`);
   ops.push('ET');
 
-  // 10. Official Gold Verification Seal on Right
-  const sx = 706;
-  const sy = 164;
-  ops.push('0.945 0.745 0.212 RG 2.2 w 0.14 0.12 0.06 rg');
+  ops.push('BT');
+  ops.push('0.58 0.64 0.74 rg');
+  ops.push('/F1 8.5 Tf 82 122 Td (HMAC-SHA256 ATTESTATION) Tj');
+  ops.push('0.945 0.745 0.212 rg');
+  ops.push(`/F3 9.5 Tf 150 0 Td (${sigDigest}) Tj`);
+  ops.push('ET');
+
+  // 10. Official Gold Verification Seal (center-right)
+  const sx = 612;
+  const sy = 160;
+  ops.push('0.945 0.745 0.212 RG 2.0 w 0.14 0.12 0.06 rg');
   ops.push(
-    `${sx} ${sy + 44} m ${sx + 38} ${sy + 22} l ${sx + 38} ${sy - 22} l ${sx} ${sy - 44} l ${sx - 38} ${sy - 22} l ${sx - 38} ${sy + 22} l h B`,
+    `${sx} ${sy + 40} m ${sx + 34} ${sy + 20} l ${sx + 34} ${sy - 20} l ${sx} ${sy - 40} l ${sx - 34} ${sy - 20} l ${sx - 34} ${sy + 20} l h B`,
   );
   ops.push('0.945 0.745 0.212 RG 0.9 w');
   ops.push(
-    `${sx} ${sy + 36} m ${sx + 31} ${sy + 18} l ${sx + 31} ${sy - 18} l ${sx} ${sy - 36} l ${sx - 31} ${sy - 18} l ${sx - 31} ${sy + 18} l h S`,
+    `${sx} ${sy + 32} m ${sx + 27} ${sy + 16} l ${sx + 27} ${sy - 16} l ${sx} ${sy - 32} l ${sx - 27} ${sy - 16} l ${sx - 27} ${sy + 16} l h S`,
   );
 
   ops.push('BT');
   ops.push('0.945 0.745 0.212 rg');
-  ops.push(`/F1 9 Tf ${sx - 24} ${sy + 6} Td (VERIFIED) Tj`);
+  ops.push(`/F1 8.5 Tf ${sx - 22} ${sy + 5} Td (VERIFIED) Tj`);
   ops.push('0.96 0.97 0.99 rg');
-  ops.push(`/F1 8 Tf ${sx - 21} ${sy - 10} Td (TRY2AT) Tj`);
+  ops.push(`/F1 7.5 Tf ${sx - 19} ${sy - 9} Td (TRY2AT) Tj`);
   ops.push('ET');
 
-  // 11. Footer Signature & Cryptographic Attestation
+  // 11. Scannable Vector QR Code (far-right) encoding the public verification URL
+  const qrPayload = verifyRaw.length <= 106 ? verifyRaw : `/verify/${certIdRaw}`;
+  ops.push(...renderVectorQrOps(qrPayload, 674, 114, 96));
+
+  ops.push('BT');
+  ops.push('0.58 0.64 0.74 rg');
+  ops.push('/F1 7.5 Tf 686 102 Td (SCAN TO VERIFY) Tj');
+  ops.push('ET');
+
+  // 12. Footer Signature & Cryptographic Attestation
   ops.push('0.30 0.36 0.45 RG 0.8 w');
-  ops.push('72 86 m 285 86 l S');
+  ops.push('64 82 m 285 82 l S');
   ops.push('BT');
   ops.push('0.86 0.89 0.94 rg');
-  ops.push('/F1 10 Tf 72 70 Td (Try2AT Security Curriculum Board) Tj');
+  ops.push('/F1 10 Tf 64 66 Td (Try2AT Security Curriculum Board) Tj');
   ops.push('0.58 0.64 0.74 rg');
-  ops.push('/F2 9 Tf 0 -13 Td (Web Security Academy · Automated Verification Authority) Tj');
+  ops.push('/F2 8.5 Tf 0 -13 Td (Web Security Academy - Automated Verification Authority) Tj');
   ops.push('ET');
 
   ops.push('BT');
   ops.push('0.58 0.64 0.74 rg');
-  ops.push(`/F2 9 Tf 490 70 Td (Verify authenticity online at ${verifyUrl}) Tj`);
+  ops.push(`/F2 8.5 Tf 440 66 Td (Scan QR code or visit ${verifyUrl}) Tj`);
   ops.push('ET');
 
   const contentStream = ops.join('\n') + '\n';

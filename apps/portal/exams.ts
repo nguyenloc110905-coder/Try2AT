@@ -1,18 +1,22 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import type { Response } from 'express';
 import type { LabSpec } from '@try2at/lab-contract';
 import { normalizeFlag, verifyFlag } from '../../core/crypto.ts';
 import { touch } from '../../core/hints.ts';
-import type { Certificate, PortalStore } from '../../core/store.ts';
+import type {
+  Certificate,
+  ExamAttemptRecord,
+  ExamStageRecord,
+  ExamStatus,
+  ExamTierId,
+  PortalStore,
+} from '../../core/store.ts';
 import type { Config } from './config.ts';
 import { HttpError, checkRateLimit } from './http.ts';
-import type { LabsService } from './labs-service.ts';
+import type { LabProxyRequestInput, LabsService } from './labs-service.ts';
 import { type Difficulty, difficultyForLab } from './ranking.ts';
 
-export type ExamTierId = 'tcwa' | 'tcwp' | 'tcae';
-export type ExamStatus = 'in_progress' | 'passed' | 'failed' | 'expired';
+export type { ExamAttemptRecord, ExamStageRecord, ExamStatus, ExamTierId };
 
 export interface ExamTierDef {
   id: ExamTierId;
@@ -61,7 +65,7 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     difficultyMix: ['practitioner', 'expert'],
     passThresholdPct: 100,
     summary:
-      'Commercial BSCP-caliber practical certification testing real-world vulnerability discovery and exploitation across 3 live targets.',
+      'Practical certification testing real-world vulnerability discovery and exploitation across 3 live targets drawn from Practitioner and Expert modules.',
     rules: [
       '90-minute proctored countdown across 3 distinct randomized targets.',
       'Practitioner–Expert difficulty mix — 100% pass threshold (3/3 flags).',
@@ -81,7 +85,7 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     difficultyMix: ['expert', 'practitioner'],
     passThresholdPct: 100,
     summary:
-      'Flagship senior offensive security exam spanning 4 live multi-chapter targets covering auth, injection, client-side, API, and AI/MCP flaws.',
+      'Flagship senior offensive security exam spanning 4 live multi-chapter targets covering access control, authentication, business logic, path traversal, CORS, and API authorization flaws.',
     rules: [
       '120-minute endurance assessment spanning multiple vulnerability domains.',
       '4 randomized live targets across distinct chapters — 100% pass rule (4/4).',
@@ -96,37 +100,12 @@ export function getExamTier(tierId: string): ExamTierDef | undefined {
   return EXAM_TIERS.find((t) => t.id === tierId);
 }
 
-export interface ExamStageRecord {
-  stageIndex: number;
-  label: string;
-  labId: string;
-  launched: boolean;
-  solved: boolean;
-  solvedAt: number | null;
-  attempts: number;
-}
-
-export interface ExamAttemptRecord {
-  id: string;
-  uid: string;
-  tierId: ExamTierId;
-  tierCode: 'TCWA' | 'TCWP' | 'TCAE';
-  tierTitle: string;
-  durationMinutes: number;
-  status: ExamStatus;
-  startedAt: number;
-  expiresAt: number;
-  finishedAt: number | null;
-  durationSeconds: number | null;
-  scorePct: number;
-  certificateId: string | null;
-  stages: ExamStageRecord[];
-}
-
 export interface ExamStageView {
   stageIndex: number;
+  stageToken: string;
   label: string;
-  labId: string;
+  labId?: string;
+  labTitle?: string;
   launched: boolean;
   solved: boolean;
   solvedAt: number | null;
@@ -185,49 +164,6 @@ export interface ExamOverviewResponse {
   tiers: ExamTierOverview[];
   activeAttempt: ExamAttemptView | null;
   history: ExamHistoryItem[];
-}
-
-/** Isolated in-memory/file-backed exam attempt repository (zero Firestore schema coupling). */
-export class ExamRepository {
-  private attempts = new Map<string, ExamAttemptRecord>();
-
-  constructor(private readonly file?: string) {
-    if (file && existsSync(file)) {
-      try {
-        const parsed = JSON.parse(readFileSync(file, 'utf8')) as ExamAttemptRecord[];
-        if (Array.isArray(parsed)) {
-          for (const rec of parsed) {
-            if (rec && typeof rec.id === 'string') {
-              this.attempts.set(rec.id, rec);
-            }
-          }
-        }
-      } catch {
-        // Ignore corrupted or unreadable optional snapshot file in dev
-      }
-    }
-  }
-
-  private persist(): void {
-    if (!this.file) return;
-    mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(this.file, JSON.stringify([...this.attempts.values()]));
-  }
-
-  put(record: ExamAttemptRecord): void {
-    this.attempts.set(record.id, record);
-    this.persist();
-  }
-
-  get(id: string): ExamAttemptRecord | null {
-    return this.attempts.get(id) ?? null;
-  }
-
-  listByUser(uid: string): ExamAttemptRecord[] {
-    return [...this.attempts.values()]
-      .filter((a) => a.uid === uid)
-      .sort((a, b) => b.startedAt - a.startedAt);
-  }
 }
 
 function examCertCode(uid: string, tier: ExamTierDef): string {
@@ -319,7 +255,6 @@ export interface ExamServiceOptions {
 }
 
 export class ExamService {
-  private readonly repo: ExamRepository;
   private readonly clock: () => number;
 
   constructor(
@@ -328,7 +263,6 @@ export class ExamService {
     private readonly cfg: Config,
     opts?: ExamServiceOptions,
   ) {
-    this.repo = new ExamRepository(opts?.file);
     this.clock = opts?.now ?? (() => Date.now());
   }
 
@@ -336,7 +270,7 @@ export class ExamService {
     return this.clock();
   }
 
-  private syncExpiration(attempt: ExamAttemptRecord): ExamAttemptRecord {
+  private async syncExpiration(attempt: ExamAttemptRecord): Promise<ExamAttemptRecord> {
     const now = this.now();
     if (attempt.status === 'in_progress' && now > attempt.expiresAt) {
       attempt.status = 'expired';
@@ -349,9 +283,27 @@ export class ExamService {
       attempt.scorePct = attempt.stages.length
         ? Math.round((solvedCount / attempt.stages.length) * 100)
         : 0;
-      this.repo.put(attempt);
+      await this.store.saveExamAttempt(attempt);
     }
     return attempt;
+  }
+
+  private stageTokenFor(attempt: ExamAttemptRecord, stage: ExamStageRecord): string {
+    if (stage.stageToken && /^stg_[0-9a-f]{16}$/i.test(stage.stageToken)) {
+      return stage.stageToken;
+    }
+    return `stg_${createHash('sha256')
+      .update(`${attempt.id}:${stage.stageIndex}`)
+      .digest('hex')
+      .slice(0, 16)}`;
+  }
+
+  private labTitleSafe(labId: string): string | undefined {
+    try {
+      return this.labs.get(labId).title;
+    } catch {
+      return undefined;
+    }
   }
 
   private toView(attempt: ExamAttemptRecord): ExamAttemptView {
@@ -359,10 +311,10 @@ export class ExamService {
     const solvedCount = attempt.stages.filter((s) => s.solved).length;
     const totalStages = attempt.stages.length;
     const scorePct = totalStages ? Math.round((solvedCount / totalStages) * 100) : 0;
-    const remainingSeconds =
-      attempt.status === 'in_progress'
-        ? Math.max(0, Math.ceil((attempt.expiresAt - now) / 1000))
-        : 0;
+    const isActive = attempt.status === 'in_progress';
+    const remainingSeconds = isActive
+      ? Math.max(0, Math.ceil((attempt.expiresAt - now) / 1000))
+      : 0;
     const certId = attempt.certificateId;
     return {
       id: attempt.id,
@@ -382,17 +334,36 @@ export class ExamService {
       certificateId: certId,
       pdfUrl: certId ? `/api/certificates/${encodeURIComponent(certId)}/pdf` : null,
       verifyUrl: certId ? `/verify/${encodeURIComponent(certId)}` : null,
-      // Strictly anonymized stages: zero hints, zero vuln tags, zero lab title spoilers.
-      stages: attempt.stages.map((s) => ({
-        stageIndex: s.stageIndex,
-        label: s.label,
-        labId: s.labId,
-        launched: s.launched,
-        solved: s.solved,
-        solvedAt: s.solvedAt,
-        attempts: s.attempts,
-        workspaceUrl: `/labs/${encodeURIComponent(s.labId)}/workspace?exam=1`,
-      })),
+      // Strictly anonymized while active: OMIT labId & titles, expose only opaque stageToken (`stg_<16-hex>`).
+      // Reveal labId & solved lab titles only after the exam finishes/passes/expires.
+      stages: attempt.stages.map((s) => {
+        const stageToken = this.stageTokenFor(attempt, s);
+        if (isActive) {
+          return {
+            stageIndex: s.stageIndex,
+            stageToken,
+            label: s.label,
+            launched: s.launched,
+            solved: s.solved,
+            solvedAt: s.solvedAt,
+            attempts: s.attempts,
+            workspaceUrl: `/labs/${encodeURIComponent(stageToken)}/workspace?exam=1&examAttempt=${encodeURIComponent(attempt.id)}&stage=${s.stageIndex}`,
+          };
+        }
+        const labTitle = this.labTitleSafe(s.labId);
+        return {
+          stageIndex: s.stageIndex,
+          stageToken,
+          label: s.label,
+          labId: s.labId,
+          ...(labTitle ? { labTitle } : {}),
+          launched: s.launched,
+          solved: s.solved,
+          solvedAt: s.solvedAt,
+          attempts: s.attempts,
+          workspaceUrl: `/labs/${encodeURIComponent(s.labId)}/workspace`,
+        };
+      }),
     };
   }
 
@@ -422,14 +393,41 @@ export class ExamService {
   }
 
   /**
+   * Resolve an opaque `stg_<16-hex>` token back to the learner's active exam stage & underlying `labId`.
+   * Returns `null` if the exam is expired, closed, or belongs to a different learner.
+   */
+  async resolveStageToken(
+    uid: string,
+    token: string,
+  ): Promise<{ attemptId: string; stageIndex: number; labId: string } | null> {
+    if (!token.startsWith('stg_')) return null;
+    const attempts = await this.store.listExamAttempts(uid);
+    for (const attempt of attempts) {
+      if (attempt.status !== 'in_progress') continue;
+      await this.syncExpiration(attempt);
+      if (attempt.status !== 'in_progress') continue;
+      for (const stage of attempt.stages) {
+        if (this.stageTokenFor(attempt, stage) === token) {
+          return {
+            attemptId: attempt.id,
+            stageIndex: stage.stageIndex,
+            labId: stage.labId,
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
    * Zero-Hint Exam Guard lookup: returns true iff the learner currently has an
    * unexpired `in_progress` practical exam containing `labId`.
    */
-  hasActiveExamForLab(uid: string, labId: string): boolean {
-    const attempts = this.repo.listByUser(uid);
+  async hasActiveExamForLab(uid: string, labId: string): Promise<boolean> {
+    const attempts = await this.store.listExamAttempts(uid);
     for (const attempt of attempts) {
       if (attempt.status !== 'in_progress') continue;
-      this.syncExpiration(attempt);
+      await this.syncExpiration(attempt);
       if (attempt.status === 'in_progress' && attempt.stages.some((s) => s.labId === labId)) {
         return true;
       }
@@ -437,10 +435,11 @@ export class ExamService {
     return false;
   }
 
-  private findActiveAttempt(uid: string): ExamAttemptRecord | null {
-    for (const attempt of this.repo.listByUser(uid)) {
+  private async findActiveAttempt(uid: string): Promise<ExamAttemptRecord | null> {
+    const attempts = await this.store.listExamAttempts(uid);
+    for (const attempt of attempts) {
       if (attempt.status !== 'in_progress') continue;
-      this.syncExpiration(attempt);
+      await this.syncExpiration(attempt);
       if (attempt.status === 'in_progress') return attempt;
     }
     return null;
@@ -467,7 +466,8 @@ export class ExamService {
   }
 
   async overview(uid: string): Promise<ExamOverviewResponse> {
-    const allAttempts = this.repo.listByUser(uid).map((a) => this.syncExpiration(a));
+    const rawAttempts = await this.store.listExamAttempts(uid);
+    const allAttempts = await Promise.all(rawAttempts.map((a) => this.syncExpiration(a)));
     const active = allAttempts.find((a) => a.status === 'in_progress') ?? null;
     const certs = await this.store.listCertificates(uid);
     const certByPath = new Map(certs.map((c) => [c.pathId, c]));
@@ -511,7 +511,7 @@ export class ExamService {
       }
     }
 
-    const active = this.findActiveAttempt(uid);
+    const active = await this.findActiveAttempt(uid);
     if (active) {
       throw new HttpError(
         409,
@@ -544,6 +544,7 @@ export class ExamService {
       certificateId: null,
       stages: pickedLabs.map((lab, idx) => ({
         stageIndex: idx,
+        stageToken: `stg_${randomBytes(8).toString('hex')}`,
         label: `Stage ${idx + 1} — Live Target`,
         labId: lab.id,
         launched: false,
@@ -553,7 +554,7 @@ export class ExamService {
       })),
     };
 
-    this.repo.put(record);
+    await this.store.saveExamAttempt(record);
     await this.store.addAuditLog?.({
       uid,
       action: 'exam_started',
@@ -570,21 +571,21 @@ export class ExamService {
     return this.toView(record);
   }
 
-  getAttempt(uid: string, attemptId: string): ExamAttemptView {
-    const attempt = this.repo.get(attemptId);
+  async getAttempt(uid: string, attemptId: string): Promise<ExamAttemptView> {
+    const attempt = await this.store.getExamAttempt(attemptId);
     if (!attempt || attempt.uid !== uid) {
       throw new HttpError(404, 'Exam attempt not found.', 'not_found');
     }
-    this.syncExpiration(attempt);
+    await this.syncExpiration(attempt);
     return this.toView(attempt);
   }
 
   async launchStage(uid: string, attemptId: string, stageIndex: number, res?: Response) {
-    const attempt = this.repo.get(attemptId);
+    const attempt = await this.store.getExamAttempt(attemptId);
     if (!attempt || attempt.uid !== uid) {
       throw new HttpError(404, 'Exam attempt not found.', 'not_found');
     }
-    this.syncExpiration(attempt);
+    await this.syncExpiration(attempt);
     if (attempt.status === 'expired') {
       throw new HttpError(
         410,
@@ -606,18 +607,77 @@ export class ExamService {
 
     const launched = await this.labs.launchForExam(uid, stage.labId, res);
     stage.launched = true;
-    this.repo.put(attempt);
+    const stageToken = this.stageTokenFor(attempt, stage);
+    stage.stageToken = stageToken;
+    await this.store.saveExamAttempt(attempt);
 
     return {
       ok: true,
       stageIndex: stage.stageIndex,
+      stageToken,
       label: stage.label,
-      labId: stage.labId,
       url: launched.url,
       runtime: launched.runtime,
       class: launched.class,
-      workspaceUrl: `/labs/${encodeURIComponent(stage.labId)}/workspace?exam=1`,
+      workspaceUrl: `/labs/${encodeURIComponent(stageToken)}/workspace?exam=1&examAttempt=${encodeURIComponent(attempt.id)}&stage=${stage.stageIndex}`,
     };
+  }
+
+  private async resolveActiveStage(
+    uid: string,
+    attemptId: string,
+    stageIndex: number,
+  ): Promise<{ attempt: ExamAttemptRecord; stage: ExamStageRecord; stageToken: string }> {
+    const attempt = await this.store.getExamAttempt(attemptId);
+    if (!attempt || attempt.uid !== uid) {
+      throw new HttpError(404, 'Exam attempt not found.', 'not_found');
+    }
+    await this.syncExpiration(attempt);
+    if (attempt.status === 'expired') {
+      throw new HttpError(
+        410,
+        'This certification exam has expired. Targets are no longer accessible.',
+        'exam_expired',
+      );
+    }
+    if (attempt.status !== 'in_progress') {
+      throw new HttpError(409, 'This exam attempt is already closed.', 'exam_not_active');
+    }
+    const stage = attempt.stages[stageIndex];
+    if (!stage) {
+      throw new HttpError(400, 'Invalid exam stage index.', 'invalid_stage');
+    }
+    return { attempt, stage, stageToken: this.stageTokenFor(attempt, stage) };
+  }
+
+  /** Opaque Repeater proxy scoped to an active exam stage (zero labId exposure). */
+  async proxyStage(
+    uid: string,
+    attemptId: string,
+    stageIndex: number,
+    input: LabProxyRequestInput,
+    res?: Response,
+  ) {
+    const { stage } = await this.resolveActiveStage(uid, attemptId, stageIndex);
+    return this.labs.proxyRequest(uid, stage.labId, input, res, { bypassUnlock: true });
+  }
+
+  /** Opaque live traffic capture scoped to an active exam stage (returns stageToken as labId). */
+  async getStageTraffic(uid: string, attemptId: string, stageIndex: number, after = 0) {
+    const { stage, stageToken } = await this.resolveActiveStage(uid, attemptId, stageIndex);
+    return this.labs.getLabTraffic(uid, stage.labId, after, {
+      bypassUnlock: true,
+      displayLabId: stageToken,
+    });
+  }
+
+  /** Clear captured HTTP traffic for an active exam stage (returns stageToken as labId). */
+  async clearStageTraffic(uid: string, attemptId: string, stageIndex: number) {
+    const { stage, stageToken } = await this.resolveActiveStage(uid, attemptId, stageIndex);
+    return this.labs.clearLabTraffic(uid, stage.labId, {
+      bypassUnlock: true,
+      displayLabId: stageToken,
+    });
   }
 
   async submitFlag(
@@ -627,11 +687,11 @@ export class ExamService {
     rawFlag: string,
     res?: Response,
   ) {
-    const attempt = this.repo.get(attemptId);
+    const attempt = await this.store.getExamAttempt(attemptId);
     if (!attempt || attempt.uid !== uid) {
       throw new HttpError(404, 'Exam attempt not found.', 'not_found');
     }
-    this.syncExpiration(attempt);
+    await this.syncExpiration(attempt);
     if (attempt.status === 'expired') {
       throw new HttpError(
         410,
@@ -658,7 +718,10 @@ export class ExamService {
     );
 
     const now = this.now();
-    const normalized = normalizeFlag(rawFlag);
+    const normalized = normalizeFlag(typeof rawFlag === 'string' ? rawFlag : '');
+    if (!normalized) {
+      throw new HttpError(400, 'Flag cannot be empty.', 'empty_flag');
+    }
     const keyVersion = this.cfg.labKeyVersions?.[stage.labId];
     const correct = verifyFlag(this.cfg.master, stage.labId, uid, normalized, {
       keyVersion,
@@ -729,7 +792,7 @@ export class ExamService {
       });
     }
 
-    this.repo.put(attempt);
+    await this.store.saveExamAttempt(attempt);
 
     return {
       correct,
@@ -742,11 +805,11 @@ export class ExamService {
   }
 
   async finish(uid: string, attemptId: string): Promise<ExamAttemptView> {
-    const attempt = this.repo.get(attemptId);
+    const attempt = await this.store.getExamAttempt(attemptId);
     if (!attempt || attempt.uid !== uid) {
       throw new HttpError(404, 'Exam attempt not found.', 'not_found');
     }
-    this.syncExpiration(attempt);
+    await this.syncExpiration(attempt);
     if (attempt.status !== 'in_progress') {
       return this.toView(attempt);
     }
@@ -772,7 +835,7 @@ export class ExamService {
       attempt.status = 'failed';
     }
 
-    this.repo.put(attempt);
+    await this.store.saveExamAttempt(attempt);
     await this.store.addAuditLog?.({
       uid,
       action: 'exam_finished',

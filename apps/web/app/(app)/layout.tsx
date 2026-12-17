@@ -6,7 +6,12 @@ import CommandPalette from '../../components/CommandPalette';
 import KeyboardShortcutsModal from '../../components/KeyboardShortcutsModal';
 import Logo from '../../components/Logo';
 import Modal from '../../components/Modal';
-import ThemeSync from '../../components/ThemeSync';
+import ThemeSync, {
+  THEME_CHANGE_EVENT,
+  applyThemePreference,
+  readStoredThemePreference,
+  resolveEffectiveTheme,
+} from '../../components/ThemeSync';
 import { api, fetchVersion } from '../../lib/api';
 import type { Me } from '../../lib/types';
 import { useApi } from '../../lib/use-api';
@@ -51,7 +56,35 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     message: string;
     eta: string | null;
   } | null>(null);
+  const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>('dark');
   const userMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const syncTheme = () => {
+      const current = document.documentElement.dataset.theme;
+      if (current === 'light' || current === 'dark') {
+        setEffectiveTheme(current);
+      } else {
+        setEffectiveTheme(
+          resolveEffectiveTheme(me?.preferences?.theme ?? readStoredThemePreference()),
+        );
+      }
+    };
+    syncTheme();
+    window.addEventListener(THEME_CHANGE_EVENT, syncTheme);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, syncTheme);
+  }, [me?.preferences?.theme]);
+
+  function toggleTheme() {
+    const nextTheme = effectiveTheme === 'dark' ? 'light' : 'dark';
+    const resolved = applyThemePreference(nextTheme);
+    setEffectiveTheme(resolved);
+    void api('/me', { method: 'PATCH', body: { preferences: { theme: nextTheme } } })
+      .then(() => {
+        window.dispatchEvent(new Event('try2at:me-updated'));
+      })
+      .catch(() => {});
+  }
 
   useEffect(() => {
     const onMeUpdated = () => {
@@ -145,6 +178,18 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <div className="nav-right-actions nav-desktop-links">
             <button
               type="button"
+              className="nav-theme-btn"
+              onClick={toggleTheme}
+              aria-label={
+                effectiveTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+              }
+              title={effectiveTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              <span aria-hidden="true">{effectiveTheme === 'dark' ? '☀' : '☾'}</span>
+            </button>
+
+            <button
+              type="button"
               className="nav-cmd-btn"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open Command Palette (Ctrl+K)"
@@ -235,6 +280,36 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                       <span>Account Settings</span>
                       <kbd className="kbd">g a</kbd>
                     </Link>
+                    <Link
+                      href="/billing"
+                      role="menuitem"
+                      className="user-popover-item"
+                      aria-current={cur('/billing')}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span>Billing &amp; Plans</span>
+                    </Link>
+                    <Link
+                      href="/org"
+                      role="menuitem"
+                      className="user-popover-item"
+                      aria-current={cur('/org')}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span>Organizations (B2B)</span>
+                    </Link>
+                    {me?.role === 'staff' && (
+                      <Link
+                        href="/admin"
+                        role="menuitem"
+                        className="user-popover-item"
+                        aria-current={cur('/admin')}
+                        onClick={() => setMenuOpen(false)}
+                      >
+                        <span>Admin Console</span>
+                        <kbd className="kbd">staff</kbd>
+                      </Link>
+                    )}
                   </div>
                   <div className="user-popover-divider" />
                   <div className="user-popover-group">
@@ -311,10 +386,29 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/profile" aria-current={cur('/profile') || cur('/account')}>
               Account Settings
             </Link>
+            <Link href="/billing" aria-current={cur('/billing')}>
+              Billing &amp; Plans
+            </Link>
+            <Link href="/org" aria-current={cur('/org')}>
+              Organizations (B2B)
+            </Link>
+            {me?.role === 'staff' && (
+              <Link href="/admin" aria-current={cur('/admin')}>
+                Admin Console
+              </Link>
+            )}
             <button
               type="button"
               className="btn btn-ghost"
               style={{ justifyContent: 'flex-start', marginTop: 8 }}
+              onClick={toggleTheme}
+            >
+              {effectiveTheme === 'dark' ? '☀ Light theme' : '☾ Dark theme'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ justifyContent: 'flex-start' }}
               onClick={() => {
                 setDrawerOpen(false);
                 setPaletteOpen(true);

@@ -5,6 +5,7 @@ import InlineError from '../../../components/InlineError';
 import Modal from '../../../components/Modal';
 import Skeleton from '../../../components/Skeleton';
 import { buildFirstBloodsPath, buildLeaderboardPath } from '../../../lib/api';
+import { formatDays, formatDifficulty } from '../../../lib/format';
 import type {
   FirstBloodsResponse,
   LeaderboardEntry,
@@ -246,7 +247,7 @@ export default function LeaderboardPage() {
                 <div className={styles.countdownBadge}>
                   <span>
                     {season.remainingDays > 0
-                      ? `${season.remainingDays}d left`
+                      ? `${formatDays(season.remainingDays)} left`
                       : 'Season concluding'}
                   </span>
                   <span className="muted">· {season.progressPercent}%</span>
@@ -561,18 +562,20 @@ export default function LeaderboardPage() {
                       </td>
                       <td>
                         <div className={styles.solvedCell}>
-                          <strong className="mono">{e.solvedCount}</strong>
-                          <span
+                          <strong className="mono">{e.solvedCount}</strong>{' '}
+                          <div
                             className={styles.diffSummary}
                             title={`Apprentice: ${e.apprenticeSolved}, Practitioner: ${e.practitionerSolved}, Expert: ${e.expertSolved}`}
                           >
-                            {e.apprenticeSolved}A · {e.practitionerSolved}P · {e.expertSolved}E
-                          </span>
+                            <span className={styles.diffChip}>{e.apprenticeSolved}A</span>
+                            <span className={styles.diffChip}>{e.practitionerSolved}P</span>
+                            <span className={styles.diffChip}>{e.expertSolved}E</span>
+                          </div>
                         </div>
                       </td>
                       <td>
                         <div className={styles.xpCell}>
-                          <strong className="mono">{e.points.toLocaleString()}</strong>
+                          <strong className="mono">{e.points.toLocaleString()} XP</strong>{' '}
                           {e.firstBloods > 0 ? (
                             <span className={styles.fbTag}>
                               {e.firstBloods} FB
@@ -653,7 +656,7 @@ export default function LeaderboardPage() {
                         )}
                       </span>
                       <span className="mono">
-                        {fb.difficulty} · {formatShortDate(fb.solvedAt)}
+                        {formatDifficulty(fb.difficulty)} · {formatShortDate(fb.solvedAt)}
                       </span>
                     </div>
                   </li>

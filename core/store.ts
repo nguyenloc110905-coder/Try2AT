@@ -6,9 +6,11 @@ import {
   bookmarkDocId,
   certificateDocId,
   docPath,
+  missionClaimDocId,
   progressDocId,
   type ActivityEvent,
   type AuditLogEntry,
+  type SeasonRecord,
 } from './schema.ts';
 import { type Progress, emptyProgress } from './hints.ts';
 import {
@@ -17,11 +19,21 @@ import {
   AuditLogSchema,
   BookmarkSchema,
   CertificateSchema,
+  CommunityWriteupSchema,
+  EntitlementSchema,
+  ExamAttemptSchema,
+  FlagIndexSchema,
   InviteRecordSchema,
+  MissionClaimSchema,
   NoteRecordSchema,
+  OrganizationSchema,
+  PlatformStateSchema,
+  ProcessedWebhookSchema,
   ProgressSchema,
   ReviewSchema,
+  SeasonSchema,
   SubmissionSchema,
+  TopicProgressRecordSchema,
   UserSchema,
   UserSessionSchema,
   parseDoc,
@@ -49,6 +61,7 @@ export interface User {
   id: string;
   name: string;
   role: 'student' | 'staff';
+  email?: string;
   createdAt?: number;
   lastLoginAt?: number;
   disabled?: boolean;
@@ -67,6 +80,11 @@ export interface User {
   preferredDifficulty?: DifficultyPreference;
   socialLinks?: UserSocialLinks;
   preferences?: UserPreferences;
+  mfaEnabled?: boolean;
+  mfaSecret?: string;
+  mfaPendingSecret?: string;
+  mfaBackupCodeHashes?: string[];
+  mfaEnabledAt?: number;
 }
 
 export interface Bookmark {
@@ -82,6 +100,8 @@ export interface Certificate {
   pathTitle: string;
   issuedAt: number;
   solvedLabIds: string[];
+  revokedAt?: number;
+  revokedReason?: string;
 }
 
 export interface ProgressEntry {
@@ -121,6 +141,8 @@ export interface UserSession {
   revoked: boolean;
   revokedAt?: number;
 }
+
+export type SessionRecord = UserSession;
 
 export interface InviteRecord {
   code: string;
@@ -193,18 +215,193 @@ export interface NoteEntry {
   revisions: NoteRevision[];
 }
 
+export type ExamTierId = 'tcwa' | 'tcwp' | 'tcae';
+export type ExamStatus = 'in_progress' | 'passed' | 'failed' | 'expired';
+
+export interface ExamStageRecord {
+  stageIndex: number;
+  stageToken?: string;
+  label: string;
+  labId: string;
+  launched: boolean;
+  solved: boolean;
+  solvedAt: number | null;
+  attempts: number;
+}
+
+export interface ExamAttemptRecord {
+  id: string;
+  uid: string;
+  tierId: ExamTierId;
+  tierCode: 'TCWA' | 'TCWP' | 'TCAE';
+  tierTitle: string;
+  durationMinutes: number;
+  status: ExamStatus;
+  startedAt: number;
+  expiresAt: number;
+  finishedAt: number | null;
+  durationSeconds: number | null;
+  scorePct: number;
+  certificateId: string | null;
+  stages: ExamStageRecord[];
+}
+
+export interface MissionClaimRecord {
+  id?: string;
+  uid: string;
+  periodKey: string;
+  missionId: string;
+  rewardXp: number;
+  claimedAt: number;
+}
+
 export interface CommunityWriteup {
   id: string;
   uid: string;
   labId: string;
   title: string;
+  summary?: string;
   content: string;
   status: 'pending' | 'approved' | 'rejected';
+  authorName?: string;
+  authorHandle?: string | null;
+  upvoterUids?: string[];
   createdAt: number;
   updatedAt: number;
   reviewedBy?: string;
   reviewedAt?: number;
   reviewNote?: string;
+}
+
+export interface TopicProgressEntry {
+  read: boolean;
+  readAt?: number;
+  quizScore?: number;
+  quizTotal?: number;
+  quizMastered?: boolean;
+  checklistDone?: number[];
+}
+
+export type TopicProgressData = Record<string, TopicProgressEntry>;
+
+export interface TopicProgressRecord {
+  uid: string;
+  topics: TopicProgressData;
+  updatedAt: number;
+}
+
+export interface PlatformStateRecord {
+  key: string;
+  value: unknown;
+  updatedAt: number;
+}
+
+export interface FlagIndexEntry {
+  hash: string;
+  uid: string;
+  labId: string;
+  createdAt: number;
+}
+
+export type BillingPlanId = 'free' | 'pro' | 'enterprise';
+export type BillingStatus = 'active' | 'past_due' | 'canceled' | 'trialing';
+export type BillingProvider = 'stripe' | 'payos' | 'sandbox' | 'manual';
+
+export interface ExamVoucherInventory {
+  tcwa: number;
+  tcwp: number;
+  tcae: number;
+}
+
+export interface BillingReceiptRecord {
+  id: string;
+  provider: BillingProvider;
+  eventId: string;
+  kind: 'plan' | 'voucher';
+  itemId: string;
+  amountUsd: number;
+  currency: string;
+  status: 'paid' | 'refunded';
+  createdAt: number;
+}
+
+export interface EntitlementRecord {
+  uid: string;
+  plan: BillingPlanId;
+  status: BillingStatus;
+  provider?: BillingProvider;
+  customerId?: string;
+  subscriptionId?: string;
+  currentPeriodEnd?: number;
+  vouchers: ExamVoucherInventory;
+  retakeCooldownUntil?: number;
+  receipts?: BillingReceiptRecord[];
+  updatedAt: number;
+}
+
+export interface ProcessedWebhookRecord {
+  eventId: string;
+  provider: string;
+  processedAt: number;
+}
+
+export type OrgMemberRole = 'owner' | 'manager' | 'member';
+
+export interface OrganizationMember {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  role: OrgMemberRole;
+  cohortId?: string;
+  joinedAt: number;
+  provisionedBy?: 'manual' | 'scim' | 'sso';
+  externalId?: string;
+}
+
+export interface OrganizationCohort {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface OrganizationAssignment {
+  id: string;
+  title: string;
+  labIds: string[];
+  dueAt: number;
+  cohortId?: string;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface OrganizationSsoConfig {
+  protocol: 'saml2' | 'oidc';
+  enabled: boolean;
+  allowedDomain: string;
+  idpEntityId?: string;
+  ssoUrl?: string;
+  issuerUrl?: string;
+  clientId?: string;
+  certificateFingerprint?: string;
+  updatedAt: number;
+}
+
+export interface OrganizationRecord {
+  id: string;
+  name: string;
+  slug: string;
+  ownerUid: string;
+  seatLimit: number;
+  ssoDomain?: string;
+  ssoConfig?: OrganizationSsoConfig;
+  scimTokenHash?: string;
+  scimTokenPrefix?: string;
+  memberUids?: string[];
+  members: OrganizationMember[];
+  cohorts: OrganizationCohort[];
+  assignments: OrganizationAssignment[];
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface UserExport {
@@ -216,6 +413,10 @@ export interface UserExport {
   noteEntries?: Record<string, NoteEntry[]>;
   reviews: Review[];
   communityWriteups?: CommunityWriteup[];
+  examAttempts?: ExamAttemptRecord[];
+  missionClaims?: MissionClaimRecord[];
+  topicProgress?: TopicProgressData;
+  entitlement?: EntitlementRecord | null;
   events: ActivityEvent[];
   identities: string[];
   bookmarks?: Bookmark[];
@@ -269,6 +470,7 @@ export interface PortalStore {
   touchApiToken?(tokenId: string, lastUsedAt: number): Promise<void>;
   revokeApiToken(uid: string, tokenId: string): Promise<boolean>;
   recordSession(session: UserSession): Promise<void>;
+  getSession(sessionId: string): Promise<SessionRecord | null>;
   listSessions(uid: string): Promise<UserSession[]>;
   revokeSession(uid: string, sessionId: string): Promise<boolean>;
   revokeAllSessions?(uid: string, exceptSessionId?: string): Promise<number>;
@@ -302,7 +504,16 @@ export interface PortalStore {
     },
   ): Promise<Review | null>;
   listReviews(): Promise<Review[]>;
-  /** HNT-042 / HNT-043 / CHT-029: Learner writeups with staff moderation. */
+  /** HNT-042 / HNT-043 / CHT-029: Unified learner writeups with staff moderation & persistent upvotes. */
+  saveCommunityWriteup(w: CommunityWriteup): Promise<CommunityWriteup>;
+  listAllCommunityWriteups(filter?: {
+    labId?: string;
+    status?: CommunityWriteup['status'];
+  }): Promise<CommunityWriteup[]>;
+  toggleWriteupUpvote(
+    id: string,
+    uid: string,
+  ): Promise<{ id: string; upvoted: boolean; upvoteCount: number } | null>;
   addCommunityWriteup?(w: CommunityWriteup): Promise<CommunityWriteup>;
   listCommunityWriteups?(filter?: {
     labId?: string;
@@ -317,6 +528,44 @@ export interface PortalStore {
       reviewNote?: string;
     },
   ): Promise<CommunityWriteup | null>;
+  /** Schema v5: Practical certification exam attempts. */
+  saveExamAttempt(attempt: ExamAttemptRecord): Promise<void>;
+  getExamAttempt(id: string): Promise<ExamAttemptRecord | null>;
+  listExamAttempts(uid?: string): Promise<ExamAttemptRecord[]>;
+  /** Schema v5: Daily & weekly mission claims & bonus XP. */
+  claimMission(
+    claim: MissionClaimRecord,
+  ): Promise<{ created: boolean; record: MissionClaimRecord }>;
+  listMissionClaims(uid: string): Promise<MissionClaimRecord[]>;
+  getMissionBonusXp(uid: string): Promise<number>;
+  listAllMissionClaims(): Promise<MissionClaimRecord[]>;
+  /** Schema v5: Synced learner topic reading, quiz & checklist progress. */
+  getTopicProgress(uid: string): Promise<TopicProgressData>;
+  saveTopicProgress(uid: string, data: TopicProgressData): Promise<TopicProgressData>;
+  /** Schema v5: Durable control-plane state (maintenance, publish overrides, capstone steps, feedback). */
+  getPlatformState<T = unknown>(key: string): Promise<T | null>;
+  setPlatformState<T = unknown>(key: string, value: T): Promise<void>;
+  /** Optional synchronous snapshot for MemoryStore cold-start hydration. */
+  getPlatformStateSync?<T = unknown>(key: string): T | null;
+  /** Competitive leaderboard seasons (stored in `seasons/{seasonId}`). */
+  listSeasons(): Promise<SeasonRecord[]>;
+  saveSeason(season: SeasonRecord): Promise<void>;
+  /** Schema v5: Non-reversible keyed HMAC flag-hash index for O(1) cross-user anti-cheat detection. */
+  putFlagHash(hash: string, uid: string, labId: string): Promise<void>;
+  lookupFlagHash(hash: string): Promise<{ uid: string; labId: string } | null>;
+  /** Batch T7: Commercial SaaS Billing Entitlements & Idempotent Webhook Ledger. */
+  getEntitlement(uid: string): Promise<EntitlementRecord | null>;
+  saveEntitlement(record: EntitlementRecord): Promise<void>;
+  hasProcessedWebhook(eventId: string): Promise<boolean>;
+  markWebhookProcessed(eventId: string, provider: string, ts?: number): Promise<boolean>;
+  /** Batch T7: B2B Organizations, Cohorts, Assignments & Enterprise SSO/SCIM. */
+  saveOrganization(org: OrganizationRecord): Promise<void>;
+  getOrganization(orgId: string): Promise<OrganizationRecord | null>;
+  listOrganizationsForUser(uid: string): Promise<OrganizationRecord[]>;
+  /** Batch T7: GDPR / Decree 13 audit-log anonymization (retains immutable trail with zero PII). */
+  anonymizeUserAuditLogs?(uid: string, replacementUid: string): Promise<number>;
+  /** Optional callback hook notified immediately whenever a session is revoked/deleted (for distributed cache eviction). */
+  onSessionRevoked?(listener: (sessionId: string) => void | Promise<void>): void;
   /** Log nộp flag, mới nhất trước. Lọc theo người và/hoặc bài. */
   listSubmissions(f: { uid?: string; labId?: string; limit?: number }): Promise<Submission[]>;
   addEvent(e: ActivityEvent): Promise<void>;
@@ -351,6 +600,14 @@ interface Data {
   noteEntries?: Record<string, NoteEntry[]>;
   reviews: Review[];
   communityWriteups?: CommunityWriteup[];
+  examAttempts?: Record<string, ExamAttemptRecord>;
+  missionClaims?: Record<string, MissionClaimRecord>;
+  topicProgress?: Record<string, TopicProgressRecord>;
+  platformState?: Record<string, PlatformStateRecord>;
+  flagIndex?: Record<string, FlagIndexEntry>;
+  entitlements?: Record<string, EntitlementRecord>;
+  processedWebhooks?: Record<string, ProcessedWebhookRecord>;
+  organizations?: Record<string, OrganizationRecord>;
   rate: Record<string, { start: number; n: number }>;
   identities: Record<string, string>;
   claims: Record<string, string>;
@@ -361,22 +618,34 @@ interface Data {
   certificates?: Record<string, Certificate>;
   apiTokens?: Record<string, ApiTokenRecord>;
   sessions?: Record<string, UserSession>;
+  seasons?: Record<string, SeasonRecord>;
 }
 
 /** Dev/test: bộ nhớ, tuỳ chọn lưu JSON. Một process duy nhất nên không cần khoá. */
 export class MemoryStore implements PortalStore {
+  private readonly sessionRevokedListeners: Array<(sessionId: string) => void | Promise<void>> = [];
   d: Data = {
     users: {},
     progress: {},
     submissions: [],
     notes: {},
     reviews: [],
+    communityWriteups: [],
+    examAttempts: {},
+    missionClaims: {},
+    topicProgress: {},
+    platformState: {},
+    flagIndex: {},
+    entitlements: {},
+    processedWebhooks: {},
+    organizations: {},
     rate: {},
     identities: {},
     claims: {},
     events: [],
     apiTokens: {},
     sessions: {},
+    seasons: {},
   };
   constructor(private file?: string) {
     if (file && existsSync(file))
@@ -386,8 +655,29 @@ export class MemoryStore implements PortalStore {
         events: [],
         apiTokens: {},
         sessions: {},
+        seasons: {},
+        communityWriteups: [],
+        examAttempts: {},
+        missionClaims: {},
+        topicProgress: {},
+        platformState: {},
+        flagIndex: {},
+        entitlements: {},
+        processedWebhooks: {},
+        organizations: {},
         ...JSON.parse(readFileSync(file, 'utf8')),
       };
+  }
+  onSessionRevoked(listener: (sessionId: string) => void | Promise<void>): void {
+    this.sessionRevokedListeners.push(listener);
+  }
+  private async notifySessionRevoked(sessionIds: readonly string[]): Promise<void> {
+    if (sessionIds.length === 0 || this.sessionRevokedListeners.length === 0) return;
+    for (const sid of sessionIds) {
+      for (const listener of this.sessionRevokedListeners) {
+        await Promise.resolve(listener(sid)).catch(() => {});
+      }
+    }
   }
   private save() {
     if (!this.file) return;
@@ -561,6 +851,9 @@ export class MemoryStore implements PortalStore {
     };
     this.save();
   }
+  async getSession(sessionId: string): Promise<SessionRecord | null> {
+    return this.d.sessions?.[sessionId] ?? null;
+  }
   async listSessions(uid: string): Promise<UserSession[]> {
     return Object.values(this.d.sessions ?? {})
       .filter((s) => s.uid === uid)
@@ -572,20 +865,24 @@ export class MemoryStore implements PortalStore {
     session.revoked = true;
     session.revokedAt = Date.now();
     this.save();
+    await this.notifySessionRevoked([sessionId]);
     return true;
   }
   async revokeAllSessions(uid: string, exceptSessionId?: string): Promise<number> {
-    let count = 0;
+    const revokedIds: string[] = [];
     const now = Date.now();
     for (const session of Object.values(this.d.sessions ?? {})) {
       if (session.uid === uid && !session.revoked && session.id !== exceptSessionId) {
         session.revoked = true;
         session.revokedAt = now;
-        count += 1;
+        revokedIds.push(session.id);
       }
     }
-    if (count > 0) this.save();
-    return count;
+    if (revokedIds.length > 0) {
+      this.save();
+      await this.notifySessionRevoked(revokedIds);
+    }
+    return revokedIds.length;
   }
   async addAuditLog(entry: AuditLogEntry): Promise<void> {
     (this.d.auditLogs ??= []).push(entry);
@@ -744,12 +1041,25 @@ export class MemoryStore implements PortalStore {
   async listReviews() {
     return [...this.d.reviews].reverse();
   }
-  async addCommunityWriteup(w: CommunityWriteup): Promise<CommunityWriteup> {
-    (this.d.communityWriteups ??= []).push({ ...w });
+  async saveCommunityWriteup(w: CommunityWriteup): Promise<CommunityWriteup> {
+    const list = (this.d.communityWriteups ??= []);
+    const normalized: CommunityWriteup = {
+      ...w,
+      upvoterUids: w.upvoterUids ? [...new Set(w.upvoterUids)] : [w.uid],
+    };
+    const idx = list.findIndex((item) => item.id === normalized.id);
+    if (idx >= 0) {
+      list[idx] = normalized;
+    } else {
+      list.push(normalized);
+    }
     this.save();
-    return { ...w };
+    return { ...normalized, upvoterUids: [...(normalized.upvoterUids ?? [])] };
   }
-  async listCommunityWriteups(filter?: {
+  async addCommunityWriteup(w: CommunityWriteup): Promise<CommunityWriteup> {
+    return this.saveCommunityWriteup(w);
+  }
+  async listAllCommunityWriteups(filter?: {
     labId?: string;
     status?: CommunityWriteup['status'];
   }): Promise<CommunityWriteup[]> {
@@ -759,7 +1069,38 @@ export class MemoryStore implements PortalStore {
           (!filter?.labId || w.labId === filter.labId) &&
           (!filter?.status || w.status === filter.status),
       )
-      .sort((a, b) => b.createdAt - a.createdAt);
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((w) => ({
+        ...w,
+        upvoterUids: w.upvoterUids ? [...w.upvoterUids] : [w.uid],
+      }));
+  }
+  async listCommunityWriteups(filter?: {
+    labId?: string;
+    status?: CommunityWriteup['status'];
+  }): Promise<CommunityWriteup[]> {
+    return this.listAllCommunityWriteups(filter);
+  }
+  async toggleWriteupUpvote(
+    id: string,
+    uid: string,
+  ): Promise<{ id: string; upvoted: boolean; upvoteCount: number } | null> {
+    const list = this.d.communityWriteups ?? [];
+    const idx = list.findIndex((w) => w.id === id);
+    if (idx < 0) return null;
+    const item = list[idx];
+    const voters = new Set<string>(item.upvoterUids ?? [item.uid]);
+    let upvoted: boolean;
+    if (voters.has(uid)) {
+      voters.delete(uid);
+      upvoted = false;
+    } else {
+      voters.add(uid);
+      upvoted = true;
+    }
+    item.upvoterUids = [...voters];
+    this.save();
+    return { id: item.id, upvoted, upvoteCount: voters.size };
   }
   async moderateCommunityWriteup(
     id: string,
@@ -783,7 +1124,192 @@ export class MemoryStore implements PortalStore {
     };
     list[idx] = updated;
     this.save();
-    return { ...updated };
+    return {
+      ...updated,
+      upvoterUids: updated.upvoterUids ? [...updated.upvoterUids] : [updated.uid],
+    };
+  }
+  async saveExamAttempt(attempt: ExamAttemptRecord): Promise<void> {
+    const copy: ExamAttemptRecord = {
+      ...attempt,
+      stages: attempt.stages.map((s) => ({ ...s })),
+    };
+    (this.d.examAttempts ??= {})[attempt.id] = copy;
+    this.save();
+  }
+  async getExamAttempt(id: string): Promise<ExamAttemptRecord | null> {
+    const found = this.d.examAttempts?.[id];
+    if (!found) return null;
+    return { ...found, stages: found.stages.map((s) => ({ ...s })) };
+  }
+  async listExamAttempts(uid?: string): Promise<ExamAttemptRecord[]> {
+    return Object.values(this.d.examAttempts ?? {})
+      .filter((a) => !uid || a.uid === uid)
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .map((a) => ({ ...a, stages: a.stages.map((s) => ({ ...s })) }));
+  }
+  async claimMission(
+    claim: MissionClaimRecord,
+  ): Promise<{ created: boolean; record: MissionClaimRecord }> {
+    const id = missionClaimDocId(claim.uid, claim.periodKey, claim.missionId);
+    const claims = (this.d.missionClaims ??= {});
+    if (claims[id]) {
+      return { created: false, record: { ...claims[id] } };
+    }
+    const record: MissionClaimRecord = { ...claim, id };
+    claims[id] = record;
+    this.save();
+    return { created: true, record: { ...record } };
+  }
+  async listMissionClaims(uid: string): Promise<MissionClaimRecord[]> {
+    return Object.values(this.d.missionClaims ?? {})
+      .filter((c) => c.uid === uid)
+      .sort((a, b) => b.claimedAt - a.claimedAt)
+      .map((c) => ({ ...c }));
+  }
+  async getMissionBonusXp(uid: string): Promise<number> {
+    let total = 0;
+    for (const c of Object.values(this.d.missionClaims ?? {})) {
+      if (c.uid === uid) total += c.rewardXp;
+    }
+    return total;
+  }
+  async listAllMissionClaims(): Promise<MissionClaimRecord[]> {
+    return Object.values(this.d.missionClaims ?? {})
+      .sort((a, b) => b.claimedAt - a.claimedAt)
+      .map((c) => ({ ...c }));
+  }
+  async getTopicProgress(uid: string): Promise<TopicProgressData> {
+    const rec = this.d.topicProgress?.[uid];
+    if (!rec) return {};
+    return JSON.parse(JSON.stringify(rec.topics)) as TopicProgressData;
+  }
+  async saveTopicProgress(uid: string, data: TopicProgressData): Promise<TopicProgressData> {
+    const copy = JSON.parse(JSON.stringify(data)) as TopicProgressData;
+    (this.d.topicProgress ??= {})[uid] = {
+      uid,
+      topics: copy,
+      updatedAt: Date.now(),
+    };
+    this.save();
+    return JSON.parse(JSON.stringify(copy)) as TopicProgressData;
+  }
+  getPlatformStateSync<T = unknown>(key: string): T | null {
+    const rec = this.d.platformState?.[key];
+    if (!rec) return null;
+    return JSON.parse(JSON.stringify(rec.value)) as T;
+  }
+  async getPlatformState<T = unknown>(key: string): Promise<T | null> {
+    return this.getPlatformStateSync<T>(key);
+  }
+  async setPlatformState<T = unknown>(key: string, value: T): Promise<void> {
+    (this.d.platformState ??= {})[key] = {
+      key,
+      value: JSON.parse(JSON.stringify(value)),
+      updatedAt: Date.now(),
+    };
+    this.save();
+  }
+  async listSeasons(): Promise<SeasonRecord[]> {
+    return Object.values(this.d.seasons ?? {})
+      .sort((a, b) => b.startsAt - a.startsAt)
+      .map((s) => ({ ...s }));
+  }
+  async saveSeason(season: SeasonRecord): Promise<void> {
+    const validated = SeasonSchema.parse(season);
+    (this.d.seasons ??= {})[validated.id] = { ...validated };
+    this.save();
+  }
+  async putFlagHash(hash: string, uid: string, labId: string): Promise<void> {
+    const validated = FlagIndexSchema.parse({ hash, uid, labId, createdAt: Date.now() });
+    const existing = this.d.flagIndex?.[validated.hash];
+    if (existing && existing.uid === uid && existing.labId === labId) return;
+    (this.d.flagIndex ??= {})[validated.hash] = validated;
+    this.save();
+  }
+  async lookupFlagHash(hash: string): Promise<{ uid: string; labId: string } | null> {
+    const found = this.d.flagIndex?.[hash];
+    if (!found) return null;
+    return { uid: found.uid, labId: found.labId };
+  }
+  async getEntitlement(uid: string): Promise<EntitlementRecord | null> {
+    const found = this.d.entitlements?.[uid];
+    if (!found) return null;
+    return JSON.parse(JSON.stringify(found)) as EntitlementRecord;
+  }
+  async saveEntitlement(record: EntitlementRecord): Promise<void> {
+    const validated = EntitlementSchema.parse(record);
+    (this.d.entitlements ??= {})[validated.uid] = JSON.parse(
+      JSON.stringify(validated),
+    ) as EntitlementRecord;
+    this.save();
+  }
+  async hasProcessedWebhook(eventId: string): Promise<boolean> {
+    return Boolean(this.d.processedWebhooks?.[eventId]);
+  }
+  async markWebhookProcessed(eventId: string, provider: string, ts = Date.now()): Promise<boolean> {
+    const ledger = (this.d.processedWebhooks ??= {});
+    if (ledger[eventId]) return false;
+    ledger[eventId] = ProcessedWebhookSchema.parse({
+      eventId,
+      provider,
+      processedAt: ts,
+    });
+    this.save();
+    return true;
+  }
+  async saveOrganization(org: OrganizationRecord): Promise<void> {
+    const normalized: OrganizationRecord = {
+      ...org,
+      memberUids: [...new Set(org.members.map((m) => m.uid))],
+    };
+    const validated = OrganizationSchema.parse(normalized);
+    (this.d.organizations ??= {})[validated.id] = JSON.parse(
+      JSON.stringify(validated),
+    ) as OrganizationRecord;
+    this.save();
+  }
+  async getOrganization(orgId: string): Promise<OrganizationRecord | null> {
+    const found = this.d.organizations?.[orgId];
+    if (!found) return null;
+    return JSON.parse(JSON.stringify(found)) as OrganizationRecord;
+  }
+  async listOrganizationsForUser(uid: string): Promise<OrganizationRecord[]> {
+    return Object.values(this.d.organizations ?? {})
+      .filter((org) => org.ownerUid === uid || org.members.some((m) => m.uid === uid))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((org) => JSON.parse(JSON.stringify(org)) as OrganizationRecord);
+  }
+  async anonymizeUserAuditLogs(uid: string, replacementUid: string): Promise<number> {
+    const logs = this.d.auditLogs ?? [];
+    let count = 0;
+    for (const entry of logs) {
+      let touched = false;
+      if (entry.uid === uid) {
+        entry.uid = replacementUid;
+        touched = true;
+      }
+      if (entry.targetId === uid) {
+        entry.targetId = replacementUid;
+        touched = true;
+      }
+      if (touched) {
+        if (entry.metadata) {
+          const cleanMeta: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(entry.metadata)) {
+            if (/email|name|ip|handle|phone/i.test(k)) {
+              cleanMeta[k] = '[REDACTED_GDPR]';
+            } else {
+              cleanMeta[k] = v;
+            }
+          }
+          entry.metadata = cleanMeta;
+        }
+        count += 1;
+      }
+    }
+    if (count > 0) this.save();
+    return count;
   }
   async listSubmissions(f: { uid?: string; labId?: string; limit?: number }) {
     return this.d.submissions
@@ -874,6 +1400,11 @@ export class MemoryStore implements PortalStore {
       submissions: this.d.submissions.filter((s) => s.uid === uid),
       notes,
       reviews: this.d.reviews.filter((r) => r.uid === uid),
+      communityWriteups: (this.d.communityWriteups ?? []).filter((w) => w.uid === uid),
+      examAttempts: await this.listExamAttempts(uid),
+      missionClaims: await this.listMissionClaims(uid),
+      topicProgress: await this.getTopicProgress(uid),
+      entitlement: await this.getEntitlement(uid),
       events: this.d.events.filter((e) => e.uid === uid),
       identities: Object.entries(this.d.identities)
         .filter(([, u]) => u === uid)
@@ -886,6 +1417,7 @@ export class MemoryStore implements PortalStore {
   }
   async deleteUserData(uid: string): Promise<void> {
     const prefix = `${uid}_`;
+    const revokedSessionIds: string[] = [];
     delete this.d.users[uid];
     for (const [k, v] of Object.entries(this.d.progress)) {
       if (v.uid === uid || k.startsWith(prefix)) delete this.d.progress[k];
@@ -896,20 +1428,48 @@ export class MemoryStore implements PortalStore {
     if (this.d.communityWriteups) {
       this.d.communityWriteups = this.d.communityWriteups.filter((w) => w.uid !== uid);
     }
+    for (const [k, v] of Object.entries(this.d.examAttempts ?? {})) {
+      if (v.uid === uid) delete this.d.examAttempts![k];
+    }
+    for (const [k, v] of Object.entries(this.d.missionClaims ?? {})) {
+      if (v.uid === uid) delete this.d.missionClaims![k];
+    }
+    if (this.d.topicProgress?.[uid]) {
+      delete this.d.topicProgress[uid];
+    }
+    if (this.d.entitlements?.[uid]) {
+      delete this.d.entitlements[uid];
+    }
+    for (const org of Object.values(this.d.organizations ?? {})) {
+      const before = org.members.length;
+      org.members = org.members.filter((m) => m.uid !== uid);
+      if (org.members.length !== before) {
+        org.memberUids = [...new Set(org.members.map((m) => m.uid))];
+        org.updatedAt = Date.now();
+      }
+    }
+    for (const [k, v] of Object.entries(this.d.flagIndex ?? {})) {
+      if (v.uid === uid) delete this.d.flagIndex![k];
+    }
     for (const k of Object.keys(this.d.bookmarks ?? {}))
       if (k.startsWith(prefix)) delete this.d.bookmarks![k];
     for (const k of Object.keys(this.d.certificates ?? {}))
       if (k.startsWith(prefix)) delete this.d.certificates![k];
     for (const [k, v] of Object.entries(this.d.apiTokens ?? {}))
       if (v.uid === uid) delete this.d.apiTokens![k];
-    for (const [k, v] of Object.entries(this.d.sessions ?? {}))
-      if (v.uid === uid) delete this.d.sessions![k];
+    for (const [k, v] of Object.entries(this.d.sessions ?? {})) {
+      if (v.uid === uid) {
+        revokedSessionIds.push(v.id);
+        delete this.d.sessions![k];
+      }
+    }
     this.d.submissions = this.d.submissions.filter((s) => s.uid !== uid);
     this.d.reviews = this.d.reviews.filter((r) => r.uid !== uid);
     this.d.events = this.d.events.filter((e) => e.uid !== uid);
     for (const [k, u] of Object.entries(this.d.identities))
       if (u === uid) delete this.d.identities[k];
     this.save();
+    await this.notifySessionRevoked(revokedSessionIds);
   }
   async createInvite(inv: InviteRecord): Promise<void> {
     (this.d.invites ??= {})[inv.code] = inv;
@@ -951,6 +1511,15 @@ export async function firestoreStore(): Promise<PortalStore> {
   const dbId = process.env.FIRESTORE_DATABASE_ID;
   const db = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore();
   const pid = progressDocId;
+  const sessionRevokedListeners: Array<(sessionId: string) => void | Promise<void>> = [];
+  const notifySessionRevoked = async (sessionIds: readonly string[]) => {
+    if (sessionIds.length === 0 || sessionRevokedListeners.length === 0) return;
+    for (const sid of sessionIds) {
+      for (const listener of sessionRevokedListeners) {
+        await Promise.resolve(listener(sid)).catch(() => {});
+      }
+    }
+  };
   const runFirestoreRateHit = async (
     key: string,
     limit: number,
@@ -959,10 +1528,10 @@ export async function firestoreStore(): Promise<PortalStore> {
     const ref = db.doc(docPath.rate(key));
     try {
       return await db.runTransaction(
-        async (tx: any) => {
+        async (tx) => {
           const s = await tx.get(ref);
           const now = Date.now();
-          const r = s.exists ? s.data() : null;
+          const r = s.exists ? (s.data() as { start: number; n: number } | undefined) : null;
           if (!r || now - r.start >= windowMs) {
             tx.set(ref, { start: now, n: 1, expireAt: new Date(now + windowMs + 3600_000) });
             return {
@@ -995,8 +1564,9 @@ export async function firestoreStore(): Promise<PortalStore> {
         },
         { maxAttempts: 10 },
       );
-    } catch (e: any) {
-      if (e?.code === 10 || e?.code === 'aborted') {
+    } catch (e: unknown) {
+      const code = (e as { code?: unknown } | null)?.code;
+      if (code === 10 || code === 'aborted') {
         const resetAt = Date.now() + windowMs;
         return {
           allowed: false,
@@ -1032,11 +1602,14 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async putUser(u) {
       const ref = db.doc(docPath.user(u.id));
-      await db.runTransaction(async (tx: any) => {
+      await db.runTransaction(async (tx) => {
         const x = await tx.get(ref);
         // createdAt chỉ đặt lần đầu; các lần sau giữ nguyên, merge để không mất trường khác.
+        const existingData = x.exists
+          ? (x.data() as { createdAt?: unknown } | undefined)
+          : undefined;
         const existingCreatedAt =
-          x.exists && typeof x.data()?.createdAt === 'number' ? x.data().createdAt : undefined;
+          typeof existingData?.createdAt === 'number' ? existingData.createdAt : undefined;
         const normalized: User = {
           ...u,
           createdAt: existingCreatedAt ?? u.createdAt ?? Date.now(),
@@ -1060,7 +1633,7 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listUsers() {
       return parseDocList(
         UserSchema,
-        (await db.collection(C.users).get()).docs.map((d: any) => d.data()),
+        (await db.collection(C.users).get()).docs.map((d) => d.data()),
         C.users,
       );
     },
@@ -1100,7 +1673,7 @@ export async function firestoreStore(): Promise<PortalStore> {
         db.collection(C.users).get(),
         db.collection(C.progress).get(),
       ]);
-      const userIds = usersSnap.docs.map((d: any) => d.id as string);
+      const userIds = usersSnap.docs.map((d) => d.id);
       const out: ProgressEntry[] = [];
       for (const doc of progSnap.docs) {
         const raw = doc.data();
@@ -1125,7 +1698,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.bookmarks).where('uid', '==', uid).get();
       return parseDocList(
         BookmarkSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.bookmarks,
       ).sort((a, b) => b.createdAt - a.createdAt);
     },
@@ -1147,7 +1720,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.certificates).where('uid', '==', uid).get();
       return parseDocList(
         CertificateSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.certificates,
       ).sort((a, b) => b.issuedAt - a.issuedAt);
     },
@@ -1169,7 +1742,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.apiTokens).where('uid', '==', uid).get();
       return parseDocList(
         ApiTokenSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.apiTokens,
       ).sort((a, b) => b.createdAt - a.createdAt);
     },
@@ -1193,32 +1766,45 @@ export async function firestoreStore(): Promise<PortalStore> {
       const ref = db.doc(docPath.session(session.id));
       await ref.set(serializeDoc(UserSessionSchema, session), { merge: true });
     },
+    async getSession(sessionId) {
+      const snap = await db.doc(docPath.session(sessionId)).get();
+      return snap.exists
+        ? parseDoc(UserSessionSchema, snap.data(), docPath.session(sessionId))
+        : null;
+    },
     async listSessions(uid) {
       const snap = await db.collection(C.sessions).where('uid', '==', uid).get();
       return parseDocList(
         UserSessionSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.sessions,
       ).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+    },
+    onSessionRevoked(listener) {
+      sessionRevokedListeners.push(listener);
     },
     async revokeSession(uid, sessionId) {
       const ref = db.doc(docPath.session(sessionId));
       const snap = await ref.get();
       if (!snap.exists || snap.data()?.uid !== uid) return false;
       await ref.update({ revoked: true, revokedAt: Date.now() });
+      await notifySessionRevoked([sessionId]);
       return true;
     },
     async revokeAllSessions(uid, exceptSessionId) {
       const snap = await db.collection(C.sessions).where('uid', '==', uid).get();
       const now = Date.now();
       const updates: Promise<unknown>[] = [];
+      const revokedIds: string[] = [];
       for (const doc of snap.docs) {
         const data = doc.data();
         if (!data?.revoked && doc.id !== exceptSessionId) {
           updates.push(doc.ref.update({ revoked: true, revokedAt: now }));
+          revokedIds.push(doc.id);
         }
       }
       await Promise.all(updates);
+      await notifySessionRevoked(revokedIds);
       return updates.length;
     },
     async addAuditLog(entry) {
@@ -1228,7 +1814,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       return parseDocList(
         AuditLogSchema,
         (await db.collection(C.auditLogs).orderBy('createdAt', 'desc').limit(limit).get()).docs.map(
-          (d: any) => d.data(),
+          (d) => d.data(),
         ),
         C.auditLogs,
       );
@@ -1247,7 +1833,7 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listNotes(u, l) {
       return parseDocList(
         NoteRecordSchema,
-        (await db.collection(C.notes(pid(u, l))).get()).docs.map((d: any) => d.data()),
+        (await db.collection(C.notes(pid(u, l))).get()).docs.map((d) => d.data()),
         docPath.notes(u, l),
       ).map((n) => n.text);
     },
@@ -1263,7 +1849,7 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async upsertReview(r) {
       const snap = await db.collection(C.reviewQueue).where('uid', '==', r.uid).get();
-      const existingDoc = snap.docs.find((d: any) => {
+      const existingDoc = snap.docs.find((d) => {
         const data = d.data();
         return data.labId === r.labId && (!data.status || data.status === 'pending');
       });
@@ -1326,27 +1912,30 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async listUserIdentities(uid) {
       return (await db.collection(C.identities).where('userId', '==', uid).get()).docs.map(
-        (d: any) => d.id as string,
+        (d) => d.id,
       );
     },
     async claimInvite(h, k) {
       const ref = db.doc(docPath.inviteClaim(h));
-      return db.runTransaction(async (tx: any) => {
+      return db.runTransaction(async (tx) => {
         const x = await tx.get(ref);
-        if (x.exists && x.data().identity !== k) return false;
+        if (x.exists && (x.data() as { identity?: unknown } | undefined)?.identity !== k)
+          return false;
         if (!x.exists) tx.set(ref, { identity: k, ts: Date.now() });
         return true;
       });
     },
     async listSubmissions(f) {
       // Lọc một trường + sắp xếp trong bộ nhớ: tránh phải tạo composite index.
-      let q: any = db.collection(C.submissions);
-      if (f.uid) q = q.where('uid', '==', f.uid);
-      else if (f.labId) q = q.where('labId', '==', f.labId);
-      else q = q.orderBy('ts', 'desc');
+      const col = db.collection(C.submissions);
+      const q = f.uid
+        ? col.where('uid', '==', f.uid)
+        : f.labId
+          ? col.where('labId', '==', f.labId)
+          : col.orderBy('ts', 'desc');
       const rows = parseDocList(
         SubmissionSchema,
-        (await q.limit(500).get()).docs.map((d: any) => d.data()),
+        (await q.limit(500).get()).docs.map((d) => d.data()),
         C.submissions,
       );
       return rows
@@ -1360,8 +1949,8 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listEvents(limit = 100) {
       return parseDocList(
         ActivityEventSchema,
-        (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map(
-          (d: any) => d.data(),
+        (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map((d) =>
+          d.data(),
         ),
         C.events,
       );
@@ -1369,8 +1958,8 @@ export async function firestoreStore(): Promise<PortalStore> {
     async listReviews() {
       return parseDocList(
         ReviewSchema,
-        (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map(
-          (d: any) => d.data(),
+        (await db.collection(C.reviewQueue).orderBy('ts', 'desc').limit(200).get()).docs.map((d) =>
+          d.data(),
         ),
         C.reviewQueue,
       );
@@ -1402,60 +1991,82 @@ export async function firestoreStore(): Promise<PortalStore> {
         const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
         if (parsed) progress[labId] = parsed;
         const noteDocs = (await db.collection(C.notes(doc.id)).get()).docs;
-        if (noteDocs.length) notes[labId] = noteDocs.map((n: any) => String(n.data().text ?? ''));
+        if (noteDocs.length) notes[labId] = noteDocs.map((n) => String(n.data().text ?? ''));
       }
       const submissions = parseDocList(
         SubmissionSchema,
-        (await db.collection(C.submissions).where('uid', '==', uid).get()).docs.map((d: any) =>
+        (await db.collection(C.submissions).where('uid', '==', uid).get()).docs.map((d) =>
           d.data(),
         ),
         C.submissions,
       );
       const reviews = parseDocList(
         ReviewSchema,
-        (await db.collection(C.reviewQueue).where('uid', '==', uid).get()).docs.map((d: any) =>
+        (await db.collection(C.reviewQueue).where('uid', '==', uid).get()).docs.map((d) =>
           d.data(),
         ),
         C.reviewQueue,
       );
       const events = parseDocList(
         ActivityEventSchema,
-        (await db.collection(C.events).where('uid', '==', uid).get()).docs.map((d: any) =>
-          d.data(),
-        ),
+        (await db.collection(C.events).where('uid', '==', uid).get()).docs.map((d) => d.data()),
         C.events,
       );
       const identities = (
         await db.collection(C.identities).where('userId', '==', uid).get()
-      ).docs.map((d: any) => d.id);
+      ).docs.map((d) => d.id);
       const bookmarks = parseDocList(
         BookmarkSchema,
-        (await db.collection(C.bookmarks).where('uid', '==', uid).get()).docs.map((d: any) =>
-          d.data(),
-        ),
+        (await db.collection(C.bookmarks).where('uid', '==', uid).get()).docs.map((d) => d.data()),
         C.bookmarks,
       );
       const certificates = parseDocList(
         CertificateSchema,
-        (await db.collection(C.certificates).where('uid', '==', uid).get()).docs.map((d: any) =>
+        (await db.collection(C.certificates).where('uid', '==', uid).get()).docs.map((d) =>
           d.data(),
         ),
         C.certificates,
       );
       const apiTokens = parseDocList(
         ApiTokenSchema,
-        (await db.collection(C.apiTokens).where('uid', '==', uid).get()).docs.map((d: any) =>
-          d.data(),
-        ),
+        (await db.collection(C.apiTokens).where('uid', '==', uid).get()).docs.map((d) => d.data()),
         C.apiTokens,
       ).map(({ tokenHash: _hash, ...rest }) => rest);
       const sessions = parseDocList(
         UserSessionSchema,
-        (await db.collection(C.sessions).where('uid', '==', uid).get()).docs.map((d: any) =>
-          d.data(),
-        ),
+        (await db.collection(C.sessions).where('uid', '==', uid).get()).docs.map((d) => d.data()),
         C.sessions,
       );
+      const communityWriteups = parseDocList(
+        CommunityWriteupSchema,
+        (await db.collection(C.communityWriteups).where('uid', '==', uid).get()).docs.map((d) =>
+          d.data(),
+        ),
+        C.communityWriteups,
+      );
+      const examAttempts = parseDocList(
+        ExamAttemptSchema,
+        (await db.collection(C.examAttempts).where('uid', '==', uid).get()).docs.map((d) =>
+          d.data(),
+        ),
+        C.examAttempts,
+      );
+      const missionClaims = parseDocList(
+        MissionClaimSchema,
+        (await db.collection(C.missionClaims).where('uid', '==', uid).get()).docs.map((d) =>
+          d.data(),
+        ),
+        C.missionClaims,
+      );
+      const topicSnap = await db.doc(docPath.topicProgress(uid)).get();
+      const topicProgress = topicSnap.exists
+        ? (parseDoc(TopicProgressRecordSchema, topicSnap.data(), docPath.topicProgress(uid))
+            ?.topics ?? {})
+        : {};
+      const entSnap = await db.doc(docPath.entitlement(uid)).get();
+      const entitlement = entSnap.exists
+        ? parseDoc(EntitlementSchema, entSnap.data(), docPath.entitlement(uid))
+        : null;
       return {
         exportedAt: new Date().toISOString(),
         user,
@@ -1463,6 +2074,11 @@ export async function firestoreStore(): Promise<PortalStore> {
         submissions,
         notes,
         reviews,
+        communityWriteups,
+        examAttempts,
+        missionClaims,
+        topicProgress,
+        entitlement,
         events,
         identities,
         bookmarks,
@@ -1472,7 +2088,12 @@ export async function firestoreStore(): Promise<PortalStore> {
       };
     },
     async deleteUserData(uid) {
-      const refs: any[] = [db.doc(docPath.user(uid))];
+      const refs: Array<ReturnType<typeof db.doc>> = [
+        db.doc(docPath.user(uid)),
+        db.doc(docPath.topicProgress(uid)),
+        db.doc(docPath.entitlement(uid)),
+      ];
+      const revokedSessionIds: string[] = [];
       // Indexed query by uid — eliminates full-collection scan on progress.
       const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
       for (const doc of progSnap.docs) {
@@ -1487,13 +2108,41 @@ export async function firestoreStore(): Promise<PortalStore> {
         C.certificates,
         C.apiTokens,
         C.sessions,
+        C.communityWriteups,
+        C.examAttempts,
+        C.missionClaims,
+        C.flagIndex,
       ]) {
-        for (const doc of (await db.collection(col).where('uid', '==', uid).get()).docs)
+        for (const doc of (await db.collection(col).where('uid', '==', uid).get()).docs) {
+          if (col === C.sessions) revokedSessionIds.push(doc.id);
           refs.push(doc.ref);
+        }
       }
       for (const doc of (await db.collection(C.identities).where('userId', '==', uid).get()).docs)
         refs.push(doc.ref);
-      await Promise.all(refs.map((ref) => ref.delete()));
+      const orgsSnap = await db
+        .collection(C.organizations)
+        .where('memberUids', 'array-contains', uid)
+        .get();
+      const orgUpdates: Promise<unknown>[] = [];
+      for (const doc of orgsSnap.docs) {
+        const parsed = parseDoc(OrganizationSchema, doc.data(), docPath.organization(doc.id));
+        if (!parsed) continue;
+        const nextMembers = parsed.members.filter((m) => m.uid !== uid);
+        orgUpdates.push(
+          doc.ref.set(
+            serializeDoc(OrganizationSchema, {
+              ...parsed,
+              members: nextMembers,
+              memberUids: [...new Set(nextMembers.map((m) => m.uid))],
+              updatedAt: Date.now(),
+            }),
+            { merge: true },
+          ),
+        );
+      }
+      await Promise.all([...refs.map((ref) => ref.delete()), ...orgUpdates]);
+      await notifySessionRevoked(revokedSessionIds);
     },
     async createInvite(inv) {
       await db.doc(docPath.invite(inv.code)).set(serializeDoc(InviteRecordSchema, inv));
@@ -1506,7 +2155,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.collection(C.invites).orderBy('createdAt', 'desc').get();
       return parseDocList(
         InviteRecordSchema,
-        snap.docs.map((d: any) => d.data()),
+        snap.docs.map((d) => d.data()),
         C.invites,
       );
     },
@@ -1517,11 +2166,297 @@ export async function firestoreStore(): Promise<PortalStore> {
       await ref.update({ revoked: true });
       return true;
     },
+    async saveCommunityWriteup(w) {
+      const normalized: CommunityWriteup = {
+        ...w,
+        upvoterUids: w.upvoterUids ? [...new Set(w.upvoterUids)] : [w.uid],
+      };
+      await db
+        .doc(docPath.communityWriteup(normalized.id))
+        .set(serializeDoc(CommunityWriteupSchema, normalized), { merge: true });
+      return normalized;
+    },
+    async addCommunityWriteup(w) {
+      const normalized: CommunityWriteup = {
+        ...w,
+        upvoterUids: w.upvoterUids ? [...new Set(w.upvoterUids)] : [w.uid],
+      };
+      await db
+        .doc(docPath.communityWriteup(normalized.id))
+        .set(serializeDoc(CommunityWriteupSchema, normalized), { merge: true });
+      return normalized;
+    },
+    async listAllCommunityWriteups(filter) {
+      const col = db.collection(C.communityWriteups);
+      const q =
+        filter?.labId && filter?.status
+          ? col.where('labId', '==', filter.labId).where('status', '==', filter.status)
+          : filter?.labId
+            ? col.where('labId', '==', filter.labId)
+            : filter?.status
+              ? col.where('status', '==', filter.status)
+              : col;
+      const snap = await q.get();
+      return parseDocList(
+        CommunityWriteupSchema,
+        snap.docs.map((d) => d.data()),
+        C.communityWriteups,
+      )
+        .map((w) => ({ ...w, upvoterUids: w.upvoterUids ? [...w.upvoterUids] : [w.uid] }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async listCommunityWriteups(filter) {
+      const col = db.collection(C.communityWriteups);
+      const q =
+        filter?.labId && filter?.status
+          ? col.where('labId', '==', filter.labId).where('status', '==', filter.status)
+          : filter?.labId
+            ? col.where('labId', '==', filter.labId)
+            : filter?.status
+              ? col.where('status', '==', filter.status)
+              : col;
+      const snap = await q.get();
+      return parseDocList(
+        CommunityWriteupSchema,
+        snap.docs.map((d) => d.data()),
+        C.communityWriteups,
+      )
+        .map((w) => ({ ...w, upvoterUids: w.upvoterUids ? [...w.upvoterUids] : [w.uid] }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async toggleWriteupUpvote(id, uid) {
+      const ref = db.doc(docPath.communityWriteup(id));
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return null;
+        const parsed = parseDoc(CommunityWriteupSchema, snap.data(), docPath.communityWriteup(id));
+        if (!parsed) return null;
+        const voters = new Set<string>(parsed.upvoterUids ?? [parsed.uid]);
+        let upvoted: boolean;
+        if (voters.has(uid)) {
+          voters.delete(uid);
+          upvoted = false;
+        } else {
+          voters.add(uid);
+          upvoted = true;
+        }
+        const nextVoters = [...voters];
+        tx.update(ref, { upvoterUids: nextVoters });
+        return { id: parsed.id, upvoted, upvoteCount: nextVoters.length };
+      });
+    },
+    async moderateCommunityWriteup(id, update) {
+      const ref = db.doc(docPath.communityWriteup(id));
+      const snap = await ref.get();
+      if (!snap.exists) return null;
+      const cur = parseDoc(CommunityWriteupSchema, snap.data(), docPath.communityWriteup(id));
+      if (!cur) return null;
+      const updated: CommunityWriteup = {
+        ...cur,
+        status: update.status,
+        reviewedBy: update.reviewedBy,
+        reviewedAt: update.reviewedAt,
+        ...(update.reviewNote !== undefined ? { reviewNote: update.reviewNote } : {}),
+        updatedAt: update.reviewedAt,
+      };
+      await ref.set(serializeDoc(CommunityWriteupSchema, updated), { merge: true });
+      return updated;
+    },
+    async saveExamAttempt(attempt) {
+      await db
+        .doc(docPath.examAttempt(attempt.id))
+        .set(serializeDoc(ExamAttemptSchema, attempt), { merge: true });
+    },
+    async getExamAttempt(id) {
+      const snap = await db.doc(docPath.examAttempt(id)).get();
+      return snap.exists ? parseDoc(ExamAttemptSchema, snap.data(), docPath.examAttempt(id)) : null;
+    },
+    async listExamAttempts(uid) {
+      const q = uid
+        ? db.collection(C.examAttempts).where('uid', '==', uid)
+        : db.collection(C.examAttempts);
+      const snap = await q.get();
+      return parseDocList(
+        ExamAttemptSchema,
+        snap.docs.map((d) => d.data()),
+        C.examAttempts,
+      ).sort((a, b) => b.startedAt - a.startedAt);
+    },
+    async claimMission(claim) {
+      const id = missionClaimDocId(claim.uid, claim.periodKey, claim.missionId);
+      const ref = db.doc(docPath.missionClaim(claim.uid, claim.periodKey, claim.missionId));
+      const record: MissionClaimRecord = { ...claim, id };
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists) {
+          const existing = parseDoc(MissionClaimSchema, snap.data(), `${C.missionClaims}/${id}`);
+          return { created: false, record: existing ?? record };
+        }
+        tx.set(ref, serializeDoc(MissionClaimSchema, record));
+        return { created: true, record };
+      });
+    },
+    async listMissionClaims(uid) {
+      const snap = await db.collection(C.missionClaims).where('uid', '==', uid).get();
+      return parseDocList(
+        MissionClaimSchema,
+        snap.docs.map((d) => d.data()),
+        C.missionClaims,
+      ).sort((a, b) => b.claimedAt - a.claimedAt);
+    },
+    async getMissionBonusXp(uid) {
+      const snap = await db.collection(C.missionClaims).where('uid', '==', uid).get();
+      const claims = parseDocList(
+        MissionClaimSchema,
+        snap.docs.map((d) => d.data()),
+        C.missionClaims,
+      );
+      return claims.reduce((sum, c) => sum + c.rewardXp, 0);
+    },
+    async listAllMissionClaims() {
+      const snap = await db.collection(C.missionClaims).get();
+      return parseDocList(
+        MissionClaimSchema,
+        snap.docs.map((d) => d.data()),
+        C.missionClaims,
+      ).sort((a, b) => b.claimedAt - a.claimedAt);
+    },
+    async getTopicProgress(uid) {
+      const snap = await db.doc(docPath.topicProgress(uid)).get();
+      if (!snap.exists) return {};
+      const parsed = parseDoc(TopicProgressRecordSchema, snap.data(), docPath.topicProgress(uid));
+      return parsed ? parsed.topics : {};
+    },
+    async saveTopicProgress(uid, data) {
+      const record: TopicProgressRecord = {
+        uid,
+        topics: data,
+        updatedAt: Date.now(),
+      };
+      await db.doc(docPath.topicProgress(uid)).set(serializeDoc(TopicProgressRecordSchema, record));
+      return record.topics;
+    },
+    async getPlatformState<T = unknown>(key: string): Promise<T | null> {
+      const snap = await db.doc(docPath.platformState(key)).get();
+      if (!snap.exists) return null;
+      const parsed = parseDoc(PlatformStateSchema, snap.data(), docPath.platformState(key));
+      return parsed ? (parsed.value as T) : null;
+    },
+    async setPlatformState<T = unknown>(key: string, value: T): Promise<void> {
+      const record: PlatformStateRecord = {
+        key,
+        value,
+        updatedAt: Date.now(),
+      };
+      await db.doc(docPath.platformState(key)).set(serializeDoc(PlatformStateSchema, record));
+    },
+    async listSeasons() {
+      const snap = await db.collection(C.seasons).orderBy('startsAt', 'desc').get();
+      return parseDocList(
+        SeasonSchema,
+        snap.docs.map((d) => d.data()),
+        C.seasons,
+      );
+    },
+    async saveSeason(season) {
+      await db
+        .doc(docPath.season(season.id))
+        .set(serializeDoc(SeasonSchema, season), { merge: true });
+    },
+    async putFlagHash(hash, uid, labId) {
+      const entry = FlagIndexSchema.parse({ hash, uid, labId, createdAt: Date.now() });
+      await db.doc(docPath.flagIndex(entry.hash)).set(serializeDoc(FlagIndexSchema, entry));
+    },
+    async lookupFlagHash(hash) {
+      const snap = await db.doc(docPath.flagIndex(hash)).get();
+      if (!snap.exists) return null;
+      const parsed = parseDoc(FlagIndexSchema, snap.data(), docPath.flagIndex(hash));
+      return parsed ? { uid: parsed.uid, labId: parsed.labId } : null;
+    },
+    async getEntitlement(uid) {
+      const snap = await db.doc(docPath.entitlement(uid)).get();
+      if (!snap.exists) return null;
+      return parseDoc(EntitlementSchema, snap.data(), docPath.entitlement(uid));
+    },
+    async saveEntitlement(record) {
+      await db
+        .doc(docPath.entitlement(record.uid))
+        .set(serializeDoc(EntitlementSchema, record), { merge: true });
+    },
+    async hasProcessedWebhook(eventId) {
+      const snap = await db.doc(docPath.processedWebhook(eventId)).get();
+      return snap.exists;
+    },
+    async markWebhookProcessed(eventId, provider, ts = Date.now()) {
+      const ref = db.doc(docPath.processedWebhook(eventId));
+      const payload = serializeDoc(ProcessedWebhookSchema, {
+        eventId,
+        provider,
+        processedAt: ts,
+      });
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists) return false;
+        tx.set(ref, payload);
+        return true;
+      });
+    },
+    async saveOrganization(org) {
+      const normalized: OrganizationRecord = {
+        ...org,
+        memberUids: [...new Set(org.members.map((m) => m.uid))],
+      };
+      await db
+        .doc(docPath.organization(normalized.id))
+        .set(serializeDoc(OrganizationSchema, normalized), { merge: true });
+    },
+    async getOrganization(orgId) {
+      const snap = await db.doc(docPath.organization(orgId)).get();
+      if (!snap.exists) return null;
+      return parseDoc(OrganizationSchema, snap.data(), docPath.organization(orgId));
+    },
+    async listOrganizationsForUser(uid) {
+      const snap = await db
+        .collection(C.organizations)
+        .where('memberUids', 'array-contains', uid)
+        .get();
+      return parseDocList(
+        OrganizationSchema,
+        snap.docs.map((d) => d.data()),
+        C.organizations,
+      ).sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    async anonymizeUserAuditLogs(uid, replacementUid) {
+      const [byUid, byTarget] = await Promise.all([
+        db.collection(C.auditLogs).where('uid', '==', uid).get(),
+        db.collection(C.auditLogs).where('targetId', '==', uid).get(),
+      ]);
+      const seen = new Set<string>();
+      const updates: Promise<unknown>[] = [];
+      for (const doc of [...byUid.docs, ...byTarget.docs]) {
+        if (seen.has(doc.id)) continue;
+        seen.add(doc.id);
+        const raw = doc.data() as AuditLogEntry;
+        const patch: Partial<AuditLogEntry> = {};
+        if (raw.uid === uid) patch.uid = replacementUid;
+        if (raw.targetId === uid) patch.targetId = replacementUid;
+        if (raw.metadata && typeof raw.metadata === 'object') {
+          const cleanMeta: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(raw.metadata)) {
+            cleanMeta[k] = /email|name|ip|handle|phone/i.test(k) ? '[REDACTED_GDPR]' : v;
+          }
+          patch.metadata = cleanMeta;
+        }
+        updates.push(doc.ref.update(patch));
+      }
+      await Promise.all(updates);
+      return updates.length;
+    },
     async pruneOldSubmissions(maxAgeMs, opts) {
       const cutoff = Date.now() - maxAgeMs;
       const snap = await db.collection(C.submissions).where('ts', '<', cutoff).get();
       if (opts?.dryRun) return snap.size;
-      await Promise.all(snap.docs.map((d: any) => d.ref.delete()));
+      await Promise.all(snap.docs.map((d) => d.ref.delete()));
       return snap.size;
     },
   };

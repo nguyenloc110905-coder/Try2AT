@@ -529,7 +529,7 @@ describe('ORC-001..ORC-060: Lab Instance Orchestrator Lifecycle, Quota, Reaper &
   it('Serverless in-process adapter routes directly to apps/lab-shop/serverless.ts (VPS-less mode)', async () => {
     const adapter = new ServerlessRuntimeAdapter({
       serverlessOptions: {
-        masterSecret: TEST_MASTER,
+        secrets: { 'ch01-orders-idor': labSecret(TEST_MASTER, 'ch01-orders-idor') },
         labIds: ['ch01-orders-idor'],
         dataDir: ':memory:',
       },

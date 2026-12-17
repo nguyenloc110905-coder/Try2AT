@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import MissionsCard from '@/components/MissionsCard';
+import { formatDays, formatDifficulty } from '@/lib/format';
 import { getTopicForLab } from '@/lib/topics';
 import type { AnalyticsResponse, Home } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
@@ -111,7 +112,7 @@ export default function HomePage() {
         </div>
         <div className="home-stat-cell">
           <dt>Streak</dt>
-          <dd>{a?.currentStreak ?? 0}d</dd>
+          <dd>{formatDays(a?.currentStreak ?? 0)}</dd>
         </div>
         <div className="home-stat-cell">
           <dt>Global Rank</dt>
@@ -179,7 +180,7 @@ export default function HomePage() {
           {a?.dailyFeaturedLab && (
             <section className="panel" aria-labelledby="daily-lab">
               <p className="eyebrow" style={{ marginBottom: '0.45rem' }}>
-                Daily Featured · {a.dailyFeaturedLab.difficulty}
+                Daily Featured · {formatDifficulty(a.dailyFeaturedLab.difficulty)}
               </p>
               <h2 id="daily-lab" className="h-panel">
                 {a.dailyFeaturedLab.title}

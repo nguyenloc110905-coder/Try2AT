@@ -2,12 +2,17 @@ import type {
   ActivityFilterType,
   ActivityTimelineResponse,
   ApiTokenItem,
+  BillingCheckoutResponse,
+  BillingMeResponse,
+  BillingPlanId,
+  BillingPlansResponse,
   CapstoneStepsResponse,
   ClaimMissionResponse,
   CommunityHubWriteup,
   CommunityHubWriteupsResponse,
   CommunityUpvoteResponse,
   CommunityWriteupItem,
+  CreateOrgResponse,
   CreatedApiTokenResponse,
   ExamAttemptView,
   ExamLaunchStageResponse,
@@ -26,7 +31,14 @@ import type {
   LearningPathDetail,
   LearningPathsResponse,
   Me,
+  MfaDisableResponse,
+  MfaEnableResponse,
+  MfaSetupResponse,
+  MfaStatusResponse,
   MissionsResponse,
+  OrgDetailResponse,
+  OrgSsoConfig,
+  OrgSummaryItem,
   PublicCertificateResponse,
   PublicProfileResponse,
   SeasonsResponse,
@@ -67,7 +79,7 @@ function parseRetryAfter(res: Response): number | undefined {
 /** Mọi lời gọi đi qua đây: cùng origin (rewrite sang portal), kèm header chống CSRF. */
 export async function api<T>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
   let res: Response;
   try {
@@ -219,6 +231,31 @@ export function revokeOtherSessions(): Promise<{ ok: boolean; revokedCount: numb
 
 export function fetchSecurityOverview(): Promise<SecurityOverviewResponse> {
   return api<SecurityOverviewResponse>('/me/security');
+}
+
+export function fetchMfaStatus(): Promise<MfaStatusResponse> {
+  return api<MfaStatusResponse>('/me/mfa/status');
+}
+
+export function setupMfa(): Promise<MfaSetupResponse> {
+  return api<MfaSetupResponse>('/me/mfa/setup', {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function enableMfa(code: string): Promise<MfaEnableResponse> {
+  return api<MfaEnableResponse>('/me/mfa/enable', {
+    method: 'POST',
+    body: { code },
+  });
+}
+
+export function disableMfa(code: string): Promise<MfaDisableResponse> {
+  return api<MfaDisableResponse>('/me/mfa/disable', {
+    method: 'POST',
+    body: { code },
+  });
 }
 
 export function acceptRules(
@@ -397,4 +434,130 @@ export function toggleCommunityWriteupUpvote(writeupId: string): Promise<Communi
       body: {},
     },
   );
+}
+
+export interface TopicProgressApiEntry {
+  read: boolean;
+  readAt?: number;
+  quizScore?: number;
+  quizTotal?: number;
+  quizMastered?: boolean;
+  checklistDone?: number[];
+}
+
+export function fetchTopicProgress(): Promise<{
+  topics: Record<string, TopicProgressApiEntry>;
+}> {
+  return api<{ topics: Record<string, TopicProgressApiEntry> }>('/me/topic-progress');
+}
+
+export function saveTopicProgressRemote(
+  topics: Record<string, TopicProgressApiEntry>,
+): Promise<{ ok: boolean; topics: Record<string, TopicProgressApiEntry> }> {
+  return api<{ ok: boolean; topics: Record<string, TopicProgressApiEntry> }>('/me/topic-progress', {
+    method: 'PUT',
+    body: { topics },
+  });
+}
+
+export function fetchBillingPlans(): Promise<BillingPlansResponse> {
+  return api<BillingPlansResponse>('/billing/plans');
+}
+
+export function fetchBillingMe(): Promise<BillingMeResponse> {
+  return api<BillingMeResponse>('/billing/me');
+}
+
+export function createBillingCheckout(payload: {
+  planId?: BillingPlanId;
+  voucherTier?: ExamTierId;
+  quantity?: number;
+  provider: 'stripe' | 'payos';
+}): Promise<BillingCheckoutResponse> {
+  return api<BillingCheckoutResponse>('/billing/checkout', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function fetchMyOrganizations(): Promise<{ organizations: OrgSummaryItem[] }> {
+  return api<{ organizations: OrgSummaryItem[] }>('/orgs');
+}
+
+export function fetchOrganizationDetail(orgId: string): Promise<OrgDetailResponse> {
+  return api<OrgDetailResponse>(`/orgs/${encodeURIComponent(orgId)}`);
+}
+
+export function createOrganization(payload: {
+  name: string;
+  slug: string;
+  seatLimit: number;
+  ssoDomain?: string;
+}): Promise<CreateOrgResponse> {
+  return api<CreateOrgResponse>('/orgs', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function addOrganizationMember(
+  orgId: string,
+  payload: {
+    uid?: string;
+    email?: string;
+    displayName?: string;
+    role?: 'manager' | 'member';
+    cohortId?: string;
+  },
+): Promise<{ member: unknown; seatUsage: { used: number; limit: number } }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/members`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function removeOrganizationMember(
+  orgId: string,
+  uid: string,
+): Promise<{ ok: boolean; removedUid: string }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createOrganizationAssignment(
+  orgId: string,
+  payload: { title: string; labIds: string[]; dueAt: string | number; cohortId?: string },
+): Promise<{ assignment: unknown }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/assignments`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateOrganizationSso(
+  orgId: string,
+  payload: {
+    protocol: 'saml2' | 'oidc';
+    enabled: boolean;
+    allowedDomain: string;
+    idpEntityId?: string;
+    ssoUrl?: string;
+    issuerUrl?: string;
+    clientId?: string;
+  },
+): Promise<{ ok: boolean; ssoConfig: OrgSsoConfig }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/sso`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function rotateOrganizationScimToken(
+  orgId: string,
+): Promise<{ ok: boolean; scimToken: string; scimTokenPrefix: string }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/sso/scim-token`, {
+    method: 'POST',
+    body: {},
+  });
 }

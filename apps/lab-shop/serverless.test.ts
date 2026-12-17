@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { flagFor, labSecret, sign } from '../../core/crypto.ts';
+import { listLabIds } from '../../core/spec.ts';
 import { MemoryStore } from '../../core/store.ts';
 import type { LabSpec } from '@try2at/lab-contract';
 import { LabsService } from '../portal/labs-service.ts';
@@ -351,8 +352,9 @@ describe('LAB-RT-02 & LAB-MOD-01: :memory: Tenants LRU/TTL, zero disk writes & u
 
 describe('LAB-RT-02 / LAB-RT-04: createServerlessLabHandler() multi-lab :memory: execution', () => {
   it('serves /healthz, /labs, and /lab/:id/* with strict per-tenant isolation and zero disk writes', async () => {
+    const secrets = Object.fromEntries(listLabIds().map((id) => [id, labSecret(TEST_MASTER, id)]));
     const handler = createServerlessLabHandler({
-      masterSecret: TEST_MASTER,
+      secrets,
       dataDir: ':memory:',
     });
     const srv = await startHandlerServer(handler);
@@ -446,7 +448,7 @@ describe('LAB-TPL-01 & LAB-TPL-02: Blog & HR Portal SSR templates with tenant is
       };
 
       const handler = createServerlessLabHandler({
-        masterSecret: TEST_MASTER,
+        secrets: { [spec.id]: labSecret(TEST_MASTER, spec.id) },
         specs: [spec],
         dataDir: ':memory:',
       });
@@ -539,7 +541,7 @@ describe('LAB-TPL-01 & LAB-TPL-02: Blog & HR Portal SSR templates with tenant is
       };
 
       const handler = createServerlessLabHandler({
-        masterSecret: TEST_MASTER,
+        secrets: { [spec.id]: labSecret(TEST_MASTER, spec.id) },
         specs: [spec],
         dataDir: ':memory:',
       });

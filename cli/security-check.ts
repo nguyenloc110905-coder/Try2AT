@@ -260,6 +260,100 @@ export function checkSecurityHeadersConfig(rootDir: string): string[] {
   return issues;
 }
 
+/** P0-2: Verify Portal Hosting (`firebase.json`) NEVER hosts `/lab/**` on the same origin as Portal. */
+export function checkSeparateLabOrigin(rootDir: string): string[] {
+  const issues: string[] = [];
+  const firebaseJsonPath = join(rootDir, 'firebase.json');
+  if (existsSync(firebaseJsonPath)) {
+    const fb = JSON.parse(readFileSync(firebaseJsonPath, 'utf8')) as {
+      hosting?: {
+        rewrites?: Array<{
+          source?: string;
+          function?: string | { functionId?: string };
+        }>;
+      };
+    };
+    for (const rw of fb.hosting?.rewrites ?? []) {
+      const fnId = typeof rw.function === 'string' ? rw.function : rw.function?.functionId;
+      if (
+        (typeof rw.source === 'string' && /^\/lab(\/|$|\*)/.test(rw.source)) ||
+        fnId === 'labHub'
+      ) {
+        issues.push(
+          `[P0-2] firebase.json hosting.rewrites must NOT host /lab/** or labHub on the same origin as Portal (found source="${rw.source ?? ''}", function="${fnId ?? ''}")`,
+        );
+      }
+    }
+  }
+
+  const portalCloudRunPath = join(rootDir, 'deploy', 'cloud-run', 'service-portal.yaml');
+  if (existsSync(portalCloudRunPath)) {
+    const src = readFileSync(portalCloudRunPath, 'utf8');
+    const webOriginMatch = /name:\s*WEB_ORIGIN\s*\r?\n\s*value:\s*([^\r\n#]+)/.exec(src);
+    const labUrlMatch = /name:\s*LAB_URL_TEMPLATE\s*\r?\n\s*value:\s*([^\r\n#]+)/.exec(src);
+    if (webOriginMatch && labUrlMatch) {
+      try {
+        const webHost = new URL(webOriginMatch[1]!.trim()).hostname.toLowerCase();
+        const labTemplate = labUrlMatch[1]!.trim().replace('{lab}', 'sample-lab');
+        const labHost = new URL(labTemplate).hostname.toLowerCase();
+        if (webHost === labHost) {
+          issues.push(
+            `[P0-2] deploy/cloud-run/service-portal.yaml LAB_URL_TEMPLATE host ("${labHost}") must be separate from WEB_ORIGIN host ("${webHost}")`,
+          );
+        }
+      } catch {
+        issues.push(
+          '[P0-2] deploy/cloud-run/service-portal.yaml contains invalid WEB_ORIGIN or LAB_URL_TEMPLATE',
+        );
+      }
+    }
+  }
+  return issues;
+}
+
+/** P0-3 / FLG-021: Verify Cloud Functions `labHub` NEVER declares or reads `MASTER_SECRET`. */
+export function checkFunctionsLabHubIsolation(rootDir: string): string[] {
+  const issues: string[] = [];
+  const fnSrcDir = join(rootDir, 'functions', 'src');
+  if (!existsSync(fnSrcDir)) return issues;
+  const files = walkFiles(fnSrcDir, (_full, name) => /\.(ts|js|mjs|cjs)$/.test(name));
+  for (const f of files) {
+    const rel = normRel(rootDir, f);
+    const code = stripJsComments(readFileSync(f, 'utf8'));
+    const labHubMatch = /export\s+const\s+labHub\s*=[\s\S]*?\);/m.exec(code);
+    if (labHubMatch && /\bMASTER_SECRET\b/.test(labHubMatch[0])) {
+      issues.push(
+        `[P0-3/FLG-021] ${rel}: labHub Cloud Function must NEVER declare or read MASTER_SECRET`,
+      );
+    }
+  }
+  return issues;
+}
+
+/** P0-1: Verify `apps/portal/routes/auth.ts` prevents unauthenticated registration into existing accounts. */
+export function checkRegistrationAuthLockdown(rootDir: string): string[] {
+  const issues: string[] = [];
+  const authRoutesPath = join(rootDir, 'apps', 'portal', 'routes', 'auth.ts');
+  if (!existsSync(authRoutesPath)) return issues;
+  const code = stripJsComments(readFileSync(authRoutesPath, 'utf8'));
+  const startMatch = /r\.post\(\s*['"]\/register['"]/.exec(code);
+  if (!startMatch) return issues;
+  const rest = code.slice(startMatch.index);
+  const nextRouteOffset = rest.slice(1).search(/\n\s*r\.(get|post|put|patch|delete)\(/);
+  const block = nextRouteOffset >= 0 ? rest.slice(0, nextRouteOffset + 1) : rest;
+  if (!/ALLOW_DEV_QUICK_REGISTER/.test(block) || !/registration_disabled/.test(block)) {
+    issues.push(
+      '[P0-1] apps/portal/routes/auth.ts POST /register must be disabled by default and guarded by ALLOW_DEV_QUICK_REGISTER + NODE_ENV !== production',
+    );
+  }
+  if (!/409/.test(block) || !/account_exists/.test(block)) {
+    issues.push(
+      '[P0-1] apps/portal/routes/auth.ts POST /register must reject existing accounts with 409 account_exists (never sign into existing users)',
+    );
+  }
+  return issues;
+}
+
 export function runAllPlatformSecurityChecks(rootDir = process.cwd()): string[] {
   return [
     ...checkNoHardcodedSecrets(rootDir),
@@ -267,6 +361,9 @@ export function runAllPlatformSecurityChecks(rootDir = process.cwd()): string[] 
     ...checkFirebaseRulesDenyByDefault(rootDir),
     ...checkContainerHardening(rootDir),
     ...checkSecurityHeadersConfig(rootDir),
+    ...checkSeparateLabOrigin(rootDir),
+    ...checkFunctionsLabHubIsolation(rootDir),
+    ...checkRegistrationAuthLockdown(rootDir),
   ];
 }
 

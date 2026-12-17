@@ -1,5 +1,5 @@
 import type { LabSpec } from '@try2at/lab-contract';
-import type { ActivityEvent } from '../../core/schema.ts';
+import type { ActivityEvent, SeasonRecord } from '../../core/schema.ts';
 import type { ProgressEntry, Submission, User } from '../../core/store.ts';
 
 export type Difficulty = 'apprentice' | 'practitioner' | 'expert';
@@ -140,30 +140,128 @@ export interface SeasonMeta extends SeasonDefinition {
   totalSolves?: number;
 }
 
-export const SEASONS: SeasonDefinition[] = [
-  {
-    id: 'season-1-2026-q4',
-    number: 1,
-    name: 'Season 1 — 2026 Q4: Zero-Trust Frontier',
-    shortName: 'Season 1',
-    theme: 'Zero-Trust Frontier',
-    status: 'active',
-    startsAt: Date.parse('2026-10-01T00:00:00.000Z'),
-    endsAt: Date.parse('2026-12-31T23:59:59.999Z'),
-    highlights: 'Live competitive leagues, First Blood bounties, and AI/MCP frontier labs.',
-  },
-  {
-    id: 'season-0-2026-q3',
-    number: 0,
-    name: 'Season 0 — 2026 Q3: Foundation Beta',
-    shortName: 'Season 0',
-    theme: 'Foundation Beta',
-    status: 'archived',
-    startsAt: Date.parse('2026-07-01T00:00:00.000Z'),
-    endsAt: Date.parse('2026-09-30T23:59:59.999Z'),
-    highlights: 'Founding cohort OWASP Core & Authentication Beta.',
-  },
+const QUARTERLY_THEMES: readonly string[] = [
+  'Zero-Trust Frontier',
+  'Cloud & API Vanguard',
+  'Offensive Core Mastery',
+  'AI & Adversarial Defense',
 ];
+
+function quarterBoundsUtc(year: number, quarter: number): { startsAt: number; endsAt: number } {
+  const startMonth = (quarter - 1) * 3;
+  const startsAt = Date.UTC(year, startMonth, 1, 0, 0, 0, 0);
+  const endsAt = Date.UTC(year, startMonth + 3, 1, 0, 0, 0, 0) - 1;
+  return { startsAt, endsAt };
+}
+
+/**
+ * Generate a rolling quarterly active season + previous archived season based on calendar UTC year/quarter.
+ * Anchored so 2026 Q4 = Season 1 (`season-1-2026-q4`), 2027 Q1 = Season 2 (`season-2-2027-q1`), etc.
+ */
+export function buildRollingQuarterlySeasons(nowMs = Date.now()): SeasonDefinition[] {
+  const d = new Date(nowMs);
+  const year = d.getUTCFullYear();
+  const quarter = Math.floor(d.getUTCMonth() / 3) + 1; // 1..4
+  const seasonNum = Math.max(1, (year - 2026) * 4 + quarter - 3);
+  const currentBounds = quarterBoundsUtc(year, quarter);
+  const currentTheme =
+    seasonNum === 1
+      ? 'Zero-Trust Frontier'
+      : QUARTERLY_THEMES[(seasonNum - 1) % QUARTERLY_THEMES.length];
+
+  const prevQuarter = quarter === 1 ? 4 : quarter - 1;
+  const prevYear = quarter === 1 ? year - 1 : year;
+  const prevNum = Math.max(0, seasonNum - 1);
+  const prevBounds = quarterBoundsUtc(prevYear, prevQuarter);
+  const prevTheme =
+    prevNum === 0
+      ? 'Foundation Beta'
+      : prevNum === 1
+        ? 'Zero-Trust Frontier'
+        : QUARTERLY_THEMES[(prevNum - 1) % QUARTERLY_THEMES.length];
+
+  return [
+    {
+      id: `season-${seasonNum}-${year}-q${quarter}`,
+      number: seasonNum,
+      name: `Season ${seasonNum} — ${year} Q${quarter}: ${currentTheme}`,
+      shortName: `Season ${seasonNum}`,
+      theme: currentTheme,
+      status: 'active',
+      startsAt: currentBounds.startsAt,
+      endsAt: currentBounds.endsAt,
+      highlights: 'Live competitive leagues, First Blood bounties, and AI/MCP frontier labs.',
+    },
+    {
+      id: `season-${prevNum}-${prevYear}-q${prevQuarter}`,
+      number: prevNum,
+      name: `Season ${prevNum} — ${prevYear} Q${prevQuarter}: ${prevTheme}`,
+      shortName: `Season ${prevNum}`,
+      theme: prevTheme,
+      status: 'archived',
+      startsAt: prevBounds.startsAt,
+      endsAt: prevBounds.endsAt,
+      highlights:
+        prevNum === 0
+          ? 'Founding cohort OWASP Core & Authentication Beta.'
+          : 'Completed quarterly competitive season archive.',
+    },
+  ];
+}
+
+export function seasonDefinitionToRecord(def: SeasonDefinition): SeasonRecord {
+  return {
+    id: def.id,
+    title: def.name,
+    startsAt: def.startsAt,
+    endsAt: def.endsAt,
+    active: def.status === 'active',
+    number: def.number,
+    shortName: def.shortName,
+    theme: def.theme,
+    ...(def.highlights ? { highlights: def.highlights } : {}),
+  };
+}
+
+export function seasonRecordToDefinition(
+  rec: SeasonRecord,
+  fallbackNumber: number,
+  nowMs = Date.now(),
+): SeasonDefinition {
+  const num = typeof rec.number === 'number' ? rec.number : fallbackNumber;
+  const isActive = rec.active && rec.endsAt >= nowMs;
+  return {
+    id: rec.id,
+    number: num,
+    name: rec.title,
+    shortName: rec.shortName ?? `Season ${num}`,
+    theme: rec.theme ?? rec.title,
+    status: isActive ? 'active' : 'archived',
+    startsAt: rec.startsAt,
+    endsAt: rec.endsAt,
+    ...(rec.highlights ? { highlights: rec.highlights } : {}),
+  };
+}
+
+/**
+ * Convert persisted `SeasonRecord` documents from `PortalStore` into `SeasonDefinition[]`,
+ * falling back to dynamic rolling quarterly seasons when the collection is empty.
+ */
+export function resolveSeasons(
+  stored: ReadonlyArray<SeasonRecord>,
+  nowMs = Date.now(),
+): SeasonDefinition[] {
+  if (!stored || stored.length === 0) {
+    return buildRollingQuarterlySeasons(nowMs);
+  }
+  const sorted = [...stored].sort((a, b) => b.startsAt - a.startsAt);
+  return sorted.map((rec, idx) =>
+    seasonRecordToDefinition(rec, Math.max(0, sorted.length - 1 - idx), nowMs),
+  );
+}
+
+/** Default dynamic rolling seasons snapshot (exported for backwards compatibility). */
+export const SEASONS: SeasonDefinition[] = buildRollingQuarterlySeasons();
 
 const TOPIC_BY_TAG: Record<string, { slug: string; title: string }> = {
   idor: { slug: 'access-control', title: 'Access control vulnerabilities' },
@@ -339,8 +437,12 @@ export function buildSeasonMeta(def: SeasonDefinition, nowMs = Date.now()): Seas
   };
 }
 
-export function activeSeasonMeta(nowMs = Date.now()): SeasonMeta {
-  const active = SEASONS.find((s) => s.status === 'active') ?? SEASONS[0];
+export function activeSeasonMeta(
+  nowMs = Date.now(),
+  seasons?: ReadonlyArray<SeasonDefinition>,
+): SeasonMeta {
+  const pool = seasons && seasons.length > 0 ? seasons : buildRollingQuarterlySeasons(nowMs);
+  const active = pool.find((s) => s.status === 'active') ?? pool[0];
   return buildSeasonMeta(active, nowMs);
 }
 
@@ -611,6 +713,7 @@ export interface LeaderboardComputeInput {
   missionBonusXpByUser?: ReadonlyMap<string, number> | Record<string, number>;
   allEvents?: ActivityEvent[];
   allSubmissions?: Submission[];
+  seasons?: ReadonlyArray<SeasonDefinition>;
 }
 
 export interface LeaderboardComputeResult {
@@ -644,7 +747,7 @@ export function computeLeaderboard(input: LeaderboardComputeInput): LeaderboardC
   const limit = Math.min(100, Math.max(1, Math.floor(input.limit ?? 25)));
   const requestedPage = Math.max(1, Math.floor(input.page ?? 1));
 
-  const season = activeSeasonMeta(nowMs);
+  const season = activeSeasonMeta(nowMs, input.seasons);
   const labMap = new Map(input.visibleLabs.map((l) => [l.id, l]));
 
   // Available topics from all live visible labs

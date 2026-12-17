@@ -179,7 +179,7 @@ export function validateNote(
     return {
       valid: false,
       code: 'too_large',
-      reason: `Ghi chú vượt quá giới hạn ${Math.floor(thresholds.maxNoteBytes / 1024)} KB.`,
+      reason: `Reflection note exceeds the ${Math.floor(thresholds.maxNoteBytes / 1024)} KB limit.`,
       distinctLines: 0,
       charCount: text.trim().length,
     };
@@ -190,7 +190,7 @@ export function validateNote(
     return {
       valid: false,
       code: 'empty',
-      reason: 'Ghi chú không được để trống.',
+      reason: 'Reflection note cannot be empty.',
       distinctLines: 0,
       charCount: 0,
     };
@@ -212,7 +212,8 @@ export function validateNote(
     return {
       valid: false,
       code: 'repetitive_spam',
-      reason: 'Ghi chú bị lặp ký tự hoặc thiếu nội dung có nghĩa. Hãy mô tả ngắn điều bạn đã thử.',
+      reason:
+        'Reflection note contains repeated filler characters. Briefly describe what you observed and tested.',
       distinctLines: 0,
       charCount: trimmed.length,
     };
@@ -234,7 +235,8 @@ export function validateNote(
     return {
       valid: false,
       code: 'repetitive_spam',
-      reason: 'Các dòng ghi chú bị trùng lặp. Hãy ghi ít nhất 3 quan sát hoặc phép thử khác nhau.',
+      reason:
+        'Duplicate reflection lines detected. Include at least 3 distinct observations or tests.',
       distinctLines,
       charCount: trimmed.length,
     };
@@ -265,7 +267,7 @@ export function validateNote(
       valid: false,
       code: 'repetitive_spam',
       reason:
-        'Ghi chú có dấu hiệu lặp từ hoặc dán rác. Hãy diễn đạt rõ điều bạn đã quan sát và thử.',
+        'Reflection note looks repetitive. Clearly describe the requests you tested and what you observed.',
       distinctLines,
       charCount: trimmed.length,
     };
@@ -274,7 +276,7 @@ export function validateNote(
   return {
     valid: false,
     code: 'too_short',
-    reason: `Cần ít nhất ${thresholds.minNoteLines} dòng có nghĩa khác nhau hoặc tối thiểu ${thresholds.minNoteChars} ký tự mô tả điều bạn đã thử.`,
+    reason: `Provide at least ${thresholds.minNoteLines} distinct meaningful lines or ${thresholds.minNoteChars} characters describing what you tested.`,
     distinctLines,
     charCount: trimmed.length,
   };
@@ -324,16 +326,16 @@ export function conditions(
 ) {
   return {
     L2: {
-      need: `${thresholds.l2ActiveMinutes} phút hoạt động hoặc ${thresholds.l2WrongSubmits} lần nộp sai`,
-      have: `${Math.floor(p.activeMinutes)} phút, ${p.wrongSubmits} lần sai`,
+      need: `${thresholds.l2ActiveMinutes} active minutes or ${thresholds.l2WrongSubmits} wrong submissions`,
+      have: `${Math.floor(p.activeMinutes)} min, ${p.wrongSubmits} wrong submits`,
     },
     L3: {
-      need: `đã mở L2 và viết ghi chú ≥${thresholds.minNoteLines} dòng (hoặc ≥${thresholds.minNoteChars} ký tự) về những gì đã thử`,
-      have: `${validNotes} ghi chú hợp lệ`,
+      need: `L2 unlocked and a reflection note of ≥${thresholds.minNoteLines} lines (or ≥${thresholds.minNoteChars} chars) describing what you tried`,
+      have: `${validNotes} valid ${validNotes === 1 ? 'note' : 'notes'}`,
     },
     L4: {
-      need: `giải xong, hoặc ${thresholds.l4WriteupDays} ngày kể từ lần mở đầu`,
-      have: p.solvedAt ? 'đã giải' : '',
+      need: `solve the lab, or wait ${thresholds.l4WriteupDays} days from first opening it`,
+      have: p.solvedAt ? 'solved' : '',
     },
   };
 }

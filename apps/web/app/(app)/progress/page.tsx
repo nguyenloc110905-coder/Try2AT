@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import InlineError from '../../../components/InlineError';
 import Skeleton from '../../../components/Skeleton';
 import { buildActivityPath, updateWeeklyGoal } from '../../../lib/api';
+import { formatDays } from '../../../lib/format';
 import type {
   ActivityFilterType,
   ActivityTimelineResponse,
@@ -359,9 +360,9 @@ export default function ProgressPage() {
 
             <div className={styles.kpiCard}>
               <div className={styles.kpiLabel}>Active Streak</div>
-              <div className={styles.kpiValue}>{data.currentStreak} days</div>
+              <div className={styles.kpiValue}>{formatDays(data.currentStreak)}</div>
               <div className={styles.kpiSub}>
-                Longest: {data.longestStreak}d ·{' '}
+                Longest: {formatDays(data.longestStreak)} ·{' '}
                 {formatDuration(data.efficiency.totalActiveMinutes)} active
               </div>
             </div>

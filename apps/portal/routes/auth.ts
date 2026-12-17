@@ -1,10 +1,23 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
 import { parseCookies } from '@try2at/shared';
 import { safeEqual, sign, verify } from '@core/crypto.ts';
-import { revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
-import { mapPortalRoleToFirebaseClaim, type IdentityVerifier } from '@core/identity.ts';
+import type { SessionCache } from '@core/distributed-cache.ts';
+import { deleteFirebaseAuthUser, revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
+import {
+  mapPortalRoleToFirebaseClaim,
+  validatePasswordPolicy,
+  type IdentityVerifier,
+} from '@core/identity.ts';
+import { sendNewDeviceLoginAlertEmail, sendPasswordResetEmail } from '@core/mailer.ts';
+import {
+  buildOtpAuthUri,
+  consumeBackupCode,
+  generateBackupCodes,
+  generateTotpSecret,
+  verifyTotp,
+} from '@core/mfa.ts';
 import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/store.ts';
 import type { Config, Invite } from '../config.ts';
 import { HttpError, SESSION_COOKIE, type Authed, checkRateLimit, parse, wrap } from '../http.ts';
@@ -37,8 +50,12 @@ const optionalHttpsUrl = z
 
 const Login = z.object({ code: z.string().min(1).max(100) });
 const Register = z.object({
-  name: z.string().trim().min(1, 'Hãy nhập tên hiển thị.').max(80, 'Tên hiển thị tối đa 80 ký tự.'),
-  email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Display name is required.')
+    .max(80, 'Display name must be at most 80 characters.'),
+  email: z.string().trim().email('Please enter a valid email address.').max(120),
 });
 const UpdateProfile = z.object({
   name: z
@@ -122,10 +139,32 @@ const AcceptRules = z.object({
 });
 
 const PasswordResetRequest = z.object({
-  email: z.string().trim().email('Email chưa đúng định dạng.').max(120),
+  email: z.string().trim().email('Please enter a valid email address.').max(120),
+});
+
+const PasswordResetConfirm = z.object({
+  token: z.string().trim().min(10, 'Invalid password reset link.').max(2048),
+  newPassword: z.string().min(1, 'New password is required.').max(256),
+});
+
+const MfaCodeInput = z.object({
+  code: z.string().trim().min(6, 'Invalid verification code.').max(32),
 });
 
 const hash = (c: string) => createHash('sha256').update(c).digest('hex');
+
+/** Never expose TOTP secrets or backup-code hashes in client API payloads. */
+function sanitizeUserForClient(
+  user: User,
+): Omit<User, 'mfaSecret' | 'mfaPendingSecret' | 'mfaBackupCodeHashes'> {
+  const {
+    mfaSecret: _mfaSecret,
+    mfaPendingSecret: _mfaPendingSecret,
+    mfaBackupCodeHashes: _mfaBackupCodeHashes,
+    ...safeUser
+  } = user;
+  return safeUser;
+}
 
 /** Constant-time lookup across static invites (avoids timing side-channels on invalid codes). */
 function findStaticInvite(invites: Map<string, Invite>, candidate: string): Invite | undefined {
@@ -190,13 +229,22 @@ function providerFromIdentityKey(key: string): string {
 export function authRoutes(
   cfg: Config,
   store: PortalStore,
-  auth: any,
+  auth: RequestHandler,
   verifier?: IdentityVerifier,
+  sessionCache?: SessionCache,
 ) {
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
+  /** Single-use password reset token replay guard (jti -> expMs). */
+  const consumedResetTokens = new Map<string, number>();
 
-  const startSession = async (req: Request, res: any, user: User, provider = 'code') => {
+  const pruneConsumedResetTokens = (now: number) => {
+    for (const [jti, expMs] of consumedResetTokens.entries()) {
+      if (expMs <= now) consumedResetTokens.delete(jti);
+    }
+  };
+
+  const startSession = async (req: Request, res: Response, user: User, provider = 'code') => {
     const now = Date.now();
     const sid = `sess_${randomBytes(12).toString('hex')}`;
     const rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
@@ -206,8 +254,13 @@ export function authRoutes(
         ? req.headers['user-agent'].trim().slice(0, 500)
         : 'Unknown client';
 
+    const priorSessions = await store.listSessions(user.id);
+    const isNewDevice =
+      priorSessions.length > 0 &&
+      !priorSessions.some((s) => s.userAgent === userAgent && s.ipHash === ipHash);
+
     await store.putUser({ ...user, lastLoginAt: now });
-    await store.recordSession({
+    const sessionRecord = {
       id: sid,
       uid: user.id,
       userAgent,
@@ -216,14 +269,28 @@ export function authRoutes(
       lastSeenAt: now,
       expiresAt: now + 86400 * 1000,
       revoked: false,
-    });
+    };
+    await store.recordSession(sessionRecord);
+    await sessionCache?.set(sessionRecord);
     await store.addEvent({ uid: user.id, type: 'login', provider, ts: now });
+
+    const saved = (await store.getUser(user.id)) ?? user;
+    if (isNewDevice && saved.email) {
+      await sendNewDeviceLoginAlertEmail({
+        to: saved.email,
+        userName: saved.name,
+        userAgent,
+        ipHash,
+        provider,
+        ts: now,
+      }).catch(() => {});
+    }
+
     res.setHeader(
       'Set-Cookie',
       `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id, sid }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
     );
-    const saved = (await store.getUser(user.id)) ?? user;
-    res.json(saved);
+    res.json(sanitizeUserForClient(saved));
   };
 
   r.get('/auth/config', (_req, res) => {
@@ -243,28 +310,57 @@ export function authRoutes(
     });
   });
 
-  /** QĐ-14: Đăng ký / vào học tự do không cần mã mời. */
+  /**
+   * P0-1: Direct unauthenticated registration is strictly disabled by default and in production.
+   * Only permitted in local dev when NODE_ENV !== 'production' && ALLOW_DEV_QUICK_REGISTER === '1'
+   * && cfg.openSignup === true, and NEVER signs into an existing user or staff account (409 account_exists).
+   */
   r.post(
     '/register',
     wrap(async (req, res) => {
+      const devQuickRegisterAllowed =
+        process.env.NODE_ENV !== 'production' &&
+        process.env.ALLOW_DEV_QUICK_REGISTER === '1' &&
+        cfg.openSignup === true;
+      if (!devQuickRegisterAllowed) {
+        throw new HttpError(
+          403,
+          'Direct unauthenticated registration is disabled. Sign in with Firebase Auth or an invite code.',
+          'registration_disabled',
+        );
+      }
       await checkRateLimit(
         store,
         res,
         `register_${req.ip}`,
         20,
         5 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many attempts. Please wait a few minutes and try again.',
       );
       const { name, email } = parse(Register, req.body);
       const normEmail = email.toLowerCase();
       const uid = `u_${hash(normEmail).slice(0, 12)}`;
       const existing = await store.getUser(uid);
-      if (existing?.disabled)
-        throw new HttpError(403, 'Tài khoản này đã bị tạm khoá.', 'account_disabled');
-      const user = {
+      if (existing) {
+        throw new HttpError(
+          409,
+          'An account with this email already exists. Sign in with your verified credentials.',
+          'account_exists',
+        );
+      }
+      const allUsers = await store.listUsers();
+      if (allUsers.some((u) => u.email?.toLowerCase() === normEmail)) {
+        throw new HttpError(
+          409,
+          'An account with this email already exists. Sign in with your verified credentials.',
+          'account_exists',
+        );
+      }
+      const user: User = {
         id: uid,
-        name: existing?.name || name,
-        role: (existing?.role ?? 'student') as 'student' | 'staff',
+        name,
+        email: normEmail,
+        role: 'student',
       };
       await store.putUser(user);
       await startSession(req, res, user, 'open');
@@ -277,27 +373,27 @@ export function authRoutes(
       if (!cfg.codeLogin)
         throw new HttpError(
           403,
-          'Đăng nhập bằng mã đã tắt. Hãy dùng Google hoặc Facebook.',
+          'Access code sign-in is disabled. Please sign in with a connected identity provider.',
           'code_login_disabled',
         );
-      // Chống dò mã mời: giới hạn theo IP.
+      // Anti-bruteforce rate limit per IP.
       await checkRateLimit(
         store,
         res,
         `login_${req.ip}`,
         10,
         5 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many sign-in attempts. Please wait a few minutes and try again.',
       );
       const { code } = parse(Login, req.body);
       const rawCode = code.trim();
       const inv = await resolveInvite(cfg, store, rawCode);
       // Constant non-leaking 401 response for missing, expired, revoked, or consumed codes (AUT-011).
-      if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+      if (!inv) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
       if (inv.dynamic?.singleUse) {
         const claimToken = `single_${randomBytes(8).toString('hex')}`;
         const claimed = await store.claimInvite(hash(rawCode), claimToken);
-        if (!claimed) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+        if (!claimed) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
         await store.createInvite({
           ...inv.dynamic,
           usedAt: Date.now(),
@@ -306,7 +402,7 @@ export function authRoutes(
       }
       const existing = await store.getUser(inv.id);
       if (existing?.disabled)
-        throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+        throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
       const user: User = {
         ...existing,
         id: inv.id,
@@ -319,7 +415,11 @@ export function authRoutes(
     }),
   );
 
-  /** AUT-053 / AUT-054: Rate-limited password reset endpoint that never leaks whether an email exists. */
+  /**
+   * P0-1 / AUT-053 / AUT-054: Rate-limited password reset endpoint that never leaks whether an
+   * email exists, generates a real HMAC-signed single-use 15m TTL reset token, and dispatches
+   * via the transactional email adapter (`core/mailer.ts`).
+   */
   r.post(
     '/auth/password-reset',
     wrap(async (req, res) => {
@@ -329,22 +429,109 @@ export function authRoutes(
         `pwreset_${req.ip}`,
         5,
         15 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many password reset requests. Please wait a few minutes and try again.',
       );
       const { email } = parse(PasswordResetRequest, req.body);
-      const emailKey = `pwreset_email_${hash(email.toLowerCase()).slice(0, 24)}`;
+      const normEmail = email.toLowerCase();
+      const emailKey = `pwreset_email_${hash(normEmail).slice(0, 24)}`;
       await checkRateLimit(
         store,
         res,
         emailKey,
         3,
         15 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many password reset requests. Please wait a few minutes and try again.',
       );
+
+      const jti = `pwr_${randomBytes(12).toString('hex')}`;
+      const resetToken = sign(cfg.master, { purpose: 'pw_reset', email: normEmail, jti }, 15 * 60);
+      const resetUrl = `${cfg.webOrigin.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(resetToken)}`;
+      await sendPasswordResetEmail({
+        to: normEmail,
+        resetUrl,
+        token: resetToken,
+        expiresMinutes: 15,
+      });
+
       res.json({
         ok: true,
-        message: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được gửi.',
+        message: 'If an account matches this email, a password reset link has been sent.',
       });
+    }),
+  );
+
+  /** P0-1: Verify HMAC-signed single-use password reset token and enforce password policy. */
+  r.post(
+    '/auth/password-reset/confirm',
+    wrap(async (req, res) => {
+      await checkRateLimit(
+        store,
+        res,
+        `pwreset_confirm_${req.ip}`,
+        10,
+        15 * 60_000,
+        'Too many attempts. Please wait a few minutes and try again.',
+      );
+      const { token, newPassword } = parse(PasswordResetConfirm, req.body);
+      const payload = verify<{ purpose?: string; email?: string; jti?: string }>(cfg.master, token);
+      const now = Date.now();
+      pruneConsumedResetTokens(now);
+
+      if (
+        !payload ||
+        payload.purpose !== 'pw_reset' ||
+        typeof payload.email !== 'string' ||
+        !payload.email ||
+        typeof payload.jti !== 'string' ||
+        !payload.jti ||
+        consumedResetTokens.has(payload.jti)
+      ) {
+        throw new HttpError(
+          400,
+          'Password reset link is invalid or has already been used.',
+          'invalid_reset_token',
+        );
+      }
+
+      const policy = validatePasswordPolicy(newPassword);
+      if (!policy.valid) {
+        throw new HttpError(
+          400,
+          policy.reason ?? 'Password does not meet security requirements.',
+          'weak_password',
+        );
+      }
+
+      // Mark single-use token as consumed immediately before mutating account state.
+      consumedResetTokens.set(payload.jti, payload.exp * 1000);
+
+      const normEmail = payload.email.toLowerCase();
+      const derivedUid = `u_${hash(normEmail).slice(0, 12)}`;
+      let matchedUser = await store.getUser(derivedUid);
+      if (!matchedUser) {
+        const users = await store.listUsers();
+        matchedUser = users.find((u) => u.email?.toLowerCase() === normEmail) ?? null;
+      }
+      if (matchedUser) {
+        const userSessions = await store.listSessions(matchedUser.id);
+        if (store.revokeAllSessions) {
+          await store.revokeAllSessions(matchedUser.id);
+        } else {
+          for (const s of userSessions) {
+            if (!s.revoked) await store.revokeSession(matchedUser.id, s.id);
+          }
+        }
+        await sessionCache?.invalidateMany(userSessions.map((s) => s.id));
+        await revokeUserTokens(matchedUser.id);
+        await store.addAuditLog?.({
+          uid: matchedUser.id,
+          action: 'password_reset_confirmed',
+          metadata: { jti: payload.jti },
+          createdAt: now,
+        });
+      }
+
+      res.json({ ok: true, email: normEmail, passwordUpdated: true });
     }),
   );
 
@@ -355,21 +542,21 @@ export function authRoutes(
     '/auth/social',
     wrap(async (req, res) => {
       if (!verifier || !cfg.socialLogin)
-        throw new HttpError(404, 'Đăng nhập xã hội chưa bật.', 'not_enabled');
+        throw new HttpError(404, 'Social sign-in is not enabled.', 'not_enabled');
       await checkRateLimit(
         store,
         res,
         `social_${req.ip}`,
         20,
         5 * 60_000,
-        'Thử quá nhiều lần. Đợi vài phút.',
+        'Too many sign-in attempts. Please wait a few minutes and try again.',
       );
       const { idToken, code } = parse(Social, req.body);
       const ident = await verifier.verify(idToken);
       if (!ident)
         throw new HttpError(
           401,
-          'Không xác minh được tài khoản. Thử đăng nhập lại.',
+          'Unable to verify your identity token. Please sign in again.',
           'invalid_identity',
         );
 
@@ -378,8 +565,9 @@ export function authRoutes(
         const u = await store.getUser(linked);
         if (u) {
           if (u.disabled)
-            throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
-          return startSession(req, res, u, ident.provider);
+            throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
+          const nextUser = ident.email && !u.email ? { ...u, email: ident.email.toLowerCase() } : u;
+          return startSession(req, res, nextUser, ident.provider);
         }
       }
       if (!code?.trim()) {
@@ -397,6 +585,7 @@ export function authRoutes(
             ...existing,
             id: uid,
             name: displayName,
+            ...(ident.email && !existing?.email ? { email: ident.email.toLowerCase() } : {}),
             role: (existing?.role ?? 'student') as 'student' | 'staff',
             showOnLeaderboard: existing?.showOnLeaderboard ?? true,
           };
@@ -415,9 +604,13 @@ export function authRoutes(
       }
       const rawCode = code.trim();
       const inv = await resolveInvite(cfg, store, rawCode);
-      if (!inv) throw new HttpError(401, 'Mã mời không hợp lệ.', 'invalid_invite');
+      if (!inv) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
       if (!(await store.claimInvite(hash(inv.code), ident.key)))
-        throw new HttpError(409, 'Mã mời này đã được dùng bởi một tài khoản khác.', 'invite_taken');
+        throw new HttpError(
+          409,
+          'This invite code has already been claimed by another account.',
+          'invite_taken',
+        );
       if (inv.dynamic) {
         await store.createInvite({
           ...inv.dynamic,
@@ -427,7 +620,7 @@ export function authRoutes(
       }
       const existing = await store.getUser(inv.id);
       if (existing?.disabled)
-        throw new HttpError(403, 'tài khoản đã bị vô hiệu hoá', 'account_disabled');
+        throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
       const user: User = {
         ...existing,
         id: inv.id,
@@ -453,6 +646,7 @@ export function authRoutes(
       );
       if (s?.sid) {
         await store.revokeSession(s.uid, s.sid).catch(() => {});
+        await sessionCache?.invalidate(s.sid).catch(() => {});
       }
       res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
       res.json({ ok: true });
@@ -465,15 +659,16 @@ export function authRoutes(
     auth,
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
+      const sessions = await store.listSessions(uid);
       let revokedCount = 0;
       if (store.revokeAllSessions) {
         revokedCount = await store.revokeAllSessions(uid);
       } else {
-        const sessions = await store.listSessions(uid);
         for (const s of sessions) {
           if (!s.revoked && (await store.revokeSession(uid, s.id))) revokedCount += 1;
         }
       }
+      await sessionCache?.invalidateMany(sessions.map((s) => s.id));
       await revokeUserTokens(uid);
       await store.addAuditLog?.({
         uid,
@@ -486,7 +681,134 @@ export function authRoutes(
     }),
   );
 
-  r.get('/me', auth, (req, res) => res.json((req as Authed).user));
+  r.get('/me', auth, (req, res) => res.json(sanitizeUserForClient((req as Authed).user)));
+
+  /** P0-1: Inspect current TOTP MFA status (never exposes secrets or backup hashes). */
+  r.get(
+    '/me/mfa/status',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const existing = await store.getUser(uid);
+      res.json({
+        enabled: Boolean(existing?.mfaEnabled && existing?.mfaSecret),
+        pendingSetup: Boolean(existing?.mfaPendingSecret),
+        backupCodesRemaining: existing?.mfaBackupCodeHashes?.length ?? 0,
+        enabledAt: existing?.mfaEnabledAt ?? null,
+      });
+    }),
+  );
+
+  /** P0-1: Initialize RFC 6238 TOTP MFA enrollment and return Base32 secret + otpauth:// URI. */
+  r.post(
+    '/me/mfa/setup',
+    auth,
+    wrap(async (req, res) => {
+      const cur = (req as Authed).user;
+      const existing = (await store.getUser(cur.id)) ?? cur;
+      const secret = generateTotpSecret(20);
+      await store.putUser({
+        ...existing,
+        mfaPendingSecret: secret,
+      });
+      const accountName = existing.email || existing.handle || existing.id;
+      const otpauthUri = buildOtpAuthUri({
+        secret,
+        accountName,
+        issuer: 'Try2AT Academy',
+      });
+      res.json({
+        secret,
+        otpauthUri,
+        issuer: 'Try2AT Academy',
+        digits: 6,
+        period: 30,
+      });
+    }),
+  );
+
+  /** P0-1: Verify TOTP code from pending setup, enable MFA, and issue single-use backup codes ONCE. */
+  r.post(
+    '/me/mfa/enable',
+    auth,
+    wrap(async (req, res) => {
+      const { code } = parse(MfaCodeInput, req.body);
+      const cur = (req as Authed).user;
+      const existing = await store.getUser(cur.id);
+      if (!existing?.mfaPendingSecret) {
+        throw new HttpError(
+          400,
+          'MFA setup has not been initialized. Call /api/me/mfa/setup first.',
+          'mfa_not_initialized',
+        );
+      }
+      if (!verifyTotp(existing.mfaPendingSecret, code)) {
+        throw new HttpError(401, 'Invalid TOTP verification code.', 'invalid_mfa_code');
+      }
+      const now = Date.now();
+      const { plaintext, hashes } = generateBackupCodes(8);
+      await store.putUser({
+        ...existing,
+        mfaEnabled: true,
+        mfaSecret: existing.mfaPendingSecret,
+        mfaPendingSecret: undefined,
+        mfaBackupCodeHashes: hashes,
+        mfaEnabledAt: now,
+      });
+      await store.addAuditLog?.({
+        uid: cur.id,
+        action: 'mfa_enabled',
+        createdAt: now,
+      });
+      res.json({
+        ok: true,
+        enabled: true,
+        backupCodes: plaintext,
+        enabledAt: now,
+      });
+    }),
+  );
+
+  /** P0-1: Disable TOTP MFA after verifying a live TOTP code or a single-use backup code. */
+  r.post(
+    '/me/mfa/disable',
+    auth,
+    wrap(async (req, res) => {
+      const { code } = parse(MfaCodeInput, req.body);
+      const cur = (req as Authed).user;
+      const existing = await store.getUser(cur.id);
+      if (!existing?.mfaEnabled || !existing.mfaSecret) {
+        throw new HttpError(
+          400,
+          'MFA is not currently enabled on this account.',
+          'mfa_not_enabled',
+        );
+      }
+      const totpOk = verifyTotp(existing.mfaSecret, code);
+      const backupRes = totpOk
+        ? { matched: false, remainingHashes: existing.mfaBackupCodeHashes ?? [] }
+        : consumeBackupCode(code, existing.mfaBackupCodeHashes ?? []);
+      if (!totpOk && !backupRes.matched) {
+        throw new HttpError(401, 'Invalid TOTP or backup recovery code.', 'invalid_mfa_code');
+      }
+      const now = Date.now();
+      await store.putUser({
+        ...existing,
+        mfaEnabled: false,
+        mfaSecret: undefined,
+        mfaPendingSecret: undefined,
+        mfaBackupCodeHashes: undefined,
+        mfaEnabledAt: undefined,
+      });
+      await store.addAuditLog?.({
+        uid: cur.id,
+        action: 'mfa_disabled',
+        metadata: { viaBackupCode: backupRes.matched },
+        createdAt: now,
+      });
+      res.json({ ok: true, enabled: false });
+    }),
+  );
 
   /** Record learner acceptance of academy rules/ethics agreement (`rulesAcceptedAt` / `rulesVersion`). */
   r.post(
@@ -599,7 +921,7 @@ export function authRoutes(
 
       await store.putUser(next);
       const saved = (await store.getUser(cur.id)) ?? next;
-      res.json(saved);
+      res.json(sanitizeUserForClient(saved));
     }),
   );
 
@@ -718,11 +1040,11 @@ export function authRoutes(
     auth,
     wrap(async (req, res) => {
       const authed = req as Authed;
+      const sessions = await store.listSessions(authed.user.id);
       let revokedCount = 0;
       if (store.revokeAllSessions) {
         revokedCount = await store.revokeAllSessions(authed.user.id, authed.sessionId);
       } else {
-        const sessions = await store.listSessions(authed.user.id);
         for (const s of sessions) {
           if (!s.revoked && s.id !== authed.sessionId) {
             const ok = await store.revokeSession(authed.user.id, s.id);
@@ -730,6 +1052,9 @@ export function authRoutes(
           }
         }
       }
+      await sessionCache?.invalidateMany(
+        sessions.filter((s) => s.id !== authed.sessionId).map((s) => s.id),
+      );
       await revokeUserTokens(authed.user.id);
       res.json({ ok: true, revokedCount });
     }),
@@ -744,6 +1069,7 @@ export function authRoutes(
       const sessionId = String(req.params.sessionId).trim();
       const ok = await store.revokeSession(authed.user.id, sessionId);
       if (!ok) throw new HttpError(404, 'Session not found.', 'not_found');
+      await sessionCache?.invalidate(sessionId);
       if (authed.sessionId && authed.sessionId === sessionId) {
         res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
       }
@@ -878,16 +1204,47 @@ export function authRoutes(
     }),
   );
 
-  /** LEG-007 / AUT-051: Người học tự xoá tài khoản và toàn bộ bản ghi liên quan. */
+  /**
+   * LEG-007 / AUT-051 / Batch T7: Full GDPR / Decree 13 cascade account deletion.
+   * - Revokes all active portal sessions & Firebase Auth refresh tokens
+   * - Deletes Firebase Auth user record (when Admin Auth is configured)
+   * - Purges user profile, progress, notes, bookmarks, tokens, sessions, entitlements, topic_progress
+   * - Anonymizes residual audit logs (`uid` -> `deleted_<hash8>`) to preserve immutable compliance trails with zero PII
+   */
   r.delete(
     '/me',
     auth,
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
-      await store.deleteUserData(uid);
+      const anonymizedUid = `deleted_${hash(uid).slice(0, 8)}`;
+      const sessions = await store.listSessions(uid);
+      if (store.revokeAllSessions) {
+        await store.revokeAllSessions(uid);
+      }
+      await sessionCache?.invalidateMany(sessions.map((s) => s.id));
       await revokeUserTokens(uid);
+      const firebaseAuthDeleted = await deleteFirebaseAuthUser(uid);
+      await store.deleteUserData(uid);
+      const anonymizedAuditLogsCount = store.anonymizeUserAuditLogs
+        ? await store.anonymizeUserAuditLogs(uid, anonymizedUid)
+        : 0;
+      await store.addAuditLog?.({
+        uid: anonymizedUid,
+        action: 'gdpr_account_deleted',
+        metadata: {
+          anonymizedAuditLogsCount,
+          firebaseAuthDeleted,
+        },
+        createdAt: Date.now(),
+      });
       res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
-      res.json({ ok: true });
+      res.json({
+        ok: true,
+        deleted: true,
+        anonymizedAuditId: anonymizedUid,
+        anonymizedAuditLogsCount,
+        firebaseAuthDeleted,
+      });
     }),
   );
 

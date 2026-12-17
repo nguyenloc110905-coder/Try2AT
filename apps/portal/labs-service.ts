@@ -4,6 +4,8 @@ import type { Response } from 'express';
 import {
   detectCrossLabFlag,
   detectCrossUserFlag,
+  flagFor,
+  flagIndexHash,
   isValidFlagFormat,
   labSecret,
   normalizeFlag,
@@ -11,6 +13,12 @@ import {
   sign,
   verifyFlag,
 } from '../../core/crypto.ts';
+import {
+  createDistributedCache,
+  repeaterCookieJarKey,
+  withDistributedLock,
+  type DistributedCache,
+} from '../../core/distributed-cache.ts';
 import {
   DEFAULT_HINT_THRESHOLDS,
   type HintThresholds,
@@ -40,9 +48,18 @@ import {
 } from '../../core/internal-contract.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import type { LabSpec } from '@try2at/lab-contract';
-import type { PortalStore } from '../../core/store.ts';
+import type { PortalStore, ProgressEntry, User } from '../../core/store.ts';
+import { buildOutboundTraceHeaders, startSpan } from '../../core/telemetry.ts';
+import {
+  isSensitivePlatformCookieName,
+  redactSetCookieValue,
+  sanitizeRawHttpMessage,
+  sanitizeTrafficHeaders,
+} from '../lab-shop/traffic.ts';
 import type { Config } from './config.ts';
 import { HttpError, checkRateLimit } from './http.ts';
+import { difficultyForLab } from './ranking.ts';
+import { scrubFlagTokens } from './routes/community.ts';
 
 const LEVEL_TITLES = [
   'Background theory',
@@ -91,6 +108,41 @@ export function computeLabLocks(
     }
   }
   return locks;
+}
+
+/**
+ * Compute an accurate human-readable lock explanation for a gated lab or capstone:
+ * - Earlier chapter capstone gate -> "Complete Chapter 1 Capstone to unlock Chapter N labs"
+ * - Capstone with guided prerequisites -> "Complete all Chapter N guided labs to unlock this Capstone assessment"
+ */
+export function computeLabLockReason(
+  target: Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] },
+  labs: ReadonlyArray<Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] }>,
+  solvedIds: ReadonlySet<string>,
+): string | null {
+  const visibleIds = new Set(labs.map((l) => l.id));
+  const missingCapstones = labs.filter(
+    (l) => l.mode === 'capstone' && l.chapter < target.chapter && !solvedIds.has(l.id),
+  );
+  if (missingCapstones.length > 0) {
+    const chapters = [...new Set(missingCapstones.map((c) => c.chapter))].sort((a, b) => a - b);
+    if (chapters.length === 1) {
+      return `Complete Chapter ${chapters[0]} Capstone to unlock Chapter ${target.chapter} labs`;
+    }
+    return `Complete Chapters ${chapters.join(', ')} Capstones to unlock Chapter ${target.chapter} labs`;
+  }
+
+  const missingPrereqs = (target.prerequisites ?? []).filter(
+    (pid) => visibleIds.has(pid) && !solvedIds.has(pid),
+  );
+  if (missingPrereqs.length > 0) {
+    if (target.mode === 'capstone') {
+      return `Complete all Chapter ${target.chapter} guided labs to unlock this Capstone assessment`;
+    }
+    return `Complete prerequisite labs to unlock this lab (${missingPrereqs.length} remaining)`;
+  }
+
+  return null;
 }
 
 export interface StoredInstanceState {
@@ -359,7 +411,7 @@ function applySetCookiesToJar(jar: Map<string, string>, setCookies: string[]): v
     if (eq <= 0) continue;
     const name = pair.slice(0, eq).trim();
     const value = pair.slice(eq + 1).trim();
-    if (!name || name.toLowerCase() === 'psess') continue;
+    if (!name || isSensitivePlatformCookieName(name)) continue;
     const attrs = parts.slice(1).map((a) => a.toLowerCase());
     const expired = attrs.some((a) => {
       if (a.startsWith('max-age=')) {
@@ -376,6 +428,14 @@ function applySetCookiesToJar(jar: Map<string, string>, setCookies: string[]): v
   }
 }
 
+function hasControlOrBackslash(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x5c) return true;
+  }
+  return false;
+}
+
 export function validateAndBuildLabTargetUrl(
   labBaseUrl: string,
   rawPath: string,
@@ -383,7 +443,7 @@ export function validateAndBuildLabTargetUrl(
   if (typeof rawPath !== 'string' || rawPath.length === 0 || rawPath.length > 2048) {
     throw new HttpError(400, 'Invalid proxy path length.', 'invalid_proxy_path');
   }
-  if (/[\x00-\x1f\x7f\\]/.test(rawPath)) {
+  if (hasControlOrBackslash(rawPath)) {
     throw new HttpError(
       400,
       'Proxy path contains forbidden control characters or backslashes.',
@@ -610,31 +670,188 @@ export class LabsService {
   private feedbackItems: LabFeedbackItem[] = [];
   /** Concurrency guard serializing parallel flag submissions per (uid, labId) to guarantee idempotent single solve event. */
   private submitLocks = new Map<string, Promise<unknown>>();
-  /** Scoped per-(uid, labId) cookie jars for the in-browser Burp-Lite HTTP Repeater proxy. */
-  private proxyCookieJars = new Map<string, Map<string, string>>();
+  /** Distributed cache & lock adapter (Upstash/Redis REST or in-process TTL fallback) for locks & Repeater cookie jars. */
+  private readonly cache: DistributedCache;
   /** Short-lived in-memory cache of parsed LabSpec manifests to avoid blocking disk/YAML I/O per HTTP request. */
   private catalogCache: { specs: LabSpec[]; expiresAt: number } | null = null;
   /** Cached parsed health.json keyed by file mtime so edits on disk reflect immediately without repeated disk reads. */
-  private healthFileCache: { mtimeMs: number | null; data: Record<string, any> } | null = null;
+  private healthFileCache: {
+    mtimeMs: number | null;
+    data: Record<
+      string,
+      {
+        ok?: boolean;
+        at?: string;
+        err?: string | null;
+        failedStep?: string | null;
+        durationMs?: number;
+        steps?: { intended?: string; negative?: string };
+      }
+    >;
+  } | null = null;
   /** Zero-Hint Exam Guard callback injected by Portal app wiring. */
-  private activeExamLabCheck?: (uid: string, labId: string) => boolean;
+  private activeExamLabCheck?: (uid: string, labId: string) => boolean | Promise<boolean>;
+  /** Opaque Exam Stage Token (`stg_<16-hex>`) resolver injected by Portal app wiring. */
+  private examStageTokenResolver?: (
+    uid: string,
+    token: string,
+  ) =>
+    | { attemptId: string; stageIndex: number; labId: string }
+    | null
+    | Promise<{ attemptId: string; stageIndex: number; labId: string } | null>;
+  /** Memoized one-time async hydration promise for Schema v5 `platform_state`. */
+  private platformStateLoaded: Promise<void> | null = null;
 
   constructor(
     private store: PortalStore,
     private cfg: Config,
     private catalogOverride?: () => LabSpec[],
-  ) {}
+    cache?: DistributedCache,
+  ) {
+    this.cache = cache ?? createDistributedCache();
+    this.hydratePlatformStateSync();
+  }
 
-  setActiveExamLabCheck(fn: (uid: string, labId: string) => boolean): void {
+  private static readonly STATE_KEYS = {
+    maintenance: 'maintenance_state',
+    publishOverrides: 'publish_overrides',
+    capstoneUnlockOverrides: 'capstone_unlock_overrides',
+    capstoneSteps: 'capstone_steps',
+    feedbackItems: 'feedback_items',
+  } as const;
+
+  private hydratePlatformStateSync(): void {
+    const readSync = this.store.getPlatformStateSync?.bind(this.store);
+    if (!readSync) return;
+    const maint = readSync<MaintenanceState>(LabsService.STATE_KEYS.maintenance);
+    if (maint && typeof maint.enabled === 'boolean') {
+      this.maintenanceState = { ...maint };
+    }
+    const pub = readSync<Record<string, boolean>>(LabsService.STATE_KEYS.publishOverrides);
+    if (pub && typeof pub === 'object') {
+      this.publishOverrides = new Map(Object.entries(pub).map(([k, v]) => [k, Boolean(v)]));
+    }
+    const unlocks = readSync<Record<string, boolean>>(
+      LabsService.STATE_KEYS.capstoneUnlockOverrides,
+    );
+    if (unlocks && typeof unlocks === 'object') {
+      this.capstoneUnlockOverrides = new Map(
+        Object.entries(unlocks)
+          .filter(([, v]) => Boolean(v))
+          .map(([k]) => [k, true]),
+      );
+    }
+    const steps = readSync<Record<string, { steps: number[]; totalSteps: number }>>(
+      LabsService.STATE_KEYS.capstoneSteps,
+    );
+    if (steps && typeof steps === 'object') {
+      this.capstoneSteps = new Map(
+        Object.entries(steps).map(([k, v]) => [
+          k,
+          { steps: new Set<number>(v.steps ?? []), totalSteps: v.totalSteps ?? 0 },
+        ]),
+      );
+    }
+    const fb = readSync<LabFeedbackItem[]>(LabsService.STATE_KEYS.feedbackItems);
+    if (Array.isArray(fb)) {
+      this.feedbackItems = fb.map((item) => ({ ...item }));
+    }
+  }
+
+  private async ensurePlatformStateLoaded(): Promise<void> {
+    if (this.platformStateLoaded) return this.platformStateLoaded;
+    this.platformStateLoaded = (async () => {
+      const [maint, pub, unlocks, steps, fb] = await Promise.all([
+        this.store.getPlatformState<MaintenanceState>(LabsService.STATE_KEYS.maintenance),
+        this.store.getPlatformState<Record<string, boolean>>(
+          LabsService.STATE_KEYS.publishOverrides,
+        ),
+        this.store.getPlatformState<Record<string, boolean>>(
+          LabsService.STATE_KEYS.capstoneUnlockOverrides,
+        ),
+        this.store.getPlatformState<Record<string, { steps: number[]; totalSteps: number }>>(
+          LabsService.STATE_KEYS.capstoneSteps,
+        ),
+        this.store.getPlatformState<LabFeedbackItem[]>(LabsService.STATE_KEYS.feedbackItems),
+      ]);
+      if (maint && typeof maint.enabled === 'boolean') {
+        this.maintenanceState = { ...maint };
+      }
+      if (pub && typeof pub === 'object') {
+        this.publishOverrides = new Map(Object.entries(pub).map(([k, v]) => [k, Boolean(v)]));
+      }
+      if (unlocks && typeof unlocks === 'object') {
+        this.capstoneUnlockOverrides = new Map(
+          Object.entries(unlocks)
+            .filter(([, v]) => Boolean(v))
+            .map(([k]) => [k, true]),
+        );
+      }
+      if (steps && typeof steps === 'object') {
+        this.capstoneSteps = new Map(
+          Object.entries(steps).map(([k, v]) => [
+            k,
+            { steps: new Set<number>(v.steps ?? []), totalSteps: v.totalSteps ?? 0 },
+          ]),
+        );
+      }
+      if (Array.isArray(fb)) {
+        this.feedbackItems = fb.map((item) => ({ ...item }));
+      }
+    })().catch((err) => {
+      this.platformStateLoaded = null;
+      throw err;
+    });
+    return this.platformStateLoaded;
+  }
+
+  private serializeCapstoneSteps(): Record<string, { steps: number[]; totalSteps: number }> {
+    const out: Record<string, { steps: number[]; totalSteps: number }> = {};
+    for (const [k, v] of this.capstoneSteps.entries()) {
+      out[k] = { steps: [...v.steps], totalSteps: v.totalSteps };
+    }
+    return out;
+  }
+
+  setActiveExamLabCheck(fn: (uid: string, labId: string) => boolean | Promise<boolean>): void {
     this.activeExamLabCheck = fn;
   }
 
-  isLabInActiveExam(uid: string, labId: string): boolean {
-    return Boolean(this.activeExamLabCheck?.(uid, labId));
+  setExamStageTokenResolver(
+    fn: (
+      uid: string,
+      token: string,
+    ) =>
+      | { attemptId: string; stageIndex: number; labId: string }
+      | null
+      | Promise<{ attemptId: string; stageIndex: number; labId: string } | null>,
+  ): void {
+    this.examStageTokenResolver = fn;
   }
 
-  private assertNotInActiveExam(uid: string, labId: string, resource: string): void {
-    if (this.isLabInActiveExam(uid, labId)) {
+  private async resolveLabIdForUser(
+    uid: string,
+    idOrToken: string,
+  ): Promise<{ labId: string; opaqueToken: string | null }> {
+    if (idOrToken.startsWith('stg_')) {
+      const resolved = this.examStageTokenResolver
+        ? await this.examStageTokenResolver(uid, idOrToken)
+        : null;
+      if (!resolved) {
+        throw new HttpError(404, 'Active exam stage not found or expired.', 'not_found');
+      }
+      return { labId: resolved.labId, opaqueToken: idOrToken };
+    }
+    return { labId: idOrToken, opaqueToken: null };
+  }
+
+  async isLabInActiveExam(uid: string, labId: string): Promise<boolean> {
+    if (!this.activeExamLabCheck) return false;
+    return Boolean(await this.activeExamLabCheck(uid, labId));
+  }
+
+  private async assertNotInActiveExam(uid: string, labId: string, resource: string): Promise<void> {
+    if (await this.isLabInActiveExam(uid, labId)) {
       throw new HttpError(
         403,
         `${resource} are strictly disabled while this target is active in a timed practical certification exam.`,
@@ -644,7 +861,17 @@ export class LabsService {
   }
 
   /** Read health.json once per mtime change rather than re-reading disk on every lab check. */
-  private readHealthFileMap(): Record<string, any> {
+  private readHealthFileMap(): Record<
+    string,
+    {
+      ok?: boolean;
+      at?: string;
+      err?: string | null;
+      failedStep?: string | null;
+      durationMs?: number;
+      steps?: { intended?: string; negative?: string };
+    }
+  > {
     if (!existsSync(this.cfg.healthFile)) {
       this.healthFileCache = { mtimeMs: null, data: {} };
       return this.healthFileCache.data;
@@ -654,7 +881,17 @@ export class LabsService {
       if (this.healthFileCache && this.healthFileCache.mtimeMs === mtimeMs) {
         return this.healthFileCache.data;
       }
-      const data = JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'));
+      const data = JSON.parse(readFileSync(this.cfg.healthFile, 'utf8')) as Record<
+        string,
+        {
+          ok?: boolean;
+          at?: string;
+          err?: string | null;
+          failedStep?: string | null;
+          durationMs?: number;
+          steps?: { intended?: string; negative?: string };
+        }
+      >;
       this.healthFileCache = { mtimeMs, data };
       return data;
     } catch {
@@ -663,7 +900,20 @@ export class LabsService {
   }
 
   /** Lab fail trong CI (hoặc chưa verify) thì ẩn; tôn trọng override của giảng viên (ADM-030). */
-  private healthy(id: string, healthMap?: Record<string, any>) {
+  private healthy(
+    id: string,
+    healthMap?: Record<
+      string,
+      {
+        ok?: boolean;
+        at?: string;
+        err?: string | null;
+        failedStep?: string | null;
+        durationMs?: number;
+        steps?: { intended?: string; negative?: string };
+      }
+    >,
+  ) {
     if (this.publishOverrides.has(id)) {
       return Boolean(this.publishOverrides.get(id));
     }
@@ -686,7 +936,17 @@ export class LabsService {
     }
   > {
     const fileMap = this.readHealthFileMap();
-    const merged: Record<string, any> = { ...fileMap };
+    const merged: Record<
+      string,
+      {
+        ok?: boolean;
+        at?: string;
+        err?: string | null;
+        failedStep?: string | null;
+        durationMs?: number;
+        steps?: { intended?: string; negative?: string };
+      }
+    > = { ...fileMap };
     for (const [id, rec] of this.liveHealthChecks.entries()) {
       merged[id] = rec;
     }
@@ -774,25 +1034,31 @@ export class LabsService {
   /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
   get(id: string): LabSpec {
     const l = this.visible().find((x) => x.id === id);
-    if (!l) throw new HttpError(404, 'không có lab này', 'not_found');
+    if (!l) throw new HttpError(404, 'Lab not found.', 'not_found');
     return l;
   }
 
   /** Staff override to manually unlock or re-lock a gated lab/capstone for a specific learner. */
-  setCapstoneUnlockOverride(uid: string, labId: string, unlocked: boolean) {
+  async setCapstoneUnlockOverride(uid: string, labId: string, unlocked: boolean) {
+    await this.ensurePlatformStateLoaded();
     const key = `${uid}_${labId}`;
     if (unlocked) {
       this.capstoneUnlockOverrides.set(key, true);
     } else {
       this.capstoneUnlockOverrides.delete(key);
     }
+    await this.store.setPlatformState(
+      LabsService.STATE_KEYS.capstoneUnlockOverrides,
+      Object.fromEntries(this.capstoneUnlockOverrides),
+    );
     return { uid, labId, unlocked };
   }
 
   /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override/active-exam bypasses). */
-  private async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
+  async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
+    await this.ensurePlatformStateLoaded();
     if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
-    if (this.isLabInActiveExam(uid, target.id)) return;
+    if (await this.isLabInActiveExam(uid, target.id)) return;
     const caller = await this.store.getUser(uid);
     if (caller?.role === 'staff') return;
 
@@ -804,11 +1070,12 @@ export class LabsService {
     const activePrereqs = (target.prerequisites ?? []).filter((pid) => visibleIds.has(pid));
     if (!hasEarlierCapstones && activePrereqs.length === 0) return;
 
-    const progresses = await Promise.all(all.map((l) => this.store.getProgress(uid, l.id)));
+    // Batch fetch ONCE via listUserProgress(uid) — eliminates N+1 per-lab getProgress() read storm.
+    const progressEntries = await this.store.listUserProgress(uid);
     const solvedIds = new Set<string>();
-    all.forEach((l, i) => {
-      if (progresses[i].solvedAt) solvedIds.add(l.id);
-    });
+    for (const entry of progressEntries) {
+      if (entry.progress.solvedAt) solvedIds.add(entry.labId);
+    }
     const locks = computeLabLocks(all, solvedIds);
     if (locks.get(target.id)) {
       const requiredCapstones = all
@@ -821,23 +1088,23 @@ export class LabsService {
           return { id: pid, chapter: dep?.chapter ?? target.chapter, title: dep?.title ?? pid };
         });
       if (requiredCapstones.length > 0) {
-        const chaptersList = [...new Set(requiredCapstones.map((c) => c.chapter))].join(', ');
-        throw new HttpError(
-          403,
-          `Lab này đang bị khoá. Hoàn thành capstone chương ${chaptersList} trước để mở khoá.`,
-          'lab_locked',
-          {
-            requiredCapstones,
-            ...(requiredPrerequisites.length ? { requiredPrerequisites } : {}),
-          },
+        const chapters = [...new Set(requiredCapstones.map((c) => c.chapter))].sort(
+          (a, b) => a - b,
         );
+        const message =
+          chapters.length === 1
+            ? `Complete Chapter ${chapters[0]} Capstone to unlock Chapter ${target.chapter} labs.`
+            : `Complete Chapters ${chapters.join(', ')} Capstones to unlock Chapter ${target.chapter} labs.`;
+        throw new HttpError(403, message, 'lab_locked', {
+          requiredCapstones,
+          ...(requiredPrerequisites.length ? { requiredPrerequisites } : {}),
+        });
       }
-      throw new HttpError(
-        403,
-        `Bài đánh giá này đang bị khoá. Hoàn thành các bài tiên quyết trước để mở khoá (${requiredPrerequisites.length} bài còn lại).`,
-        'lab_locked',
-        { requiredPrerequisites },
-      );
+      const prereqMessage =
+        target.mode === 'capstone'
+          ? `Complete all Chapter ${target.chapter} guided labs to unlock this Capstone assessment (${requiredPrerequisites.length} remaining).`
+          : `Complete prerequisite labs to unlock this lab (${requiredPrerequisites.length} remaining).`;
+      throw new HttpError(403, prereqMessage, 'lab_locked', { requiredPrerequisites });
     }
   }
 
@@ -867,27 +1134,32 @@ export class LabsService {
     }
   }
 
-  private summary(l: LabSpec, p: Progress, locked = false) {
+  private summary(l: LabSpec, p: Progress, locked = false, lockReason: string | null = null) {
     return {
       id: l.id,
       chapter: l.chapter,
       title: l.title,
       mode: l.mode,
+      difficulty: difficultyForLab(l),
       // HNT-023: Capstone never leaks class or vulnerability tags.
       ...(l.mode === 'capstone' ? {} : { class: l.class }),
       tags: l.mode === 'capstone' ? [] : l.tags,
       solved: !!p.solvedAt,
       started: !!p.firstOpenAt,
       locked,
+      lockReason: locked ? lockReason : null,
     };
   }
 
   async list(uid: string) {
+    await this.ensurePlatformStateLoaded();
     const labs = sortLabs(this.visible());
-    const [caller, pairs] = await Promise.all([
+    const [caller, progressEntries] = await Promise.all([
       this.store.getUser(uid),
-      Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) }))),
+      this.store.listUserProgress(uid),
     ]);
+    const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
+    const pairs = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
     const isStaff = caller?.role === 'staff';
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
     const locks = computeLabLocks(labs, solvedIds);
@@ -896,17 +1168,21 @@ export class LabsService {
         isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
           ? false
           : (locks.get(l.id) ?? false);
-      return this.summary(l, p, locked);
+      const lockReason = locked ? computeLabLockReason(l, labs, solvedIds) : null;
+      return this.summary(l, p, locked, lockReason);
     });
   }
 
   /** Tiến độ chi tiết của chính người gọi cho mọi lab hiển thị. */
   async myProgress(uid: string) {
+    await this.ensurePlatformStateLoaded();
     const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
-    const [caller, pairs] = await Promise.all([
+    const [caller, progressEntries] = await Promise.all([
       this.store.getUser(uid),
-      Promise.all(labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) }))),
+      this.store.listUserProgress(uid),
     ]);
+    const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
+    const pairs = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
     const isStaff = caller?.role === 'staff';
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
     const locks = computeLabLocks(labs, solvedIds);
@@ -915,8 +1191,9 @@ export class LabsService {
         isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
           ? false
           : (locks.get(l.id) ?? false);
+      const lockReason = locked ? computeLabLockReason(l, labs, solvedIds) : null;
       return {
-        ...this.summary(l, p, locked),
+        ...this.summary(l, p, locked, lockReason),
         activeMinutes: p.activeMinutes,
         wrongSubmits: p.wrongSubmits,
         solvedAt: p.solvedAt ?? null,
@@ -927,10 +1204,11 @@ export class LabsService {
 
   /** API-053: Tổng hợp tiến độ theo chương (đã giải, đang làm, còn lại). */
   async mySummary(uid: string) {
+    await this.ensurePlatformStateLoaded();
     const labs = sortLabs(this.visible());
-    const pairs = await Promise.all(
-      labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })),
-    );
+    const progressEntries = await this.store.listUserProgress(uid);
+    const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
+    const pairs = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
     const chapterNumbers = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
     const chapters = chapterNumbers.map((chapter) => {
       const inChapter = pairs.filter((x) => x.l.chapter === chapter);
@@ -966,6 +1244,7 @@ export class LabsService {
     visibleLabs?: LabSpec[],
     solvedIds?: ReadonlySet<string>,
   ): Promise<Map<string, boolean>> {
+    await this.ensurePlatformStateLoaded();
     const ordered = sortLabs(visibleLabs ?? this.visible());
     const caller = await this.store.getUser(uid);
     if (caller?.role === 'staff') {
@@ -973,18 +1252,20 @@ export class LabsService {
     }
     let solved = solvedIds;
     if (!solved) {
-      const progresses = await Promise.all(ordered.map((l) => this.store.getProgress(uid, l.id)));
+      // Single batch query via listUserProgress(uid) — zero N+1 per-lab getProgress() calls.
+      const entries = await this.store.listUserProgress(uid);
       const set = new Set<string>();
-      ordered.forEach((l, i) => {
-        if (progresses[i].solvedAt) set.add(l.id);
-      });
+      for (const entry of entries) {
+        if (entry.progress.solvedAt) set.add(entry.labId);
+      }
       solved = set;
     }
     const baseLocks = computeLabLocks(ordered, solved);
     const locks = new Map<string, boolean>();
     for (const l of ordered) {
+      const hasOverride = Boolean(this.capstoneUnlockOverrides.get(`${uid}_${l.id}`));
       const isLocked =
-        this.capstoneUnlockOverrides.get(`${uid}_${l.id}`) || this.isLabInActiveExam(uid, l.id)
+        hasOverride || (await this.isLabInActiveExam(uid, l.id))
           ? false
           : (baseLocks.get(l.id) ?? false);
       locks.set(l.id, isLocked);
@@ -994,10 +1275,11 @@ export class LabsService {
 
   /** Dữ liệu cho trang chủ sau đăng nhập: tiến độ tổng, tiến độ từng chương, bài nên làm tiếp. */
   async home(uid: string) {
+    await this.ensurePlatformStateLoaded();
     const labs = sortLabs(this.visible());
-    const rows = await Promise.all(
-      labs.map(async (l) => ({ l, p: await this.store.getProgress(uid, l.id) })),
-    );
+    const progressEntries = await this.store.listUserProgress(uid);
+    const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
+    const rows = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
     const solvedIds = new Set(rows.filter((r) => r.p.solvedAt).map((r) => r.l.id));
     const solved = solvedIds.size;
     const locks = await this.computeLocksForUser(uid, labs, solvedIds);
@@ -1105,10 +1387,12 @@ export class LabsService {
     uid: string,
     l: LabSpec,
     scope: 'traffic' | 'reset' = 'traffic',
+    traceparent?: string,
   ): Record<string, string> {
     const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
     const token = sign(secret, { uid, lab: l.id, scope }, 60);
     const headers: Record<string, string> = {
+      ...buildOutboundTraceHeaders({ traceparent }),
       'x-lab-auth': token,
       'x-tenant-id': uid,
     };
@@ -1118,17 +1402,63 @@ export class LabsService {
     return headers;
   }
 
-  private buildLabTrafficHeaders(uid: string, l: LabSpec): Record<string, string> {
-    return this.buildLabRuntimeHeaders(uid, l, 'traffic');
+  private buildLabTrafficHeaders(
+    uid: string,
+    l: LabSpec,
+    traceparent?: string,
+  ): Record<string, string> {
+    return this.buildLabRuntimeHeaders(uid, l, 'traffic', traceparent);
+  }
+
+  /**
+   * Resolve an authenticated SSE stream target URL and signed runtime headers for a learner's lab
+   * (supports both normal labId and opaque exam stageToken, strictly derived from cfg.labUrlTemplate).
+   */
+  async resolveLabTrafficStreamTarget(
+    uid: string,
+    idOrToken: string,
+    afterId = 0,
+    opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
+  ): Promise<{
+    targetUrl: string;
+    headers: Record<string, string>;
+    displayLabId: string;
+  }> {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
+    const l = this.get(id);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+    const safeAfter = Number.isFinite(afterId) && afterId > 0 ? Math.floor(afterId) : 0;
+    const labBaseUrl = this.resolveLabBaseUrl(l);
+    return {
+      targetUrl: `${labBaseUrl}/api/traffic/stream?after=${safeAfter}`,
+      headers: {
+        ...this.buildLabTrafficHeaders(uid, l, opts?.traceparent),
+        accept: 'text/event-stream',
+      },
+      displayLabId: opts?.displayLabId ?? opaqueToken ?? id,
+    };
   }
 
   /**
    * Fetch live per-tenant captured HTTP traffic from the user's assigned lab instance.
    * Resolves target strictly from `cfg.labUrlTemplate` + validated `labId` (zero SSRF).
    */
-  async getLabTraffic(uid: string, id: string, afterId = 0): Promise<LabTrafficResponse> {
+  async getLabTraffic(
+    uid: string,
+    idOrToken: string,
+    afterId = 0,
+    opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
+  ): Promise<LabTrafficResponse> {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
@@ -1142,7 +1472,7 @@ export class LabsService {
     try {
       const upstream = await fetch(targetUrl, {
         method: 'GET',
-        headers: this.buildLabTrafficHeaders(uid, l),
+        headers: this.buildLabTrafficHeaders(uid, l, opts?.traceparent),
         signal: controller.signal,
       });
       if (!upstream.ok) {
@@ -1156,10 +1486,21 @@ export class LabsService {
         entries?: LabTrafficEntry[];
         latestId?: number;
       };
+      const sanitizedEntries = Array.isArray(data.entries)
+        ? data.entries.map((entry) => ({
+            ...entry,
+            requestHeaders: sanitizeTrafficHeaders(entry.requestHeaders ?? {}, {
+              stripInternal: true,
+            }),
+            responseHeaders: sanitizeTrafficHeaders(entry.responseHeaders ?? {}),
+            rawRequest: sanitizeRawHttpMessage(entry.rawRequest ?? ''),
+            rawResponse: sanitizeRawHttpMessage(entry.rawResponse ?? ''),
+          }))
+        : [];
       return {
         ok: true,
-        labId: id,
-        entries: Array.isArray(data.entries) ? data.entries : [],
+        labId: opts?.displayLabId ?? opaqueToken ?? id,
+        entries: sanitizedEntries,
         latestId: typeof data.latestId === 'number' ? data.latestId : safeAfter,
       };
     } catch (err) {
@@ -1180,10 +1521,14 @@ export class LabsService {
   /** Clear the authenticated learner's captured HTTP traffic buffer in the live lab server. */
   async clearLabTraffic(
     uid: string,
-    id: string,
+    idOrToken: string,
+    opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
   ): Promise<{ ok: true; labId: string; cleared: true; latestId: number }> {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
@@ -1196,7 +1541,7 @@ export class LabsService {
     try {
       const upstream = await fetch(targetUrl, {
         method: 'POST',
-        headers: this.buildLabTrafficHeaders(uid, l),
+        headers: this.buildLabTrafficHeaders(uid, l, opts?.traceparent),
         signal: controller.signal,
       });
       if (!upstream.ok) {
@@ -1209,7 +1554,7 @@ export class LabsService {
       const data = (await upstream.json().catch(() => ({}))) as { latestId?: number };
       return {
         ok: true,
-        labId: id,
+        labId: opts?.displayLabId ?? opaqueToken ?? id,
         cleared: true,
         latestId: typeof data.latestId === 'number' ? data.latestId : 0,
       };
@@ -1236,10 +1581,12 @@ export class LabsService {
    */
   async proxyRequest(
     uid: string,
-    id: string,
+    idOrToken: string,
     input: LabProxyRequestInput,
     res?: Response,
+    opts?: { bypassUnlock?: boolean; traceparent?: string },
   ): Promise<LabProxyResponseResult> {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (this.cfg.requireRulesAcceptance) {
       const user = await this.store.getUser(uid);
@@ -1251,7 +1598,9 @@ export class LabsService {
         );
       }
     }
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
     await checkRateLimit(
       this.store,
       res,
@@ -1285,15 +1634,14 @@ export class LabsService {
     const labBaseUrl = this.resolveLabBaseUrl(l);
     const { targetUrl, normalizedPath } = validateAndBuildLabTargetUrl(labBaseUrl, parsed.path);
 
-    const jarKey = `${uid}_${id}`;
+    const jarKey = repeaterCookieJarKey(uid, id);
     if (input.resetCookies) {
-      this.proxyCookieJars.delete(jarKey);
+      await this.cache.del(jarKey);
     }
-    let jar = this.proxyCookieJars.get(jarKey);
-    if (!jar) {
-      jar = new Map<string, string>();
-      this.proxyCookieJars.set(jarKey, jar);
-    }
+    const cachedJar = input.resetCookies
+      ? null
+      : await this.cache.getJson<Record<string, string>>(jarKey);
+    const jar = new Map<string, string>(cachedJar ? Object.entries(cachedJar) : []);
 
     // Build sanitized headers + extract optional caller Cookie header
     const outHeaders: Record<string, string> = {};
@@ -1323,10 +1671,16 @@ export class LabsService {
         if (idx <= 0) continue;
         const cName = seg.slice(0, idx).trim();
         const cVal = seg.slice(idx + 1).trim();
-        if (!cName || cName.toLowerCase() === 'psess') continue;
+        if (!cName || isSensitivePlatformCookieName(cName)) continue;
         callerCookies.set(cName, cVal);
       }
     }
+
+    const outboundTrace = buildOutboundTraceHeaders({
+      traceparent:
+        opts?.traceparent ??
+        (typeof res?.locals?.traceparent === 'string' ? res.locals.traceparent : undefined),
+    });
 
     // Auto-bootstrap the tenant's isolated lab session cookie only if neither jar nor caller supplies one.
     const hasLabSessionCookie =
@@ -1339,6 +1693,7 @@ export class LabsService {
       try {
         const bootRes = await fetch(enterUrl, {
           method: 'GET',
+          headers: outboundTrace,
           redirect: 'manual',
           signal: bootController.signal,
         });
@@ -1385,12 +1740,18 @@ export class LabsService {
 
     const fetchHeaders: Record<string, string> = {
       ...outHeaders,
+      ...outboundTrace,
       'x-try2at-source': 'repeater',
     };
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
     const startedAt = performance.now();
+    const proxySpan = startSpan(
+      'portal.lab.proxy',
+      { labId: id, method: parsed.method, path: normalizedPath },
+      { traceparent: outboundTrace.traceparent },
+    );
 
     let upstream: globalThis.Response;
     let bodyResult: { body: string; sizeBytes: number; truncated: boolean };
@@ -1403,7 +1764,10 @@ export class LabsService {
         signal: controller.signal,
       });
       bodyResult = await readResponseBodyCapped(upstream, MAX_PROXY_BYTES);
+      proxySpan.setAttribute('http.status_code', upstream.status);
+      proxySpan.end('ok');
     } catch (err) {
+      proxySpan.end('error', err);
       if (err instanceof Error && err.name === 'AbortError') {
         throw new HttpError(504, 'Lab target did not respond within 8 seconds.', 'proxy_timeout');
       }
@@ -1417,26 +1781,33 @@ export class LabsService {
     }
 
     const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
-    const setCookies = extractSetCookies(upstream.headers);
+    const setCookies = extractSetCookies(upstream.headers)
+      .map((sc) => redactSetCookieValue(sc))
+      .filter((sc): sc is string => sc !== null);
     applySetCookiesToJar(jar, setCookies);
+    await this.cache.setJson(jarKey, Object.fromEntries(jar), 3600);
 
-    const responseHeaders: Record<string, string> = {};
+    const rawResponseHeaders: Record<string, string> = {};
     upstream.headers.forEach((value, key) => {
       if (key.toLowerCase() === 'set-cookie') return;
-      responseHeaders[key] = value;
+      rawResponseHeaders[key] = value;
     });
     if (setCookies.length > 0) {
-      responseHeaders['set-cookie'] = setCookies.join('\n');
+      rawResponseHeaders['set-cookie'] = setCookies.join('\n');
     }
-    const rawResponse = formatProxyRawResponse(
-      upstream.status,
-      upstream.statusText,
-      responseHeaders,
-      setCookies,
-      bodyResult.body,
+    const responseHeaders = sanitizeTrafficHeaders(rawResponseHeaders);
+    const rawResponse = sanitizeRawHttpMessage(
+      formatProxyRawResponse(
+        upstream.status,
+        upstream.statusText,
+        responseHeaders,
+        setCookies,
+        bodyResult.body,
+      ),
     );
 
     this.trackActiveLabUid(id, uid);
+    await this.indexUserLabFlag(uid, id);
     return {
       ok: true,
       request: {
@@ -1472,10 +1843,13 @@ export class LabsService {
     };
   }
 
-  async detail(uid: string, id: string) {
+  async detail(uid: string, idOrToken: string) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
-    const inExam = this.isLabInActiveExam(uid, id);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
+    const inExam = Boolean(opaqueToken) || (await this.isLabInActiveExam(uid, id));
     const [caller, p, notesList] = await Promise.all([
       this.store.getUser(uid),
       this.store.getProgress(uid, id),
@@ -1493,6 +1867,7 @@ export class LabsService {
     if (inExam) {
       return {
         ...baseSummary,
+        id: opaqueToken ?? baseSummary.id,
         title: 'Active Exam Target',
         tags: [],
         class: undefined,
@@ -1531,12 +1906,13 @@ export class LabsService {
       `launch_${uid}_${id}`,
       30,
       5 * 60_000,
-      'Mở lab quá nhanh. Thử lại sau vài phút.',
+      'Too many lab launch requests. Please wait a few minutes and try again.',
     );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
     this.trackActiveLabUid(id, uid);
+    await this.indexUserLabFlag(uid, id);
     const [user, prev] = await Promise.all([
       this.store.getUser(uid),
       this.store.getProgress(uid, id),
@@ -1552,7 +1928,11 @@ export class LabsService {
     return { url, runtime, class: l.class, ttlMinutes };
   }
 
-  async launch(uid: string, id: string, res?: Response) {
+  async launch(uid: string, idOrToken: string, res?: Response) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
+    if (opaqueToken) {
+      return this.launchForExam(uid, id, res);
+    }
     const l = this.get(id);
     const user = await this.store.getUser(uid);
     if (this.cfg.requireRulesAcceptance) {
@@ -1572,12 +1952,13 @@ export class LabsService {
       `launch_${uid}_${id}`,
       30,
       5 * 60_000,
-      'Mở lab quá nhanh. Thử lại sau vài phút.',
+      'Too many lab launch requests. Please wait a few minutes and try again.',
     );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
     this.trackActiveLabUid(id, uid);
+    await this.indexUserLabFlag(uid, id);
     const prev = await this.store.getProgress(uid, id);
     const next = touch(prev);
     await this.store.putProgress(uid, id, next);
@@ -1600,12 +1981,13 @@ export class LabsService {
       `launch_${uid}_${id}`,
       30,
       5 * 60_000,
-      'Mở lab quá nhanh. Thử lại sau vài phút.',
+      'Too many lab launch requests. Please wait a few minutes and try again.',
     );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
     }
     this.trackActiveLabUid(id, uid);
+    await this.indexUserLabFlag(uid, id);
     const [user, prev] = await Promise.all([
       this.store.getUser(uid),
       this.store.getProgress(uid, id),
@@ -1631,10 +2013,14 @@ export class LabsService {
     };
   }
 
-  async heartbeat(uid: string, id: string) {
+  async heartbeat(uid: string, idOrToken: string) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     this.trackActiveLabUid(id, uid);
+    await this.indexUserLabFlag(uid, id);
     await this.store.putProgress(uid, id, touch(await this.store.getProgress(uid, id)));
   }
 
@@ -1645,6 +2031,18 @@ export class LabsService {
       this.activeLabUids.set(labId, set);
     }
     set.add(uid);
+  }
+
+  /**
+   * Schema v5: Populate the non-reversible keyed HMAC `flag_index` entry for (uid, labId)
+   * so cross-user flag detection executes in O(1) without scanning all users.
+   * NEVER persists plaintext flags (Invariant #5).
+   */
+  private async indexUserLabFlag(uid: string, labId: string): Promise<void> {
+    const secret = labSecret(this.cfg.master, labId, this.cfg.labKeyVersions?.[labId]);
+    const expectedFlag = flagFor(secret, uid);
+    const hash = flagIndexHash(this.cfg.master, expectedFlag);
+    await this.store.putFlagHash(hash, uid, labId);
   }
 
   getHintHistory() {
@@ -1659,12 +2057,44 @@ export class LabsService {
     return [...this.antiCheatSignals].reverse();
   }
 
-  /** HNT-034..HNT-037: Per-lab hint progression statistics & high-L3 alert signals for staff. */
-  async hintAnalytics(l3AlertThreshold = 0.5) {
-    const users = (await this.store.listUsers()).filter((u) => u.role === 'student');
+  /** HNT-034..HNT-037: Per-lab hint progression statistics & high-L3 alert signals for staff (O(Progress), zero N+1 getProgress reads). */
+  async hintAnalytics(
+    l3AlertThreshold = 0.5,
+    prefetched?: { users?: User[]; allProgress?: ProgressEntry[] },
+  ) {
+    await this.ensurePlatformStateLoaded();
+    const [allUsers, allProgress] = await Promise.all([
+      prefetched?.users ? Promise.resolve(prefetched.users) : this.store.listUsers(),
+      prefetched?.allProgress
+        ? Promise.resolve(prefetched.allProgress)
+        : this.store.listAllProgress(),
+    ]);
+    const students = allUsers.filter((u) => u.role === 'student');
+    const studentIds = new Set(students.map((u) => u.id));
     const visible = this.visible().filter((l) => l.mode !== 'capstone');
     const thresholds = this.hintThresholds();
     const now = Date.now();
+
+    // Index all student progress in O(Progress) — zero per-(student, lab) getProgress() N+1 queries.
+    const progressByUserLab = new Map<string, Progress>();
+    for (const entry of allProgress) {
+      if (studentIds.has(entry.uid)) {
+        progressByUserLab.set(`${entry.uid}_${entry.labId}`, entry.progress);
+      }
+    }
+
+    // Index hint history by (uid, labId) in O(History).
+    const historyByUserLab = new Map<string, typeof this.hintHistory>();
+    for (const h of this.hintHistory) {
+      if (!studentIds.has(h.uid)) continue;
+      const key = `${h.uid}_${h.labId}`;
+      let list = historyByUserLab.get(key);
+      if (!list) {
+        list = [];
+        historyByUserLab.set(key, list);
+      }
+      list.push(h);
+    }
 
     const labs = await Promise.all(
       visible.map(async (l) => {
@@ -1673,15 +2103,14 @@ export class LabsService {
         let l3Count = 0;
         const firstHintMinutes: number[] = [];
 
-        for (const u of users) {
-          const [p, notes] = await Promise.all([
-            this.store.getProgress(u.id, l.id),
-            this.store.listNotes(u.id, l.id),
-          ]);
-          const userHistory = this.hintHistory.filter((h) => h.uid === u.id && h.labId === l.id);
+        for (const u of students) {
+          const key = `${u.id}_${l.id}`;
+          const p = progressByUserLab.get(key) ?? emptyProgress();
+          const userHistory = historyByUserLab.get(key) ?? [];
           if (!p.firstOpenAt && userHistory.length === 0) continue;
 
           startedCount += 1;
+          const notes = await this.store.listNotes(u.id, l.id);
           const valid = notes.filter(noteIsValid).length;
           const currentLv = unlockedLevel(p, valid, now, thresholds);
           const maxLogged = userHistory.reduce((m, h) => Math.max(m, h.level), 0);
@@ -1816,7 +2245,7 @@ export class LabsService {
   ): Promise<ActivityPingResponse> {
     this.get(labId);
     const user = await this.store.getUser(uid);
-    if (!user) throw new HttpError(404, 'Không tìm thấy người học.', 'not_found');
+    if (!user) throw new HttpError(404, 'Learner account not found.', 'not_found');
 
     const key = `${uid}_${labId}`;
     const lastPing = this.activityPingLastAt.get(key);
@@ -1865,6 +2294,7 @@ export class LabsService {
   /**
    * API-054 / INT-011 / INT-014: Idempotently record capstone step completion.
    * Isolated from `progress.solvedAt` so lab runtimes can never mark a lab solved directly.
+   * Durably persisted via Schema v5 `platform_state`.
    */
   async recordCapstoneStep(
     uid: string,
@@ -1872,9 +2302,10 @@ export class LabsService {
     stepIndex: number,
     totalSteps: number,
   ): Promise<CapstoneStepResponse> {
+    await this.ensurePlatformStateLoaded();
     this.get(labId);
     const user = await this.store.getUser(uid);
-    if (!user) throw new HttpError(404, 'Không tìm thấy người học.', 'not_found');
+    if (!user) throw new HttpError(404, 'Learner account not found.', 'not_found');
 
     const key = `${uid}_${labId}`;
     let entry = this.capstoneSteps.get(key);
@@ -1888,6 +2319,10 @@ export class LabsService {
     const alreadyRecorded = entry.steps.has(stepIndex);
     if (!alreadyRecorded) {
       entry.steps.add(stepIndex);
+      await this.store.setPlatformState(
+        LabsService.STATE_KEYS.capstoneSteps,
+        this.serializeCapstoneSteps(),
+      );
       await this.store.addAuditLog?.({
         uid,
         action: 'capstone_step_completed',
@@ -1910,6 +2345,7 @@ export class LabsService {
 
   /** API-055: Returns ONLY numeric completed step counts — never step names, hints, or answers. */
   async getCapstoneSteps(uid: string, labId: string) {
+    await this.ensurePlatformStateLoaded();
     const l = this.get(labId);
     await this.assertLabUnlocked(uid, l);
     const entry = this.capstoneSteps.get(`${uid}_${labId}`);
@@ -1920,27 +2356,38 @@ export class LabsService {
     };
   }
 
-  async reset(uid: string, id: string, res?: Response) {
+  async reset(uid: string, idOrToken: string, res?: Response) {
+    await this.ensurePlatformStateLoaded();
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     await checkRateLimit(
       this.store,
       res,
       `reset_${uid}_${id}`,
       5,
       5 * 60_000,
-      'Reset quá nhanh. Thử lại sau vài phút.',
+      'Too many lab reset requests. Please wait a few minutes and try again.',
     );
-    this.proxyCookieJars.delete(`${uid}_${id}`);
-    this.capstoneSteps.delete(`${uid}_${id}`);
+    await this.cache.del(repeaterCookieJarKey(uid, id));
+    if (this.capstoneSteps.delete(`${uid}_${id}`)) {
+      await this.store.setPlatformState(
+        LabsService.STATE_KEYS.capstoneSteps,
+        this.serializeCapstoneSteps(),
+      );
+    }
     let runtimeReset = false;
     if (this.isLaunchable(l)) {
       const labBaseUrl = this.resolveLabBaseUrl(l);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 1500);
+      const reqTraceparent =
+        typeof res?.locals?.traceparent === 'string' ? res.locals.traceparent : undefined;
       await fetch(`${labBaseUrl}/api/reset`, {
         method: 'POST',
-        headers: this.buildLabRuntimeHeaders(uid, l, 'reset'),
+        headers: this.buildLabRuntimeHeaders(uid, l, 'reset', reqTraceparent),
         signal: controller.signal,
       })
         .then((upstream) => {
@@ -1960,10 +2407,18 @@ export class LabsService {
     return { ok: true, runtimeReset, solvedPreserved: Boolean(prev.solvedAt) };
   }
 
-  async submit(uid: string, id: string, raw: string, res?: Response) {
+  async submit(uid: string, idOrToken: string, raw: string, res?: Response) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const lockKey = `${uid}_${id}`;
+    const distLockKey = `lock:submit:${uid}:${id}`;
     const prev = this.submitLocks.get(lockKey) ?? Promise.resolve();
-    const run = prev.catch(() => undefined).then(() => this.submitSerialized(uid, id, raw, res));
+    const run = prev
+      .catch(() => undefined)
+      .then(() =>
+        withDistributedLock(this.cache, distLockKey, 15_000, () =>
+          this.submitSerialized(uid, id, raw, res, Boolean(opaqueToken)),
+        ),
+      );
     this.submitLocks.set(lockKey, run);
     try {
       return await run;
@@ -1974,19 +2429,31 @@ export class LabsService {
     }
   }
 
-  private async submitSerialized(uid: string, id: string, raw: string, res?: Response) {
+  private async submitSerialized(
+    uid: string,
+    id: string,
+    raw: string,
+    res?: Response,
+    bypassUnlock = false,
+  ) {
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!bypassUnlock) {
+      await this.assertLabUnlocked(uid, l);
+    }
+    const value = normalizeFlag(typeof raw === 'string' ? raw : '');
+    if (!value) {
+      throw new HttpError(400, 'Flag cannot be empty.', 'empty_flag');
+    }
     await checkRateLimit(
       this.store,
       res,
       `submit_${uid}_${id}`,
       10,
       5 * 60_000,
-      'Nộp quá nhanh. Thử lại sau vài phút.',
+      'Too many flag submission attempts. Please wait a few minutes and try again.',
     );
     this.trackActiveLabUid(id, uid);
-    const value = normalizeFlag(raw);
+    await this.indexUserLabFlag(uid, id);
     const keyVersion = this.cfg.labKeyVersions?.[id];
     const secret = labSecret(this.cfg.master, id, keyVersion);
     const correct = verifyFlag(this.cfg.master, id, uid, value, {
@@ -2052,22 +2519,39 @@ export class LabsService {
     } else {
       p = { ...p, wrongSubmits: p.wrongSubmits + 1 };
       if (isValidFlagFormat(value)) {
-        // FLG-018 / CHT-013: Phát hiện học viên nộp nhầm flag của lab khác (ghi nội bộ vào bản ghi nộp).
-        const otherLab = detectCrossLabFlag(
-          this.cfg.master,
-          uid,
-          id,
-          listLabIds(),
-          value,
-          this.cfg.labKeyVersions,
-        );
-        // FLG-017 / CHT-012: Phát hiện flag thuộc về người học khác cùng lab. Ưu tiên tập uid đang hoạt động (0 truy vấn DB).
-        const activeCandidates = [...(this.activeLabUids.get(id) ?? [])];
-        let ownerUid = detectCrossUserFlag(secret, uid, activeCandidates, value);
-        if (!ownerUid && !otherLab) {
-          const allUids = (await this.store.listUsers()).map((u) => u.id);
-          ownerUid = detectCrossUserFlag(secret, uid, allUids, value);
+        // Schema v5: O(1) constant-time cross-user / cross-lab detection via non-reversible HMAC flag_index.
+        const submittedHash = flagIndexHash(this.cfg.master, value);
+        const indexed = await this.store.lookupFlagHash(submittedHash);
+        let ownerUid: string | null = null;
+        let otherLab: string | null = null;
+
+        if (indexed && indexed.uid !== uid && indexed.labId === id) {
+          ownerUid = indexed.uid;
+        } else if (indexed && indexed.uid === uid && indexed.labId !== id) {
+          otherLab = indexed.labId;
+        } else {
+          // Bounded fallback ONLY when flag_index has no entry (e.g. legacy/unindexed test accounts).
+          otherLab = detectCrossLabFlag(
+            this.cfg.master,
+            uid,
+            id,
+            listLabIds(),
+            value,
+            this.cfg.labKeyVersions,
+          );
+          if (!otherLab) {
+            const activeCandidates = [...(this.activeLabUids.get(id) ?? [])];
+            ownerUid = detectCrossUserFlag(secret, uid, activeCandidates, value);
+            if (!ownerUid) {
+              const allUids = (await this.store.listUsers()).map((u) => u.id);
+              ownerUid = detectCrossUserFlag(secret, uid, allUids, value);
+              if (ownerUid) {
+                await this.indexUserLabFlag(ownerUid, id);
+              }
+            }
+          }
         }
+
         if (ownerUid) {
           mismatchReason = 'other_user';
           // CHT-014 / CHT-015 / CHT-020: Silent generic wrong response to learner; neutral aggregated item in staff reviewQueue.
@@ -2138,9 +2622,10 @@ export class LabsService {
     return { correct, solved: !!p.solvedAt };
   }
 
-  async hints(uid: string, id: string) {
+  async hints(uid: string, idOrToken: string) {
+    const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    this.assertNotInActiveExam(uid, id, 'Hints');
+    await this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
     if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] }; // HNT-023: capstone strictly zero hints
     const thresholds = this.hintThresholds();
@@ -2175,12 +2660,13 @@ export class LabsService {
   }
 
   /** API-046 / API-047 / API-048 / HNT-023..025 / HNT-032..033: Server-enforced single hint level unlock with audit log. */
-  async unlockHint(uid: string, id: string, level: number) {
+  async unlockHint(uid: string, idOrToken: string, level: number) {
+    const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    this.assertNotInActiveExam(uid, id, 'Hints');
+    await this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
     if (!Number.isInteger(level) || level < 0 || level > 4) {
-      throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
+      throw new HttpError(400, 'Hint level must be an integer between 0 and 4.', 'bad_request');
     }
     const thresholds = this.hintThresholds();
     const now = Date.now();
@@ -2188,12 +2674,16 @@ export class LabsService {
     if (l.mode === 'capstone') {
       // HNT-023 / CAP-028: Capstone only allows L4 writeup after solve; L0..L3 are strictly forbidden.
       if (level !== 4) {
-        throw new HttpError(403, 'Bài capstone không hỗ trợ gợi ý.', 'capstone_no_hints');
+        throw new HttpError(
+          403,
+          'Capstone assessments do not provide guided hints.',
+          'capstone_no_hints',
+        );
       }
       if (!p.solvedAt) {
         throw new HttpError(
           403,
-          'Bài giải capstone chỉ mở sau khi bạn hoàn thành thử thách.',
+          'Capstone solutions unlock only after you complete the challenge.',
           'writeup_locked',
         );
       }
@@ -2220,10 +2710,15 @@ export class LabsService {
         string,
         { need: string; have: string }
       >;
-      throw new HttpError(403, 'Chưa đủ điều kiện mở mức gợi ý này.', 'hint_locked', {
-        level,
-        condition: cond[`L${level}`],
-      });
+      throw new HttpError(
+        403,
+        'You have not met the requirements to unlock this hint level yet.',
+        'hint_locked',
+        {
+          level,
+          condition: cond[`L${level}`],
+        },
+      );
     }
     const reason = unlockReason(p, valid, now, thresholds);
     this.recordHintUnlockOnce(uid, id, level, reason, now);
@@ -2244,9 +2739,10 @@ export class LabsService {
   }
 
   /** API-051 / HNT-038..040 / CHT-027..028: Return full writeup ONLY when eligible. */
-  async writeup(uid: string, id: string) {
+  async writeup(uid: string, idOrToken: string) {
+    const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    this.assertNotInActiveExam(uid, id, 'Official writeups');
+    await this.assertNotInActiveExam(uid, id, 'Official writeups');
     await this.assertLabUnlocked(uid, l);
     const thresholds = this.hintThresholds();
     const p = await this.store.getProgress(uid, id);
@@ -2259,8 +2755,8 @@ export class LabsService {
       throw new HttpError(
         403,
         l.mode === 'capstone'
-          ? 'Bài giải capstone chỉ mở sau khi giải xong.'
-          : `Chưa đủ điều kiện xem bài giải chi tiết (cần giải xong lab hoặc sau ${thresholds.l4WriteupDays} ngày kể từ lần mở đầu).`,
+          ? 'Capstone solutions unlock only after you solve the challenge.'
+          : `Official writeup is locked until you solve the lab or ${thresholds.l4WriteupDays} days have elapsed since first opening it.`,
         'writeup_locked',
       );
     }
@@ -2273,19 +2769,22 @@ export class LabsService {
   }
 
   /** HNT-026..029 / CHT-011: Rate-limited, anti-spam validated learner reflection note with timestamp & revision history. */
-  async addNote(uid: string, id: string, text: string, res?: Response) {
+  async addNote(uid: string, idOrToken: string, text: string, res?: Response) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     await checkRateLimit(
       this.store,
       res,
       `note_${uid}_${id}`,
       20,
       5 * 60_000,
-      'Gửi ghi chú quá nhanh. Thử lại sau vài phút.',
+      'Too many note submissions. Please wait a few minutes and try again.',
     );
     if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
-      throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
+      throw new HttpError(413, 'Reflection note exceeds the 16 KB limit.', 'payload_too_large');
     }
     const validation = validateNote(text);
     const now = Date.now();
@@ -2310,30 +2809,33 @@ export class LabsService {
   }
 
   /** HNT-030: Allow editing a previously saved reflection note while preserving full revision history. */
-  async updateNote(uid: string, id: string, noteId: string, text: string, res?: Response) {
+  async updateNote(uid: string, idOrToken: string, noteId: string, text: string, res?: Response) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     await checkRateLimit(
       this.store,
       res,
       `note_${uid}_${id}`,
       20,
       5 * 60_000,
-      'Cập nhật ghi chú quá nhanh. Thử lại sau vài phút.',
+      'Too many note updates. Please wait a few minutes and try again.',
     );
     if (Buffer.byteLength(text, 'utf8') > 16 * 1024) {
-      throw new HttpError(413, 'Ghi chú vượt quá giới hạn 16 KB.', 'payload_too_large');
+      throw new HttpError(413, 'Reflection note exceeds the 16 KB limit.', 'payload_too_large');
     }
     if (!this.store.updateNoteEntry) {
       throw new HttpError(
         501,
-        'Chỉnh sửa ghi chú chưa khả dụng trên kho dữ liệu này.',
+        'Editing notes is not supported by the current storage backend.',
         'not_implemented',
       );
     }
     const updated = await this.store.updateNoteEntry(uid, id, noteId, text, Date.now());
     if (!updated) {
-      throw new HttpError(404, 'Không tìm thấy ghi chú này.', 'not_found');
+      throw new HttpError(404, 'Reflection note not found.', 'not_found');
     }
     const validation = validateNote(text);
     return {
@@ -2347,9 +2849,12 @@ export class LabsService {
     };
   }
 
-  async notes(uid: string, id: string) {
+  async notes(uid: string, idOrToken: string) {
+    const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    if (!opaqueToken) {
+      await this.assertLabUnlocked(uid, l);
+    }
     if (this.store.listNoteEntries) {
       return (await this.store.listNoteEntries(uid, id)).map((entry) => {
         const validation = validateNote(entry.text);
@@ -2370,7 +2875,7 @@ export class LabsService {
     }));
   }
 
-  /** HNT-042: Learners who have solved a lab can submit their own writeup for instructor moderation. */
+  /** HNT-042: Learners who have solved a lab can submit their own writeup for instructor moderation (unified store + flag redaction). */
   async submitCommunityWriteup(uid: string, id: string, title: string, content: string) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
@@ -2378,46 +2883,47 @@ export class LabsService {
     if (!p.solvedAt) {
       throw new HttpError(
         403,
-        'Bạn cần giải xong bài lab trước khi gửi writeup của mình.',
+        'You must solve this lab before submitting a community writeup.',
         'solve_required',
       );
     }
     if (Buffer.byteLength(content, 'utf8') > 32 * 1024) {
-      throw new HttpError(413, 'Writeup vượt quá giới hạn 32 KB.', 'payload_too_large');
+      throw new HttpError(413, 'Writeup exceeds the 32 KB limit.', 'payload_too_large');
     }
+    const cleanTitle = scrubFlagTokens(title.trim()).text;
+    const cleanContent = scrubFlagTokens(content.trim()).text;
+    const author = await this.store.getUser(uid);
     const now = Date.now();
     const record = {
       id: `wu_${now}_${Math.random().toString(36).slice(2, 8)}`,
       uid,
       labId: id,
-      title: title.trim(),
-      content: content.trim(),
+      title: cleanTitle,
+      content: cleanContent,
       status: 'pending' as const,
+      authorName: author?.name,
+      authorHandle: author?.handle ?? null,
+      upvoterUids: [uid],
       createdAt: now,
       updatedAt: now,
     };
-    if (!this.store.addCommunityWriteup) {
-      return record;
-    }
-    return this.store.addCommunityWriteup(record);
+    return this.store.saveCommunityWriteup(record);
   }
 
   /** HNT-043 / HNT-044 / CHT-029 / CHT-030: List moderated learner writeups (strictly gated on capstone). */
   async listCommunityWriteups(uid: string, role: 'student' | 'staff', id: string) {
     const l = this.get(id);
-    this.assertNotInActiveExam(uid, id, 'Community writeups');
+    await this.assertNotInActiveExam(uid, id, 'Community writeups');
     await this.assertLabUnlocked(uid, l);
     const p = await this.store.getProgress(uid, id);
     if (l.mode === 'capstone' && role !== 'staff' && !p.solvedAt) {
       throw new HttpError(
         403,
-        'Writeup cộng đồng của bài capstone chỉ hiển thị sau khi bạn giải xong.',
+        'Community writeups for capstone assessments unlock only after you solve the challenge.',
         'writeup_locked',
       );
     }
-    const all = this.store.listCommunityWriteups
-      ? await this.store.listCommunityWriteups({ labId: id })
-      : [];
+    const all = await this.store.listAllCommunityWriteups({ labId: id });
     if (role === 'staff') return all;
     return all.filter((w) => w.status === 'approved' || w.uid === uid);
   }
@@ -2428,10 +2934,22 @@ export class LabsService {
     return { ...this.maintenanceState };
   }
 
+  async getMaintenanceStateAsync(): Promise<MaintenanceState> {
+    await this.ensurePlatformStateLoaded();
+    const fresh = await this.store.getPlatformState<MaintenanceState>(
+      LabsService.STATE_KEYS.maintenance,
+    );
+    if (fresh && typeof fresh.enabled === 'boolean') {
+      this.maintenanceState = { ...fresh };
+    }
+    return { ...this.maintenanceState };
+  }
+
   async setMaintenanceState(
     input: { enabled: boolean; message?: string; eta?: string | null },
     actorUid: string,
   ): Promise<MaintenanceState> {
+    await this.ensurePlatformStateLoaded();
     const now = Date.now();
     this.maintenanceState = {
       enabled: input.enabled,
@@ -2440,6 +2958,7 @@ export class LabsService {
       updatedAt: now,
       updatedBy: actorUid,
     };
+    await this.store.setPlatformState(LabsService.STATE_KEYS.maintenance, this.maintenanceState);
     await this.store.addAuditLog?.({
       uid: actorUid,
       action: 'admin_maintenance_toggled',
@@ -2454,13 +2973,18 @@ export class LabsService {
     return this.getMaintenanceState();
   }
 
-  /** ADM-030: Publish or unpublish a lab immediately with audit trail. */
+  /** ADM-030: Publish or unpublish a lab immediately with audit trail & durable platform_state persistence. */
   async setLabPublishOverride(labId: string, published: boolean, actorUid: string) {
+    await this.ensurePlatformStateLoaded();
     const spec = this.allCatalogSpecs().find((l) => l.id === labId);
     if (!spec) {
-      throw new HttpError(404, 'Không tìm thấy bài lab này.', 'not_found');
+      throw new HttpError(404, 'Lab not found.', 'not_found');
     }
     this.publishOverrides.set(labId, published);
+    await this.store.setPlatformState(
+      LabsService.STATE_KEYS.publishOverrides,
+      Object.fromEntries(this.publishOverrides),
+    );
     const now = Date.now();
     await this.store.addAuditLog?.({
       uid: actorUid,
@@ -2482,7 +3006,7 @@ export class LabsService {
   async runLabHealthCheck(labId: string, actorUid: string) {
     const spec = this.allCatalogSpecs().find((l) => l.id === labId);
     if (!spec) {
-      throw new HttpError(404, 'Không tìm thấy bài lab này.', 'not_found');
+      throw new HttpError(404, 'Lab not found.', 'not_found');
     }
     const started = performance.now();
     const checks: { name: string; ok: boolean; err?: string }[] = [];
@@ -2548,83 +3072,96 @@ export class LabsService {
     };
   }
 
-  /** ADM-029..036: Comprehensive lab catalog + verifier health + solve distribution + chapter comparison. */
+  /** ADM-029..036: Comprehensive lab catalog + verifier health + solve distribution + chapter comparison (O(Progress), zero N+1 reads). */
   async listAdminLabs() {
+    await this.ensurePlatformStateLoaded();
     const specs = this.allCatalogSpecs();
-    const users = await this.store.listUsers();
+    const [users, allProgress] = await Promise.all([
+      this.store.listUsers(),
+      this.store.listAllProgress(),
+    ]);
     const students = users.filter((u) => u.role === 'student');
+    const studentIds = new Set(students.map((u) => u.id));
     const health = this.healthSnapshot();
     const healthById = new Map(health.labs.map((h) => [h.id, h]));
-    const hintStats = await this.hintAnalytics(0.5);
+    const hintStats = await this.hintAnalytics(0.5, { users, allProgress });
     const hintById = new Map(hintStats.labs.map((h) => [h.labId, h]));
 
-    const labs = await Promise.all(
-      specs.map(async (l) => {
-        const progresses = await Promise.all(
-          students.map((u) => this.store.getProgress(u.id, l.id)),
-        );
-        const started = progresses.filter((p) => p.firstOpenAt).length;
-        const solvedItems = progresses.filter((p) => p.solvedAt);
-        const solved = solvedItems.length;
-        const totalMinutes = progresses.reduce((sum, p) => sum + p.activeMinutes, 0);
-        const totalWrongs = progresses.reduce((sum, p) => sum + p.wrongSubmits, 0);
-        const solveMinutes = solvedItems
-          .map((p) => Math.max(0, Math.round(p.activeMinutes * 10) / 10))
-          .sort((a, b) => a - b);
-        const mid = Math.floor(solveMinutes.length / 2);
-        const medianActiveMinutes =
-          solveMinutes.length === 0
-            ? null
-            : solveMinutes.length % 2 === 0
-              ? Math.round(((solveMinutes[mid - 1] + solveMinutes[mid]) / 2) * 10) / 10
-              : solveMinutes[mid];
+    // Group student progress by labId in O(Progress) — eliminates O(Labs * Students) getProgress() storm.
+    const progressByLab = new Map<string, Progress[]>();
+    for (const entry of allProgress) {
+      if (!studentIds.has(entry.uid)) continue;
+      let list = progressByLab.get(entry.labId);
+      if (!list) {
+        list = [];
+        progressByLab.set(entry.labId, list);
+      }
+      list.push(entry.progress);
+    }
 
-        // ADM-035: Solve-time distribution buckets so long tails are visible
-        const buckets = [
-          { label: '< 5m', count: solveMinutes.filter((m) => m < 5).length },
-          { label: '5–15m', count: solveMinutes.filter((m) => m >= 5 && m < 15).length },
-          { label: '15–30m', count: solveMinutes.filter((m) => m >= 15 && m < 30).length },
-          { label: '30–60m', count: solveMinutes.filter((m) => m >= 30 && m < 60).length },
-          { label: '60m+', count: solveMinutes.filter((m) => m >= 60).length },
-        ];
+    const labs = specs.map((l) => {
+      const progresses = progressByLab.get(l.id) ?? [];
+      const started = progresses.filter((p) => p.firstOpenAt).length;
+      const solvedItems = progresses.filter((p) => p.solvedAt);
+      const solved = solvedItems.length;
+      const totalMinutes = progresses.reduce((sum, p) => sum + p.activeMinutes, 0);
+      const totalWrongs = progresses.reduce((sum, p) => sum + p.wrongSubmits, 0);
+      const solveMinutes = solvedItems
+        .map((p) => Math.max(0, Math.round(p.activeMinutes * 10) / 10))
+        .sort((a, b) => a - b);
+      const mid = Math.floor(solveMinutes.length / 2);
+      const medianActiveMinutes =
+        solveMinutes.length === 0
+          ? null
+          : solveMinutes.length % 2 === 0
+            ? Math.round(((solveMinutes[mid - 1] + solveMinutes[mid]) / 2) * 10) / 10
+            : solveMinutes[mid];
 
-        const hRec = healthById.get(l.id);
-        const verifierStatus: 'healthy' | 'failing' | 'untested' =
-          hRec?.status === 'pass' ? 'healthy' : hRec?.status === 'fail' ? 'failing' : 'untested';
-        const hint = hintById.get(l.id);
-        const published = this.healthy(l.id);
-        const publishOverride = this.publishOverrides.has(l.id)
-          ? Boolean(this.publishOverrides.get(l.id))
-          : null;
+      // ADM-035: Solve-time distribution buckets so long tails are visible
+      const buckets = [
+        { label: '< 5m', count: solveMinutes.filter((m) => m < 5).length },
+        { label: '5–15m', count: solveMinutes.filter((m) => m >= 5 && m < 15).length },
+        { label: '15–30m', count: solveMinutes.filter((m) => m >= 15 && m < 30).length },
+        { label: '30–60m', count: solveMinutes.filter((m) => m >= 30 && m < 60).length },
+        { label: '60m+', count: solveMinutes.filter((m) => m >= 60).length },
+      ];
 
-        return {
-          id: l.id,
-          chapter: l.chapter,
-          title: l.title,
-          mode: l.mode,
-          class: l.class,
-          tags: l.tags,
-          published,
-          publishOverride,
-          verifierStatus,
-          checkedAt: hRec?.checkedAt ?? null,
-          durationMs: hRec?.durationMs ?? null,
-          error: hRec?.error ?? null,
-          failedStep: hRec?.failedStep ?? null,
-          steps: hRec?.steps ?? { intended: 'unknown', negative: 'unknown' },
-          started,
-          solved,
-          solveRate: started > 0 ? Math.round((solved / started) * 100) / 100 : 0,
-          medianActiveMinutes,
-          avgActiveMinutes: started > 0 ? Math.round((totalMinutes / started) * 10) / 10 : 0,
-          avgWrongSubmits: started > 0 ? Math.round((totalWrongs / started) * 10) / 10 : 0,
-          avgHintLevel: hint?.avgHintLevel ?? 0,
-          l3Rate: hint?.l3Rate ?? 0,
-          highL3Alert: hint?.highL3Alert ?? false,
-          solveDurationBuckets: buckets,
-        };
-      }),
-    );
+      const hRec = healthById.get(l.id);
+      const verifierStatus: 'healthy' | 'failing' | 'untested' =
+        hRec?.status === 'pass' ? 'healthy' : hRec?.status === 'fail' ? 'failing' : 'untested';
+      const hint = hintById.get(l.id);
+      const published = this.healthy(l.id);
+      const publishOverride = this.publishOverrides.has(l.id)
+        ? Boolean(this.publishOverrides.get(l.id))
+        : null;
+
+      return {
+        id: l.id,
+        chapter: l.chapter,
+        title: l.title,
+        mode: l.mode,
+        class: l.class,
+        tags: l.tags,
+        published,
+        publishOverride,
+        verifierStatus,
+        checkedAt: hRec?.checkedAt ?? null,
+        durationMs: hRec?.durationMs ?? null,
+        error: hRec?.error ?? null,
+        failedStep: hRec?.failedStep ?? null,
+        steps: hRec?.steps ?? { intended: 'unknown', negative: 'unknown' },
+        started,
+        solved,
+        solveRate: started > 0 ? Math.round((solved / started) * 100) / 100 : 0,
+        medianActiveMinutes,
+        avgActiveMinutes: started > 0 ? Math.round((totalMinutes / started) * 10) / 10 : 0,
+        avgWrongSubmits: started > 0 ? Math.round((totalWrongs / started) * 10) / 10 : 0,
+        avgHintLevel: hint?.avgHintLevel ?? 0,
+        l3Rate: hint?.l3Rate ?? 0,
+        highL3Alert: hint?.highL3Alert ?? false,
+        solveDurationBuckets: buckets,
+      };
+    });
 
     // ADM-036: Chapter-level difficulty comparison
     const chapterNums = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
@@ -2707,7 +3244,7 @@ export class LabsService {
       }
     }
     if (!target || !targetKey) {
-      throw new HttpError(404, 'Không tìm thấy instance này.', 'not_found');
+      throw new HttpError(404, 'Lab instance not found.', 'not_found');
     }
     const stopped: StoredInstanceState = {
       ...target,
@@ -2740,7 +3277,7 @@ export class LabsService {
       }
     }
     if (!target || !targetKey || (target.state !== 'running' && target.state !== 'starting')) {
-      throw new HttpError(404, 'Không tìm thấy instance đang chạy này.', 'not_found');
+      throw new HttpError(404, 'Running lab instance not found.', 'not_found');
     }
     const maxExpiresAt = now + 120 * 60_000;
     const baseExpiresAt = Math.max(now, target.expiresAt ?? now + 30 * 60_000);
@@ -2800,12 +3337,13 @@ export class LabsService {
     return { ok: true, stoppedCount, stoppedAt: now };
   }
 
-  /** ADM-045: Learner submits feedback from a lab page. */
+  /** ADM-045: Learner submits feedback from a lab page (durably persisted via Schema v5 platform_state). */
   async submitLabFeedback(
     uid: string,
     labId: string,
     input: { category?: LabFeedbackItem['category']; rating?: number; message: string },
   ): Promise<LabFeedbackItem> {
+    await this.ensurePlatformStateLoaded();
     this.get(labId);
     const now = Date.now();
     const item: LabFeedbackItem = {
@@ -2819,6 +3357,7 @@ export class LabsService {
       createdAt: now,
     };
     this.feedbackItems.unshift(item);
+    await this.store.setPlatformState(LabsService.STATE_KEYS.feedbackItems, this.feedbackItems);
     return item;
   }
 
@@ -2831,13 +3370,29 @@ export class LabsService {
     });
   }
 
-  /** ADM-046: Mark feedback resolved/unresolved with audit log. */
+  /** Async durable reader for instructor feedback list (hydrates from platform_state). */
+  async listAdminFeedbackAsync(filter?: {
+    resolved?: boolean;
+    labId?: string;
+  }): Promise<LabFeedbackItem[]> {
+    await this.ensurePlatformStateLoaded();
+    const fresh = await this.store.getPlatformState<LabFeedbackItem[]>(
+      LabsService.STATE_KEYS.feedbackItems,
+    );
+    if (Array.isArray(fresh)) {
+      this.feedbackItems = fresh.map((item) => ({ ...item }));
+    }
+    return this.listAdminFeedback(filter);
+  }
+
+  /** ADM-046: Mark feedback resolved/unresolved with audit log & durable persistence. */
   async resolveAdminFeedback(
     feedbackId: string,
     actorUid: string,
     resolved: boolean,
     resolutionNote?: string,
   ): Promise<LabFeedbackItem | null> {
+    await this.ensurePlatformStateLoaded();
     const item = this.feedbackItems.find((f) => f.id === feedbackId);
     if (!item) return null;
     const now = Date.now();
@@ -2845,6 +3400,7 @@ export class LabsService {
     item.resolvedBy = resolved ? actorUid : undefined;
     item.resolvedAt = resolved ? now : undefined;
     item.resolutionNote = resolutionNote?.trim() || undefined;
+    await this.store.setPlatformState(LabsService.STATE_KEYS.feedbackItems, this.feedbackItems);
     await this.store.addAuditLog?.({
       uid: actorUid,
       action: 'admin_feedback_resolved',

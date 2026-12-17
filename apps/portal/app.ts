@@ -1,11 +1,16 @@
 import express from 'express';
 import type { LabSpec } from '@try2at/lab-contract';
+import {
+  createDistributedCache,
+  createSessionCache,
+  type DistributedCache,
+} from '../../core/distributed-cache.ts';
 import { getFirebaseHealth } from '../../core/firebase.ts';
 import type { IdentityVerifier } from '../../core/identity.ts';
 import { PlatformMetrics, PROMETHEUS_CONTENT_TYPE } from '../../core/metrics.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { PortalStore } from '../../core/store.ts';
+import { MemoryStore, type PortalStore } from '../../core/store.ts';
 import { PortalMetrics } from './metrics.ts';
 import type { Config } from './config.ts';
 import {
@@ -27,10 +32,12 @@ import { MissionsService } from './missions.ts';
 import { academyRoutes } from './routes/academy.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
+import { billingRoutes } from './routes/billing.ts';
 import { communityRoutes } from './routes/community.ts';
 import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
+import { orgRoutes } from './routes/orgs.ts';
 import { staffRoutes } from './routes/staff.ts';
 
 export interface CreateAppOptions {
@@ -40,6 +47,7 @@ export interface CreateAppOptions {
   examNow?: () => number;
   examFile?: string;
   missionsNow?: () => number;
+  cache?: DistributedCache;
 }
 
 export function createApp(
@@ -57,15 +65,23 @@ export function createApp(
     requestLogger(opts?.logSink, [
       cfg.master,
       cfg.internalApiKey,
+      cfg.stripeWebhookSecret,
+      cfg.payosWebhookSecret,
       ...(cfg.previousMasters ?? []),
       ...(cfg.previousInternalApiKeys ?? []),
     ]),
   );
 
   // API-011 / SEC-013: Early body-size enforcement: 16 KB for lab notes, 72 KB envelope for Repeater proxy (64 KB strict cap inside route), 32 KB default elsewhere.
-  const json72kb = express.json({ limit: '72kb' });
-  const json32kb = express.json({ limit: '32kb' });
-  const json16kb = express.json({ limit: '16kb' });
+  // Capture exact UTF-8 rawBody for cryptographic HMAC webhook signature verification.
+  const captureRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
+    if (buf.length > 0) {
+      (req as Partial<Authed>).rawBody = buf.toString('utf8');
+    }
+  };
+  const json72kb = express.json({ limit: '72kb', verify: captureRawBody });
+  const json32kb = express.json({ limit: '32kb', verify: captureRawBody });
+  const json16kb = express.json({ limit: '16kb', verify: captureRawBody });
   app.use((req, res, next) => {
     if (
       (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') &&
@@ -73,7 +89,11 @@ export function createApp(
     ) {
       return json16kb(req, res, next);
     }
-    if (req.method === 'POST' && /^\/api\/labs\/[^/]+\/proxy\/?$/.test(req.path)) {
+    if (
+      req.method === 'POST' &&
+      (/^\/api\/labs\/[^/]+\/proxy\/?$/.test(req.path) ||
+        /^\/api\/exams\/[^/]+\/stage\/\d+\/proxy\/?$/.test(req.path))
+    ) {
       return json72kb(req, res, next);
     }
     return json32kb(req, res, next);
@@ -81,7 +101,17 @@ export function createApp(
 
   app.use('/api', csrf(cfg));
 
-  const auth = requireAuth(cfg, store);
+  const cache = opts?.cache ?? createDistributedCache();
+  // Enable 30s session caching for Firestore/remote stores, Redis REST, or explicitly injected caches;
+  // local dev/test MemoryStore is already an O(1) in-memory map so direct `store.d.sessions` mutations stay live.
+  const useSessionCache =
+    Boolean(opts?.cache) || cache.mode === 'redis-rest' || !(store instanceof MemoryStore);
+  const sessionCache = useSessionCache ? createSessionCache(cache, 30) : undefined;
+  if (sessionCache) {
+    store.onSessionRevoked?.((sid) => sessionCache.invalidate(sid));
+  }
+
+  const auth = requireAuth(cfg, store, sessionCache);
   const metrics = new PortalMetrics();
   const platformMetrics = opts?.metrics ?? new PlatformMetrics({ startedAtMs: startedAt });
   app.use((req, res, next) => {
@@ -138,13 +168,14 @@ export function createApp(
     }
   })();
   const buildCommit = (process.env.BUILD_COMMIT || process.env.GITHUB_SHA || 'dev').slice(0, 12);
-  const labs = new LabsService(store, cfg, opts?.catalogOverride);
+  const labs = new LabsService(store, cfg, opts?.catalogOverride, cache);
   const exams = new ExamService(store, labs, cfg, {
     now: opts?.examNow,
     file: opts?.examFile,
   });
   const missions = new MissionsService(store, labs, { now: opts?.missionsNow });
   labs.setActiveExamLabCheck((uid, labId) => exams.hasActiveExamForLab(uid, labId));
+  labs.setExamStageTokenResolver((uid, token) => exams.resolveStageToken(uid, token));
   const storeMode =
     store.constructor?.name === 'FirestoreStore' || process.env.STORE === 'firestore'
       ? 'firestore'
@@ -195,11 +226,14 @@ export function createApp(
       }),
   );
 
-  /** Live maintenance banner state (non-sensitive public status). */
-  app.get('/api/maintenance', (_q, r) => {
-    const m = labs.getMaintenanceState();
-    r.json({ enabled: m.enabled, message: m.message, eta: m.eta, updatedAt: m.updatedAt });
-  });
+  /** Live maintenance banner state (non-sensitive public status, durably hydrated from platform_state). */
+  app.get(
+    '/api/maintenance',
+    wrap(async (_q, r) => {
+      const m = await labs.getMaintenanceStateAsync();
+      r.json({ enabled: m.enabled, message: m.message, eta: m.eta, updatedAt: m.updatedAt });
+    }),
+  );
 
   /**
    * OBS-016 / OBS-017 / OBS-023 / OBS-026:
@@ -240,8 +274,10 @@ export function createApp(
   // INT-001..INT-025: Internal service-to-service endpoints (X-Internal-Key only).
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
-  app.use('/api', authRoutes(cfg, store, auth, verifier));
-  app.use('/api', academyRoutes(store, labs, auth, missions));
+  app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache));
+  app.use('/api/billing', billingRoutes(cfg, store, auth));
+  app.use('/api/orgs', orgRoutes(store, labs, auth));
+  app.use('/api', academyRoutes(store, labs, auth, missions, cfg));
   app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(
     '/api/me/progress',
@@ -258,7 +294,7 @@ export function createApp(
   app.use('/api/exams', examRoutes(exams, auth));
   app.use('/api/labs', labRoutes(labs, auth, cfg));
   app.use('/api/staff', staffRoutes(store, auth, requireStaff));
-  app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff));
+  app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff, sessionCache));
   app.use(notFound);
   app.use(errorHandler);
   return app;

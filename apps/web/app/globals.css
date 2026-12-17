@@ -117,7 +117,6 @@ h2 {
   font-size: clamp(1.6rem, 3vw, 2.2rem);
   font-weight: 700;
   margin-bottom: 1.5rem;
-  max-width: 22ch;
 }
 h3 {
   font-size: 1.05rem;
@@ -1623,6 +1622,30 @@ h1 {
   color: var(--fg);
   letter-spacing: 0.02em;
 }
+.nav-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    background var(--dur-fast) ease;
+}
+.nav-theme-btn:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+  background: var(--card);
+}
 .user-menu-wrap {
   position: relative;
 }
@@ -2003,6 +2026,44 @@ h1 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
+}
+.progress-wrap {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 1rem;
+}
+.progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.88rem;
+}
+.progress-label {
+  color: var(--fg);
+  font-weight: 500;
+}
+.progress-pct {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), #38bdf8);
+  transition: width 0.25s ease;
 }
 @media (max-width: 640px) {
   .cohort-chart {
