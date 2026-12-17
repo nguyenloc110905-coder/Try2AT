@@ -623,6 +623,8 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   });
 
   router.get('/theme.css', (_req, res) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.type('css').send(renderThemeCss(theme));
   });
 

@@ -28,10 +28,22 @@ const frameSrcDirective = `frame-src ${Array.from(
   ]),
 ).join(' ')}`;
 
+const styleSrcDirective = `style-src ${Array.from(
+  new Set([
+    "'self'",
+    "'unsafe-inline'",
+    'https://fonts.googleapis.com',
+    'http://127.0.0.1:4100',
+    'http://localhost:4100',
+    ...extraFrameOrigins,
+    'https://*.labs-try2at.net',
+  ]),
+).join(' ')}`;
+
 const webCsp = [
   "default-src 'self'",
   scriptSrc,
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  styleSrcDirective,
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: https: blob:",
   "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseio.com https://*.googleapis.com",
