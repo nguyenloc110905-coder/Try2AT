@@ -154,6 +154,7 @@ export interface LabSummary {
 export interface LabDetail extends LabSummary {
   brief: string;
   launchable: boolean;
+  examMode?: boolean;
   progress: { activeMinutes: number; wrongSubmits: number; solvedAt: number | null };
 }
 
@@ -612,4 +613,102 @@ export interface AnalyticsResponse {
     difficulty: Difficulty;
     topic: string;
   } | null;
+}
+
+export type ExamTierId = 'tcwa' | 'tcwp' | 'tcae';
+export type ExamStatus = 'in_progress' | 'passed' | 'failed' | 'expired';
+
+export interface ExamTierOverview {
+  id: ExamTierId;
+  code: 'TCWA' | 'TCWP' | 'TCAE';
+  title: string;
+  shortTitle: string;
+  durationMinutes: number;
+  stageCount: number;
+  difficultyLabel: string;
+  passThresholdPct: number;
+  summary: string;
+  rules: string[];
+  badgeTone: 'associate' | 'practitioner' | 'expert';
+  earnedCertificateId: string | null;
+  earnedAt: number | null;
+  pdfUrl: string | null;
+  verifyUrl: string | null;
+}
+
+export interface ExamStageView {
+  stageIndex: number;
+  label: string;
+  labId: string;
+  launched: boolean;
+  solved: boolean;
+  solvedAt: number | null;
+  attempts: number;
+  workspaceUrl: string;
+}
+
+export interface ExamAttemptView {
+  id: string;
+  tierId: ExamTierId;
+  tierCode: 'TCWA' | 'TCWP' | 'TCAE';
+  tierTitle: string;
+  status: ExamStatus;
+  startedAt: number;
+  expiresAt: number;
+  finishedAt: number | null;
+  durationMinutes: number;
+  remainingSeconds: number;
+  durationSeconds: number | null;
+  solvedCount: number;
+  totalStages: number;
+  scorePct: number;
+  certificateId: string | null;
+  pdfUrl: string | null;
+  verifyUrl: string | null;
+  stages: ExamStageView[];
+}
+
+export interface ExamHistoryItem {
+  id: string;
+  tierId: ExamTierId;
+  tierCode: 'TCWA' | 'TCWP' | 'TCAE';
+  tierTitle: string;
+  status: ExamStatus;
+  startedAt: number;
+  expiresAt: number;
+  finishedAt: number | null;
+  durationMinutes: number;
+  durationSeconds: number | null;
+  solvedCount: number;
+  totalStages: number;
+  scorePct: number;
+  certificateId: string | null;
+  pdfUrl: string | null;
+  verifyUrl: string | null;
+}
+
+export interface ExamOverviewResponse {
+  tiers: ExamTierOverview[];
+  activeAttempt: ExamAttemptView | null;
+  history: ExamHistoryItem[];
+}
+
+export interface ExamLaunchStageResponse {
+  ok: true;
+  stageIndex: number;
+  label: string;
+  labId: string;
+  url: string;
+  runtime: 'hub' | 'sandbox' | 'orchestrator';
+  class?: 'A' | 'B';
+  workspaceUrl: string;
+}
+
+export interface ExamSubmitFlagResponse {
+  correct: boolean;
+  stageIndex: number;
+  stageSolved: boolean;
+  passed: boolean;
+  newlyPassed: boolean;
+  attempt: ExamAttemptView;
 }

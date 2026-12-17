@@ -22,9 +22,11 @@ import {
 } from './http.ts';
 import { createSecurityHeadersMiddleware } from './security-headers.ts';
 import { LabsService } from './labs-service.ts';
+import { ExamService } from './exams.ts';
 import { academyRoutes } from './routes/academy.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
+import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
 import { staffRoutes } from './routes/staff.ts';
@@ -33,6 +35,8 @@ export interface CreateAppOptions {
   logSink?: (entry: StructuredRequestLog) => void;
   catalogOverride?: () => LabSpec[];
   metrics?: PlatformMetrics;
+  examNow?: () => number;
+  examFile?: string;
 }
 
 export function createApp(
@@ -132,6 +136,11 @@ export function createApp(
   })();
   const buildCommit = (process.env.BUILD_COMMIT || process.env.GITHUB_SHA || 'dev').slice(0, 12);
   const labs = new LabsService(store, cfg, opts?.catalogOverride);
+  const exams = new ExamService(store, labs, cfg, {
+    now: opts?.examNow,
+    file: opts?.examFile,
+  });
+  labs.setActiveExamLabCheck((uid, labId) => exams.hasActiveExamForLab(uid, labId));
   const storeMode =
     store.constructor?.name === 'FirestoreStore' || process.env.STORE === 'firestore'
       ? 'firestore'
@@ -241,6 +250,7 @@ export function createApp(
     wrap(async (req, res) => res.json(await labs.mySummary((req as Authed).user.id))),
   );
   app.use('/api/home', homeRoute(labs, store, auth));
+  app.use('/api/exams', examRoutes(exams, auth));
   app.use('/api/labs', labRoutes(labs, auth, cfg));
   app.use('/api/staff', staffRoutes(store, auth, requireStaff));
   app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff));

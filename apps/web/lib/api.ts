@@ -5,6 +5,11 @@ import type {
   CapstoneStepsResponse,
   CommunityWriteupItem,
   CreatedApiTokenResponse,
+  ExamAttemptView,
+  ExamLaunchStageResponse,
+  ExamOverviewResponse,
+  ExamSubmitFlagResponse,
+  ExamTierId,
   FirstBloodsResponse,
   InstanceStatusResponse,
   LabNoteItem,
@@ -267,5 +272,50 @@ export function submitCommunityWriteup(
   return api<CommunityWriteupItem>(`/labs/${encodeURIComponent(labId)}/community-writeups`, {
     method: 'POST',
     body: payload,
+  });
+}
+
+export function fetchExamsOverview(): Promise<ExamOverviewResponse> {
+  return api<ExamOverviewResponse>('/exams');
+}
+
+export function startExamAttempt(tierId: ExamTierId): Promise<ExamAttemptView> {
+  return api<ExamAttemptView>('/exams/start', {
+    method: 'POST',
+    body: { tierId },
+  });
+}
+
+export function fetchExamAttempt(attemptId: string): Promise<ExamAttemptView> {
+  return api<ExamAttemptView>(`/exams/${encodeURIComponent(attemptId)}`);
+}
+
+export function launchExamStage(
+  attemptId: string,
+  stageIndex: number,
+): Promise<ExamLaunchStageResponse> {
+  return api<ExamLaunchStageResponse>(
+    `/exams/${encodeURIComponent(attemptId)}/launch/${stageIndex}`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+}
+
+export function submitExamFlag(
+  attemptId: string,
+  payload: { stageIndex: number; flag: string },
+): Promise<ExamSubmitFlagResponse> {
+  return api<ExamSubmitFlagResponse>(`/exams/${encodeURIComponent(attemptId)}/submit`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function finishExamAttempt(attemptId: string): Promise<ExamAttemptView> {
+  return api<ExamAttemptView>(`/exams/${encodeURIComponent(attemptId)}/finish`, {
+    method: 'POST',
+    body: {},
   });
 }

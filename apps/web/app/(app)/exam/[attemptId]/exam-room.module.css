@@ -1,0 +1,451 @@
+.room {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-bottom: 56px;
+}
+
+.commandBar {
+  position: sticky;
+  top: 64px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--nav-bg);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-md);
+}
+
+.cmdLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cmdTopRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tierPill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: rgba(94, 234, 212, 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(94, 234, 212, 0.35);
+}
+
+.zeroHintPill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+}
+
+.cmdTitle {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--fg);
+  margin: 0;
+}
+
+.stagePills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stagePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) ease;
+}
+
+.stagePill:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.stagePillSolved {
+  background: var(--success-bg);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: var(--success);
+}
+
+.stagePillActive {
+  background: rgba(94, 234, 212, 0.12);
+  border-color: rgba(94, 234, 212, 0.42);
+  color: var(--accent);
+}
+
+.cmdRight {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.clockBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 6px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  min-width: 112px;
+}
+
+.clockLabel {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.clockDigits {
+  font-family: var(--mono);
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.clockWarn {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.clockWarn .clockDigits {
+  color: var(--warn);
+}
+
+.clockDanger {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: var(--danger-bg);
+}
+
+.clockDanger .clockDigits {
+  color: var(--danger);
+}
+
+.passBanner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 28px 32px;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background:
+    radial-gradient(520px 260px at 90% 0%, rgba(251, 191, 36, 0.18), transparent 62%),
+    radial-gradient(420px 220px at 10% 100%, rgba(74, 222, 128, 0.14), transparent 60%), var(--card);
+  box-shadow: var(--shadow-md);
+}
+
+.passLeft {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  max-width: 64ch;
+}
+
+.goldSeal {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #f1be36;
+  background: linear-gradient(145deg, rgba(241, 190, 54, 0.28), rgba(241, 190, 54, 0.08));
+  color: #f1be36;
+  font-weight: 800;
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 0 24px rgba(241, 190, 54, 0.25);
+}
+
+.goldSealCheck {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.passHeading {
+  font-size: 1.5rem;
+  font-weight: 800;
+  margin: 0 0 6px;
+  color: var(--fg);
+}
+
+.passSub {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.55;
+}
+
+.certIdRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+.passActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.closedBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 26px;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: var(--danger-bg);
+}
+
+.closedTitle {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0 0 4px;
+  color: var(--fg);
+}
+
+.closedSub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.proctorNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.stageGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 20px;
+}
+
+.stageCard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.stageCardSolved {
+  border-color: rgba(74, 222, 128, 0.48);
+  background:
+    radial-gradient(320px 160px at 100% 0%, rgba(74, 222, 128, 0.08), transparent 65%), var(--card);
+}
+
+.stageHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stageLabel {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin: 0 0 4px;
+  color: var(--fg);
+}
+
+.stageMeta {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.stageStatus {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stageStatusSolved {
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+
+.stageStatusActive {
+  background: rgba(94, 234, 212, 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(94, 234, 212, 0.38);
+}
+
+.stageStatusPending {
+  background: var(--bg2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.stageDesc {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--line);
+  background: var(--bg2);
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.launchRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.launchUrlBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(94, 234, 212, 0.3);
+  background: rgba(94, 234, 212, 0.07);
+  font-size: 0.8rem;
+}
+
+.flagForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.flagLabel {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.flagRow {
+  display: flex;
+  gap: 8px;
+}
+
+.flagInput {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 0.88rem;
+}
+
+.flagInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.feedbackOk {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.feedbackErr {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .commandBar {
+    top: 56px;
+    padding: 12px 14px;
+  }
+  .passBanner {
+    padding: 20px;
+  }
+  .stageGrid {
+    grid-template-columns: 1fr;
+  }
+  .flagRow {
+    flex-direction: column;
+  }
+}

@@ -459,12 +459,32 @@ export class LabsService {
   private catalogCache: { specs: LabSpec[]; expiresAt: number } | null = null;
   /** Cached parsed health.json keyed by file mtime so edits on disk reflect immediately without repeated disk reads. */
   private healthFileCache: { mtimeMs: number | null; data: Record<string, any> } | null = null;
+  /** Zero-Hint Exam Guard callback injected by Portal app wiring. */
+  private activeExamLabCheck?: (uid: string, labId: string) => boolean;
 
   constructor(
     private store: PortalStore,
     private cfg: Config,
     private catalogOverride?: () => LabSpec[],
   ) {}
+
+  setActiveExamLabCheck(fn: (uid: string, labId: string) => boolean): void {
+    this.activeExamLabCheck = fn;
+  }
+
+  isLabInActiveExam(uid: string, labId: string): boolean {
+    return Boolean(this.activeExamLabCheck?.(uid, labId));
+  }
+
+  private assertNotInActiveExam(uid: string, labId: string, resource: string): void {
+    if (this.isLabInActiveExam(uid, labId)) {
+      throw new HttpError(
+        403,
+        `${resource} are strictly disabled while this target is active in a timed practical certification exam.`,
+        'exam_mode_no_hints',
+      );
+    }
+  }
 
   /** Read health.json once per mtime change rather than re-reading disk on every lab check. */
   private readHealthFileMap(): Record<string, any> {
@@ -589,6 +609,11 @@ export class LabsService {
     return this.allCatalogSpecs().filter((spec) => this.healthy(spec.id, healthMap));
   }
 
+  /** Alias for visible() used by certification exam selector and catalog services. */
+  listVisible(): LabSpec[] {
+    return this.visible();
+  }
+
   /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
   get(id: string): LabSpec {
     const l = this.visible().find((x) => x.id === id);
@@ -607,9 +632,10 @@ export class LabsService {
     return { uid, labId, unlocked };
   }
 
-  /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override bypasses). */
+  /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override/active-exam bypasses). */
   private async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
     if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
+    if (this.isLabInActiveExam(uid, target.id)) return;
     const caller = await this.store.getUser(uid);
     if (caller?.role === 'staff') return;
 
@@ -1051,12 +1077,35 @@ export class LabsService {
   async detail(uid: string, id: string) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
+    const inExam = this.isLabInActiveExam(uid, id);
     const p = await this.store.getProgress(uid, id);
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
     const brief =
-      l.brief && existsSync(join(l.dir, l.brief)) ? readFileSync(join(l.dir, l.brief), 'utf8') : '';
+      !inExam && l.brief && existsSync(join(l.dir, l.brief))
+        ? readFileSync(join(l.dir, l.brief), 'utf8')
+        : inExam
+          ? 'Active Practical Certification Exam Target. Exploit the live target application to retrieve your unique tenant flag and submit it in the Exam Command Room. Hints, vulnerability tags, and writeups are disabled during exam mode.'
+          : '';
+    const baseSummary = this.summary(l, p);
+    if (inExam) {
+      return {
+        ...baseSummary,
+        title: 'Active Exam Target',
+        tags: [],
+        class: undefined,
+        brief,
+        launchable: this.isLaunchable(l),
+        examMode: true,
+        unlockedHintLevel: -1,
+        progress: {
+          activeMinutes: Math.floor(p.activeMinutes),
+          wrongSubmits: p.wrongSubmits,
+          solvedAt: p.solvedAt ?? null,
+        },
+      };
+    }
     return {
-      ...this.summary(l, p),
+      ...baseSummary,
       brief,
       launchable: this.isLaunchable(l),
       unlockedHintLevel:
@@ -1067,6 +1116,29 @@ export class LabsService {
         solvedAt: p.solvedAt ?? null,
       },
     };
+  }
+
+  /** Launch a live tenant-isolated target directly on behalf of an active practical exam stage. */
+  async launchForExam(uid: string, id: string, res?: Response) {
+    const l = this.get(id);
+    await checkRateLimit(
+      this.store,
+      res,
+      `launch_${uid}_${id}`,
+      30,
+      5 * 60_000,
+      'Mở lab quá nhanh. Thử lại sau vài phút.',
+    );
+    if (!this.isLaunchable(l)) {
+      throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
+    }
+    this.trackActiveLabUid(id, uid);
+    const prev = await this.store.getProgress(uid, id);
+    const next = touch(prev);
+    await this.store.putProgress(uid, id, next);
+    await this.store.addEvent({ uid, type: 'launch', labId: id, ts: Date.now() });
+    const { url, runtime } = this.buildLaunchUrl(uid, l);
+    return { url, runtime, class: l.class };
   }
 
   async launch(uid: string, id: string, res?: Response) {
@@ -1621,6 +1693,7 @@ export class LabsService {
 
   async hints(uid: string, id: string) {
     const l = this.get(id);
+    this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
     if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] }; // HNT-023: capstone strictly zero hints
     const thresholds = this.hintThresholds();
@@ -1657,6 +1730,7 @@ export class LabsService {
   /** API-046 / API-047 / API-048 / HNT-023..025 / HNT-032..033: Server-enforced single hint level unlock with audit log. */
   async unlockHint(uid: string, id: string, level: number) {
     const l = this.get(id);
+    this.assertNotInActiveExam(uid, id, 'Hints');
     await this.assertLabUnlocked(uid, l);
     if (!Number.isInteger(level) || level < 0 || level > 4) {
       throw new HttpError(400, 'Mức gợi ý phải là số nguyên từ 0 đến 4.', 'bad_request');
@@ -1725,6 +1799,7 @@ export class LabsService {
   /** API-051 / HNT-038..040 / CHT-027..028: Return full writeup ONLY when eligible. */
   async writeup(uid: string, id: string) {
     const l = this.get(id);
+    this.assertNotInActiveExam(uid, id, 'Official writeups');
     await this.assertLabUnlocked(uid, l);
     const thresholds = this.hintThresholds();
     const p = await this.store.getProgress(uid, id);
@@ -1883,6 +1958,7 @@ export class LabsService {
   /** HNT-043 / HNT-044 / CHT-029 / CHT-030: List moderated learner writeups (strictly gated on capstone). */
   async listCommunityWriteups(uid: string, role: 'student' | 'staff', id: string) {
     const l = this.get(id);
+    this.assertNotInActiveExam(uid, id, 'Community writeups');
     await this.assertLabUnlocked(uid, l);
     const p = await this.store.getProgress(uid, id);
     if (l.mode === 'capstone' && role !== 'staff' && !p.solvedAt) {

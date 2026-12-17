@@ -76,6 +76,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     { href: '/home', label: 'Dashboard' },
     { href: '/topics', label: 'Learn' },
     { href: '/labs', label: 'All labs' },
+    { href: '/exam', label: 'Exams' },
     { href: '/progress', label: 'Progress' },
     { href: '/leaderboard', label: 'Ranking' },
     { href: '/profile', label: me?.name ?? 'Account', extraMatch: '/account' },

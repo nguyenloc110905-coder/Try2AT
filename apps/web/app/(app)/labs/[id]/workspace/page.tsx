@@ -184,7 +184,8 @@ export default function LabWorkspacePage() {
 
   const lab = useApi<LabDetail>(`/labs/${id}`);
   const isCapstone = lab.data?.mode === 'capstone';
-  const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
+  const isExamMode = Boolean(lab.data?.examMode);
+  const hints = useApi<Hints>(lab.data && !isCapstone && !isExamMode ? `/labs/${id}/hints` : null);
 
   // Split layout & drag state
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('50/50');
@@ -621,7 +622,11 @@ export default function LabWorkspacePage() {
 
   const d = lab.data;
   const { difficulty, titleEn } = getTopicForLab(d);
-  const displayTitle = isCapstone ? `Capstone: ${titleEn ?? d.title}` : (titleEn ?? d.title);
+  const displayTitle = isExamMode
+    ? 'Active Exam Target'
+    : isCapstone
+      ? `Capstone: ${titleEn ?? d.title}`
+      : (titleEn ?? d.title);
   const noteLines = countValidNoteLines(scratchpad);
   const l3Ready = hasEnoughNoteLinesForL3(scratchpad);
 
@@ -635,13 +640,15 @@ export default function LabWorkspacePage() {
       {/* Top Workspace Toolbar */}
       <header className={styles.toolbar}>
         <div className={styles.toolbarLeft}>
-          <Link href={`/labs/${id}`} className={styles.backLink}>
-            ← Back to Lab
+          <Link href={isExamMode ? '/exam' : `/labs/${id}`} className={styles.backLink}>
+            {isExamMode ? '← Exam Room' : '← Back to Lab'}
           </Link>
           <h1 className={styles.labTitle} title={displayTitle}>
             {displayTitle}
           </h1>
-          {isCapstone ? (
+          {isExamMode ? (
+            <span className={`${styles.badge} ${styles.diffExpert}`}>Exam Mode · Zero Hints</span>
+          ) : isCapstone ? (
             <span className={`${styles.badge} ${styles.diffExpert}`}>Capstone</span>
           ) : (
             <span className={`${styles.badge} ${DIFF_BADGE_CLASS[difficulty]}`}>
