@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,7 +10,45 @@ import type { LabContext, LabReq, Sess } from './context.ts';
 import { loadModules } from './modules/registry.ts';
 import { Tenants, type Db, type SeedFn } from './tenant.ts';
 import type { ThemeTokens } from './themes/tokens.ts';
+import { countUnreadEmails, registerEmailClientRoutes } from './tools/email-client.ts';
+import { registerResponseSandboxRoutes } from './tools/response-sandbox.ts';
+import { countWebhookEvents, registerWebhookInspectorRoutes } from './tools/webhook-inspector.ts';
 import { escHtml, fmtPrice, productSvg, renderPage, renderThemeCss } from './ui.ts';
+
+function safeFlagEquals(submitted: string, expected: string): boolean {
+  const a = Buffer.from(submitted.trim(), 'utf8');
+  const b = Buffer.from(expected.trim(), 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function getLabSolvedState(db: Db): { solved: boolean; solvedAt: number | null } {
+  const row = db.prepare("SELECT value, updated_at FROM lab_meta WHERE key = 'solved'").get() as
+    { value: string; updated_at: number } | undefined;
+  if (!row || row.value !== '1') return { solved: false, solvedAt: null };
+  return { solved: true, solvedAt: row.updated_at };
+}
+
+function markLabSolved(db: Db): number {
+  const now = Date.now();
+  db.prepare(
+    `INSERT INTO lab_meta(key, value, updated_at)
+     VALUES ('solved', '1', ?)
+     ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at`,
+  ).run(now);
+  return now;
+}
+
+function loadBriefSummary(specDir: string, fallback: string): string {
+  const briefPath = join(specDir, 'brief.md');
+  if (!existsSync(briefPath)) return fallback;
+  try {
+    const raw = readFileSync(briefPath, 'utf8').trim();
+    return raw ? raw.slice(0, 1200) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 export interface LabMountOptions {
   spec: LabSpec;
@@ -45,13 +84,20 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
 
   const cookieName = basePath ? `sess_${spec.id.replace(/[^a-z0-9]/gi, '_')}` : 'sess';
   const cookiePath = basePath || '/';
+  const effectivePortalOrigin =
+    portalOrigin ?? process.env.PORTAL_URL ?? process.env.WEB_ORIGIN ?? 'http://localhost:3001';
+  const difficulty = (spec as { difficulty?: string }).difficulty ?? 'Practitioner';
+  const briefSummary = loadBriefSummary(spec.dir, spec.title);
+
   const getSess = (req: express.Request) =>
     verify<Sess>(secret, parseCookies(req.headers.cookie)[cookieName]);
-  const setSess = (res: express.Response, s: Sess) =>
+  const setSess = (res: express.Response, s: Sess) => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
     res.setHeader(
       'Set-Cookie',
-      `${cookieName}=${sign(secret, s, 3600)}; HttpOnly; Path=${cookiePath}; SameSite=Lax`,
+      `${cookieName}=${sign(secret, { ...s, exp }, 3600)}; HttpOnly; Path=${cookiePath}; SameSite=Lax`,
     );
+  };
   const clearSess = (res: express.Response) =>
     res.setHeader(
       'Set-Cookie',
@@ -117,16 +163,20 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   };
 
   const router = Router();
+  router.use(express.json({ limit: '64kb' }));
   router.use(express.urlencoded({ extended: false }));
 
   const ctx: LabContext = {
     spec,
     secret,
     basePath,
+    portalOrigin: effectivePortalOrigin,
     cookieName,
     theme,
     tenants,
     topicLabel: spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB',
+    difficulty,
+    briefSummary,
     extraNav: [],
     getSess,
     setSess,
@@ -134,6 +184,41 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     needTenant,
     needActor,
     loadActor,
+    renderLabPage: (req, pageOpts) => {
+      const reqAny = req as Partial<LabReq>;
+      const session =
+        pageOpts.session !== undefined ? pageOpts.session : (reqAny.s ?? getSess(req));
+      const db =
+        pageOpts.db !== undefined
+          ? pageOpts.db
+          : (reqAny.db ?? (session ? tenants.open(session.tenant) : null));
+      const actor =
+        pageOpts.actor !== undefined ? pageOpts.actor : db ? loadActor(db, session?.actor) : null;
+      const solvedState = db ? getLabSolvedState(db) : { solved: false, solvedAt: null };
+      const unreadEmails = db ? countUnreadEmails(db) : 0;
+      const webhookCount = db && session ? countWebhookEvents(db, session.tenant) : 0;
+
+      return renderPage({
+        basePath,
+        labId: spec.id,
+        labTitle: spec.title,
+        topicLabel: pageOpts.topicLabel ?? ctx.topicLabel,
+        theme,
+        actor,
+        activeNav: pageOpts.activeNav,
+        extraNav: ctx.extraNav,
+        portalOrigin: effectivePortalOrigin,
+        solved: solvedState.solved,
+        solvedAt: solvedState.solvedAt,
+        sessionExp: session?.exp ?? null,
+        difficulty: ctx.difficulty,
+        briefSummary: ctx.briefSummary,
+        unreadEmails,
+        webhookCount,
+        oobCount: webhookCount,
+        body: pageOpts.body,
+      });
+    },
   };
 
   router.get('/healthz', (_req, res) => void res.send('ok'));
@@ -160,6 +245,48 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       if (meta?.topicLabel) ctx.topicLabel = meta.topicLabel;
     }
   }
+
+  // Academy educational web-testing tools & live lab status APIs
+  registerEmailClientRoutes(router, ctx);
+  registerResponseSandboxRoutes(router, ctx);
+  registerWebhookInspectorRoutes(router, ctx);
+
+  router.get('/api/status', needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const { solved, solvedAt } = getLabSolvedState(db);
+    const webhookCount = countWebhookEvents(db, s.tenant);
+    res.json({
+      labId: spec.id,
+      solved,
+      solvedAt,
+      sessionExp: s.exp ?? null,
+      unreadEmails: countUnreadEmails(db),
+      webhookCount,
+      oobCount: webhookCount,
+    });
+  });
+
+  router.post('/api/submit-flag', needTenant, (req, res) => {
+    const { db, s } = req as LabReq;
+    const submitted = typeof req.body?.flag === 'string' ? req.body.flag.trim() : '';
+    if (!submitted) {
+      return void res.status(400).json({
+        correct: false,
+        solved: getLabSolvedState(db).solved,
+        message: 'Flag token is required.',
+      });
+    }
+    const expected = flagFor(secret, s.tenant);
+    if (!safeFlagEquals(submitted, expected)) {
+      return void res.status(400).json({
+        correct: false,
+        solved: getLabSolvedState(db).solved,
+        message: 'Incorrect flag token.',
+      });
+    }
+    const solvedAt = markLabSolved(db);
+    res.json({ correct: true, solved: true, solvedAt });
+  });
 
   // Default Storefront Home
   router.get('/', (req, res) => {
@@ -262,16 +389,11 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     `;
 
     res.type('html').send(
-      renderPage({
-        basePath,
-        labId: spec.id,
-        labTitle: spec.title,
-        topicLabel: ctx.topicLabel,
-        theme,
-        actor,
+      ctx.renderLabPage(req, {
         activeNav: 'home',
-        extraNav: ctx.extraNav,
-        portalOrigin,
+        actor,
+        db,
+        session: s,
         body,
       }),
     );
@@ -347,16 +469,11 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       </div>
     `;
     res.type('html').send(
-      renderPage({
-        basePath,
-        labId: spec.id,
-        labTitle: spec.title,
-        topicLabel: ctx.topicLabel,
-        theme,
-        actor,
+      ctx.renderLabPage(req, {
         activeNav: 'home',
-        extraNav: ctx.extraNav,
-        portalOrigin,
+        actor,
+        db,
+        session: s,
         body,
       }),
     );
@@ -421,16 +538,9 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         </div>`;
 
     res.type('html').send(
-      renderPage({
-        basePath,
-        labId: spec.id,
-        labTitle: spec.title,
-        topicLabel: ctx.topicLabel,
-        theme,
-        actor,
+      ctx.renderLabPage(req, {
         activeNav: 'account',
-        extraNav: ctx.extraNav,
-        portalOrigin,
+        actor,
         body,
       }),
     );
@@ -485,16 +595,9 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       </div>`;
 
     res.type('html').send(
-      renderPage({
-        basePath,
-        labId: spec.id,
-        labTitle: spec.title,
-        topicLabel: ctx.topicLabel,
-        theme,
-        actor,
+      ctx.renderLabPage(req, {
         activeNav: 'orders',
-        extraNav: ctx.extraNav,
-        portalOrigin,
+        actor,
         body,
       }),
     );
@@ -535,16 +638,9 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       </div>`;
 
     res.type('html').send(
-      renderPage({
-        basePath,
-        labId: spec.id,
-        labTitle: spec.title,
-        topicLabel: ctx.topicLabel,
-        theme,
-        actor,
+      ctx.renderLabPage(req, {
         activeNav: 'orders',
-        extraNav: ctx.extraNav,
-        portalOrigin,
+        actor,
         body,
       }),
     );

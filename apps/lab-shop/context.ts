@@ -9,6 +9,7 @@ export type Sess = {
   mfaPending?: number;
   checkoutStep?: number;
   oauthState?: string;
+  exp?: number;
 };
 
 export interface LabReq extends express.Request {
@@ -16,15 +17,29 @@ export interface LabReq extends express.Request {
   db: Db;
 }
 
+export interface SandboxRequestEvent {
+  db: Db;
+  s: Sess;
+  path: string;
+  statusCode: number;
+  statusText: string;
+  headers: string;
+  body: string;
+}
+
 export interface LabContext {
   spec: LabSpec;
   secret: string;
   basePath: string;
+  portalOrigin: string;
   cookieName: string;
   theme: ThemeTokens;
   tenants: Tenants;
   topicLabel: string;
+  difficulty: string;
+  briefSummary: string;
   extraNav: { href: string; label: string; key: string }[];
+  onSandboxSimulate?: (ev: SandboxRequestEvent) => void | Promise<void>;
   getSess: (req: express.Request) => Sess | null;
   setSess: (res: express.Response, s: Sess) => void;
   clearSess: (res: express.Response) => void;
@@ -42,8 +57,25 @@ export interface LabContext {
     balance: number;
     api_key: string;
   } | null;
+  renderLabPage: (
+    req: express.Request,
+    opts: {
+      activeNav: string;
+      body: string;
+      topicLabel?: string;
+      actor?: {
+        id: number;
+        username: string;
+        display: string;
+        role: string;
+        balance?: number;
+      } | null;
+      db?: Db | null;
+      session?: Sess | null;
+    },
+  ) => string;
 }
 
 export function flagBannerHtml(flag: string, reason: string): string {
-  return `<div class="alert alert-ok"><strong>Lab objective achieved!</strong> ${reason}<div style="margin-top:0.5rem"><span class="badge-flag">${flag}</span></div></div>`;
+  return `<div class="alert alert-ok"><strong>Lab objective achieved!</strong> ${reason}<div style="margin-top:0.5rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap"><span class="badge-flag">${flag}</span><button type="button" class="btn btn-secondary try2at-copy-flag" data-flag="${flag}">Copy Flag</button></div></div>`;
 }

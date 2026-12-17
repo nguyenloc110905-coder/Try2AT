@@ -1,10 +1,60 @@
 import Database from 'better-sqlite3';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { createHash, createHmac } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type Db = Database.Database;
 export type SeedFn = (db: Db, ctx: { secret: string; tenant: string }) => void;
+
+export const TOOL_SCHEMA = `
+CREATE TABLE IF NOT EXISTS lab_meta(
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sandbox_responses(
+  tenant_id TEXT PRIMARY KEY,
+  path TEXT NOT NULL DEFAULT '/preview',
+  status_code INTEGER NOT NULL DEFAULT 200,
+  content_type TEXT NOT NULL DEFAULT 'text/html',
+  body TEXT NOT NULL DEFAULT '<h1>Hello from Response Sandbox</h1>',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sandbox_logs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  query TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '127.0.0.1',
+  user_agent TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'preview',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS emails(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body_html TEXT NOT NULL DEFAULT '',
+  body_text TEXT NOT NULL DEFAULT '',
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS webhook_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL,
+  token TEXT NOT NULL,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  query TEXT NOT NULL DEFAULT '',
+  headers_json TEXT NOT NULL DEFAULT '{}',
+  body TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '127.0.0.1',
+  created_at INTEGER NOT NULL
+);
+`;
 
 export const SCHEMA = `
 CREATE TABLE users(
@@ -74,7 +124,12 @@ CREATE TABLE posts(
   published INTEGER NOT NULL DEFAULT 1,
   secret_kind TEXT DEFAULT NULL
 );
+${TOOL_SCHEMA}
 `;
+
+export function ensureToolTables(db: Db): void {
+  db.exec(TOOL_SCHEMA);
+}
 
 /**
  * Hard tenant boundary: one SQLite database file per (lab, tenant).
@@ -82,6 +137,9 @@ CREATE TABLE posts(
  */
 export class Tenants {
   private cache = new Map<string, Db>();
+  private webhookIndex = new Map<string, string>();
+  private webhookIndexPath: string;
+
   constructor(
     private dir: string,
     private secret: string,
@@ -89,6 +147,53 @@ export class Tenants {
     private migrations: ((db: Db) => void)[] = [],
   ) {
     mkdirSync(dir, { recursive: true });
+    this.webhookIndexPath = join(dir, '_webhook_index.json');
+    this.loadWebhookIndex();
+  }
+
+  private loadWebhookIndex(): void {
+    try {
+      if (existsSync(this.webhookIndexPath)) {
+        const raw = JSON.parse(readFileSync(this.webhookIndexPath, 'utf8')) as Record<
+          string,
+          string
+        >;
+        for (const [k, v] of Object.entries(raw)) {
+          if (typeof k === 'string' && typeof v === 'string') this.webhookIndex.set(k, v);
+        }
+      }
+    } catch {
+      // Ignore corrupt index; it will rebuild as tenants open sessions.
+    }
+  }
+
+  private saveWebhookIndex(): void {
+    try {
+      const obj: Record<string, string> = {};
+      for (const [k, v] of this.webhookIndex.entries()) obj[k] = v;
+      writeFileSync(this.webhookIndexPath, JSON.stringify(obj), 'utf8');
+    } catch {
+      // Best-effort persistence across restarts.
+    }
+  }
+
+  /** Deterministic, unforgeable per-tenant Webhook callback token. */
+  webhookTokenFor(tenant: string): string {
+    const token = createHmac('sha256', this.secret)
+      .update(`webhook:${tenant}`)
+      .digest('hex')
+      .slice(0, 16);
+    if (this.webhookIndex.get(token) !== tenant) {
+      this.webhookIndex.set(token, tenant);
+      this.saveWebhookIndex();
+    }
+    return token;
+  }
+
+  /** Resolve an incoming webhook token back to its owning tenant ID (strictly isolated). */
+  resolveWebhookToken(token: string): string | null {
+    if (!token || !/^[a-f0-9]{16}$/i.test(token)) return null;
+    return this.webhookIndex.get(token.toLowerCase()) ?? null;
   }
 
   private path(tenant: string) {
@@ -96,6 +201,7 @@ export class Tenants {
   }
 
   open(tenant: string): Db {
+    this.webhookTokenFor(tenant);
     let db = this.cache.get(tenant);
     if (!db) {
       db = new Database(this.path(tenant));
@@ -105,6 +211,7 @@ export class Tenants {
         for (const migrate of this.migrations) migrate(db);
         db.transaction(() => this.seed(db!, { secret: this.secret, tenant }))();
       } else {
+        ensureToolTables(db);
         for (const migrate of this.migrations) migrate(db);
       }
       this.cache.set(tenant, db);
@@ -117,6 +224,12 @@ export class Tenants {
     this.cache.delete(tenant);
     for (const s of ['', '-wal', '-shm']) rmSync(this.path(tenant) + s, { force: true });
     return this.open(tenant);
+  }
+
+  /** Close all open SQLite handles (helpful during test teardown). */
+  closeAll(): void {
+    for (const db of this.cache.values()) db.close();
+    this.cache.clear();
   }
 
   /** TEN-036: Count existing tenant databases on disk. */
