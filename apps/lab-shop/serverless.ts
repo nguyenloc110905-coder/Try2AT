@@ -122,7 +122,11 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
 
         const app = express();
         app.disable('x-powered-by');
-        app.use(express.json({ limit: '64kb' }));
+        const defaultJson = express.json({ limit: '64kb' });
+        app.use((req, res, next) => {
+          if (req.path.endsWith('/api/uploads')) return next();
+          defaultJson(req, res, next);
+        });
 
         const mounted: MountedLabInfo[] = [];
         const tenantsList: Tenants[] = [];

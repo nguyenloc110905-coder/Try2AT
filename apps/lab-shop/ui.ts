@@ -770,6 +770,7 @@ export function renderPage(opts: LayoutOpts): string {
 
   const navItems = opts.navItems ?? [
     { href: `${bp}/`, label: 'Home', key: 'home' },
+    { href: `${bp}/cart`, label: 'Cart', key: 'cart' },
     { href: `${bp}/orders`, label: 'Orders', key: 'orders' },
     ...(opts.extraNav ?? []),
     { href: `${bp}/account`, label: opts.actor ? 'My Account' : 'Sign In', key: 'account' },

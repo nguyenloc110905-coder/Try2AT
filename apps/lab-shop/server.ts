@@ -14,7 +14,11 @@ if (process.env.MASTER_SECRET) {
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '64kb' }));
+const defaultJson = express.json({ limit: '64kb' });
+app.use((req, res, next) => {
+  if (req.path.endsWith('/api/uploads')) return next();
+  defaultJson(req, res, next);
+});
 
 const portalOrigin = process.env.WEB_ORIGIN ?? 'http://localhost:3001';
 const port = Number(process.env.PORT ?? 4100);

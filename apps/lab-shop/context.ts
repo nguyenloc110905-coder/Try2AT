@@ -2,12 +2,21 @@ import type express from 'express';
 import type { LabSpec } from '@try2at/lab-contract';
 import type { ThemeTokens } from './themes/tokens.ts';
 import type { Db, Tenants } from './tenant.ts';
+import type { ShopPermission, ShopRole, TenantRepo } from './tenant-repo.ts';
 
 export type Sess = {
+  /** Authenticated tenant ID (strictly validated; never from client params). */
   tenant: string;
+  /** Lab ID cryptographically bound inside the signed session token (TEN-018 / TEN-046). */
+  lab?: string;
   actor?: number;
   mfaPending?: number;
   checkoutStep?: number;
+  checkoutData?: {
+    address?: string;
+    paymentMethod?: string;
+    couponCode?: string;
+  };
   oauthState?: string;
   exp?: number;
 };
@@ -15,6 +24,7 @@ export type Sess = {
 export interface LabReq extends express.Request {
   s: Sess;
   db: Db;
+  repo: TenantRepo;
 }
 
 export interface SandboxRequestEvent {
@@ -25,6 +35,17 @@ export interface SandboxRequestEvent {
   statusText: string;
   headers: string;
   body: string;
+}
+
+export interface StructuredLabLog {
+  ts: string;
+  labId: string;
+  tenant: string | null;
+  actor: number | null;
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
 }
 
 export interface LabContext {
@@ -44,8 +65,13 @@ export interface LabContext {
   getSess: (req: express.Request) => Sess | null;
   setSess: (res: express.Response, s: Sess) => void;
   clearSess: (res: express.Response) => void;
+  csrfTokenFor: (s: Sess) => string;
+  verifyCsrf: (req: express.Request, s: Sess) => boolean;
+  requireCsrf: express.RequestHandler;
   needTenant: express.RequestHandler;
   needActor: express.RequestHandler;
+  requirePermission: (perm: ShopPermission) => express.RequestHandler;
+  requireRole: (role: ShopRole) => express.RequestHandler;
   loadActor: (
     db: Db,
     actorId?: number,

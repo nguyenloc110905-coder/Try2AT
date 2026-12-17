@@ -109,6 +109,24 @@ export default tseslint.config(
     },
   },
   {
+    files: ['apps/lab-shop/**/*.ts'],
+    ignores: ['apps/lab-shop/tenant.ts', 'apps/lab-shop/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'better-sqlite3',
+              message:
+                'TEN-005/TEN-006: Không import client SQLite thô trực tiếp trong lab-shop; mọi truy vấn phải đi qua lớp tenant.ts / tenant-repo.ts.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     rules: {
       'no-empty': ['error', { allowEmptyCatch: true }],
       '@typescript-eslint/no-explicit-any': 'warn',
