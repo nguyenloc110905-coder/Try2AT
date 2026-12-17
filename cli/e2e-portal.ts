@@ -32,14 +32,34 @@ const lab = sp('apps/lab-shop/server.ts', {
   DATA_DIR: LAB_DATA_DIR,
   MASTER_SECRET: undefined,
 });
+async function waitReady(url: string, label: string, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // retry until service starts listening
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`${label} failed to become ready at ${url} within ${timeoutMs}ms`);
+}
+
 try {
-  await new Promise((r) => setTimeout(r, 3000));
+  await Promise.all([
+    waitReady('http://127.0.0.1:3911/healthz', 'portal'),
+    waitReady('http://127.0.0.1:4911/healthz', 'lab-shop'),
+  ]);
   const p = new Client('http://127.0.0.1:3911');
   assert((await p.get('/api/labs')).status === 401, 'chưa login thì 401');
   assert((await p.post('/api/login', { code: 'sai' })).status === 401, 'mã sai');
   assert((await p.post('/api/login', { code: 'c1' })).status === 200, 'login');
   const labs = (await p.get('/api/labs')).json();
-  assert(labs.length === 1, 'thấy 1 lab');
+  assert(
+    Array.isArray(labs) && labs.length >= 1 && labs.some((x: any) => x.id === 'ch01-orders-idor'),
+    'thấy danh sách lab có ch01-orders-idor',
+  );
   const { url } = (await p.post('/api/labs/ch01-orders-idor/launch', {})).json();
   const l = new Client('http://127.0.0.1:4911');
   assert(

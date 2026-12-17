@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Response } from 'express';
 import {
@@ -185,6 +185,12 @@ export class LabsService {
   };
   /** ADM-045 / ADM-046: Learner feedback submitted from lab pages. */
   private feedbackItems: LabFeedbackItem[] = [];
+  /** Concurrency guard serializing parallel flag submissions per (uid, labId) to guarantee idempotent single solve event. */
+  private submitLocks = new Map<string, Promise<unknown>>();
+  /** Short-lived in-memory cache of parsed LabSpec manifests to avoid blocking disk/YAML I/O per HTTP request. */
+  private catalogCache: { specs: LabSpec[]; expiresAt: number } | null = null;
+  /** Cached parsed health.json keyed by file mtime so edits on disk reflect immediately without repeated disk reads. */
+  private healthFileCache: { mtimeMs: number | null; data: Record<string, any> } | null = null;
 
   constructor(
     private store: PortalStore,
@@ -192,16 +198,33 @@ export class LabsService {
     private catalogOverride?: () => LabSpec[],
   ) {}
 
+  /** Read health.json once per mtime change rather than re-reading disk on every lab check. */
+  private readHealthFileMap(): Record<string, any> {
+    if (!existsSync(this.cfg.healthFile)) {
+      this.healthFileCache = { mtimeMs: null, data: {} };
+      return this.healthFileCache.data;
+    }
+    try {
+      const mtimeMs = statSync(this.cfg.healthFile).mtimeMs;
+      if (this.healthFileCache && this.healthFileCache.mtimeMs === mtimeMs) {
+        return this.healthFileCache.data;
+      }
+      const data = JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'));
+      this.healthFileCache = { mtimeMs, data };
+      return data;
+    } catch {
+      return {};
+    }
+  }
+
   /** Lab fail trong CI (hoặc chưa verify) thì ẩn; tôn trọng override của giảng viên (ADM-030). */
-  private healthy(id: string) {
+  private healthy(id: string, healthMap?: Record<string, any>) {
     if (this.publishOverrides.has(id)) {
       return Boolean(this.publishOverrides.get(id));
     }
     const live = this.liveHealthChecks.get(id);
     if (live) return live.ok;
-    const h = existsSync(this.cfg.healthFile)
-      ? JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'))[id]
-      : undefined;
+    const h = (healthMap ?? this.readHealthFileMap())[id];
     return h ? !!h.ok : this.cfg.allowUnverified;
   }
 
@@ -217,9 +240,7 @@ export class LabsService {
       steps?: { intended?: string; negative?: string };
     }
   > {
-    const fileMap: Record<string, any> = existsSync(this.cfg.healthFile)
-      ? JSON.parse(readFileSync(this.cfg.healthFile, 'utf8'))
-      : {};
+    const fileMap = this.readHealthFileMap();
     const merged: Record<string, any> = { ...fileMap };
     for (const [id, rec] of this.liveHealthChecks.entries()) {
       merged[id] = rec;
@@ -273,6 +294,10 @@ export class LabsService {
   /** Load all catalog lab specs regardless of publish/health status (for admin console). */
   allCatalogSpecs(): LabSpec[] {
     if (this.catalogOverride) return [...this.catalogOverride()];
+    const now = Date.now();
+    if (this.catalogCache && this.catalogCache.expiresAt > now) {
+      return [...this.catalogCache.specs];
+    }
     const out: LabSpec[] = [];
     for (const id of listLabIds()) {
       try {
@@ -281,7 +306,9 @@ export class LabsService {
         console.error(`bỏ qua lab ${id}:`, (e as Error).message);
       }
     }
-    return sortLabs(out);
+    const sorted = sortLabs(out);
+    this.catalogCache = { specs: sorted, expiresAt: now + 2_000 };
+    return [...sorted];
   }
 
   visible(): LabSpec[] {
@@ -290,15 +317,8 @@ export class LabsService {
         this.publishOverrides.has(l.id) ? Boolean(this.publishOverrides.get(l.id)) : true,
       );
     }
-    const out: LabSpec[] = [];
-    for (const id of listLabIds()) {
-      try {
-        if (this.healthy(id)) out.push(loadLab(id));
-      } catch (e) {
-        console.error(`bỏ qua lab ${id}:`, (e as Error).message);
-      }
-    }
-    return out;
+    const healthMap = this.readHealthFileMap();
+    return this.allCatalogSpecs().filter((spec) => this.healthy(spec.id, healthMap));
   }
 
   /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
@@ -947,6 +967,20 @@ export class LabsService {
   }
 
   async submit(uid: string, id: string, raw: string, res?: Response) {
+    const lockKey = `${uid}_${id}`;
+    const prev = this.submitLocks.get(lockKey) ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(() => this.submitSerialized(uid, id, raw, res));
+    this.submitLocks.set(lockKey, run);
+    try {
+      return await run;
+    } finally {
+      if (this.submitLocks.get(lockKey) === run) {
+        this.submitLocks.delete(lockKey);
+      }
+    }
+  }
+
+  private async submitSerialized(uid: string, id: string, raw: string, res?: Response) {
     const l = this.get(id);
     await this.assertLabUnlocked(uid, l);
     await checkRateLimit(
