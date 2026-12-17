@@ -1,9 +1,14 @@
 const portal = process.env.PORTAL_API_URL ?? process.env.PORTAL_URL ?? 'http://localhost:3000';
+const isDev = process.env.NODE_ENV === 'development';
 
 // SEC-005 / SEC-006 / SEC-007: Production CSP compatible with Next.js App Router and Firebase Auth popups.
+// Only Next.js `next dev` webpack HMR requires 'unsafe-eval' in local development; production stays strict.
+const scriptSrc = isDev
+  ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com"
+  : "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com";
 const webCsp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com",
+  scriptSrc,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: https: blob:",
