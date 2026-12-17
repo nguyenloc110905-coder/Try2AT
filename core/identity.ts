@@ -1,3 +1,5 @@
+import { createVerify } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import type { FirebaseRoleClaim } from './firebase.ts';
 
 /** Identity verification interface for Firebase Auth (abstracted for unit testing). */
@@ -81,7 +83,106 @@ export function validatePasswordPolicy(password: string): { valid: boolean; reas
   return { valid: true };
 }
 
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let cachedCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function fetchGoogleFirebaseCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (cachedCerts && now < cachedCerts.expiresAt) return cachedCerts.certs;
+  const res = await fetch(FIREBASE_CERTS_URL, { signal: AbortSignal.timeout(8_000) });
+  if (!res.ok) throw new Error(`Failed to fetch Firebase public certs (${res.status})`);
+  const certs = (await res.json()) as Record<string, string>;
+  const cc = res.headers.get('cache-control') ?? '';
+  const m = /max-age=(\d+)/i.exec(cc);
+  const ttlSec = m ? Math.max(60, Math.min(86_400, Number(m[1]))) : 3600;
+  cachedCerts = { certs, expiresAt: now + ttlSec * 1000 };
+  return certs;
+}
+
+function decodeBase64UrlJson(seg: string): Record<string, unknown> | null {
+  try {
+    return JSON.parse(Buffer.from(seg, 'base64url').toString('utf8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Cryptographically verify a Firebase Auth ID token (RS256) using Google's official X.509 public
+ * certificates for `projectId`. Used when `FIREBASE_PROJECT_ID` is configured without a local
+ * service-account private key (e.g. local development with real Google Sign-In).
+ */
+export function publicCertFirebaseVerifier(projectId: string): IdentityVerifier {
+  const expectedIss = `https://securetoken.google.com/${projectId}`;
+  return {
+    async verify(idToken) {
+      if (!idToken || typeof idToken !== 'string' || idToken.length < 20) return null;
+      const parts = idToken.split('.');
+      if (parts.length !== 3) return null;
+      const [headerB64, payloadB64, sigB64] = parts as [string, string, string];
+      const header = decodeBase64UrlJson(headerB64);
+      const payload = decodeBase64UrlJson(payloadB64);
+      if (!header || !payload) return null;
+      if (header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const exp = typeof payload.exp === 'number' ? payload.exp : 0;
+      const iat = typeof payload.iat === 'number' ? payload.iat : 0;
+      const sub = typeof payload.sub === 'string' ? payload.sub : '';
+      if (!sub || sub.length > 128) return null;
+      if (payload.aud !== projectId || payload.iss !== expectedIss) return null;
+      if (exp <= nowSec || iat > nowSec + 300) return null;
+
+      try {
+        const certs = await fetchGoogleFirebaseCerts();
+        const certPem = certs[header.kid];
+        if (!certPem) return null;
+        const verifier = createVerify('RSA-SHA256');
+        verifier.update(`${headerB64}.${payloadB64}`);
+        verifier.end();
+        const sig = Buffer.from(sigB64, 'base64url');
+        if (!verifier.verify(certPem, sig)) return null;
+
+        const fb = payload.firebase as Record<string, unknown> | undefined;
+        const provider = typeof fb?.sign_in_provider === 'string' ? fb.sign_in_provider : '';
+        if (!provider || !ALLOWED.has(provider)) return null;
+        const rawClaim = payload.role;
+        const roleClaim: FirebaseRoleClaim | undefined =
+          rawClaim === 'student' || rawClaim === 'instructor' || rawClaim === 'admin'
+            ? rawClaim
+            : undefined;
+        return {
+          key: `${provider}_${sub}`,
+          provider: provider as AuthProviderId,
+          firebaseUid: sub,
+          email: typeof payload.email === 'string' ? payload.email : undefined,
+          name: typeof payload.name === 'string' ? payload.name : undefined,
+          roleClaim,
+        };
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+function hasUsableAdminCredentials(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.FIRESTORE_EMULATOR_HOST || env.FIREBASE_AUTH_EMULATOR_HOST) return true;
+  if (env.FIREBASE_SERVICE_ACCOUNT_JSON) return true;
+  if (env.K_SERVICE || env.FUNCTION_TARGET) return true;
+  if (env.GOOGLE_APPLICATION_CREDENTIALS && existsSync(env.GOOGLE_APPLICATION_CREDENTIALS)) {
+    return true;
+  }
+  return false;
+}
+
 export async function firebaseVerifier(): Promise<IdentityVerifier> {
+  const projectId = (process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT || '').trim();
+  if (!hasUsableAdminCredentials() && projectId) {
+    return publicCertFirebaseVerifier(projectId);
+  }
   const { adminApp } = await import('./firebase.ts');
   const { getAuth } = await import('firebase-admin/auth');
   const auth = getAuth(await adminApp());

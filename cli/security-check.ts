@@ -55,10 +55,11 @@ export function checkNoHardcodedSecrets(rootDir: string): string[] {
   ];
 
   const files = walkFiles(rootDir, (_full, name) => {
-    if (name === '.env.example') return false;
-    return (
-      /\.(ts|tsx|js|jsx|mjs|cjs|json|yaml|yml|sh|ps1)$/.test(name) || /^\.env(\.|$)/.test(name)
-    );
+    // Skip gitignored local runtime env files and templates; scan all tracked code & configs.
+    if (name === '.env' || name === '.env.example' || /^\.env(\.[^.]+)?\.local$/.test(name)) {
+      return false;
+    }
+    return /\.(ts|tsx|js|jsx|mjs|cjs|json|yaml|yml|sh|ps1)$/.test(name) || /^\.env\./.test(name);
   });
 
   for (const f of files) {
