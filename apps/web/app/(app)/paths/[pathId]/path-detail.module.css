@@ -1,0 +1,268 @@
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  color: var(--muted);
+  margin-bottom: 1.15rem;
+}
+
+.breadcrumb:hover {
+  color: var(--accent);
+}
+
+.hero {
+  background: linear-gradient(135deg, rgba(94, 234, 212, 0.08), var(--card) 55%);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 1.65rem 1.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+}
+
+.heroLeft {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+
+.diffBadge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  margin-bottom: 0.65rem;
+}
+
+.diffApprentice {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.35);
+  background: rgba(74, 222, 128, 0.1);
+}
+
+.diffPractitioner {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.diffExpert {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.heroStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-top: 1.15rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.heroStatLabel {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.heroStatValue {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-top: 0.15rem;
+}
+
+.ringBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 140px;
+}
+
+.certBanner {
+  border-radius: 14px;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.certBannerEarned {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: linear-gradient(
+    135deg,
+    rgba(251, 191, 36, 0.13),
+    rgba(94, 234, 212, 0.08) 55%,
+    var(--card)
+  );
+}
+
+.certEyebrow {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--warn);
+}
+
+.certActions {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.timelineSection {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 1.5rem;
+}
+
+.timelineHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.35rem;
+}
+
+.timelineList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: relative;
+}
+
+.timelineList::before {
+  content: '';
+  position: absolute;
+  left: 19px;
+  top: 24px;
+  bottom: 24px;
+  width: 2px;
+  background: var(--line);
+}
+
+.stepItem {
+  position: relative;
+  display: flex;
+  gap: 1.15rem;
+  padding-bottom: 1.15rem;
+}
+
+.stepItem:last-child {
+  padding-bottom: 0;
+}
+
+.stepNode {
+  position: relative;
+  z-index: 1;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.88rem;
+  background: var(--bg2);
+  border: 2px solid var(--line);
+  color: var(--muted);
+}
+
+.nodeSolved {
+  background: rgba(94, 234, 212, 0.16);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.nodeInProgress {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.nodeUpcoming {
+  border-style: dashed;
+  opacity: 0.6;
+}
+
+.stepCard {
+  flex: 1;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.05rem 1.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.stepCardSolved {
+  border-color: rgba(94, 234, 212, 0.35);
+}
+
+.stepCardInProgress {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.stepCardUpcoming {
+  opacity: 0.7;
+}
+
+.stepMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin-top: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+}
+
+.statusSolved {
+  color: var(--accent);
+  border-color: rgba(94, 234, 212, 0.4);
+  background: rgba(94, 234, 212, 0.1);
+}
+
+.statusInProgress {
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.statusUpcoming {
+  color: var(--muted);
+  border-style: dashed;
+}

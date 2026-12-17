@@ -8,6 +8,13 @@ export interface Me {
   bio?: string;
   showOnLeaderboard?: boolean;
   preferredDifficulty?: Difficulty;
+  preferences?: {
+    theme?: 'light' | 'dark' | 'system';
+    defaultLabTtlMinutes?: number;
+    mysteryMode?: boolean;
+    emailDigest?: boolean;
+    weeklyGoalLabs?: number;
+  };
   createdAt?: number;
   lastLoginAt?: number;
 }
@@ -241,6 +248,133 @@ export interface BadgeProgress {
   progress: string;
 }
 
+export interface EfficiencyTelemetry {
+  medianSolveMinutes: number | null;
+  averageSolveMinutes: number | null;
+  firstTryAccuracyPct: number;
+  totalAttempts: number;
+  totalActiveMinutes: number;
+  fastestSolve: { labId: string; title: string; minutes: number } | null;
+}
+
+export interface WeeklyVelocityPoint {
+  weekLabel: string;
+  weekStart: string;
+  solves: number;
+  xpEarned: number;
+  activeMinutes: number;
+}
+
+export interface SkillRadarAxis {
+  key: string;
+  label: string;
+  shortLabel: string;
+  score: number;
+  solved: number;
+  total: number;
+  points: number;
+}
+
+export interface StudyRecommendation {
+  labId: string;
+  title: string;
+  difficulty: Difficulty;
+  topic: string;
+  domain: string;
+  estimatedMinutes: number;
+  xpValue: number;
+  inProgress: boolean;
+  reasonTag: string;
+  pathId: string | null;
+  pathTitle: string | null;
+}
+
+export interface AdaptiveStudyPlan {
+  weeklyGoalLabs: number;
+  solvesThisWeek: number;
+  goalPercent: number;
+  goalMet: boolean;
+  weakestDomain: { key: string; label: string; score: number } | null;
+  recommendations: StudyRecommendation[];
+}
+
+export type ActivityFilterType = 'all' | 'solve' | 'launch' | 'login';
+
+export interface EnrichedActivityItem {
+  id: string;
+  type: 'solve' | 'launch' | 'login';
+  ts: number;
+  isoTime: string;
+  labId: string | null;
+  labTitle: string | null;
+  difficulty: Difficulty | null;
+  topic: string | null;
+  provider: string | null;
+  xpAwarded: number | null;
+  summary: string;
+}
+
+export interface ActivityTimelineResponse {
+  type: ActivityFilterType;
+  total: number;
+  items: EnrichedActivityItem[];
+}
+
+export interface LearningPathStep {
+  order: number;
+  labId: string;
+  title: string;
+  topic: string;
+  difficulty: Difficulty;
+  availability: 'live' | 'upcoming';
+  status: 'solved' | 'in_progress' | 'not_started';
+  prerequisites: string[];
+  estimatedMinutes: number;
+  xpValue: number;
+  solvedAt: number | null;
+  activeMinutes: number;
+  wrongSubmits: number;
+}
+
+export interface LearningPathDetail {
+  id: string;
+  title: string;
+  subtitle: string;
+  difficulty: Difficulty;
+  totalSteps: number;
+  liveSteps: number;
+  upcomingSteps: number;
+  solvedSteps: number;
+  percent: number;
+  estimatedTotalMinutes: number;
+  totalXp: number;
+  earnedXp: number;
+  completed: boolean;
+  certificateEligible: boolean;
+  certificateId: string | null;
+  issuedAt: number | null;
+  nextLabId: string | null;
+  steps: LearningPathStep[];
+}
+
+export interface LearningPathsResponse {
+  paths: LearningPathDetail[];
+}
+
+export interface PublicCertificateResponse {
+  valid: boolean;
+  certId: string;
+  recipientName: string;
+  recipientHandle: string | null;
+  pathId: string;
+  pathTitle: string;
+  issuedAt: number;
+  solvedCount: number;
+  solvedLabIds: string[];
+  issuer: string;
+  pdfUrl: string;
+}
+
 export interface AnalyticsResponse {
   totalPoints: number;
   rankTier: string;
@@ -249,6 +383,10 @@ export interface AnalyticsResponse {
   pointsToNext: number;
   rankPosition: number | null;
   totalRankedUsers: number;
+  eloRating: number;
+  eloTier: string;
+  league: LeagueName;
+  firstBloods: number;
   solvedCount: number;
   totalLiveLabs: number;
   activeMinutes: number;
@@ -269,6 +407,10 @@ export interface AnalyticsResponse {
     points: number;
     solvedAt: number;
   }[];
+  efficiency: EfficiencyTelemetry;
+  weeklyVelocity: WeeklyVelocityPoint[];
+  skillRadar: SkillRadarAxis[];
+  studyPlan: AdaptiveStudyPlan;
   dailyFeaturedLab: {
     id: string;
     title: string;

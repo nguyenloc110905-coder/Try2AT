@@ -1,8 +1,14 @@
 import type {
+  ActivityFilterType,
+  ActivityTimelineResponse,
   FirstBloodsResponse,
   LeaderboardResponse,
   LeaderboardWindow,
   LeagueName,
+  LearningPathDetail,
+  LearningPathsResponse,
+  Me,
+  PublicCertificateResponse,
   SeasonsResponse,
 } from './types';
 
@@ -81,4 +87,39 @@ export function fetchFirstBloods(
 
 export function fetchLeaderboardSeasons(): Promise<SeasonsResponse> {
   return api<SeasonsResponse>('/leaderboard/seasons');
+}
+
+export function buildActivityPath(
+  params: { type?: ActivityFilterType; limit?: number } = {},
+): string {
+  const qs = new URLSearchParams();
+  if (params.type && params.type !== 'all') qs.set('type', params.type);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const encoded = qs.toString();
+  return encoded ? `/me/activity?${encoded}` : '/me/activity';
+}
+
+export function fetchActivityTimeline(
+  params: { type?: ActivityFilterType; limit?: number } = {},
+): Promise<ActivityTimelineResponse> {
+  return api<ActivityTimelineResponse>(buildActivityPath(params));
+}
+
+export function fetchLearningPaths(): Promise<LearningPathsResponse> {
+  return api<LearningPathsResponse>('/paths');
+}
+
+export function fetchLearningPathDetail(pathId: string): Promise<LearningPathDetail> {
+  return api<LearningPathDetail>(`/paths/${encodeURIComponent(pathId)}`);
+}
+
+export function fetchPublicCertificate(certId: string): Promise<PublicCertificateResponse> {
+  return api<PublicCertificateResponse>(`/public/certificates/${encodeURIComponent(certId)}`);
+}
+
+export function updateWeeklyGoal(weeklyGoalLabs: number): Promise<Me> {
+  return api<Me>('/me', {
+    method: 'PATCH',
+    body: { preferences: { weeklyGoalLabs } },
+  });
 }

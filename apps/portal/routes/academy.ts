@@ -1,8 +1,15 @@
 import { Router, type RequestHandler } from 'express';
 import { createHash } from 'node:crypto';
 import type { Certificate, PortalStore } from '../../../core/store.ts';
+import {
+  buildActivityTimeline,
+  buildLearningPathDetail,
+  computeProcessingAnalytics,
+  normalizeActivityFilter,
+} from '../analytics.ts';
 import { HttpError, type Authed, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
+import { generateCertificatePdf } from '../pdf-cert.ts';
 import {
   DIFFICULTY_POINTS,
   LEAGUES,
@@ -450,6 +457,17 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
 
       const { current: rankTier, next: nextTier, pointsToNext } = tierForPoints(totalPoints);
 
+      const meUser = allUsers.find((u) => u.id === uid) ?? (req as Authed).user;
+      const processing = computeProcessingAnalytics({
+        user: meUser,
+        pairs: pairs.map(({ l, p }) => ({ lab: l, progress: p })),
+        submissions,
+        events,
+        learningPaths: LEARNING_PATHS,
+        firstBloodMap,
+        nowMs: now,
+      });
+
       res.json({
         totalPoints,
         rankTier: rankTier.name,
@@ -475,6 +493,10 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
         certificates: [...certMap.values()].sort((a, b) => b.issuedAt - a.issuedAt),
         bookmarks: bookmarks.map((b) => b.labId),
         solveHistory,
+        efficiency: processing.efficiency,
+        weeklyVelocity: processing.weeklyVelocity,
+        skillRadar: processing.skillRadar,
+        studyPlan: processing.studyPlan,
         dailyFeaturedLab: dailyFeaturedLab
           ? {
               id: dailyFeaturedLab.id,
@@ -484,6 +506,119 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
             }
           : null,
       });
+    }),
+  );
+
+  /** GET /api/me/activity — Filterable chronological learner activity timeline */
+  r.get(
+    '/me/activity',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const type = normalizeActivityFilter(req.query.type);
+      const rawLimit = Number.parseInt(String(req.query.limit ?? '50'), 10);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, rawLimit) : 50;
+
+      const visible = labs.visible();
+      const events = await store.listEvents(500);
+      res.json(buildActivityTimeline({ uid, events, visibleLabs: visible, type, limit }));
+    }),
+  );
+
+  /** GET /api/paths — Ordered catalog of all structured Learning Paths with learner status */
+  r.get(
+    '/paths',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const visible = labs.visible();
+      const visibleIds = new Set(visible.map((l) => l.id));
+      const [progressEntries, existingCerts] = await Promise.all([
+        Promise.all(visible.map(async (l) => [l.id, await store.getProgress(uid, l.id)] as const)),
+        store.listCertificates(uid),
+      ]);
+      const progressByLab = new Map(progressEntries);
+      const certMap = new Map(existingCerts.map((c) => [c.pathId, c]));
+      const now = Date.now();
+
+      const paths = [];
+      for (const path of LEARNING_PATHS) {
+        const availableLabIds = path.labIds.filter((id) => visibleIds.has(id));
+        const solvedInPath = availableLabIds.filter((id) =>
+          Boolean(progressByLab.get(id)?.solvedAt),
+        );
+        const completed =
+          availableLabIds.length > 0 && solvedInPath.length === availableLabIds.length;
+        let cert = certMap.get(path.id) ?? null;
+        if (completed && !cert) {
+          cert = {
+            id: certCode(uid, path.id),
+            uid,
+            pathId: path.id,
+            pathTitle: path.title,
+            issuedAt: now,
+            solvedLabIds: solvedInPath,
+          };
+          await store.putCertificate(cert);
+          certMap.set(path.id, cert);
+        }
+        paths.push(
+          buildLearningPathDetail({
+            path,
+            visibleLabs: visible,
+            progressByLab,
+            certificate: cert,
+          }),
+        );
+      }
+
+      res.json({ paths });
+    }),
+  );
+
+  /** GET /api/paths/:pathId — Detailed step-by-step roadmap for a single Learning Path */
+  r.get(
+    '/paths/:pathId',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const pathId = String(req.params.pathId);
+      const path = LEARNING_PATHS.find((p) => p.id === pathId);
+      if (!path) throw new HttpError(404, 'Learning path not found.', 'not_found');
+
+      const visible = labs.visible();
+      const visibleIds = new Set(visible.map((l) => l.id));
+      const [progressEntries, existingCerts] = await Promise.all([
+        Promise.all(visible.map(async (l) => [l.id, await store.getProgress(uid, l.id)] as const)),
+        store.listCertificates(uid),
+      ]);
+      const progressByLab = new Map(progressEntries);
+      let cert = existingCerts.find((c) => c.pathId === path.id) ?? null;
+
+      const availableLabIds = path.labIds.filter((id) => visibleIds.has(id));
+      const solvedInPath = availableLabIds.filter((id) => Boolean(progressByLab.get(id)?.solvedAt));
+      const completed =
+        availableLabIds.length > 0 && solvedInPath.length === availableLabIds.length;
+      if (completed && !cert) {
+        cert = {
+          id: certCode(uid, path.id),
+          uid,
+          pathId: path.id,
+          pathTitle: path.title,
+          issuedAt: Date.now(),
+          solvedLabIds: solvedInPath,
+        };
+        await store.putCertificate(cert);
+      }
+
+      res.json(
+        buildLearningPathDetail({
+          path,
+          visibleLabs: visible,
+          progressByLab,
+          certificate: cert,
+        }),
+      );
     }),
   );
 
@@ -517,6 +652,60 @@ export function academyRoutes(store: PortalStore, labs: LabsService, auth: Reque
       const labId = String(req.params.id);
       await store.removeBookmark(uid, labId);
       res.json({ ok: true });
+    }),
+  );
+
+  /** Public unauthenticated certificate verification endpoint (never leaks private fields) */
+  r.get(
+    '/public/certificates/:certId',
+    wrap(async (req, res) => {
+      const certId = String(req.params.certId).trim();
+      if (!certId) throw new HttpError(404, 'Certificate not found.', 'not_found');
+      const found = await store.findCertificateById(certId);
+      if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
+      const user = await store.getUser(found.uid);
+      res.json({
+        valid: true,
+        certId: found.id,
+        recipientName: user?.name ?? 'Try2AT Learner',
+        recipientHandle: user?.handle ?? null,
+        pathId: found.pathId,
+        pathTitle: found.pathTitle,
+        issuedAt: found.issuedAt,
+        solvedCount: found.solvedLabIds.length,
+        solvedLabIds: found.solvedLabIds,
+        issuer: 'Try2AT Web Security Academy',
+        pdfUrl: `/api/certificates/${encodeURIComponent(found.id)}/pdf`,
+      });
+    }),
+  );
+
+  /** Downloadable PDF 1.4 certificate endpoint */
+  r.get(
+    '/certificates/:certId/pdf',
+    wrap(async (req, res) => {
+      const certId = String(req.params.certId).trim();
+      if (!certId) throw new HttpError(404, 'Certificate not found.', 'not_found');
+      const found = await store.findCertificateById(certId);
+      if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
+      const user = await store.getUser(found.uid);
+      const safeFileCertId = found.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const pdf = generateCertificatePdf({
+        certId: found.id,
+        recipientName: user?.name ?? 'Try2AT Learner',
+        recipientHandle: user?.handle ?? null,
+        pathTitle: found.pathTitle,
+        issuedAt: found.issuedAt,
+        solvedCount: found.solvedLabIds.length,
+        verificationUrl: `/verify/${found.id}`,
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="Try2AT-Certificate-${safeFileCertId}.pdf"`,
+      );
+      res.setHeader('Content-Length', String(pdf.length));
+      res.send(pdf);
     }),
   );
 

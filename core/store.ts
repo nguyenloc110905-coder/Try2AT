@@ -179,6 +179,7 @@ export interface PortalStore {
   addBookmark(uid: string, labId: string): Promise<Bookmark>;
   removeBookmark(uid: string, labId: string): Promise<void>;
   listCertificates(uid: string): Promise<Certificate[]>;
+  findCertificateById(certId: string): Promise<Certificate | null>;
   putCertificate(cert: Certificate): Promise<void>;
   createApiToken(token: ApiTokenRecord): Promise<void>;
   listApiTokens(uid: string): Promise<ApiTokenRecord[]>;
@@ -378,6 +379,12 @@ export class MemoryStore implements PortalStore {
     return Object.values(this.d.certificates ?? {})
       .filter((c) => c.uid === uid)
       .sort((a, b) => b.issuedAt - a.issuedAt);
+  }
+  async findCertificateById(certId: string): Promise<Certificate | null> {
+    for (const cert of Object.values(this.d.certificates ?? {})) {
+      if (cert.id === certId) return cert;
+    }
+    return null;
   }
   async putCertificate(cert: Certificate): Promise<void> {
     (this.d.certificates ??= {})[`${cert.uid}_${cert.pathId}`] = cert;
@@ -715,6 +722,12 @@ export async function firestoreStore(): Promise<PortalStore> {
         snap.docs.map((d: any) => d.data()),
         C.certificates,
       ).sort((a, b) => b.issuedAt - a.issuedAt);
+    },
+    async findCertificateById(certId) {
+      const snap = await db.collection(C.certificates).where('id', '==', certId).limit(1).get();
+      if (snap.empty) return null;
+      const doc = snap.docs[0];
+      return parseDoc(CertificateSchema, doc.data(), `${C.certificates}/${doc.id}`);
     },
     async putCertificate(cert) {
       await db

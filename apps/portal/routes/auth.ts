@@ -27,6 +27,16 @@ const UpdateProfile = z.object({
   bio: z.string().trim().max(240, 'Bio must be at most 240 characters.').optional(),
   showOnLeaderboard: z.boolean().optional(),
   preferredDifficulty: z.enum(['apprentice', 'practitioner', 'expert']).optional(),
+  weeklyGoalLabs: z.number().int().min(1).max(100).optional(),
+  preferences: z
+    .object({
+      theme: z.enum(['light', 'dark', 'system']).optional(),
+      defaultLabTtlMinutes: z.number().int().min(10).max(480).optional(),
+      mysteryMode: z.boolean().optional(),
+      emailDigest: z.boolean().optional(),
+      weeklyGoalLabs: z.number().int().min(1).max(100).optional(),
+    })
+    .optional(),
 });
 const Social = z.object({
   idToken: z.string().min(20).max(4000),
@@ -199,12 +209,24 @@ export function authRoutes(
         patch.handle === undefined &&
         patch.bio === undefined &&
         patch.showOnLeaderboard === undefined &&
-        patch.preferredDifficulty === undefined
+        patch.preferredDifficulty === undefined &&
+        patch.weeklyGoalLabs === undefined &&
+        patch.preferences === undefined
       ) {
         throw new HttpError(400, 'At least one profile field is required.', 'bad_input');
       }
       const cur = (req as Authed).user;
       const existing = await store.getUser(cur.id);
+      const mergedPrefs =
+        patch.preferences !== undefined || patch.weeklyGoalLabs !== undefined
+          ? {
+              ...existing?.preferences,
+              ...patch.preferences,
+              ...(patch.weeklyGoalLabs !== undefined
+                ? { weeklyGoalLabs: patch.weeklyGoalLabs }
+                : {}),
+            }
+          : existing?.preferences;
       const next = {
         ...existing,
         id: cur.id,
@@ -218,6 +240,7 @@ export function authRoutes(
         ...(patch.preferredDifficulty !== undefined
           ? { preferredDifficulty: patch.preferredDifficulty }
           : {}),
+        ...(mergedPrefs !== undefined ? { preferences: mergedPrefs } : {}),
       };
       await store.putUser(next);
       res.json(next);
