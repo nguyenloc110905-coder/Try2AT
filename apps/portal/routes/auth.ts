@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { parseCookies } from '@try2at/shared';
 import { safeEqual, sign, verify } from '@core/crypto.ts';
 import type { SessionCache } from '@core/distributed-cache.ts';
-import { revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
+import { deleteFirebaseAuthUser, revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
 import {
   mapPortalRoleToFirebaseClaim,
   validatePasswordPolicy,
@@ -1204,18 +1204,47 @@ export function authRoutes(
     }),
   );
 
-  /** LEG-007 / AUT-051: Người học tự xoá tài khoản và toàn bộ bản ghi liên quan. */
+  /**
+   * LEG-007 / AUT-051 / Batch T7: Full GDPR / Decree 13 cascade account deletion.
+   * - Revokes all active portal sessions & Firebase Auth refresh tokens
+   * - Deletes Firebase Auth user record (when Admin Auth is configured)
+   * - Purges user profile, progress, notes, bookmarks, tokens, sessions, entitlements, topic_progress
+   * - Anonymizes residual audit logs (`uid` -> `deleted_<hash8>`) to preserve immutable compliance trails with zero PII
+   */
   r.delete(
     '/me',
     auth,
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
+      const anonymizedUid = `deleted_${hash(uid).slice(0, 8)}`;
       const sessions = await store.listSessions(uid);
-      await store.deleteUserData(uid);
+      if (store.revokeAllSessions) {
+        await store.revokeAllSessions(uid);
+      }
       await sessionCache?.invalidateMany(sessions.map((s) => s.id));
       await revokeUserTokens(uid);
+      const firebaseAuthDeleted = await deleteFirebaseAuthUser(uid);
+      await store.deleteUserData(uid);
+      const anonymizedAuditLogsCount = store.anonymizeUserAuditLogs
+        ? await store.anonymizeUserAuditLogs(uid, anonymizedUid)
+        : 0;
+      await store.addAuditLog?.({
+        uid: anonymizedUid,
+        action: 'gdpr_account_deleted',
+        metadata: {
+          anonymizedAuditLogsCount,
+          firebaseAuthDeleted,
+        },
+        createdAt: Date.now(),
+      });
       res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
-      res.json({ ok: true });
+      res.json({
+        ok: true,
+        deleted: true,
+        anonymizedAuditId: anonymizedUid,
+        anonymizedAuditLogsCount,
+        firebaseAuthDeleted,
+      });
     }),
   );
 

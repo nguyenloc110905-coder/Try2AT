@@ -49,6 +49,7 @@ import {
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import type { LabSpec } from '@try2at/lab-contract';
 import type { PortalStore, ProgressEntry, User } from '../../core/store.ts';
+import { buildOutboundTraceHeaders, startSpan } from '../../core/telemetry.ts';
 import {
   isSensitivePlatformCookieName,
   redactSetCookieValue,
@@ -1386,10 +1387,12 @@ export class LabsService {
     uid: string,
     l: LabSpec,
     scope: 'traffic' | 'reset' = 'traffic',
+    traceparent?: string,
   ): Record<string, string> {
     const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
     const token = sign(secret, { uid, lab: l.id, scope }, 60);
     const headers: Record<string, string> = {
+      ...buildOutboundTraceHeaders({ traceparent }),
       'x-lab-auth': token,
       'x-tenant-id': uid,
     };
@@ -1399,8 +1402,12 @@ export class LabsService {
     return headers;
   }
 
-  private buildLabTrafficHeaders(uid: string, l: LabSpec): Record<string, string> {
-    return this.buildLabRuntimeHeaders(uid, l, 'traffic');
+  private buildLabTrafficHeaders(
+    uid: string,
+    l: LabSpec,
+    traceparent?: string,
+  ): Record<string, string> {
+    return this.buildLabRuntimeHeaders(uid, l, 'traffic', traceparent);
   }
 
   /**
@@ -1411,7 +1418,7 @@ export class LabsService {
     uid: string,
     idOrToken: string,
     afterId = 0,
-    opts?: { bypassUnlock?: boolean; displayLabId?: string },
+    opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
   ): Promise<{
     targetUrl: string;
     headers: Record<string, string>;
@@ -1430,7 +1437,7 @@ export class LabsService {
     return {
       targetUrl: `${labBaseUrl}/api/traffic/stream?after=${safeAfter}`,
       headers: {
-        ...this.buildLabTrafficHeaders(uid, l),
+        ...this.buildLabTrafficHeaders(uid, l, opts?.traceparent),
         accept: 'text/event-stream',
       },
       displayLabId: opts?.displayLabId ?? opaqueToken ?? id,
@@ -1445,7 +1452,7 @@ export class LabsService {
     uid: string,
     idOrToken: string,
     afterId = 0,
-    opts?: { bypassUnlock?: boolean; displayLabId?: string },
+    opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
   ): Promise<LabTrafficResponse> {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
@@ -1465,7 +1472,7 @@ export class LabsService {
     try {
       const upstream = await fetch(targetUrl, {
         method: 'GET',
-        headers: this.buildLabTrafficHeaders(uid, l),
+        headers: this.buildLabTrafficHeaders(uid, l, opts?.traceparent),
         signal: controller.signal,
       });
       if (!upstream.ok) {
@@ -1515,7 +1522,7 @@ export class LabsService {
   async clearLabTraffic(
     uid: string,
     idOrToken: string,
-    opts?: { bypassUnlock?: boolean; displayLabId?: string },
+    opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
   ): Promise<{ ok: true; labId: string; cleared: true; latestId: number }> {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
@@ -1534,7 +1541,7 @@ export class LabsService {
     try {
       const upstream = await fetch(targetUrl, {
         method: 'POST',
-        headers: this.buildLabTrafficHeaders(uid, l),
+        headers: this.buildLabTrafficHeaders(uid, l, opts?.traceparent),
         signal: controller.signal,
       });
       if (!upstream.ok) {
@@ -1577,7 +1584,7 @@ export class LabsService {
     idOrToken: string,
     input: LabProxyRequestInput,
     res?: Response,
-    opts?: { bypassUnlock?: boolean },
+    opts?: { bypassUnlock?: boolean; traceparent?: string },
   ): Promise<LabProxyResponseResult> {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
@@ -1669,6 +1676,12 @@ export class LabsService {
       }
     }
 
+    const outboundTrace = buildOutboundTraceHeaders({
+      traceparent:
+        opts?.traceparent ??
+        (typeof res?.locals?.traceparent === 'string' ? res.locals.traceparent : undefined),
+    });
+
     // Auto-bootstrap the tenant's isolated lab session cookie only if neither jar nor caller supplies one.
     const hasLabSessionCookie =
       [...jar.keys()].some((k) => k === 'sess' || k.startsWith('sess_')) ||
@@ -1680,6 +1693,7 @@ export class LabsService {
       try {
         const bootRes = await fetch(enterUrl, {
           method: 'GET',
+          headers: outboundTrace,
           redirect: 'manual',
           signal: bootController.signal,
         });
@@ -1726,12 +1740,18 @@ export class LabsService {
 
     const fetchHeaders: Record<string, string> = {
       ...outHeaders,
+      ...outboundTrace,
       'x-try2at-source': 'repeater',
     };
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
     const startedAt = performance.now();
+    const proxySpan = startSpan(
+      'portal.lab.proxy',
+      { labId: id, method: parsed.method, path: normalizedPath },
+      { traceparent: outboundTrace.traceparent },
+    );
 
     let upstream: globalThis.Response;
     let bodyResult: { body: string; sizeBytes: number; truncated: boolean };
@@ -1744,7 +1764,10 @@ export class LabsService {
         signal: controller.signal,
       });
       bodyResult = await readResponseBodyCapped(upstream, MAX_PROXY_BYTES);
+      proxySpan.setAttribute('http.status_code', upstream.status);
+      proxySpan.end('ok');
     } catch (err) {
+      proxySpan.end('error', err);
       if (err instanceof Error && err.name === 'AbortError') {
         throw new HttpError(504, 'Lab target did not respond within 8 seconds.', 'proxy_timeout');
       }
@@ -2360,9 +2383,11 @@ export class LabsService {
       const labBaseUrl = this.resolveLabBaseUrl(l);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 1500);
+      const reqTraceparent =
+        typeof res?.locals?.traceparent === 'string' ? res.locals.traceparent : undefined;
       await fetch(`${labBaseUrl}/api/reset`, {
         method: 'POST',
-        headers: this.buildLabRuntimeHeaders(uid, l, 'reset'),
+        headers: this.buildLabRuntimeHeaders(uid, l, 'reset', reqTraceparent),
         signal: controller.signal,
       })
         .then((upstream) => {

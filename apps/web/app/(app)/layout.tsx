@@ -280,6 +280,24 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                       <span>Account Settings</span>
                       <kbd className="kbd">g a</kbd>
                     </Link>
+                    <Link
+                      href="/billing"
+                      role="menuitem"
+                      className="user-popover-item"
+                      aria-current={cur('/billing')}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span>Billing &amp; Plans</span>
+                    </Link>
+                    <Link
+                      href="/org"
+                      role="menuitem"
+                      className="user-popover-item"
+                      aria-current={cur('/org')}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span>Organizations (B2B)</span>
+                    </Link>
                     {me?.role === 'staff' && (
                       <Link
                         href="/admin"
@@ -367,6 +385,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </Link>
             <Link href="/profile" aria-current={cur('/profile') || cur('/account')}>
               Account Settings
+            </Link>
+            <Link href="/billing" aria-current={cur('/billing')}>
+              Billing &amp; Plans
+            </Link>
+            <Link href="/org" aria-current={cur('/org')}>
+              Organizations (B2B)
             </Link>
             {me?.role === 'staff' && (
               <Link href="/admin" aria-current={cur('/admin')}>

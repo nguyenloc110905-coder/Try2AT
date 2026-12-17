@@ -8,6 +8,7 @@ import { normalizePortalRole, type AnyRole } from '../../core/identity.ts';
 import { INTERNAL_KEY_HEADER, isPrivateOrLoopbackIp } from '../../core/internal-contract.ts';
 import { redactLogText } from '../../core/logger.ts';
 import type { PortalStore, RateLimitResult, User } from '../../core/store.ts';
+import { buildOutboundTraceHeaders, reportError } from '../../core/telemetry.ts';
 import type { Config } from './config.ts';
 import {
   createSecurityHeadersMiddleware,
@@ -56,9 +57,15 @@ export const API_ERROR_CODES = {
   invalid_identity: { status: 401, message: 'Unable to verify sign-in identity.' },
   invalid_token: { status: 401, message: 'API token is invalid or revoked.' },
   invalid_mfa_code: { status: 401, message: 'Invalid MFA or backup recovery code.' },
+  invalid_webhook_signature: { status: 401, message: 'Invalid webhook signature.' },
+  invalid_scim_token: { status: 401, message: 'Invalid or missing SCIM bearer token.' },
   session_revoked: { status: 401, message: 'Session has been revoked.' },
   missing_internal_key: { status: 401, message: 'Missing internal service authentication key.' },
   forbidden: { status: 403, message: 'You do not have permission to perform this action.' },
+  entitlement_required: {
+    status: 403,
+    message: 'Your current plan does not include access to this feature.',
+  },
   csrf: { status: 403, message: 'Invalid request (CSRF validation failed).' },
   account_disabled: { status: 403, message: 'This account has been disabled.' },
   registration_disabled: {
@@ -88,6 +95,11 @@ export const API_ERROR_CODES = {
   invite_taken: { status: 409, message: 'This invite code has already been claimed.' },
   account_exists: { status: 409, message: 'An account with this email already exists.' },
   HANDLE_TAKEN: { status: 409, message: 'This handle is already taken.' },
+  seat_limit_reached: {
+    status: 409,
+    message: 'Organization seat limit reached. Upgrade seats before adding more members.',
+  },
+  slug_taken: { status: 409, message: 'Organization slug is already in use.' },
   payload_too_large: { status: 413, message: 'Payload exceeds the maximum allowed size.' },
   rate_limited: { status: 429, message: 'Too many requests. Please try again shortly.' },
   invite_limit: { status: 429, message: 'Maximum number of active invite codes reached.' },
@@ -115,6 +127,9 @@ export interface Authed extends Request {
   apiTokenId?: string;
   requestId?: string;
   traceId?: string;
+  spanId?: string;
+  traceparent?: string;
+  rawBody?: string;
 }
 
 export interface StructuredRequestLog {
@@ -124,6 +139,7 @@ export interface StructuredRequestLog {
   event: 'http_request';
   requestId: string;
   traceId?: string;
+  traceparent?: string;
   method: string;
   path: string;
   status: number;
@@ -195,6 +211,9 @@ export function requestLogger(
         event: 'http_request',
         requestId: String(res.locals.requestId ?? ''),
         traceId: String(res.locals.traceId ?? res.locals.requestId ?? ''),
+        ...(typeof res.locals.traceparent === 'string'
+          ? { traceparent: res.locals.traceparent }
+          : {}),
         method: req.method,
         path: cleanPath,
         status,
@@ -266,6 +285,14 @@ export function csrf(cfg: Config): RequestHandler {
       return next();
     }
     if (req.method === 'POST' && /^\/labs\/[^/]+\/steps\/?$/.test(req.path)) {
+      return next();
+    }
+    // Unauthenticated payment webhooks verify cryptographic HMAC signatures instead of browser CSRF headers.
+    if (req.method === 'POST' && /^\/billing\/webhooks\/(stripe|payos)\/?$/.test(req.path)) {
+      return next();
+    }
+    // Enterprise SCIM 2.0 provisioning endpoints authenticate via org-scoped Bearer SCIM tokens.
+    if (/^\/orgs\/[^/]+\/scim\/v2\/Users(?:\/[^/]+)?\/?$/.test(req.path)) {
       return next();
     }
     const authHeader = req.headers.authorization;
@@ -460,7 +487,7 @@ export function requireStaffOrInternalKey(cfg: Config, auth: RequestHandler): Re
 export const notFound: RequestHandler = (_q, _r, next) =>
   next(new HttpError(404, 'Resource not found.', 'not_found'));
 
-export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (err instanceof HttpError) {
     return void res.status(err.status).json({
       error: err.message,
@@ -488,17 +515,55 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   }
   // API-008 / API-009 / API-016: Never leak stack traces, DB/collection internals, flags, or secrets.
   console.error(redactSecrets(err instanceof Error ? `${err.name}: ${err.message}` : String(err)));
+  const tracedReq = req as Partial<Authed>;
+  void reportError(err, {
+    service: 'portal',
+    traceId: typeof res.locals.traceId === 'string' ? res.locals.traceId : tracedReq.traceId,
+    spanId: typeof res.locals.spanId === 'string' ? res.locals.spanId : tracedReq.spanId,
+    traceparent:
+      typeof res.locals.traceparent === 'string' ? res.locals.traceparent : tracedReq.traceparent,
+    requestId:
+      typeof res.locals.requestId === 'string' ? res.locals.requestId : tracedReq.requestId,
+    uid: tracedReq.user?.id,
+    method: req.method,
+    path: req.originalUrl || req.path,
+  });
   res.status(500).json({
     error: 'Internal server error.',
     code: 'internal',
   });
 };
 
-/** API-018: Đặt thời gian chờ mặc định cho mọi lệnh gọi HTTP ra ngoài. */
+/** Extract child W3C trace headers from an incoming Express request for outbound service calls. */
+export function traceHeadersFromRequest(
+  req?: Partial<Authed>,
+  extra: Record<string, string> = {},
+): Record<string, string> {
+  return buildOutboundTraceHeaders(
+    {
+      traceparent: req?.traceparent,
+      traceId: req?.traceId,
+      requestId: req?.requestId,
+    },
+    extra,
+  );
+}
+
+/** API-018: Đặt thời gian chờ mặc định cho mọi lệnh gọi HTTP ra ngoài (kèm W3C traceparent nếu có). */
 export function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
   timeoutMs = 5000,
+  traceCtx?: { traceparent?: string; traceId?: string; requestId?: string },
 ): ReturnType<typeof fetch> {
-  return fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });
+  let headers = init.headers;
+  if (traceCtx) {
+    const outboundTrace = buildOutboundTraceHeaders(traceCtx);
+    const merged = new Headers(init.headers);
+    for (const [k, v] of Object.entries(outboundTrace)) {
+      if (!merged.has(k)) merged.set(k, v);
+    }
+    headers = merged;
+  }
+  return fetch(url, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });
 }

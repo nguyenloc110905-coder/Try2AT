@@ -128,7 +128,11 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
     '/:id/proxy',
     wrap(async (req, res) => {
       const body = parse(LabProxyBody, req.body);
-      res.json(await svc.proxyRequest(uid(req), req.params.id, body, res));
+      res.json(
+        await svc.proxyRequest(uid(req), req.params.id, body, res, {
+          traceparent: (req as Authed).traceparent,
+        }),
+      );
     }),
   );
   // Real-time per-tenant captured HTTP traffic endpoints (strictly scoped to user's own lab tenant).
@@ -137,7 +141,11 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
     wrap(async (req, res) => {
       const rawAfter = String(req.query.after ?? '0').trim();
       const after = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
-      res.json(await svc.getLabTraffic(uid(req), req.params.id, after));
+      res.json(
+        await svc.getLabTraffic(uid(req), req.params.id, after, {
+          traceparent: (req as Authed).traceparent,
+        }),
+      );
     }),
   );
   r.get(
@@ -145,7 +153,9 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
     wrap(async (req, res) => {
       const rawAfter = String(req.query.after ?? '0').trim();
       const after = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
-      const target = await svc.resolveLabTrafficStreamTarget(uid(req), req.params.id, after);
+      const target = await svc.resolveLabTrafficStreamTarget(uid(req), req.params.id, after, {
+        traceparent: (req as Authed).traceparent,
+      });
 
       const controller = new AbortController();
       let closed = false;
@@ -272,7 +282,11 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
   r.post(
     '/:id/traffic/clear',
     wrap(async (req, res) => {
-      res.json(await svc.clearLabTraffic(uid(req), req.params.id));
+      res.json(
+        await svc.clearLabTraffic(uid(req), req.params.id, {
+          traceparent: (req as Authed).traceparent,
+        }),
+      );
     }),
   );
   r.post(

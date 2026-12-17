@@ -2,12 +2,17 @@ import type {
   ActivityFilterType,
   ActivityTimelineResponse,
   ApiTokenItem,
+  BillingCheckoutResponse,
+  BillingMeResponse,
+  BillingPlanId,
+  BillingPlansResponse,
   CapstoneStepsResponse,
   ClaimMissionResponse,
   CommunityHubWriteup,
   CommunityHubWriteupsResponse,
   CommunityUpvoteResponse,
   CommunityWriteupItem,
+  CreateOrgResponse,
   CreatedApiTokenResponse,
   ExamAttemptView,
   ExamLaunchStageResponse,
@@ -31,6 +36,9 @@ import type {
   MfaSetupResponse,
   MfaStatusResponse,
   MissionsResponse,
+  OrgDetailResponse,
+  OrgSsoConfig,
+  OrgSummaryItem,
   PublicCertificateResponse,
   PublicProfileResponse,
   SeasonsResponse,
@@ -449,5 +457,107 @@ export function saveTopicProgressRemote(
   return api<{ ok: boolean; topics: Record<string, TopicProgressApiEntry> }>('/me/topic-progress', {
     method: 'PUT',
     body: { topics },
+  });
+}
+
+export function fetchBillingPlans(): Promise<BillingPlansResponse> {
+  return api<BillingPlansResponse>('/billing/plans');
+}
+
+export function fetchBillingMe(): Promise<BillingMeResponse> {
+  return api<BillingMeResponse>('/billing/me');
+}
+
+export function createBillingCheckout(payload: {
+  planId?: BillingPlanId;
+  voucherTier?: ExamTierId;
+  quantity?: number;
+  provider: 'stripe' | 'payos';
+}): Promise<BillingCheckoutResponse> {
+  return api<BillingCheckoutResponse>('/billing/checkout', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function fetchMyOrganizations(): Promise<{ organizations: OrgSummaryItem[] }> {
+  return api<{ organizations: OrgSummaryItem[] }>('/orgs');
+}
+
+export function fetchOrganizationDetail(orgId: string): Promise<OrgDetailResponse> {
+  return api<OrgDetailResponse>(`/orgs/${encodeURIComponent(orgId)}`);
+}
+
+export function createOrganization(payload: {
+  name: string;
+  slug: string;
+  seatLimit: number;
+  ssoDomain?: string;
+}): Promise<CreateOrgResponse> {
+  return api<CreateOrgResponse>('/orgs', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function addOrganizationMember(
+  orgId: string,
+  payload: {
+    uid?: string;
+    email?: string;
+    displayName?: string;
+    role?: 'manager' | 'member';
+    cohortId?: string;
+  },
+): Promise<{ member: unknown; seatUsage: { used: number; limit: number } }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/members`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function removeOrganizationMember(
+  orgId: string,
+  uid: string,
+): Promise<{ ok: boolean; removedUid: string }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createOrganizationAssignment(
+  orgId: string,
+  payload: { title: string; labIds: string[]; dueAt: string | number; cohortId?: string },
+): Promise<{ assignment: unknown }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/assignments`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateOrganizationSso(
+  orgId: string,
+  payload: {
+    protocol: 'saml2' | 'oidc';
+    enabled: boolean;
+    allowedDomain: string;
+    idpEntityId?: string;
+    ssoUrl?: string;
+    issuerUrl?: string;
+    clientId?: string;
+  },
+): Promise<{ ok: boolean; ssoConfig: OrgSsoConfig }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/sso`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function rotateOrganizationScimToken(
+  orgId: string,
+): Promise<{ ok: boolean; scimToken: string; scimTokenPrefix: string }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/sso/scim-token`, {
+    method: 'POST',
+    body: {},
   });
 }

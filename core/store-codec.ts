@@ -9,14 +9,23 @@ import type {
 } from './schema.ts';
 import type {
   ApiTokenRecord,
+  BillingReceiptRecord,
   Bookmark,
   Certificate,
   CommunityWriteup,
+  EntitlementRecord,
   ExamAttemptRecord,
+  ExamVoucherInventory,
   FlagIndexEntry,
   InviteRecord,
   MissionClaimRecord,
+  OrganizationAssignment,
+  OrganizationCohort,
+  OrganizationMember,
+  OrganizationRecord,
+  OrganizationSsoConfig,
   PlatformStateRecord,
+  ProcessedWebhookRecord,
   Review,
   StoredProgress,
   Submission,
@@ -318,6 +327,101 @@ export const FlagIndexSchema: z.ZodType<FlagIndexEntry> = z.object({
   uid: z.string().min(1).max(128),
   labId: z.string().min(1).max(128),
   createdAt: EpochMs,
+});
+
+export const ExamVoucherInventorySchema: z.ZodType<ExamVoucherInventory> = z.object({
+  tcwa: z.number().int().nonnegative().max(10_000),
+  tcwp: z.number().int().nonnegative().max(10_000),
+  tcae: z.number().int().nonnegative().max(10_000),
+});
+
+export const BillingReceiptSchema: z.ZodType<BillingReceiptRecord> = z.object({
+  id: z.string().min(1).max(128),
+  provider: z.enum(['stripe', 'payos', 'sandbox', 'manual']),
+  eventId: z.string().min(1).max(200),
+  kind: z.enum(['plan', 'voucher']),
+  itemId: z.string().min(1).max(64),
+  amountUsd: z.number().finite().nonnegative().max(1_000_000),
+  currency: z.string().min(3).max(12),
+  status: z.enum(['paid', 'refunded']),
+  createdAt: EpochMs,
+});
+
+export const EntitlementSchema: z.ZodType<EntitlementRecord> = z.object({
+  uid: z.string().min(1).max(128),
+  plan: z.enum(['free', 'pro', 'enterprise']),
+  status: z.enum(['active', 'past_due', 'canceled', 'trialing']),
+  provider: z.enum(['stripe', 'payos', 'sandbox', 'manual']).optional(),
+  customerId: z.string().max(128).optional(),
+  subscriptionId: z.string().max(128).optional(),
+  currentPeriodEnd: EpochMs.optional(),
+  vouchers: ExamVoucherInventorySchema,
+  retakeCooldownUntil: EpochMs.optional(),
+  receipts: z.array(BillingReceiptSchema).max(200).optional(),
+  updatedAt: EpochMs,
+});
+
+export const ProcessedWebhookSchema: z.ZodType<ProcessedWebhookRecord> = z.object({
+  eventId: z.string().min(1).max(200),
+  provider: z.string().min(1).max(64),
+  processedAt: EpochMs,
+});
+
+export const OrganizationMemberSchema: z.ZodType<OrganizationMember> = z.object({
+  uid: z.string().min(1).max(128),
+  email: z.string().max(254).optional(),
+  displayName: z.string().max(120).optional(),
+  role: z.enum(['owner', 'manager', 'member']),
+  cohortId: z.string().max(128).optional(),
+  joinedAt: EpochMs,
+  provisionedBy: z.enum(['manual', 'scim', 'sso']).optional(),
+  externalId: z.string().max(200).optional(),
+});
+
+export const OrganizationCohortSchema: z.ZodType<OrganizationCohort> = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(120),
+  createdAt: EpochMs,
+});
+
+export const OrganizationAssignmentSchema: z.ZodType<OrganizationAssignment> = z.object({
+  id: z.string().min(1).max(128),
+  title: z.string().min(1).max(200),
+  labIds: z.array(z.string().min(1).max(128)).min(1).max(100),
+  dueAt: EpochMs,
+  cohortId: z.string().max(128).optional(),
+  createdBy: z.string().min(1).max(128),
+  createdAt: EpochMs,
+});
+
+export const OrganizationSsoConfigSchema: z.ZodType<OrganizationSsoConfig> = z.object({
+  protocol: z.enum(['saml2', 'oidc']),
+  enabled: z.boolean(),
+  allowedDomain: z.string().min(3).max(253),
+  idpEntityId: z.string().max(512).optional(),
+  ssoUrl: z.string().max(512).optional(),
+  issuerUrl: z.string().max(512).optional(),
+  clientId: z.string().max(256).optional(),
+  certificateFingerprint: z.string().max(256).optional(),
+  updatedAt: EpochMs,
+});
+
+export const OrganizationSchema: z.ZodType<OrganizationRecord> = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(140),
+  slug: z.string().min(2).max(80),
+  ownerUid: z.string().min(1).max(128),
+  seatLimit: z.number().int().min(1).max(100_000),
+  ssoDomain: z.string().max(253).optional(),
+  ssoConfig: OrganizationSsoConfigSchema.optional(),
+  scimTokenHash: z.string().max(128).optional(),
+  scimTokenPrefix: z.string().max(32).optional(),
+  memberUids: z.array(z.string().min(1).max(128)).max(100_000).optional(),
+  members: z.array(OrganizationMemberSchema).max(100_000),
+  cohorts: z.array(OrganizationCohortSchema).max(500),
+  assignments: z.array(OrganizationAssignmentSchema).max(500),
+  createdAt: EpochMs,
+  updatedAt: EpochMs,
 });
 
 export const SchemaMetaSchema: z.ZodType<SchemaMeta> = z.object({

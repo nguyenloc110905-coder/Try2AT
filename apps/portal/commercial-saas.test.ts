@@ -1,0 +1,647 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, it } from 'node:test';
+import { MemoryStore } from '../../core/store.ts';
+import {
+  clearRecordedSpans,
+  formatTraceparent,
+  getRecordedSpans,
+  parseTraceparent,
+  reportError,
+  setErrorReporterTransport,
+  startSpan,
+  type ReportedErrorEvent,
+} from '../../core/telemetry.ts';
+import { createApp } from './app.ts';
+import {
+  assertEntitlement,
+  defaultEntitlement,
+  signPayosWebhook,
+  signStripeWebhook,
+} from './billing.ts';
+import type { Config } from './config.ts';
+import { escapeCsvCell } from './orgs.ts';
+
+function makeConfig(overrides: Partial<Config> = {}): Config {
+  return {
+    master: 'test-master-secret-at-least-32-chars-long-0123456789',
+    internalApiKey: 'test-internal-key-0123456789',
+    stripeWebhookSecret: 'whsec_test_stripe_secret_9876543210',
+    payosWebhookSecret: 'payos_test_webhook_secret_1234567890',
+    port: 0,
+    labUrlTemplate: 'http://127.0.0.1:4100',
+    webOrigin: 'http://localhost:3001',
+    allowUnverified: true,
+    secureCookies: false,
+    trustProxy: false,
+    healthFile: '',
+    codeLogin: true,
+    socialLogin: false,
+    invites: new Map([
+      ['CODE-ALICE', { code: 'CODE-ALICE', id: 'u_alice', name: 'Alice Chen', role: 'student' }],
+      ['CODE-BOB', { code: 'CODE-BOB', id: 'u_bob', name: '=CMD|"/C calc"!A0', role: 'student' }],
+      ['CODE-CAROL', { code: 'CODE-CAROL', id: 'u_carol', name: 'Carol Lin', role: 'student' }],
+      ['CODE-GDPR', { code: 'CODE-GDPR', id: 'u_gdpr', name: 'GDPR Learner', role: 'student' }],
+    ]),
+    ...overrides,
+  };
+}
+
+async function loginCookie(baseUrl: string, code: string): Promise<string> {
+  const res = await fetch(`${baseUrl}/api/login`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-requested-with': 'fetch',
+      origin: 'http://localhost:3001',
+    },
+    body: JSON.stringify({ code }),
+  });
+  assert.equal(res.status, 200, `Login with ${code} should succeed`);
+  const setCookie = res.headers.get('set-cookie') ?? '';
+  const match = /psess=[^;]+/.exec(setCookie);
+  assert.ok(match, 'Expected psess cookie');
+  return match[0];
+}
+
+function authedHeaders(cookie: string, extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    cookie,
+    'content-type': 'application/json',
+    'x-requested-with': 'fetch',
+    origin: 'http://localhost:3001',
+    ...extra,
+  };
+}
+
+describe('Batch T7 — Commercial SaaS Infrastructure', () => {
+  let store: MemoryStore;
+  let server: http.Server;
+  let baseUrl: string;
+  let mockLabHub: http.Server;
+  let mockLabHubUrl: string;
+  let lastLabHubHeaders: http.IncomingHttpHeaders = {};
+  let cfg: Config;
+
+  before(async () => {
+    // Lightweight mock Lab Hub capturing forwarded W3C traceparent headers
+    mockLabHub = http.createServer((req, res) => {
+      lastLabHubHeaders = req.headers;
+      if (req.url?.startsWith('/api/traffic')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ entries: [], latestId: 0 }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>((resolve) => mockLabHub.listen(0, '127.0.0.1', resolve));
+    const hubAddr = mockLabHub.address() as AddressInfo;
+    mockLabHubUrl = `http://127.0.0.1:${hubAddr.port}`;
+
+    store = new MemoryStore();
+    cfg = makeConfig({ labUrlTemplate: mockLabHubUrl });
+    const app = createApp(cfg, store);
+    server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  after(async () => {
+    setErrorReporterTransport(null);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => mockLabHub.close(() => resolve()));
+  });
+
+  describe('1. Billing, Entitlements, Exam Vouchers & Idempotent Webhooks', () => {
+    it('serves public plans & voucher SKUs and enforces assertEntitlement server-side', async () => {
+      const plansRes = await fetch(`${baseUrl}/api/billing/plans`);
+      assert.equal(plansRes.status, 200);
+      const body = (await plansRes.json()) as {
+        plans: Array<{ id: string; priceUsdMonthly: number | null }>;
+        voucherSkus: Array<{ tierId: string; priceUsd: number }>;
+      };
+      assert.deepEqual(
+        body.plans.map((p) => p.id),
+        ['free', 'pro', 'enterprise'],
+      );
+      assert.equal(body.plans[1].priceUsdMonthly, 29);
+      assert.deepEqual(
+        body.voucherSkus.map((v) => v.tierId),
+        ['tcwa', 'tcwp', 'tcae'],
+      );
+
+      const freeEnt = defaultEntitlement('u_alice');
+      assert.doesNotThrow(() => assertEntitlement(freeEnt, 'topic_guides'));
+      assert.throws(
+        () => assertEntitlement(freeEnt, 'class_b_containers'),
+        (err: unknown) =>
+          (err as { status?: number; code?: string }).status === 403 &&
+          (err as { code?: string }).code === 'entitlement_required',
+      );
+      assert.throws(
+        () => assertEntitlement(freeEnt, 'enterprise_sso_scim'),
+        (err: unknown) => (err as { status?: number }).status === 403,
+      );
+
+      const proEnt = { ...freeEnt, plan: 'pro' as const };
+      assert.doesNotThrow(() => assertEntitlement(proEnt, 'class_b_containers'));
+      assert.throws(
+        () => assertEntitlement(proEnt, 'enterprise_sso_scim'),
+        (err: unknown) => (err as { status?: number }).status === 403,
+      );
+
+      const entEnt = { ...freeEnt, plan: 'enterprise' as const };
+      assert.doesNotThrow(() => assertEntitlement(entEnt, 'enterprise_sso_scim'));
+    });
+
+    it('rejects invalid Stripe & PayOS webhook signatures with 401', async () => {
+      const payload = JSON.stringify({
+        id: 'evt_bad_sig',
+        uid: 'u_alice',
+        planId: 'pro',
+      });
+
+      const badStripe = await fetch(`${baseUrl}/api/billing/webhooks/stripe`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'stripe-signature':
+            't=1700000000,v1=0000000000000000000000000000000000000000000000000000000000000000',
+        },
+        body: payload,
+      });
+      assert.equal(badStripe.status, 401);
+      const badStripeJson = (await badStripe.json()) as { code: string };
+      assert.equal(badStripeJson.code, 'invalid_webhook_signature');
+
+      const badPayos = await fetch(`${baseUrl}/api/billing/webhooks/payos`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-payos-signature': 'deadbeef',
+        },
+        body: payload,
+      });
+      assert.equal(badPayos.status, 401);
+      const badPayosJson = (await badPayos.json()) as { code: string };
+      assert.equal(badPayosJson.code, 'invalid_webhook_signature');
+    });
+
+    it('upgrades user to Pro via signed Stripe webhook and credits vouchers idempotently via PayOS', async () => {
+      const aliceCookie = await loginCookie(baseUrl, 'CODE-ALICE');
+
+      // 1) Stripe plan upgrade webhook
+      const stripeRaw = JSON.stringify({
+        id: 'evt_stripe_pro_001',
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            customer: 'cus_alice_01',
+            subscription: 'sub_alice_01',
+            amount_total: 2900,
+            currency: 'usd',
+            metadata: { uid: 'u_alice', planId: 'pro' },
+          },
+        },
+      });
+      const stripeSig = signStripeWebhook(stripeRaw, cfg.stripeWebhookSecret!);
+      const stripeRes = await fetch(`${baseUrl}/api/billing/webhooks/stripe`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'stripe-signature': stripeSig,
+        },
+        body: stripeRaw,
+      });
+      assert.equal(stripeRes.status, 200);
+      const stripeJson = (await stripeRes.json()) as {
+        ok: boolean;
+        duplicate: boolean;
+        entitlement: { plan: string; status: string };
+      };
+      assert.equal(stripeJson.ok, true);
+      assert.equal(stripeJson.duplicate, false);
+      assert.equal(stripeJson.entitlement.plan, 'pro');
+
+      // 2) PayOS exam voucher credit webhook
+      const payosRaw = JSON.stringify({
+        eventId: 'evt_payos_tcwp_001',
+        uid: 'u_alice',
+        voucherTier: 'tcwp',
+        voucherQty: 2,
+        amountUsd: 398,
+        currency: 'USD',
+      });
+      const payosSig = signPayosWebhook(payosRaw, cfg.payosWebhookSecret!);
+      const payosRes1 = await fetch(`${baseUrl}/api/billing/webhooks/payos`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-payos-signature': payosSig,
+        },
+        body: payosRaw,
+      });
+      assert.equal(payosRes1.status, 200);
+      const payosJson1 = (await payosRes1.json()) as {
+        ok: boolean;
+        duplicate: boolean;
+        entitlement: { vouchers: { tcwp: number } };
+      };
+      assert.equal(payosJson1.duplicate, false);
+      assert.equal(payosJson1.entitlement.vouchers.tcwp, 2);
+
+      // 3) Replay the exact same PayOS eventId -> must return duplicate: true and NOT double-credit!
+      const payosRes2 = await fetch(`${baseUrl}/api/billing/webhooks/payos`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-payos-signature': payosSig,
+        },
+        body: payosRaw,
+      });
+      assert.equal(payosRes2.status, 200);
+      const payosJson2 = (await payosRes2.json()) as {
+        ok: boolean;
+        duplicate: boolean;
+        entitlement: { vouchers: { tcwp: number } };
+      };
+      assert.equal(payosJson2.ok, true);
+      assert.equal(payosJson2.duplicate, true);
+      assert.equal(payosJson2.entitlement.vouchers.tcwp, 2);
+
+      // Verify /api/billing/me reflects Pro + 2 TCWP vouchers + 2 receipts
+      const meRes = await fetch(`${baseUrl}/api/billing/me`, {
+        headers: authedHeaders(aliceCookie),
+      });
+      assert.equal(meRes.status, 200);
+      const meJson = (await meRes.json()) as {
+        plan: string;
+        features: string[];
+        vouchers: { tcwa: number; tcwp: number; tcae: number };
+        receipts: unknown[];
+      };
+      assert.equal(meJson.plan, 'pro');
+      assert.ok(meJson.features.includes('class_b_containers'));
+      assert.equal(meJson.vouchers.tcwp, 2);
+      assert.equal(meJson.receipts.length, 2);
+    });
+  });
+
+  describe('2. B2B Organizations, Seat Limits, Assignments, CSV Injection Defense, SSO & SCIM', () => {
+    it('supports org lifecycle, enforces seatLimit, tracks assignment progress, escapes CSV formulas, and handles SSO/SCIM', async () => {
+      const aliceCookie = await loginCookie(baseUrl, 'CODE-ALICE');
+      const bobCookie = await loginCookie(baseUrl, 'CODE-BOB');
+      await loginCookie(baseUrl, 'CODE-CAROL');
+
+      // Seed progress for Alice & Bob
+      await store.putProgress('u_alice', 'ch01-orders-idor', {
+        activeMinutes: 12,
+        wrongSubmits: 0,
+        solvedAt: Date.now() - 5000,
+      });
+      await store.putProgress('u_alice', 'ch01-tickets-bola', {
+        activeMinutes: 15,
+        wrongSubmits: 1,
+        solvedAt: Date.now() - 2000,
+      });
+      await store.putProgress('u_bob', 'ch01-orders-idor', {
+        activeMinutes: 10,
+        wrongSubmits: 0,
+        solvedAt: Date.now() - 3000,
+      });
+
+      // Create org with seatLimit = 2 (Alice occupies seat 1/2)
+      const createRes = await fetch(`${baseUrl}/api/orgs`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({
+          name: 'Acme AppSec',
+          slug: 'acme-appsec',
+          seatLimit: 2,
+          ssoDomain: 'acme.com',
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const created = (await createRes.json()) as {
+        organization: {
+          id: string;
+          ownerUid: string;
+          members: Array<{ uid: string; role: string }>;
+        };
+        seatUsage: { used: number; limit: number };
+        scimToken: string;
+      };
+      const orgId = created.organization.id;
+      const scimToken = created.scimToken;
+      assert.equal(created.organization.ownerUid, 'u_alice');
+      assert.equal(created.seatUsage.used, 1);
+      assert.equal(created.seatUsage.limit, 2);
+      assert.ok(scimToken.startsWith('scim_'));
+
+      // Add Bob -> seat 2/2 succeeds
+      const addBob = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({ uid: 'u_bob', role: 'member' }),
+      });
+      assert.equal(addBob.status, 201);
+
+      // Add Carol -> seatLimit 2 reached -> 409 seat_limit_reached!
+      const addCarol = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({ uid: 'u_carol', role: 'member' }),
+      });
+      assert.equal(addCarol.status, 409);
+      const carolErr = (await addCarol.json()) as { code: string };
+      assert.equal(carolErr.code, 'seat_limit_reached');
+
+      // SCIM provisioning while full -> also rejected with 409 seat_limit_reached!
+      const scimFullRes = await fetch(`${baseUrl}/api/orgs/${orgId}/scim/v2/Users`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${scimToken}`,
+        },
+        body: JSON.stringify({
+          externalId: 'ext-dana',
+          userName: 'dana@acme.com',
+          displayName: 'Dana Sec',
+          active: true,
+        }),
+      });
+      assert.equal(scimFullRes.status, 409);
+
+      // SCIM with invalid bearer token -> 401
+      const scimBadAuth = await fetch(`${baseUrl}/api/orgs/${orgId}/scim/v2/Users`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer scim_invalid_token_xyz',
+        },
+        body: JSON.stringify({ userName: 'dana@acme.com', active: true }),
+      });
+      assert.equal(scimBadAuth.status, 401);
+
+      // Create assignment covering 2 labs
+      const assignRes = await fetch(`${baseUrl}/api/orgs/${orgId}/assignments`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({
+          title: 'Q3 Access Control Sprint',
+          labIds: ['ch01-orders-idor', 'ch01-tickets-bola'],
+          dueAt: Date.now() + 7 * 86_400_000,
+        }),
+      });
+      assert.equal(assignRes.status, 201);
+
+      // Fetch org detail: verify private leaderboard & assignment completion % (Alice 100%, Bob 50%, Avg 75%)
+      const detailRes = await fetch(`${baseUrl}/api/orgs/${orgId}`, {
+        headers: authedHeaders(aliceCookie),
+      });
+      assert.equal(detailRes.status, 200);
+      const detail = (await detailRes.json()) as {
+        seatUsage: { used: number; limit: number; utilizationPct: number };
+        leaderboard: Array<{ uid: string; solvedCount: number; rank: number }>;
+        assignments: Array<{
+          averageCompletionPct: number;
+          memberProgress: Array<{ uid: string; completionPct: number }>;
+        }>;
+        owaspSkillMatrix: Array<{ topic: string; coveragePct: number }>;
+      };
+      assert.equal(detail.seatUsage.used, 2);
+      assert.equal(detail.seatUsage.utilizationPct, 100);
+      assert.equal(detail.leaderboard[0].uid, 'u_alice');
+      assert.equal(detail.leaderboard[0].solvedCount, 2);
+      assert.equal(detail.assignments[0].averageCompletionPct, 75);
+      const bobProg = detail.assignments[0].memberProgress.find((m) => m.uid === 'u_bob');
+      assert.equal(bobProg?.completionPct, 50);
+      assert.ok(detail.owaspSkillMatrix.length > 0);
+
+      // Formula-injection safe CISO CSV report: Bob's display name is `=CMD|"/C calc"!A0`
+      assert.equal(escapeCsvCell('=1+1'), "'=1+1");
+      assert.equal(escapeCsvCell('+SUM(A1:A2)'), "'+SUM(A1:A2)");
+      const csvRes = await fetch(`${baseUrl}/api/orgs/${orgId}/report.csv`, {
+        headers: { cookie: aliceCookie },
+      });
+      assert.equal(csvRes.status, 200);
+      assert.match(csvRes.headers.get('content-type') ?? '', /text\/csv/i);
+      const csvText = await csvRes.text();
+      assert.ok(csvText.includes("'=CMD|"), 'CSV must neutralize leading = formula injection');
+      assert.ok(!csvText.includes(',=CMD|'), 'Raw unescaped formula cell must never appear');
+
+      // SSO config: Bob (member) gets 403; Alice (owner) succeeds
+      const bobSso = await fetch(`${baseUrl}/api/orgs/${orgId}/sso`, {
+        method: 'PUT',
+        headers: authedHeaders(bobCookie),
+        body: JSON.stringify({
+          protocol: 'saml2',
+          enabled: true,
+          allowedDomain: 'acme.com',
+          ssoUrl: 'https://idp.acme.com/saml',
+        }),
+      });
+      assert.equal(bobSso.status, 403);
+
+      const aliceSso = await fetch(`${baseUrl}/api/orgs/${orgId}/sso`, {
+        method: 'PUT',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({
+          protocol: 'oidc',
+          enabled: true,
+          allowedDomain: 'acme.com',
+          issuerUrl: 'https://auth.acme.com',
+          clientId: 'try2at-oidc-client',
+        }),
+      });
+      assert.equal(aliceSso.status, 200);
+
+      // Remove Bob -> frees 1 seat -> SCIM provisioning succeeds (201) -> SCIM active:false deprovisions (200)
+      const rmBob = await fetch(`${baseUrl}/api/orgs/${orgId}/members/u_bob`, {
+        method: 'DELETE',
+        headers: authedHeaders(aliceCookie),
+      });
+      assert.equal(rmBob.status, 200);
+
+      const scimCreate = await fetch(`${baseUrl}/api/orgs/${orgId}/scim/v2/Users`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${scimToken}`,
+        },
+        body: JSON.stringify({
+          externalId: 'ext-dana',
+          userName: 'dana@acme.com',
+          displayName: 'Dana Sec',
+          emails: [{ value: 'dana@acme.com', primary: true }],
+          active: true,
+        }),
+      });
+      assert.equal(scimCreate.status, 201);
+      const scimCreatedJson = (await scimCreate.json()) as { id: string; active: boolean };
+      assert.equal(scimCreatedJson.active, true);
+
+      const scimDeprov = await fetch(`${baseUrl}/api/orgs/${orgId}/scim/v2/Users`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${scimToken}`,
+        },
+        body: JSON.stringify({
+          externalId: 'ext-dana',
+          userName: 'dana@acme.com',
+          active: false,
+        }),
+      });
+      assert.equal(scimDeprov.status, 200);
+      const scimDeprovJson = (await scimDeprov.json()) as { active: boolean };
+      assert.equal(scimDeprovJson.active, false);
+    });
+  });
+
+  describe('3. OpenTelemetry W3C Trace Context, Span Collector, Error Scrubbing & GDPR Cascade Delete', () => {
+    it('propagates W3C traceparent through Portal to Lab Hub and scrubs secrets in reportError', async () => {
+      clearRecordedSpans();
+      const incomingTraceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+      const incomingParentSpan = '00f067aa0ba902b7';
+      const incomingTp = formatTraceparent({
+        traceId: incomingTraceId,
+        spanId: incomingParentSpan,
+        traceFlags: '01',
+      });
+      assert.equal(incomingTp, `00-${incomingTraceId}-${incomingParentSpan}-01`);
+
+      const aliceCookie = await loginCookie(baseUrl, 'CODE-ALICE');
+      const trafficRes = await fetch(`${baseUrl}/api/labs/ch01-orders-idor/traffic`, {
+        headers: {
+          cookie: aliceCookie,
+          traceparent: incomingTp,
+        },
+      });
+      assert.equal(trafficRes.status, 200);
+
+      // Response echoes a child W3C traceparent sharing incomingTraceId
+      const respTp = parseTraceparent(trafficRes.headers.get('traceparent') ?? undefined);
+      assert.ok(respTp, 'Response must include valid W3C traceparent header');
+      assert.equal(respTp.traceId, incomingTraceId);
+      assert.notEqual(respTp.spanId, incomingParentSpan);
+
+      // Downstream Lab Hub request received a propagated child traceparent sharing incomingTraceId
+      const hubTp = parseTraceparent(
+        typeof lastLabHubHeaders['traceparent'] === 'string'
+          ? lastLabHubHeaders['traceparent']
+          : undefined,
+      );
+      assert.ok(hubTp, 'Lab Hub must receive propagated W3C traceparent');
+      assert.equal(hubTp.traceId, incomingTraceId);
+
+      // Lightweight span collector records duration & scrubs sensitive attributes
+      const span = startSpan('billing.webhook.verify', {
+        provider: 'stripe',
+        authorization: 'Bearer super_secret_token_9999',
+      });
+      const rec = span.end('ok');
+      assert.equal(rec.status, 'ok');
+      assert.equal(rec.attributes.authorization, '[REDACTED]');
+      assert.ok(getRecordedSpans(10).some((s) => s.spanId === rec.spanId));
+
+      // Sentry/error hook scrubs flags & tokens
+      const captured: ReportedErrorEvent[] = [];
+      setErrorReporterTransport((ev) => {
+        captured.push(ev);
+      });
+      const sampleFlag = 'FLAG' + '{abcdef0123456789abcdef0123456789}';
+      const reported = await reportError(
+        new Error(`Crash leaking ${sampleFlag} and try2at_secretkey12345678`),
+        {
+          traceId: incomingTraceId,
+          extra: { cookie: 'psess=secretvalue', note: sampleFlag },
+        },
+      );
+      assert.equal(reported.forwarded, true);
+      assert.equal(captured.length, 1);
+      assert.ok(!captured[0].message.includes('abcdef0123456789'));
+      assert.ok(!captured[0].message.includes('secretkey12345678'));
+      assert.equal(captured[0].extra.cookie, '[REDACTED]');
+      setErrorReporterTransport(null);
+    });
+
+    it('performs full GDPR / Decree 13 cascade delete and anonymizes residual audit logs', async () => {
+      const gdprCookie = await loginCookie(baseUrl, 'CODE-GDPR');
+
+      // Seed progress, note, bookmark, entitlement, topic_progress, and audit log with PII
+      await store.putProgress('u_gdpr', 'ch01-orders-idor', {
+        activeMinutes: 8,
+        wrongSubmits: 1,
+        solvedAt: Date.now(),
+      });
+      await store.addNote('u_gdpr', 'ch01-orders-idor', 'My personal reflection note');
+      await store.addBookmark('u_gdpr', 'ch01-orders-idor');
+      await store.saveTopicProgress('u_gdpr', {
+        'access-control': { read: true, readAt: Date.now() },
+      });
+      await store.saveEntitlement({
+        uid: 'u_gdpr',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 1, tcwp: 0, tcae: 0 },
+        updatedAt: Date.now(),
+      });
+      await store.addAuditLog({
+        uid: 'u_gdpr',
+        action: 'billing_plan_updated',
+        metadata: { email: 'gdpr@example.com', plan: 'pro' },
+        createdAt: Date.now(),
+      });
+
+      // Execute DELETE /api/me
+      const delRes = await fetch(`${baseUrl}/api/me`, {
+        method: 'DELETE',
+        headers: authedHeaders(gdprCookie),
+      });
+      assert.equal(delRes.status, 200);
+      const delJson = (await delRes.json()) as {
+        ok: boolean;
+        deleted: boolean;
+        anonymizedAuditId: string;
+        anonymizedAuditLogsCount: number;
+      };
+      assert.equal(delJson.ok, true);
+      assert.equal(delJson.deleted, true);
+      assert.match(delJson.anonymizedAuditId, /^deleted_[0-9a-f]{8}$/);
+      assert.ok(delJson.anonymizedAuditLogsCount >= 1);
+
+      // Verify user, progress, notes, bookmarks, sessions, entitlements, topicProgress are purged
+      assert.equal(await store.getUser('u_gdpr'), null);
+      assert.equal((await store.listUserProgress('u_gdpr')).length, 0);
+      assert.equal((await store.listNotes('u_gdpr', 'ch01-orders-idor')).length, 0);
+      assert.equal((await store.listBookmarks('u_gdpr')).length, 0);
+      assert.equal((await store.listSessions('u_gdpr')).length, 0);
+      assert.equal(await store.getEntitlement('u_gdpr'), null);
+      assert.deepEqual(await store.getTopicProgress('u_gdpr'), {});
+
+      // Verify residual audit logs are preserved under anonymized deleted_<hash8> with zero PII
+      const logs = await store.listAuditLogs(50);
+      assert.equal(
+        logs.filter((l) => l.uid === 'u_gdpr').length,
+        0,
+        'No audit log may retain deleted uid',
+      );
+      const anonBillingLog = logs.find(
+        (l) => l.uid === delJson.anonymizedAuditId && l.action === 'billing_plan_updated',
+      );
+      assert.ok(anonBillingLog, 'Anonymized compliance audit log must be retained');
+      assert.equal(anonBillingLog.metadata?.email, '[REDACTED_GDPR]');
+      assert.equal(anonBillingLog.metadata?.plan, 'pro');
+
+      // Old session cookie is rejected immediately
+      const afterMe = await fetch(`${baseUrl}/api/me`, {
+        headers: { cookie: gdprCookie },
+      });
+      assert.equal(afterMe.status, 401);
+    });
+  });
+});

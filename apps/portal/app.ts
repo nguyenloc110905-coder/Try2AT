@@ -32,10 +32,12 @@ import { MissionsService } from './missions.ts';
 import { academyRoutes } from './routes/academy.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
+import { billingRoutes } from './routes/billing.ts';
 import { communityRoutes } from './routes/community.ts';
 import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
+import { orgRoutes } from './routes/orgs.ts';
 import { staffRoutes } from './routes/staff.ts';
 
 export interface CreateAppOptions {
@@ -63,15 +65,23 @@ export function createApp(
     requestLogger(opts?.logSink, [
       cfg.master,
       cfg.internalApiKey,
+      cfg.stripeWebhookSecret,
+      cfg.payosWebhookSecret,
       ...(cfg.previousMasters ?? []),
       ...(cfg.previousInternalApiKeys ?? []),
     ]),
   );
 
   // API-011 / SEC-013: Early body-size enforcement: 16 KB for lab notes, 72 KB envelope for Repeater proxy (64 KB strict cap inside route), 32 KB default elsewhere.
-  const json72kb = express.json({ limit: '72kb' });
-  const json32kb = express.json({ limit: '32kb' });
-  const json16kb = express.json({ limit: '16kb' });
+  // Capture exact UTF-8 rawBody for cryptographic HMAC webhook signature verification.
+  const captureRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
+    if (buf.length > 0) {
+      (req as Partial<Authed>).rawBody = buf.toString('utf8');
+    }
+  };
+  const json72kb = express.json({ limit: '72kb', verify: captureRawBody });
+  const json32kb = express.json({ limit: '32kb', verify: captureRawBody });
+  const json16kb = express.json({ limit: '16kb', verify: captureRawBody });
   app.use((req, res, next) => {
     if (
       (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') &&
@@ -265,6 +275,8 @@ export function createApp(
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
   app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache));
+  app.use('/api/billing', billingRoutes(cfg, store, auth));
+  app.use('/api/orgs', orgRoutes(store, labs, auth));
   app.use('/api', academyRoutes(store, labs, auth, missions, cfg));
   app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(

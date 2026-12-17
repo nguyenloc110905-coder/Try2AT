@@ -25,6 +25,9 @@ export interface Config {
   openSignup?: boolean;
   requireRulesAcceptance?: boolean;
   writeupUnlockDays?: number;
+  stripeWebhookSecret?: string;
+  payosWebhookSecret?: string;
+  billingSandbox?: boolean;
   invites: Map<string, Invite>;
 }
 
@@ -99,6 +102,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env.SOCIAL_LOGIN !== '0' && !!(env.FIREBASE_PROJECT_ID || env.FIREBASE_AUTH_EMULATOR_HOST),
     openSignup: env.OPEN_SIGNUP === '1',
     requireRulesAcceptance: env.REQUIRE_RULES_ACCEPTANCE === '1',
+    ...(env.STRIPE_WEBHOOK_SECRET?.trim()
+      ? { stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET.trim() }
+      : {}),
+    ...(env.PAYOS_WEBHOOK_SECRET?.trim()
+      ? { payosWebhookSecret: env.PAYOS_WEBHOOK_SECRET.trim() }
+      : {}),
+    ...(env.BILLING_SANDBOX === '1' ? { billingSandbox: true } : {}),
     ...(env.WRITEUP_UNLOCK_DAYS && Number(env.WRITEUP_UNLOCK_DAYS) > 0
       ? { writeupUnlockDays: Number(env.WRITEUP_UNLOCK_DAYS) }
       : {}),

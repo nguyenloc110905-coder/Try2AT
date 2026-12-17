@@ -20,12 +20,15 @@ import {
   BookmarkSchema,
   CertificateSchema,
   CommunityWriteupSchema,
+  EntitlementSchema,
   ExamAttemptSchema,
   FlagIndexSchema,
   InviteRecordSchema,
   MissionClaimSchema,
   NoteRecordSchema,
+  OrganizationSchema,
   PlatformStateSchema,
+  ProcessedWebhookSchema,
   ProgressSchema,
   ReviewSchema,
   SeasonSchema,
@@ -300,6 +303,107 @@ export interface FlagIndexEntry {
   createdAt: number;
 }
 
+export type BillingPlanId = 'free' | 'pro' | 'enterprise';
+export type BillingStatus = 'active' | 'past_due' | 'canceled' | 'trialing';
+export type BillingProvider = 'stripe' | 'payos' | 'sandbox' | 'manual';
+
+export interface ExamVoucherInventory {
+  tcwa: number;
+  tcwp: number;
+  tcae: number;
+}
+
+export interface BillingReceiptRecord {
+  id: string;
+  provider: BillingProvider;
+  eventId: string;
+  kind: 'plan' | 'voucher';
+  itemId: string;
+  amountUsd: number;
+  currency: string;
+  status: 'paid' | 'refunded';
+  createdAt: number;
+}
+
+export interface EntitlementRecord {
+  uid: string;
+  plan: BillingPlanId;
+  status: BillingStatus;
+  provider?: BillingProvider;
+  customerId?: string;
+  subscriptionId?: string;
+  currentPeriodEnd?: number;
+  vouchers: ExamVoucherInventory;
+  retakeCooldownUntil?: number;
+  receipts?: BillingReceiptRecord[];
+  updatedAt: number;
+}
+
+export interface ProcessedWebhookRecord {
+  eventId: string;
+  provider: string;
+  processedAt: number;
+}
+
+export type OrgMemberRole = 'owner' | 'manager' | 'member';
+
+export interface OrganizationMember {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  role: OrgMemberRole;
+  cohortId?: string;
+  joinedAt: number;
+  provisionedBy?: 'manual' | 'scim' | 'sso';
+  externalId?: string;
+}
+
+export interface OrganizationCohort {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface OrganizationAssignment {
+  id: string;
+  title: string;
+  labIds: string[];
+  dueAt: number;
+  cohortId?: string;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface OrganizationSsoConfig {
+  protocol: 'saml2' | 'oidc';
+  enabled: boolean;
+  allowedDomain: string;
+  idpEntityId?: string;
+  ssoUrl?: string;
+  issuerUrl?: string;
+  clientId?: string;
+  certificateFingerprint?: string;
+  updatedAt: number;
+}
+
+export interface OrganizationRecord {
+  id: string;
+  name: string;
+  slug: string;
+  ownerUid: string;
+  seatLimit: number;
+  ssoDomain?: string;
+  ssoConfig?: OrganizationSsoConfig;
+  scimTokenHash?: string;
+  scimTokenPrefix?: string;
+  memberUids?: string[];
+  members: OrganizationMember[];
+  cohorts: OrganizationCohort[];
+  assignments: OrganizationAssignment[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface UserExport {
   exportedAt: string;
   user: User | null;
@@ -312,6 +416,7 @@ export interface UserExport {
   examAttempts?: ExamAttemptRecord[];
   missionClaims?: MissionClaimRecord[];
   topicProgress?: TopicProgressData;
+  entitlement?: EntitlementRecord | null;
   events: ActivityEvent[];
   identities: string[];
   bookmarks?: Bookmark[];
@@ -448,6 +553,17 @@ export interface PortalStore {
   /** Schema v5: Non-reversible keyed HMAC flag-hash index for O(1) cross-user anti-cheat detection. */
   putFlagHash(hash: string, uid: string, labId: string): Promise<void>;
   lookupFlagHash(hash: string): Promise<{ uid: string; labId: string } | null>;
+  /** Batch T7: Commercial SaaS Billing Entitlements & Idempotent Webhook Ledger. */
+  getEntitlement(uid: string): Promise<EntitlementRecord | null>;
+  saveEntitlement(record: EntitlementRecord): Promise<void>;
+  hasProcessedWebhook(eventId: string): Promise<boolean>;
+  markWebhookProcessed(eventId: string, provider: string, ts?: number): Promise<boolean>;
+  /** Batch T7: B2B Organizations, Cohorts, Assignments & Enterprise SSO/SCIM. */
+  saveOrganization(org: OrganizationRecord): Promise<void>;
+  getOrganization(orgId: string): Promise<OrganizationRecord | null>;
+  listOrganizationsForUser(uid: string): Promise<OrganizationRecord[]>;
+  /** Batch T7: GDPR / Decree 13 audit-log anonymization (retains immutable trail with zero PII). */
+  anonymizeUserAuditLogs?(uid: string, replacementUid: string): Promise<number>;
   /** Optional callback hook notified immediately whenever a session is revoked/deleted (for distributed cache eviction). */
   onSessionRevoked?(listener: (sessionId: string) => void | Promise<void>): void;
   /** Log nộp flag, mới nhất trước. Lọc theo người và/hoặc bài. */
@@ -489,6 +605,9 @@ interface Data {
   topicProgress?: Record<string, TopicProgressRecord>;
   platformState?: Record<string, PlatformStateRecord>;
   flagIndex?: Record<string, FlagIndexEntry>;
+  entitlements?: Record<string, EntitlementRecord>;
+  processedWebhooks?: Record<string, ProcessedWebhookRecord>;
+  organizations?: Record<string, OrganizationRecord>;
   rate: Record<string, { start: number; n: number }>;
   identities: Record<string, string>;
   claims: Record<string, string>;
@@ -517,6 +636,9 @@ export class MemoryStore implements PortalStore {
     topicProgress: {},
     platformState: {},
     flagIndex: {},
+    entitlements: {},
+    processedWebhooks: {},
+    organizations: {},
     rate: {},
     identities: {},
     claims: {},
@@ -540,6 +662,9 @@ export class MemoryStore implements PortalStore {
         topicProgress: {},
         platformState: {},
         flagIndex: {},
+        entitlements: {},
+        processedWebhooks: {},
+        organizations: {},
         ...JSON.parse(readFileSync(file, 'utf8')),
       };
   }
@@ -1107,6 +1232,85 @@ export class MemoryStore implements PortalStore {
     if (!found) return null;
     return { uid: found.uid, labId: found.labId };
   }
+  async getEntitlement(uid: string): Promise<EntitlementRecord | null> {
+    const found = this.d.entitlements?.[uid];
+    if (!found) return null;
+    return JSON.parse(JSON.stringify(found)) as EntitlementRecord;
+  }
+  async saveEntitlement(record: EntitlementRecord): Promise<void> {
+    const validated = EntitlementSchema.parse(record);
+    (this.d.entitlements ??= {})[validated.uid] = JSON.parse(
+      JSON.stringify(validated),
+    ) as EntitlementRecord;
+    this.save();
+  }
+  async hasProcessedWebhook(eventId: string): Promise<boolean> {
+    return Boolean(this.d.processedWebhooks?.[eventId]);
+  }
+  async markWebhookProcessed(eventId: string, provider: string, ts = Date.now()): Promise<boolean> {
+    const ledger = (this.d.processedWebhooks ??= {});
+    if (ledger[eventId]) return false;
+    ledger[eventId] = ProcessedWebhookSchema.parse({
+      eventId,
+      provider,
+      processedAt: ts,
+    });
+    this.save();
+    return true;
+  }
+  async saveOrganization(org: OrganizationRecord): Promise<void> {
+    const normalized: OrganizationRecord = {
+      ...org,
+      memberUids: [...new Set(org.members.map((m) => m.uid))],
+    };
+    const validated = OrganizationSchema.parse(normalized);
+    (this.d.organizations ??= {})[validated.id] = JSON.parse(
+      JSON.stringify(validated),
+    ) as OrganizationRecord;
+    this.save();
+  }
+  async getOrganization(orgId: string): Promise<OrganizationRecord | null> {
+    const found = this.d.organizations?.[orgId];
+    if (!found) return null;
+    return JSON.parse(JSON.stringify(found)) as OrganizationRecord;
+  }
+  async listOrganizationsForUser(uid: string): Promise<OrganizationRecord[]> {
+    return Object.values(this.d.organizations ?? {})
+      .filter((org) => org.ownerUid === uid || org.members.some((m) => m.uid === uid))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((org) => JSON.parse(JSON.stringify(org)) as OrganizationRecord);
+  }
+  async anonymizeUserAuditLogs(uid: string, replacementUid: string): Promise<number> {
+    const logs = this.d.auditLogs ?? [];
+    let count = 0;
+    for (const entry of logs) {
+      let touched = false;
+      if (entry.uid === uid) {
+        entry.uid = replacementUid;
+        touched = true;
+      }
+      if (entry.targetId === uid) {
+        entry.targetId = replacementUid;
+        touched = true;
+      }
+      if (touched) {
+        if (entry.metadata) {
+          const cleanMeta: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(entry.metadata)) {
+            if (/email|name|ip|handle|phone/i.test(k)) {
+              cleanMeta[k] = '[REDACTED_GDPR]';
+            } else {
+              cleanMeta[k] = v;
+            }
+          }
+          entry.metadata = cleanMeta;
+        }
+        count += 1;
+      }
+    }
+    if (count > 0) this.save();
+    return count;
+  }
   async listSubmissions(f: { uid?: string; labId?: string; limit?: number }) {
     return this.d.submissions
       .filter((x) => (!f.uid || x.uid === f.uid) && (!f.labId || x.labId === f.labId))
@@ -1200,6 +1404,7 @@ export class MemoryStore implements PortalStore {
       examAttempts: await this.listExamAttempts(uid),
       missionClaims: await this.listMissionClaims(uid),
       topicProgress: await this.getTopicProgress(uid),
+      entitlement: await this.getEntitlement(uid),
       events: this.d.events.filter((e) => e.uid === uid),
       identities: Object.entries(this.d.identities)
         .filter(([, u]) => u === uid)
@@ -1231,6 +1436,17 @@ export class MemoryStore implements PortalStore {
     }
     if (this.d.topicProgress?.[uid]) {
       delete this.d.topicProgress[uid];
+    }
+    if (this.d.entitlements?.[uid]) {
+      delete this.d.entitlements[uid];
+    }
+    for (const org of Object.values(this.d.organizations ?? {})) {
+      const before = org.members.length;
+      org.members = org.members.filter((m) => m.uid !== uid);
+      if (org.members.length !== before) {
+        org.memberUids = [...new Set(org.members.map((m) => m.uid))];
+        org.updatedAt = Date.now();
+      }
     }
     for (const [k, v] of Object.entries(this.d.flagIndex ?? {})) {
       if (v.uid === uid) delete this.d.flagIndex![k];
@@ -1847,6 +2063,10 @@ export async function firestoreStore(): Promise<PortalStore> {
         ? (parseDoc(TopicProgressRecordSchema, topicSnap.data(), docPath.topicProgress(uid))
             ?.topics ?? {})
         : {};
+      const entSnap = await db.doc(docPath.entitlement(uid)).get();
+      const entitlement = entSnap.exists
+        ? parseDoc(EntitlementSchema, entSnap.data(), docPath.entitlement(uid))
+        : null;
       return {
         exportedAt: new Date().toISOString(),
         user,
@@ -1858,6 +2078,7 @@ export async function firestoreStore(): Promise<PortalStore> {
         examAttempts,
         missionClaims,
         topicProgress,
+        entitlement,
         events,
         identities,
         bookmarks,
@@ -1870,6 +2091,7 @@ export async function firestoreStore(): Promise<PortalStore> {
       const refs: Array<ReturnType<typeof db.doc>> = [
         db.doc(docPath.user(uid)),
         db.doc(docPath.topicProgress(uid)),
+        db.doc(docPath.entitlement(uid)),
       ];
       const revokedSessionIds: string[] = [];
       // Indexed query by uid — eliminates full-collection scan on progress.
@@ -1898,7 +2120,28 @@ export async function firestoreStore(): Promise<PortalStore> {
       }
       for (const doc of (await db.collection(C.identities).where('userId', '==', uid).get()).docs)
         refs.push(doc.ref);
-      await Promise.all(refs.map((ref) => ref.delete()));
+      const orgsSnap = await db
+        .collection(C.organizations)
+        .where('memberUids', 'array-contains', uid)
+        .get();
+      const orgUpdates: Promise<unknown>[] = [];
+      for (const doc of orgsSnap.docs) {
+        const parsed = parseDoc(OrganizationSchema, doc.data(), docPath.organization(doc.id));
+        if (!parsed) continue;
+        const nextMembers = parsed.members.filter((m) => m.uid !== uid);
+        orgUpdates.push(
+          doc.ref.set(
+            serializeDoc(OrganizationSchema, {
+              ...parsed,
+              members: nextMembers,
+              memberUids: [...new Set(nextMembers.map((m) => m.uid))],
+              updatedAt: Date.now(),
+            }),
+            { merge: true },
+          ),
+        );
+      }
+      await Promise.all([...refs.map((ref) => ref.delete()), ...orgUpdates]);
       await notifySessionRevoked(revokedSessionIds);
     },
     async createInvite(inv) {
@@ -2129,6 +2372,85 @@ export async function firestoreStore(): Promise<PortalStore> {
       if (!snap.exists) return null;
       const parsed = parseDoc(FlagIndexSchema, snap.data(), docPath.flagIndex(hash));
       return parsed ? { uid: parsed.uid, labId: parsed.labId } : null;
+    },
+    async getEntitlement(uid) {
+      const snap = await db.doc(docPath.entitlement(uid)).get();
+      if (!snap.exists) return null;
+      return parseDoc(EntitlementSchema, snap.data(), docPath.entitlement(uid));
+    },
+    async saveEntitlement(record) {
+      await db
+        .doc(docPath.entitlement(record.uid))
+        .set(serializeDoc(EntitlementSchema, record), { merge: true });
+    },
+    async hasProcessedWebhook(eventId) {
+      const snap = await db.doc(docPath.processedWebhook(eventId)).get();
+      return snap.exists;
+    },
+    async markWebhookProcessed(eventId, provider, ts = Date.now()) {
+      const ref = db.doc(docPath.processedWebhook(eventId));
+      const payload = serializeDoc(ProcessedWebhookSchema, {
+        eventId,
+        provider,
+        processedAt: ts,
+      });
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists) return false;
+        tx.set(ref, payload);
+        return true;
+      });
+    },
+    async saveOrganization(org) {
+      const normalized: OrganizationRecord = {
+        ...org,
+        memberUids: [...new Set(org.members.map((m) => m.uid))],
+      };
+      await db
+        .doc(docPath.organization(normalized.id))
+        .set(serializeDoc(OrganizationSchema, normalized), { merge: true });
+    },
+    async getOrganization(orgId) {
+      const snap = await db.doc(docPath.organization(orgId)).get();
+      if (!snap.exists) return null;
+      return parseDoc(OrganizationSchema, snap.data(), docPath.organization(orgId));
+    },
+    async listOrganizationsForUser(uid) {
+      const snap = await db
+        .collection(C.organizations)
+        .where('memberUids', 'array-contains', uid)
+        .get();
+      return parseDocList(
+        OrganizationSchema,
+        snap.docs.map((d) => d.data()),
+        C.organizations,
+      ).sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    async anonymizeUserAuditLogs(uid, replacementUid) {
+      const [byUid, byTarget] = await Promise.all([
+        db.collection(C.auditLogs).where('uid', '==', uid).get(),
+        db.collection(C.auditLogs).where('targetId', '==', uid).get(),
+      ]);
+      const seen = new Set<string>();
+      const updates: Promise<unknown>[] = [];
+      for (const doc of [...byUid.docs, ...byTarget.docs]) {
+        if (seen.has(doc.id)) continue;
+        seen.add(doc.id);
+        const raw = doc.data() as AuditLogEntry;
+        const patch: Partial<AuditLogEntry> = {};
+        if (raw.uid === uid) patch.uid = replacementUid;
+        if (raw.targetId === uid) patch.targetId = replacementUid;
+        if (raw.metadata && typeof raw.metadata === 'object') {
+          const cleanMeta: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(raw.metadata)) {
+            cleanMeta[k] = /email|name|ip|handle|phone/i.test(k) ? '[REDACTED_GDPR]' : v;
+          }
+          patch.metadata = cleanMeta;
+        }
+        updates.push(doc.ref.update(patch));
+      }
+      await Promise.all(updates);
+      return updates.length;
     },
     async pruneOldSubmissions(maxAgeMs, opts) {
       const cutoff = Date.now() - maxAgeMs;

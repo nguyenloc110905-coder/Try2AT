@@ -113,6 +113,28 @@ export async function revokeUserTokens(uid: string): Promise<boolean> {
 }
 
 /**
+ * Permanently delete a Firebase Auth user account (GDPR / Decree 13 cascade erasure).
+ * Gracefully no-ops and returns `false` when Admin Auth is not configured (e.g. local memory mode).
+ */
+export async function deleteFirebaseAuthUser(uid: string): Promise<boolean> {
+  if (!uid || !hasFirebaseConfig()) return false;
+  try {
+    const app = await adminApp();
+    const { getAuth } = await import('firebase-admin/auth');
+    await getAuth(app).deleteUser(uid);
+    return true;
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    if (code === 'auth/user-not-found') return true;
+    console.warn(
+      `[firebase] deleteFirebaseAuthUser skipped for ${uid}:`,
+      err instanceof Error ? err.message : err,
+    );
+    return false;
+  }
+}
+
+/**
  * Return structured diagnostics about Firebase Admin initialization and active runtime mode.
  */
 export async function getFirebaseHealth(
