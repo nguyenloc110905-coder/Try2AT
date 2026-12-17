@@ -27,6 +27,8 @@ Ghi chú kết quả chạy thực tế (số test pass/fail, kịch bản đã 
 - [ ] **Không** import module chỉ-server (`core/`, `firebase-admin`, `node:crypto`) vào `apps/web/`
 - [ ] **Không** nới lỏng cách ly tenant (Class A SQLite) hoặc sandbox/container (Class B)
 - [ ] Nếu có thay đổi contract hoặc kiến trúc: đã ghi mục mới trong `docs/04-DECISIONS.md`
+- [ ] **Đồng bộ tài liệu & Spec (`DOC-039` / `TEA-034`):** Spec trước, mã sau — đã cập nhật tài liệu (`docs/`, `docs/API-CONTRACT.md`, `docs/ENV.md`, runbook) trong cùng PR, hoặc xác nhận PR không thay đổi hành vi cần tài liệu hoá
+- [ ] **Kích thước PR (`TEA-012`):** PR gọn (`<= 400 LOC` không tính lockfile/snapshot) hoặc đã tách rõ theo từng lớp
 - [ ] Chạm phạm vi bảo mật trọng yếu (`core/`, `firestore.rules`, `apps/portal/`, `apps/lab-shop/`, `apps/orchestrator/`, `deploy/`, `labs/`): đánh dấu rõ để kiểm duyệt kỹ trước khi merge
 
 ## Checklist rà soát gợi ý & chống spoiler (`HNT-009` — bắt buộc nếu chạm `hints.md` hoặc `labs/`)

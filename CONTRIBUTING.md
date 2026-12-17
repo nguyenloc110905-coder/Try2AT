@@ -118,3 +118,10 @@ Một bài lab mới là một PR thêm thư mục `labs/<chNN-slug>/` gồm: `l
 2. Điền đầy đủ 4 phần trong mẫu PR: **Làm gì**, **Vì sao**, **Đã test thế nào**, và **Có đụng nguyên tắc bất biến nào không**.
 3. Đảm bảo toàn bộ CI workflow (`.github/workflows/verify.yml`, `security-audit.yml`) đều xanh.
 4. PR chạm các phạm vi bảo mật trọng yếu (`core/`, `apps/portal/`, `apps/lab-shop/`, `apps/orchestrator/`, `deploy/`, `firestore.rules`, `labs/`) sẽ tự động gắn chủ sở hữu theo `.github/CODEOWNERS` để duyệt kỹ trước khi merge.
+
+---
+
+## 8. Quyền sở hữu nội dung đóng góp & Quản trị (`LEG-025`, `TEA-029`)
+
+- **Giấy phép Inbound = Outbound (MIT):** Mọi mã nguồn, bài lab, gợi ý, theme và tài liệu gửi qua Pull Request đều được phát hành theo giấy phép **MIT** của dự án ([LICENSE](LICENSE)). Người đóng góp giữ bản quyền tác phẩm gốc của mình và xác nhận nội dung hoàn toàn tự biên soạn, không sao chép từ nền tảng thương mại khác ([docs/legal/LICENSES-AND-ATTRIBUTION.md](docs/legal/LICENSES-AND-ATTRIBUTION.md)).
+- **Quy trình làm việc & đề xuất lab:** Xem thêm [docs/governance/ENGINEERING-WORKFLOW.md](docs/governance/ENGINEERING-WORKFLOW.md), [docs/governance/CONTENT-GOVERNANCE.md](docs/governance/CONTENT-GOVERNANCE.md) và [docs/guides/LAB-AUTHORING-GUIDE.md](docs/guides/LAB-AUTHORING-GUIDE.md).

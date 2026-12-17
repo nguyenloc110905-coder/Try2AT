@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import LoginPanel from '../../components/LoginPanel';
 import Logo from '../../components/Logo';
 
@@ -11,6 +12,21 @@ export default function LoginPage() {
         an access code.
       </p>
       <LoginPanel />
+      <nav
+        aria-label="Legal links"
+        className="row"
+        style={{ marginTop: '1.25rem', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}
+      >
+        <Link href="/rules" className="link small">
+          Rules of Engagement
+        </Link>
+        <Link href="/privacy" className="link small">
+          Privacy Policy
+        </Link>
+        <Link href="/terms" className="link small">
+          Terms of Service
+        </Link>
+      </nav>
     </main>
   );
 }

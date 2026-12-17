@@ -607,6 +607,16 @@ export class LabsService {
 
   async launch(uid: string, id: string, res?: Response) {
     const l = this.get(id);
+    if (this.cfg.requireRulesAcceptance) {
+      const user = await this.store.getUser(uid);
+      if (!user?.rulesAcceptedAt) {
+        throw new HttpError(
+          403,
+          'You must accept the Academy Rules of Engagement (/rules) before launching a lab.',
+          'rules_not_accepted',
+        );
+      }
+    }
     await this.assertLabUnlocked(uid, l);
     // CHT-010: Rate limit lab launches per user+lab to prevent instance thrashing.
     await checkRateLimit(

@@ -122,14 +122,23 @@ export default function RulesPage() {
               Do not publish spoilers for capstone exams.
             </li>
             <li>
-              <strong>5. Responsible disclosure &amp; defensive mindset:</strong> If you discover an
-              unintended bug in the platform itself, stop testing immediately and report it to your
-              instructor. Apply techniques learned here strictly to authorized engineering and
-              security assessments.
+              <strong>5. Academy Portal out-of-scope &amp; responsible disclosure:</strong> The
+              Academy Portal (<code>/api/*</code>, authentication, admin console, orchestrator, and
+              other learners&apos; instances) is strictly out of scope for offensive testing. If you
+              discover an unintended platform bug, stop testing immediately and report it
+              responsibly to your instructor or via <code>SECURITY.md</code>.
             </li>
             <li>
-              <strong>6. Auditability &amp; compliance:</strong> Your acceptance timestamp and
-              version are recorded for course compliance and visible to instructors.
+              <strong>6. Collaboration vs. answer sharing:</strong> Discussing general vulnerability
+              concepts (L0/L1 level) and defensive fixes is encouraged. Sharing personal{' '}
+              <code>FLAG&#123;...&#125;</code> tokens, account credentials, or copy-paste capstone
+              exploits is prohibited.
+            </li>
+            <li>
+              <strong>7. Auditability &amp; graduated human review:</strong> Your acceptance
+              timestamp and version are recorded for course compliance and visible to instructors.
+              Integrity signals are always reviewed by a human instructor before any graduated
+              action (clarification, warning/reset, suspension, or removal).
             </li>
           </ul>
         </div>
@@ -183,11 +192,21 @@ export default function RulesPage() {
         </form>
       </section>
 
-      <p style={{ marginTop: '1.5rem' }}>
+      <nav
+        aria-label="Legal navigation"
+        className="row"
+        style={{ marginTop: '1.5rem', gap: '1.25rem', flexWrap: 'wrap' }}
+      >
+        <Link href="/privacy" className="link">
+          Privacy Policy
+        </Link>
+        <Link href="/terms" className="link">
+          Terms of Service &amp; Licenses
+        </Link>
         <Link href="/labs" className="link-arrow">
           ← Back to All labs
         </Link>
-      </p>
+      </nav>
     </main>
   );
 }

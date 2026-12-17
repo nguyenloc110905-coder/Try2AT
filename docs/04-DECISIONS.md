@@ -10,7 +10,7 @@ phải bổ sung một mục mới ở đây trước khi hiện thực.
 - **Mã task:** REP-001 (TR2-2036) · Sprint 001
 - **Trạng thái:** Đã chốt
 - **Ngày:** 2026-12-13
-- **Người quyết định:** Tuấn (FullStack) · reviewer đề xuất: Anh
+- **Người quyết định:** Tuấn (FullStack)
 
 ### Bối cảnh
 
@@ -157,3 +157,19 @@ _Đánh đổi:_ Cho phép bên thứ ba tái sử dụng thương mại mà kh�
    - _Vì sao:_ Tránh hoàn toàn các ký tự dễ gây lỗi khi copy/paste hoặc truyền qua URL/shell/JSON như `+`, `/`, `=` của Base64 và tránh nhầm lẫn chữ hoa/thường (`O/0`, `I/l`).
 4. **Định dạng hiển thị (`FLG-002`):** Tiền tố cố định `FLAG{` và hậu tố `}` — biểu thức chính quy `/^FLAG\{[0-9a-f]{20}\}$/`.
    - _Vì sao:_ Giúp học viên nhận diện ngay lập tức khi khai thác thành công trong HTML, JSON hoặc header HTTP, đồng thời cho phép hệ thống CI (`check:flags`) và bộ lọc log (`redactFlags`) phát hiện và che chắn chính xác mọi nguy cơ rò rỉ flag.
+
+---
+
+## Quy trình bổ sung quyết định mới (`DOC-005` / `TEA-032`)
+
+- **Bất biến (Append-Only):** Không sửa nội dung các quyết định đã chốt trong quá khứ. Khi thay đổi hướng đi, thêm một mục mới ở cuối tệp và ghi rõ `Thay thế cho: <mã quyết định cũ>`.
+- **Mẫu mục mới:**
+  ```markdown
+  ## <MÃ-TASK hoặc ADR-NN> · <Tiêu đề ngắn>
+
+  - **Ngày:** YYYY-MM-DD
+  - **Trạng thái:** Đã chốt (hoặc Thay thế cho `<ID>`)
+  - **Bối cảnh:** Vấn đề kỹ thuật hoặc ranh giới tin cậy cần giải quyết.
+  - **Quyết định:** Giải pháp đã chọn và lý do cụ thể.
+  - **Đánh đổi:** Rủi ro hoặc chi phí chấp nhận được.
+  ```

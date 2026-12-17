@@ -230,6 +230,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/privacy" aria-current={cur('/privacy')} className="link small">
               Privacy
             </Link>
+            <Link href="/terms" aria-current={cur('/terms')} className="link small">
+              Terms
+            </Link>
             <Link href="/design-system" aria-current={cur('/design-system')} className="link small">
               Design system
             </Link>

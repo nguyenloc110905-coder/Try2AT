@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
  * Early session-cookie gate for authenticated Try2AT Academy routes.
  * Cryptographic session verification is enforced by the Portal API; this gate prevents
  * unauthenticated flashes while leaving public routes (/login, /welcome, /rules, /privacy,
- * /verify/*, /u/*, /api/*) directly accessible.
+ * /terms, /verify/*, /u/*, /api/*) directly accessible.
  */
 export function middleware(req: NextRequest) {
   if (!req.cookies.has('psess')) {

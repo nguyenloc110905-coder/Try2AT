@@ -23,6 +23,7 @@ export interface Config {
   codeLogin: boolean;
   socialLogin: boolean;
   openSignup?: boolean;
+  requireRulesAcceptance?: boolean;
   writeupUnlockDays?: number;
   invites: Map<string, Invite>;
 }
@@ -97,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     socialLogin:
       env.SOCIAL_LOGIN !== '0' && !!(env.FIREBASE_PROJECT_ID || env.FIREBASE_AUTH_EMULATOR_HOST),
     openSignup: env.OPEN_SIGNUP === '1',
+    requireRulesAcceptance: env.REQUIRE_RULES_ACCEPTANCE === '1',
     ...(env.WRITEUP_UNLOCK_DAYS && Number(env.WRITEUP_UNLOCK_DAYS) > 0
       ? { writeupUnlockDays: Number(env.WRITEUP_UNLOCK_DAYS) }
       : {}),
