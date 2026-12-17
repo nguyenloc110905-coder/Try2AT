@@ -9,6 +9,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     next();
   });
 
+  // VULN(ch01-info-errors): Exposes /diagnostics telemetry endpoint with runtime secrets to any tenant session.
   router.get('/diagnostics', ctx.needTenant, (req, res) => {
     const { db, s } = req as LabReq;
     const actor = ctx.loadActor(db, s.actor);

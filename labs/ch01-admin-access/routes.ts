@@ -9,7 +9,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     res.type('text/plain').send('User-agent: *\nDisallow: /admin-console\n');
   });
 
-  // Intentionally omits role === 'admin' verification on /admin-console.
+  // VULN(ch01-admin-access): Intentionally omits role === 'admin' verification on /admin-console.
   router.get('/admin-console', ctx.needTenant, ctx.needActor, (req, res) => {
     const { db, s } = req as LabReq;
     const actor = ctx.loadActor(db, s.actor);

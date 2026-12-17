@@ -31,6 +31,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     );
   });
 
+  // VULN(ch05-api-docs): Exposes internal OpenAPI spec revealing undocumented settlement endpoint lacking admin check.
   router.get('/api/openapi.json', ctx.needTenant, (_req, res) => {
     res.json({
       openapi: '3.1.0',

@@ -1,50 +1,102 @@
 /**
- * lab-contract: kiểu và hợp đồng dùng chung cho `lab.yaml`.
+ * lab-contract: shared types, constants, and verifier report schemas for `lab.yaml`.
  *
- * Đây là nguồn sự thật về hình dạng một lab, dùng chung giữa portal và công cụ
- * (core/cli). Chỉ chứa kiểu thuần, không phụ thuộc Node, để mọi phía import được.
+ * Single source of truth for lab metadata shared across portal, web UI, core, and CLI.
+ * Zero Node.js runtime dependencies so every workspace package can import it safely.
  */
 
 /**
- * Lớp cách ly của lab:
- * - A = shared multi-tenant (SQLite per-tenant)
- * - B = isolated per-session sandbox / container
+ * Lab isolation class:
+ * - A = shared multi-tenant (per-tenant SQLite or :memory:)
+ * - B = isolated per-session container / sandbox
  * - C = client/browser sandbox
  * - D = stateless/serverless
  */
 export type LabClass = 'A' | 'B' | 'C' | 'D';
 
-/** Template ứng dụng mục tiêu. */
+/** Target application template. */
 export type LabTemplate = 'shop' | 'blog' | 'hr';
 
-/** Độ khó chuẩn Academy. */
+/** Academy difficulty tier. */
 export type LabDifficulty = 'apprentice' | 'practitioner' | 'expert';
 
-/** Chế độ lab. */
+/** Learning mode. */
 export type LabMode = 'guided' | 'capstone';
 
-/** Cách cấp flag cho lab. */
+/** Flag provisioning strategy. */
 export type LabFlag = 'hmac' | 'container-env';
 
-/** Hai file verify bắt buộc của mỗi lab. */
+/** Mandatory verification scripts declared in `lab.yaml`. */
 export interface LabVerify {
   intended: string;
   negative: string;
 }
 
-/** Phiên bản định dạng `lab.yaml` hiện hành. */
+/** Container/sandbox resource limits (required for Class B labs). */
+export interface LabResources {
+  cpu?: string;
+  memory?: string;
+  image?: string;
+  network?: 'none' | 'internal';
+  timeoutSec?: number;
+  [key: string]: unknown;
+}
+
+/** Current frozen `lab.yaml` schema version. */
 export const LAB_SPEC_VERSION = 1;
 
+/** Schema freeze date for v1 (`CON-006`). */
+export const LAB_CONTRACT_FROZEN_AT = '2026-04-01';
+
+/** Strict canonical lab ID format (`CON-010`): `chNN-kebab-slug`. */
+export const LAB_ID_STRICT_PATTERN = /^ch\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Legacy lowercase kebab-case lab ID format (retained for backward-compatible loader fixtures). */
+export const LAB_ID_LEGACY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Standard 7 files expected in every lab directory (`CON-039`). */
+export const REQUIRED_LAB_FILES = [
+  'lab.yaml',
+  'brief.md',
+  'hints.md',
+  'seed.ts',
+  'routes.ts',
+  'verify.intended.ts',
+  'verify.negative.ts',
+] as const;
+
+/** Default values for optional `lab.yaml` fields (`CON-004`). */
+export const LAB_DEFAULTS = {
+  version: LAB_SPEC_VERSION,
+  tags: [] as string[],
+  modules: [] as string[],
+  ttlMinutes: 60,
+  estimatedMinutes: 20,
+  prerequisites: [] as string[],
+  difficulty: 'practitioner' as LabDifficulty,
+} as const;
+
 /**
- * Hình dạng một lab sau khi nạp từ `lab.yaml`.
+ * Portal-managed catalog fields that repo-to-Firestore sync MUST NEVER overwrite (`CON-025`).
+ */
+export const PORTAL_MANAGED_FIELDS = [
+  'published',
+  'healthy',
+  'lastVerifiedAt',
+  'solveCount',
+  'featured',
+] as const;
+
+/**
+ * Normalized shape of a lab loaded from `lab.yaml`.
  *
- * Các trường tới `dir` là từ chính `lab.yaml`; `dir` do bộ nạp thêm vào lúc chạy
- * (đường dẫn thư mục lab), không có trong file nguồn.
+ * All fields except `dir` originate from `lab.yaml`; `dir` is attached by the loader at runtime.
  */
 export interface LabSpec {
   version: number;
   id: string;
   chapter: number;
+  order?: number;
   class: LabClass;
   template: LabTemplate;
   theme: string;
@@ -58,7 +110,51 @@ export interface LabSpec {
   hints: string;
   verify: LabVerify;
   modules: string[];
-  resources?: Record<string, unknown>;
+  ttlMinutes?: number;
+  estimatedMinutes?: number;
+  prerequisites?: string[];
+  author?: string;
+  resources?: LabResources;
   brief?: string;
   dir: string;
+}
+
+/** Stages of the 4-stage Auto Lab Verifier pipeline (`VER`). */
+export type VerifierStageName =
+  'contract-lint' | 'initial-zero-flag' | 'intended' | 'negative-isolation';
+
+export interface VerifierStageResult {
+  stage: VerifierStageName;
+  ok: boolean;
+  durationMs: number;
+  attempts: number;
+  error?: string;
+}
+
+export interface VerifierLabReport {
+  id: string;
+  ok: boolean;
+  durationMs: number;
+  retries: number;
+  flaky: boolean;
+  failedStage?: VerifierStageName;
+  error?: string;
+  stages: VerifierStageResult[];
+  verifiedAt: string;
+  budgetExceeded?: boolean;
+}
+
+export interface VerifierRunReport {
+  schemaVersion: 1;
+  generatedAt: string;
+  totalLabs: number;
+  passed: number;
+  failed: number;
+  flakyCount: number;
+  durationMs: number;
+  timeoutMs: number;
+  durationBudgetMs: number;
+  budgetExceeded: boolean;
+  exitCode: 0 | 1 | 2;
+  labs: VerifierLabReport[];
 }

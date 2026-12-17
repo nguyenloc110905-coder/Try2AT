@@ -4,6 +4,7 @@ import type { LabContext, LabReq } from '../../apps/lab-shop/context.ts';
 import { escHtml, fmtPrice, renderPage } from '../../apps/lab-shop/ui.ts';
 
 export default function registerRoutes(router: Router, ctx: LabContext) {
+  // VULN(ch01-checkout-workflow): /checkout/confirm does not verify that payment authorization step completed.
   const extraNav = [{ href: `${ctx.basePath}/checkout`, label: 'Checkout', key: 'checkout' }];
 
   router.get('/checkout', ctx.needTenant, ctx.needActor, (req, res) => {
