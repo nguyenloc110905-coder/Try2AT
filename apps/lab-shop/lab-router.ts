@@ -19,7 +19,7 @@ import {
   INTERNAL_SERVICE_HEADER,
 } from '../../core/internal-contract.ts';
 import type { LabContext, LabReq, Sess, StructuredLabLog } from './context.ts';
-import { loadModules } from './modules/registry.ts';
+import { getModuleNavItems, loadModules } from './modules/index.ts';
 import { registerShopRoutes } from './shop-routes.ts';
 import { registerBlogTemplate, migrateBlog } from './templates/blog.ts';
 import { registerHrTemplate, migrateHr } from './templates/hr.ts';
@@ -41,6 +41,7 @@ import {
   type ShopPermission,
   type ShopRole,
 } from './tenant-repo.ts';
+import { loadTheme } from './themes/theme.ts';
 import type { ThemeTokens } from './themes/tokens.ts';
 import { countUnreadEmails, registerEmailClientRoutes } from './tools/email-client.ts';
 import { registerResponseSandboxRoutes } from './tools/response-sandbox.ts';
@@ -115,9 +116,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   const { spec, secret, basePath, dataDir, portalOrigin, tenantOptions } = opts;
   const enabledModules = loadModules(spec.modules ?? []);
   const seed: SeedFn = (await import(pathToFileURL(join(spec.dir, spec.seed)).href)).default;
-  const theme = JSON.parse(
-    readFileSync(join(import.meta.dirname, 'themes', `${spec.theme}.json`), 'utf8'),
-  ) as ThemeTokens;
+  const theme = loadTheme(spec.theme);
 
   const templateMigrations: ((db: Db) => void)[] = [];
   if (spec.template === 'blog') templateMigrations.push(migrateBlog);
@@ -413,7 +412,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     topicLabel: spec.topic ?? (spec.tags[0] ? spec.tags[0].toUpperCase() : 'WEB LAB'),
     difficulty,
     briefSummary,
-    extraNav: [],
+    extraNav: getModuleNavItems(enabledModules, basePath),
     getSess,
     setSess,
     clearSess,
@@ -515,7 +514,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     const register: LabRoutesRegistrar | undefined = mod.default;
     if (typeof register === 'function') {
       const meta = register(router, ctx);
-      if (meta?.extraNav) ctx.extraNav = meta.extraNav;
+      if (meta?.extraNav) ctx.extraNav = [...ctx.extraNav, ...meta.extraNav];
       if (meta?.topicLabel) ctx.topicLabel = meta.topicLabel;
     }
   }

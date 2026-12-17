@@ -242,3 +242,63 @@ describe('UXP — Accessibility attributes, keyboard shortcuts & 3-part error me
     assert.match(uxDoc, /WCAG 2\.1 AA/);
   });
 });
+
+describe('VIS — Visual Brand Identity, SVG Asset System & Contrast Verification', () => {
+  const brandFiles = [
+    'logo-mark.svg',
+    'logo-wordmark.svg',
+    'favicon.svg',
+    'og-card.svg',
+    'badge-shield.svg',
+  ];
+
+  it('ships all 5 original lightweight SVG brand assets with zero external image URLs', () => {
+    for (const file of brandFiles) {
+      const full = path.join(WEB_ROOT, 'public', 'brand', file);
+      assert.ok(fs.existsSync(full), `Missing SVG asset: apps/web/public/brand/${file}`);
+      const content = fs.readFileSync(full, 'utf8').trim();
+      assert.ok(
+        content.startsWith('<svg') && content.endsWith('</svg>'),
+        `${file} is not valid SVG`,
+      );
+      assert.ok(Buffer.byteLength(content, 'utf8') < 16_384, `${file} exceeds 16 KB size budget`);
+      assert.doesNotMatch(content, /<script/i, `${file} must never contain <script>`);
+      assert.doesNotMatch(
+        content,
+        /https?:\/\/[^\s"'<>]+\.(png|jpg|jpeg|webp)/i,
+        `${file} must not link external raster images`,
+      );
+    }
+  });
+
+  it('wires favicon.svg and og-card.svg metadata in apps/web/app/layout.tsx', () => {
+    const layout = readWeb('app/layout.tsx');
+    assert.match(layout, /\/brand\/favicon\.svg/);
+    assert.match(layout, /\/brand\/og-card\.svg/);
+  });
+
+  it('exports BrandIcon, TierEmblem (Bronze..Master), TopicIllustration & StateIllustration in BrandIcons.tsx', () => {
+    const iconsSrc = readWeb('components/BrandIcons.tsx');
+    assert.match(iconsSrc, /export function BrandIcon/);
+    assert.match(iconsSrc, /export function TierEmblem/);
+    assert.match(iconsSrc, /export function TopicIllustration/);
+    assert.match(iconsSrc, /export function StateIllustration/);
+    for (const tier of ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Master']) {
+      assert.ok(iconsSrc.includes(`'${tier}'`), `Missing tier emblem ${tier}`);
+    }
+  });
+
+  it('documents Visual Identity Guidelines (docs/VISUAL-IDENTITY.md) and design-change rule (CONVENTIONS.md)', () => {
+    const visDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'VISUAL-IDENTITY.md'), 'utf8');
+    assert.match(visDoc, /Calm/);
+    assert.match(visDoc, /Credible/);
+    assert.match(visDoc, /Focused/);
+    assert.match(visDoc, /SCR-01/);
+    assert.match(visDoc, /SCR-13/);
+    assert.match(visDoc, /WCAG 2\.1 AA/);
+
+    const convDoc = fs.readFileSync(path.join(REPO_ROOT, 'CONVENTIONS.md'), 'utf8');
+    assert.match(convDoc, /Design-to-Spec/i);
+    assert.match(convDoc, /VISUAL-IDENTITY\.md/);
+  });
+});

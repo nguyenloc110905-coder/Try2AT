@@ -1,12 +1,70 @@
 {
+  "id": "volttech",
   "brand": "VoltTech",
   "tagline": "Precision hardware, studio audio & smart workstation gear",
   "bg": "#f4f7fb",
   "fg": "#0f172a",
-  "accent": "#2563eb",
+  "accent": "#1d4ed8",
+  "surface": "#ffffff",
+  "surfaceAlt": "rgba(29, 78, 216, 0.06)",
+  "border": "rgba(15, 23, 42, 0.13)",
+  "muted": "#475569",
   "font": "Inter, system-ui, -apple-system, sans-serif",
+  "fontScale": {
+    "sm": "0.84rem",
+    "base": "0.975rem",
+    "lg": "1.2rem",
+    "xl": "1.7rem"
+  },
+  "space": {
+    "xs": "0.25rem",
+    "sm": "0.5rem",
+    "md": "1rem",
+    "lg": "1.5rem"
+  },
+  "radius": {
+    "sm": "5px",
+    "md": "8px",
+    "lg": "12px"
+  },
+  "heroLayout": "banner",
+  "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"7\" fill=\"#1d4ed8\"/><path d=\"M18.2 6.5 9.5 17.5h6.1l-1.8 8 8.7-11h-6.1l1.8-8Z\" fill=\"#ffffff\"/></svg>",
   "copy": {
     "addToCart": "Add to cart",
-    "emptyCatalog": "No hardware items match your filter."
+    "emptyCatalog": "No hardware items match your filter.",
+    "searchPlaceholder": "Search DACs, mechanical keyboards & USB-C docks...",
+    "heroCta": "Shop workstation gear",
+    "footerNote": "VoltTech Direct · 2-year hardware replacement warranty."
+  },
+  "sampleProducts": [
+    {
+      "slug": "volt-75-mechanical-keyboard",
+      "name": "Volt75 Gasket Mechanical Keyboard",
+      "category": "peripherals",
+      "price": 16900,
+      "description": "CNC aluminum 75% hot-swappable deck with QMK/VIA firmware support.",
+      "sku": "VT-KB-750"
+    },
+    {
+      "slug": "studio-usb-c-dac",
+      "name": "PulseDAC Reference USB-C Amp",
+      "category": "audio",
+      "price": 12900,
+      "description": "Balanced 4.4mm studio headphone amplifier with zero-noise floor.",
+      "sku": "VT-AU-210"
+    },
+    {
+      "slug": "thunderdock-pro-14",
+      "name": "ThunderDock Pro 14-Port Hub",
+      "category": "workstation",
+      "price": 21900,
+      "description": "Dual-4K display dock with 100W PD charging and 2.5GbE Ethernet.",
+      "sku": "VT-DK-140"
+    }
+  ],
+  "assets": {
+    "source": "Try2AT Original Vector SVG",
+    "license": "MIT",
+    "notes": "Cool slate electronics palette with crisp bolt emblem."
   }
 }

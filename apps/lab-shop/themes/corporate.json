@@ -1,12 +1,70 @@
 {
+  "id": "corporate",
   "brand": "Meridian People",
   "tagline": "Enterprise HR Intranet, Employee Directory & Workplace Services",
   "bg": "#f8fafc",
   "fg": "#0f172a",
   "accent": "#0f766e",
+  "surface": "#ffffff",
+  "surfaceAlt": "rgba(15, 118, 110, 0.06)",
+  "border": "rgba(15, 23, 42, 0.13)",
+  "muted": "#475569",
   "font": "Inter, system-ui, -apple-system, sans-serif",
+  "fontScale": {
+    "sm": "0.85rem",
+    "base": "0.975rem",
+    "lg": "1.2rem",
+    "xl": "1.7rem"
+  },
+  "space": {
+    "xs": "0.25rem",
+    "sm": "0.5rem",
+    "md": "1rem",
+    "lg": "1.5rem"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  },
+  "heroLayout": "banner",
+  "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"7\" fill=\"#0f766e\"/><circle cx=\"16\" cy=\"11.5\" r=\"3.5\" fill=\"#ffffff\"/><path d=\"M9.5 23.5c.8-3.6 3.2-5.5 6.5-5.5s5.7 1.9 6.5 5.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></svg>",
   "copy": {
     "addToCart": "Submit request",
-    "emptyCatalog": "No HR records found."
+    "emptyCatalog": "No HR records found.",
+    "searchPlaceholder": "Search workplace services, policies & directory...",
+    "heroCta": "Open employee services",
+    "footerNote": "Meridian People Internal Portal · Authorized personnel only."
+  },
+  "sampleProducts": [
+    {
+      "slug": "ergonomic-chair-voucher",
+      "name": "Home-Office Ergonomic Stipend",
+      "category": "benefits",
+      "price": 35000,
+      "description": "Approved workstation reimbursement package for remote staff.",
+      "sku": "MP-BEN-01"
+    },
+    {
+      "slug": "hardware-security-key",
+      "name": "FIDO2 Hardware Security Key",
+      "category": "it-assets",
+      "price": 5500,
+      "description": "Corporate USB-C security key provisioned by IT Security.",
+      "sku": "MP-IT-02"
+    },
+    {
+      "slug": "learning-conference-pass",
+      "name": "Annual Engineering Conference Pass",
+      "category": "learning",
+      "price": 49000,
+      "description": "L&D sponsored technical conference registration.",
+      "sku": "MP-LD-03"
+    }
+  ],
+  "assets": {
+    "source": "Try2AT Original Vector SVG",
+    "license": "MIT",
+    "notes": "Corporate intranet teal people silhouette emblem."
   }
 }

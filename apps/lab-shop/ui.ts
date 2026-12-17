@@ -1,4 +1,10 @@
-import type { ThemeTokens } from './themes/tokens.ts';
+import {
+  DEFAULT_FONT_SCALE,
+  DEFAULT_RADIUS,
+  DEFAULT_SPACE,
+  DEFAULT_SURFACE,
+  type ThemeTokens,
+} from './themes/tokens.ts';
 
 export function escHtml(s: unknown): string {
   return String(s ?? '')
@@ -36,15 +42,33 @@ export interface LayoutOpts {
 }
 
 export function renderThemeCss(theme: ThemeTokens): string {
+  const fs = theme.fontScale ?? DEFAULT_FONT_SCALE;
+  const sp = theme.space ?? DEFAULT_SPACE;
+  const rd = theme.radius ?? DEFAULT_RADIUS;
+  const surface = theme.surface ?? DEFAULT_SURFACE.surface;
+  const surfaceAlt = theme.surfaceAlt ?? DEFAULT_SURFACE.surfaceAlt;
+  const border = theme.border ?? DEFAULT_SURFACE.border;
+  const muted = theme.muted ?? DEFAULT_SURFACE.muted;
   return `:root {
   --bg: ${theme.bg};
   --fg: ${theme.fg};
   --accent: ${theme.accent};
   --font: ${theme.font};
-  --surface: #ffffff;
-  --surface-2: rgba(15, 23, 42, 0.04);
-  --border: rgba(15, 23, 42, 0.12);
-  --muted: rgba(15, 23, 42, 0.62);
+  --surface: ${surface};
+  --surface-2: ${surfaceAlt};
+  --border: ${border};
+  --muted: ${muted};
+  --fs-sm: ${fs.sm};
+  --fs-base: ${fs.base};
+  --fs-lg: ${fs.lg};
+  --fs-xl: ${fs.xl};
+  --sp-xs: ${sp.xs};
+  --sp-sm: ${sp.sm};
+  --sp-md: ${sp.md};
+  --sp-lg: ${sp.lg};
+  --rd-sm: ${rd.sm};
+  --rd-md: ${rd.md};
+  --rd-lg: ${rd.lg};
   --ok: #15803d;
   --warn: #b45309;
   --err: #b91c1c;
@@ -55,6 +79,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font);
+  font-size: var(--fs-base);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
@@ -438,7 +463,7 @@ a:hover { text-decoration: underline; }
 .brand-mark {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--rd-md);
   background: var(--accent);
   color: #fff;
   display: inline-flex;
@@ -447,6 +472,15 @@ a:hover { text-decoration: underline; }
   font-family: Inter, system-ui, sans-serif;
   font-weight: 800;
   font-size: 0.95rem;
+  overflow: hidden;
+}
+.brand-mark.has-svg {
+  background: transparent;
+}
+.brand-mark svg {
+  width: 34px;
+  height: 34px;
+  display: block;
 }
 .store-nav {
   display: flex;
@@ -486,18 +520,28 @@ a:hover { text-decoration: underline; }
 .hero {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 1.75rem 2rem;
-  margin-bottom: 1.5rem;
+  border-radius: var(--rd-lg);
+  padding: var(--sp-lg) calc(var(--sp-lg) * 1.25);
+  margin-bottom: var(--sp-lg);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1.5rem;
+  gap: var(--sp-lg);
   flex-wrap: wrap;
+}
+body[data-hero-layout='centered'] .hero {
+  flex-direction: column;
+  text-align: center;
+}
+body[data-hero-layout='editorial'] .hero {
+  border-left: 4px solid var(--accent);
+}
+body[data-hero-layout='banner'] .hero {
+  background: linear-gradient(135deg, var(--surface), var(--surface-2));
 }
 .hero h1 {
   margin: 0 0 0.35rem;
-  font-size: 1.75rem;
+  font-size: var(--fs-xl);
   line-height: 1.2;
 }
 .hero p {
@@ -551,7 +595,7 @@ a:hover { text-decoration: underline; }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--rd-lg);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -616,10 +660,10 @@ a:hover { text-decoration: underline; }
   background: var(--accent);
   color: #fff;
   border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 0.5rem 0.95rem;
+  border-radius: var(--rd-md);
+  padding: var(--sp-sm) var(--sp-md);
   font-family: Inter, system-ui, sans-serif;
-  font-size: 0.87rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -633,11 +677,11 @@ a:hover { text-decoration: underline; }
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1.35rem 1.5rem;
-  margin-bottom: 1.25rem;
+  border-radius: var(--rd-lg);
+  padding: var(--sp-lg);
+  margin-bottom: var(--sp-md);
 }
-.panel h2 { margin-top: 0; font-size: 1.25rem; }
+.panel h2 { margin-top: 0; font-size: var(--fs-lg); }
 .form-row {
   display: flex;
   flex-direction: column;
@@ -799,6 +843,17 @@ export function renderPage(opts: LayoutOpts): string {
 
   const safeBpJs = JSON.stringify(bp);
   const safeLabIdJs = JSON.stringify(opts.labId);
+  const hasSafeLogoSvg =
+    typeof opts.theme.logoSvg === 'string' &&
+    opts.theme.logoSvg.trim().startsWith('<svg') &&
+    opts.theme.logoSvg.trim().endsWith('</svg>') &&
+    !/<script/i.test(opts.theme.logoSvg);
+  const brandMarkHtml = hasSafeLogoSvg
+    ? `<span class="brand-mark has-svg">${opts.theme.logoSvg!.trim()}</span>`
+    : `<span class="brand-mark">${escHtml(initials)}</span>`;
+  const footerNote =
+    opts.theme.copy?.footerNote ??
+    `${opts.theme.brand} · Interactive sandbox instance for Try2AT Web Security Academy (${opts.labId})`;
 
   return `<!doctype html>
 <html lang="en">
@@ -808,7 +863,7 @@ export function renderPage(opts: LayoutOpts): string {
   <title>${escHtml(opts.theme.brand)} — ${escHtml(opts.labTitle)}</title>
   <link rel="stylesheet" href="${escHtml(bp)}/theme.css" />
 </head>
-<body>
+<body data-theme-id="${escHtml(opts.theme.id ?? 'custom')}" data-hero-layout="${escHtml(opts.theme.heroLayout ?? 'split')}">
   <div class="academy-bar" data-lab-id="${escHtml(opts.labId)}" data-solved="${solved ? '1' : '0'}" data-session-exp="${sessionExp}">
     <div class="academy-bar-inner">
       <div class="academy-left">
@@ -903,7 +958,7 @@ export function renderPage(opts: LayoutOpts): string {
   <header class="store-header">
     <div class="store-header-inner">
       <a class="brand-lockup" href="${escHtml(bp)}/">
-        <span class="brand-mark">${escHtml(initials)}</span>
+        ${brandMarkHtml}
         <span>${escHtml(opts.theme.brand)}</span>
       </a>
       <nav class="store-nav" aria-label="Store navigation">
@@ -918,7 +973,7 @@ export function renderPage(opts: LayoutOpts): string {
   </main>
 
   <footer class="store-footer">
-    ${escHtml(opts.theme.brand)} · Interactive sandbox instance for Try2AT Web Security Academy (${escHtml(opts.labId)})
+    ${escHtml(footerNote)} (${escHtml(opts.labId)})
   </footer>
 
   <script>

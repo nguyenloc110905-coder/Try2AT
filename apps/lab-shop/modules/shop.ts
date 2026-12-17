@@ -66,6 +66,7 @@ export class ShopError extends Error {
 export const SHOP_SCHEMA = `
 CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT '',
   slug TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL
 );
@@ -107,6 +108,7 @@ CREATE TABLE IF NOT EXISTS order_status_history (
 );
 CREATE TABLE IF NOT EXISTS product_reviews (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT '',
   product_id INTEGER NOT NULL REFERENCES products(id),
   user_id INTEGER NOT NULL,
   rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),

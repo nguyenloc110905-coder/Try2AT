@@ -1,12 +1,70 @@
 {
+  "id": "fashion",
   "brand": "Linen & Loom",
   "tagline": "Minimalist contemporary apparel & studio tailoring",
   "bg": "#faf8f5",
   "fg": "#1c1917",
-  "accent": "#b45309",
-  "font": "Georgia, 'Noto Serif', serif",
+  "accent": "#9a3412",
+  "surface": "#ffffff",
+  "surfaceAlt": "rgba(28, 25, 23, 0.04)",
+  "border": "rgba(28, 25, 23, 0.14)",
+  "muted": "#57534e",
+  "font": "'Noto Serif', Georgia, serif",
+  "fontScale": {
+    "sm": "0.85rem",
+    "base": "1rem",
+    "lg": "1.3rem",
+    "xl": "1.95rem"
+  },
+  "space": {
+    "xs": "0.3rem",
+    "sm": "0.65rem",
+    "md": "1.2rem",
+    "lg": "1.85rem"
+  },
+  "radius": {
+    "sm": "2px",
+    "md": "4px",
+    "lg": "6px"
+  },
+  "heroLayout": "editorial",
+  "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"3\" fill=\"#1c1917\"/><path d=\"M16 7a2.5 2.5 0 0 1 2.5 2.5c0 1.2-.8 2-2.5 2.8L8 18.5h16L16 12.3\" fill=\"none\" stroke=\"#faf8f5\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 22.5h16\" stroke=\"#d97706\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></svg>",
   "copy": {
     "addToCart": "Add to bag",
-    "emptyCatalog": "No pieces found in this collection."
+    "emptyCatalog": "No pieces found in this collection.",
+    "searchPlaceholder": "Search linen shirts, trousers & knitwear...",
+    "heroCta": "Explore lookbook",
+    "footerNote": "Linen & Loom Atelier · Small-batch natural fabrics."
+  },
+  "sampleProducts": [
+    {
+      "slug": "relaxed-belgian-linen-shirt",
+      "name": "Relaxed Belgian Linen Shirt",
+      "category": "shirting",
+      "price": 7800,
+      "description": "Breathable 180gsm washed flax linen with mother-of-pearl buttons.",
+      "sku": "LL-SH-101"
+    },
+    {
+      "slug": "pleated-wool-trousers",
+      "name": "Tailored Pleated Trousers",
+      "category": "bottoms",
+      "price": 11200,
+      "description": "High-drape tropical wool blend tailored for all-season studio wear.",
+      "sku": "LL-TR-104"
+    },
+    {
+      "slug": "merino-ribbed-cardigan",
+      "name": "Fine Merino Ribbed Cardigan",
+      "category": "knitwear",
+      "price": 9600,
+      "description": "Extra-fine spun merino knit with clean tonal horn closures.",
+      "sku": "LL-KN-109"
+    }
+  ],
+  "assets": {
+    "source": "Try2AT Original Vector SVG",
+    "license": "MIT",
+    "notes": "Editorial sharp-corner token palette with original vector hanger monogram."
   }
 }

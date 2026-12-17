@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Try2AT Shield Terminal Logo Mark">
+  <defs>
+    <linearGradient id="try2at-teal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 4 9 12.8v16.6c0 14 9.4 25.6 23 30.2 13.6-4.6 23-16.2 23-30.2V12.8L32 4Z" fill="url(#try2at-teal)"/>
+  <path d="M32 9 13.5 16.2v13.2c0 11.4 7.4 20.8 18.5 24.8 11.1-4 18.5-13.4 18.5-24.8V16.2L32 9Z" fill="none" stroke="#04201b" stroke-opacity="0.22" stroke-width="1.5"/>
+  <path d="m22.8 24.4 9.2 7.6-9.2 7.6" fill="none" stroke="#04201b" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M35.2 41.2h8.4" stroke="#04201b" stroke-width="4.6" stroke-linecap="round"/>
+</svg>

@@ -57,7 +57,19 @@ export const LabDifficultySchema = z.enum(LAB_DIFFICULTIES);
 export const LabModeSchema = z.enum(LAB_MODES);
 export const LabFlagSchema = z.enum(LAB_FLAGS);
 
-export const AVAILABLE_MODULES = ['wallet', 'shop'] as const;
+export const AVAILABLE_MODULES = [
+  'wallet',
+  'shop',
+  'approvals',
+  'vendors',
+  'dealers',
+  'coupons',
+  'reviews',
+  'tickets',
+  'loyalty',
+  'webhooks',
+  'notifications',
+] as const;
 export type LabModuleName = (typeof AVAILABLE_MODULES)[number];
 export const LabModulesSchema = z.array(z.enum(AVAILABLE_MODULES)).default([]);
 

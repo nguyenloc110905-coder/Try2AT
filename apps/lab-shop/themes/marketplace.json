@@ -1,12 +1,70 @@
 {
+  "id": "marketplace",
   "brand": "TradeHub B2B",
   "tagline": "Enterprise procurement, supplier catalogs & invoice portal",
   "bg": "#f8fafc",
   "fg": "#0f172a",
   "accent": "#4338ca",
+  "surface": "#ffffff",
+  "surfaceAlt": "rgba(67, 56, 202, 0.06)",
+  "border": "rgba(15, 23, 42, 0.13)",
+  "muted": "#475569",
   "font": "Inter, system-ui, -apple-system, sans-serif",
+  "fontScale": {
+    "sm": "0.84rem",
+    "base": "0.975rem",
+    "lg": "1.2rem",
+    "xl": "1.68rem"
+  },
+  "space": {
+    "xs": "0.25rem",
+    "sm": "0.5rem",
+    "md": "1rem",
+    "lg": "1.5rem"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "7px",
+    "lg": "10px"
+  },
+  "heroLayout": "split",
+  "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"7\" fill=\"#4338ca\"/><path d=\"M16 7 24 11.5v9L16 25l-8-4.5v-9L16 7Z\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.9\" stroke-linejoin=\"round\"/><path d=\"M8 11.5 16 16l8-4.5M16 16v9\" stroke=\"#ffffff\" stroke-width=\"1.8\"/></svg>",
   "copy": {
     "addToCart": "Add to PO",
-    "emptyCatalog": "No catalog SKUs matched your query."
+    "emptyCatalog": "No catalog SKUs matched your query.",
+    "searchPlaceholder": "Search supplier SKUs, bulk lots & quotes...",
+    "heroCta": "Open supplier catalog",
+    "footerNote": "TradeHub B2B Procurement Network · Net-30 enterprise billing."
+  },
+  "sampleProducts": [
+    {
+      "slug": "bulk-thermal-labels-case",
+      "name": "Thermal Shipping Labels (Case of 24)",
+      "category": "logistics",
+      "price": 8400,
+      "description": "Industrial 4x6 direct-thermal roll pack compatible with warehouse printers.",
+      "sku": "TH-LOG-401"
+    },
+    {
+      "slug": "esd-workstation-mat-lot",
+      "name": "Anti-Static ESD Bench Mats (Lot of 10)",
+      "category": "industrial",
+      "price": 19500,
+      "description": "Dual-layer dissipative rubber mats with grounding snaps.",
+      "sku": "TH-IND-220"
+    },
+    {
+      "slug": "barcode-scanner-kit",
+      "name": "2D Warehouse Barcode Scanner Kit",
+      "category": "hardware",
+      "price": 14800,
+      "description": "Rugged wireless QR/UPC scanner with charging cradle.",
+      "sku": "TH-HW-512"
+    }
+  ],
+  "assets": {
+    "source": "Try2AT Original Vector SVG",
+    "license": "MIT",
+    "notes": "Enterprise indigo isometric cube logo mark."
   }
 }
