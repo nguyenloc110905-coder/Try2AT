@@ -298,6 +298,9 @@ describe('INF-001..INF-070: Production Infrastructure-as-Code & Preflight Valida
       kind: string;
       spec: {
         template: {
+          metadata?: {
+            annotations?: Record<string, string>;
+          };
           spec: {
             containers: Array<{
               securityContext?: {
@@ -336,6 +339,11 @@ describe('INF-001..INF-070: Production Infrastructure-as-Code & Preflight Valida
     const labHub = parseYaml(readRoot('deploy/cloud-run/service-lab-hub.yaml')) as KnativeService;
     assert.equal(labHub.apiVersion, 'serving.knative.dev/v1');
     assert.equal(labHub.kind, 'Service');
+    assert.equal(
+      labHub.spec.template.metadata?.annotations?.['run.googleapis.com/sessionAffinity'],
+      'true',
+      'lab-hub Cloud Run manifest must enable sessionAffinity for multi-instance :memory: state',
+    );
     const labC = labHub.spec.template.spec.containers[0];
     assert.equal(labC.securityContext?.runAsNonRoot, true);
     assert.equal(labC.securityContext?.readOnlyRootFilesystem, true);
@@ -344,6 +352,113 @@ describe('INF-001..INF-070: Production Infrastructure-as-Code & Preflight Valida
     assert.ok(labEnvNames.has('LAB_SECRETS_JSON'));
     assert.ok(!labEnvNames.has('MASTER_SECRET'), 'lab-hub must NEVER receive MASTER_SECRET');
     assert.ok(!labEnvNames.has('INTERNAL_API_KEY'), 'lab-hub must NEVER receive INTERNAL_API_KEY');
+  });
+
+  it('deploy/gateway Caddyfile, Envoy config, and README enforce sticky wildcard affinity, TLS headers, and XFF sanitization', () => {
+    const caddy = readRoot('deploy/gateway/Caddyfile');
+    assert.match(caddy, /academy\.try2at\.com/);
+    assert.match(caddy, /\*\.\{\$LABS_DOMAIN:labs-try2at\.net\}/);
+    assert.match(caddy, /X-Try2AT-Tenant/);
+    assert.match(caddy, /lb_policy\s+cookie\s+lb_affinity/);
+    assert.match(caddy, /X-Try2AT-Instance-Slug/);
+    assert.match(caddy, /header_up\s+-X-Forwarded-For/);
+    assert.match(caddy, /header_up\s+X-Forwarded-For\s+\{remote_host\}/);
+    assert.match(caddy, /Strict-Transport-Security/);
+    assert.match(caddy, /Cross-Origin-Resource-Policy\s+"same-origin"/);
+    assert.match(caddy, /health_uri\s+\/healthz/);
+
+    const envoyRaw = readRoot('deploy/gateway/envoy.yaml');
+    const envoy = parseYaml(envoyRaw) as {
+      admin?: { address?: { socket_address?: { address?: string } } };
+      static_resources?: {
+        listeners?: Array<{
+          filter_chains?: Array<{
+            filters?: Array<{
+              typed_config?: {
+                use_remote_address?: boolean;
+                xff_num_trusted_hops?: number;
+                route_config?: {
+                  virtual_hosts?: Array<{
+                    name?: string;
+                    domains?: string[];
+                    response_headers_to_add?: Array<{ header?: { key?: string } }>;
+                    routes?: Array<{
+                      route?: {
+                        cluster?: string;
+                        hash_policy?: Array<{
+                          header?: { header_name?: string };
+                          cookie?: { name?: string };
+                        }>;
+                      };
+                    }>;
+                  }>;
+                };
+              };
+            }>;
+          }>;
+        }>;
+        clusters?: Array<{
+          name?: string;
+          lb_policy?: string;
+          health_checks?: Array<{ http_health_check?: { path?: string } }>;
+        }>;
+      };
+    };
+
+    assert.equal(envoy.admin?.address?.socket_address?.address, '127.0.0.1');
+    const hcm =
+      envoy.static_resources?.listeners?.[0]?.filter_chains?.[0]?.filters?.[0]?.typed_config;
+    assert.ok(hcm, 'Envoy HTTP connection manager must be configured');
+    assert.equal(
+      hcm.use_remote_address,
+      true,
+      'Envoy must enable use_remote_address for XFF sanitization',
+    );
+    assert.equal(hcm.xff_num_trusted_hops, 0, 'Envoy must trust 0 upstream XFF hops at edge');
+
+    const vhosts = hcm.route_config?.virtual_hosts ?? [];
+    const portalVhost = vhosts.find((v) => v.domains?.includes('academy.try2at.com'));
+    const labsVhost = vhosts.find((v) => v.domains?.includes('*.labs-try2at.net'));
+    assert.ok(portalVhost, 'Envoy must route academy.try2at.com');
+    assert.ok(labsVhost, 'Envoy must route *.labs-try2at.net');
+
+    const labHeaderKeys = new Set(
+      (labsVhost.response_headers_to_add ?? []).map((h) => h.header?.key),
+    );
+    assert.ok(labHeaderKeys.has('Strict-Transport-Security'));
+    assert.ok(labHeaderKeys.has('Cross-Origin-Opener-Policy'));
+    assert.ok(labHeaderKeys.has('Cross-Origin-Resource-Policy'));
+
+    const labHubRoute = labsVhost.routes?.find((r) => r.route?.cluster === 'lab_hub_pool');
+    assert.ok(labHubRoute, 'Envoy must route wildcard lab traffic to lab_hub_pool');
+    const hashPolicies = labHubRoute.route?.hash_policy ?? [];
+    assert.ok(
+      hashPolicies.some((p) => p.header?.header_name === 'X-Try2AT-Tenant'),
+      'lab_hub_pool route must hash on X-Try2AT-Tenant header',
+    );
+    assert.ok(
+      hashPolicies.some((p) => p.cookie?.name === 'lb_affinity'),
+      'lab_hub_pool route must hash on lb_affinity cookie',
+    );
+    assert.ok(
+      hashPolicies.some((p) => p.header?.header_name === ':authority'),
+      'lab_hub_pool route must fall back to :authority (<instance-slug>) hash',
+    );
+
+    const clusters = envoy.static_resources?.clusters ?? [];
+    const labHubCluster = clusters.find((c) => c.name === 'lab_hub_pool');
+    const classBCluster = clusters.find((c) => c.name === 'class_b_pool');
+    const portalCluster = clusters.find((c) => c.name === 'portal_cluster');
+    assert.equal(labHubCluster?.lb_policy, 'RING_HASH');
+    assert.equal(classBCluster?.lb_policy, 'RING_HASH');
+    assert.equal(labHubCluster?.health_checks?.[0]?.http_health_check?.path, '/healthz');
+    assert.equal(portalCluster?.health_checks?.[0]?.http_health_check?.path, '/api/healthz');
+
+    const gatewayReadme = readRoot('deploy/gateway/README.md');
+    assert.match(gatewayReadme, /academy\.try2at\.com/);
+    assert.match(gatewayReadme, /\*\.labs-try2at\.net/);
+    assert.match(gatewayReadme, /lb_affinity/);
+    assert.match(gatewayReadme, /X-Try2AT-Tenant/);
   });
 
   it('deploy/scripts/preflight-check.ts passes on repo and enforces strict-env & INF-010 dev-to-prod guard', () => {

@@ -95,6 +95,97 @@ async function runBenchmark(opts: {
   };
 }
 
+async function runConcurrentLearnerScenario(opts: {
+  name: string;
+  learners: readonly { uid: string; portalClient: Client }[];
+  labBase: string;
+  roundsPerLearner: number;
+  p95BudgetMs: number;
+}): Promise<BenchResult> {
+  const latencies: number[] = [];
+  let errors = 0;
+  let totalRequests = 0;
+
+  const timed = async (op: () => Promise<void>) => {
+    totalRequests += 1;
+    const t0 = performance.now();
+    try {
+      await op();
+    } catch {
+      errors += 1;
+    } finally {
+      latencies.push(performance.now() - t0);
+    }
+  };
+
+  const startedAt = performance.now();
+  await Promise.all(
+    opts.learners.map(async ({ portalClient }) => {
+      const labClient = new Client(opts.labBase);
+      for (let round = 0; round < opts.roundsPerLearner; round++) {
+        let launchPath = '';
+        await timed(async () => {
+          const r = await portalClient.post('/api/labs/ch01-orders-idor/launch', {});
+          if (r.status !== 200) throw new Error(`launch status ${r.status}`);
+          const data = r.json() as { url?: string };
+          if (!data.url) throw new Error('missing launch url');
+          const u = new URL(data.url);
+          launchPath = `${u.pathname}${u.search}`;
+        });
+
+        await timed(async () => {
+          if (!launchPath) throw new Error('skipped enter due to missing launchPath');
+          const enter = await labClient.get(launchPath);
+          if (enter.status !== 302) throw new Error(`enter status ${enter.status}`);
+        });
+
+        await timed(async () => {
+          const status = await labClient.get('/lab/ch01-orders-idor/api/status');
+          if (status.status !== 200) throw new Error(`lab status ${status.status}`);
+        });
+
+        await timed(async () => {
+          const traffic = await portalClient.get('/api/labs/ch01-orders-idor/traffic?after=0');
+          if (traffic.status !== 200) throw new Error(`traffic status ${traffic.status}`);
+        });
+
+        await timed(async () => {
+          const catalog = await portalClient.get('/api/labs');
+          if (catalog.status !== 200) throw new Error(`labs status ${catalog.status}`);
+        });
+      }
+    }),
+  );
+  const elapsedMs = performance.now() - startedAt;
+
+  latencies.sort((a, b) => a - b);
+  const rps = elapsedMs > 0 ? (totalRequests / elapsedMs) * 1000 : 0;
+  const minMs = latencies[0] ?? 0;
+  const p50Ms = percentile(latencies, 50);
+  const p95Ms = percentile(latencies, 95);
+  const p99Ms = percentile(latencies, 99);
+  const maxMs = latencies[latencies.length - 1] ?? 0;
+  const errorRate = totalRequests > 0 ? errors / totalRequests : 0;
+  const passed = errors === 0 && p95Ms < opts.p95BudgetMs;
+
+  return {
+    name: opts.name,
+    requests: totalRequests,
+    concurrency: opts.learners.length,
+    elapsedMs: round2(elapsedMs),
+    rps: round2(rps),
+    minMs: round2(minMs),
+    p50Ms: round2(p50Ms),
+    p95Ms: round2(p95Ms),
+    p99Ms: round2(p99Ms),
+    maxMs: round2(maxMs),
+    errors,
+    errorRate: round2(errorRate * 100),
+    p95BudgetMs: opts.p95BudgetMs,
+    passed,
+  };
+}
+
 async function listenLoopback(server: Server): Promise<number> {
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -113,18 +204,24 @@ async function closeServer(server: Server): Promise<void> {
 }
 
 async function main() {
+  const concurrentOnly = process.argv.includes('--concurrent');
   const store = new MemoryStore();
   const now = Date.now();
+  const learnerCount = 25;
 
-  // Seed 24 learners with realistic solve history so /api/leaderboard computes non-trivial rankings.
-  for (let i = 1; i <= 24; i++) {
+  // Seed 25 learners with realistic solve history & accepted rules so /api/leaderboard and concurrent launches work cleanly.
+  const invites: string[] = [];
+  for (let i = 1; i <= learnerCount; i++) {
     const uid = `u_bench_${i}`;
+    invites.push(`bench_code_${i}:${uid}:Bench Learner ${i}`);
     await store.putUser({
       id: uid,
       name: `Bench Learner ${i}`,
       handle: `bench_user_${i}`,
       role: 'student',
       showOnLeaderboard: true,
+      rulesAcceptedAt: now - 86_400_000,
+      rulesVersion: '2026-01',
       createdAt: now - i * 86_400_000,
     });
     if (i % 2 === 0) {
@@ -163,9 +260,10 @@ async function main() {
   const cfg = loadConfig({
     MASTER_SECRET,
     ALLOW_UNVERIFIED: '1',
+    TRUST_PROXY: '1',
     LAB_URL_TEMPLATE: `${labBase}/lab/{lab}`,
     WEB_ORIGIN: 'http://127.0.0.1:3001',
-    INVITES: 'bench_code:u_bench_1:Bench Learner 1',
+    INVITES: invites.join(','),
   });
 
   const portalServer = createServer(createPortalApp(cfg, store));
@@ -173,13 +271,24 @@ async function main() {
   const portalBase = `http://127.0.0.1:${portalPort}`;
 
   try {
-    // Warm up lazy initialization & establish an authenticated learner cookie for Portal benchmarks.
-    const authClient = new Client(portalBase);
-    const loginRes = await authClient.post('/api/login', { code: 'bench_code' });
-    if (loginRes.status !== 200) {
-      throw new Error(`Benchmark login failed with status ${loginRes.status}`);
-    }
-    const authCookie = `psess=${authClient.jar.get('psess')}`;
+    // Warm up lazy initialization & establish 25 authenticated learner sessions from distinct simulated IPs.
+    const learners = await Promise.all(
+      Array.from({ length: learnerCount }, async (_, idx) => {
+        const i = idx + 1;
+        const uid = `u_bench_${i}`;
+        const portalClient = new Client(portalBase);
+        const loginRes = await portalClient.req('/api/login', {
+          method: 'POST',
+          headers: { 'x-forwarded-for': `10.24.0.${i}` },
+          body: JSON.stringify({ code: `bench_code_${i}` }),
+        });
+        if (loginRes.status !== 200) {
+          throw new Error(`Benchmark login failed for ${uid} with status ${loginRes.status}`);
+        }
+        return { uid, portalClient };
+      }),
+    );
+    const authCookie = `psess=${learners[0]!.portalClient.jar.get('psess')}`;
     const warmPortal = await fetch(`${portalBase}/api/healthz`);
     if (!warmPortal.ok) {
       throw new Error(`Portal healthz warmup failed with status ${warmPortal.status}`);
@@ -194,78 +303,91 @@ async function main() {
 
     const results: BenchResult[] = [];
 
-    results.push(
-      await runBenchmark({
-        name: 'portal GET /api/healthz',
-        requests: 200,
-        concurrency: 25,
-        p95BudgetMs: 250,
-        async fn() {
-          const r = await fetch(`${portalBase}/api/healthz`);
-          if (r.status !== 200) throw new Error(`status ${r.status}`);
-          await r.text();
-        },
-      }),
-    );
+    if (!concurrentOnly) {
+      results.push(
+        await runBenchmark({
+          name: 'portal GET /api/healthz',
+          requests: 200,
+          concurrency: 25,
+          p95BudgetMs: 250,
+          async fn() {
+            const r = await fetch(`${portalBase}/api/healthz`);
+            if (r.status !== 200) throw new Error(`status ${r.status}`);
+            await r.text();
+          },
+        }),
+      );
 
+      results.push(
+        await runBenchmark({
+          name: 'portal GET /api/labs',
+          requests: 150,
+          concurrency: 20,
+          p95BudgetMs: 500,
+          async fn() {
+            const r = await fetch(`${portalBase}/api/labs`, {
+              headers: { Cookie: authCookie },
+            });
+            if (r.status !== 200) throw new Error(`status ${r.status}`);
+            await r.text();
+          },
+        }),
+      );
+
+      results.push(
+        await runBenchmark({
+          name: 'portal GET /api/leaderboard',
+          requests: 100,
+          concurrency: 15,
+          p95BudgetMs: 500,
+          async fn() {
+            const r = await fetch(`${portalBase}/api/leaderboard`, {
+              headers: { Cookie: authCookie },
+            });
+            if (r.status !== 200) throw new Error(`status ${r.status}`);
+            await r.text();
+          },
+        }),
+      );
+
+      results.push(
+        await runBenchmark({
+          name: 'lab-shop multi-tenant /enter + storefront',
+          requests: 80,
+          concurrency: 16,
+          p95BudgetMs: 1000,
+          async fn(index) {
+            const uid = tenantIds[index % tenantIds.length];
+            const tok = sign(idorSecret, { uid, lab: 'ch01-orders-idor' }, 300);
+            const client = new Client(labBase);
+            const enter = await client.get(
+              `/lab/ch01-orders-idor/enter?token=${encodeURIComponent(tok)}`,
+            );
+            if (enter.status !== 302) throw new Error(`enter status ${enter.status}`);
+            const home = await client.get('/lab/ch01-orders-idor/');
+            if (home.status !== 200) throw new Error(`home status ${home.status}`);
+            const status = await client.get('/lab/ch01-orders-idor/api/status');
+            if (status.status !== 200) throw new Error(`status ${status.status}`);
+          },
+        }),
+      );
+    }
+
+    // 25 concurrent learners launching labs, polling status/traffic, and listing /api/labs in parallel
     results.push(
-      await runBenchmark({
-        name: 'portal GET /api/labs',
-        requests: 150,
-        concurrency: 20,
+      await runConcurrentLearnerScenario({
+        name: '25-user concurrent launch+status+traffic+labs',
+        learners,
+        labBase,
+        roundsPerLearner: 2,
         p95BudgetMs: 500,
-        async fn() {
-          const r = await fetch(`${portalBase}/api/labs`, {
-            headers: { Cookie: authCookie },
-          });
-          if (r.status !== 200) throw new Error(`status ${r.status}`);
-          await r.text();
-        },
-      }),
-    );
-
-    results.push(
-      await runBenchmark({
-        name: 'portal GET /api/leaderboard',
-        requests: 100,
-        concurrency: 15,
-        p95BudgetMs: 500,
-        async fn() {
-          const r = await fetch(`${portalBase}/api/leaderboard`, {
-            headers: { Cookie: authCookie },
-          });
-          if (r.status !== 200) throw new Error(`status ${r.status}`);
-          await r.text();
-        },
-      }),
-    );
-
-    results.push(
-      await runBenchmark({
-        name: 'lab-shop multi-tenant /enter + storefront',
-        requests: 80,
-        concurrency: 16,
-        p95BudgetMs: 1000,
-        async fn(index) {
-          const uid = tenantIds[index % tenantIds.length];
-          const tok = sign(idorSecret, { uid, lab: 'ch01-orders-idor' }, 300);
-          const client = new Client(labBase);
-          const enter = await client.get(
-            `/lab/ch01-orders-idor/enter?token=${encodeURIComponent(tok)}`,
-          );
-          if (enter.status !== 302) throw new Error(`enter status ${enter.status}`);
-          const home = await client.get('/lab/ch01-orders-idor/');
-          if (home.status !== 200) throw new Error(`home status ${home.status}`);
-          const status = await client.get('/lab/ch01-orders-idor/api/status');
-          if (status.status !== 200) throw new Error(`status ${status.status}`);
-        },
       }),
     );
 
     console.log('\n=== Try2AT Load & Performance Benchmark ===');
     console.log(
       [
-        'Workload'.padEnd(42),
+        'Workload'.padEnd(45),
         'Reqs'.padStart(5),
         'Conc'.padStart(5),
         'Req/s'.padStart(9),
@@ -276,14 +398,14 @@ async function main() {
         'Status'.padStart(8),
       ].join(' | '),
     );
-    console.log('-'.repeat(122));
+    console.log('-'.repeat(125));
 
     let allPassed = true;
     for (const r of results) {
       if (!r.passed) allPassed = false;
       console.log(
         [
-          r.name.padEnd(42),
+          r.name.padEnd(45),
           String(r.requests).padStart(5),
           String(r.concurrency).padStart(5),
           r.rps.toFixed(1).padStart(9),

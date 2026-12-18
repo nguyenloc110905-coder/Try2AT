@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import { Client } from '../../cli/harness.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
@@ -127,6 +128,7 @@ describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
       LAB_URL_TEMPLATE: 'http://localhost:4100/{lab}',
       ALLOW_UNVERIFIED: '1',
       INTERNAL_API_KEY: 'internal-test-key-0123456789abcdef',
+      INVITES: 'staff_cert:u_staff_cert:Admin Staff:staff,stu_e2e:u_stu_e2e:Le Hoang',
     });
     const app = createApp(cfg, store);
     let srv: ReturnType<typeof app.listen>;
@@ -199,6 +201,116 @@ describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
       const str = buf.toString('latin1');
       assert.ok(str.includes('https://academy.try2at.dev/verify/T2A-ACTIVE-11223344'));
       assert.ok(str.includes('SCAN TO VERIFY'));
+    });
+
+    it('blocks PDF download for revoked certificates with HTTP 410 certificate_revoked', async () => {
+      const res = await fetch(`${base}/api/certificates/T2A-REVOKE-55667788/pdf`);
+      assert.equal(res.status, 410);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.code, 'certificate_revoked');
+      assert.equal(body.revoked, true);
+    });
+
+    it('E2E lifecycle: issue cert -> verify valid -> admin revoke + audit log -> verify revoked & PDF blocked', async () => {
+      const student = new Client(base);
+      const staff = new Client(base);
+      assert.equal((await student.post('/api/login', { code: 'stu_e2e' })).status, 200);
+      assert.equal((await staff.post('/api/login', { code: 'staff_cert' })).status, 200);
+
+      // Complete all 3 labs in owasp-core so the portal issues an official certificate
+      const now = Date.now();
+      for (const labId of ['ch01-orders-idor', 'ch01-info-errors', 'ch01-admin-access']) {
+        await store.putProgress('u_stu_e2e', labId, {
+          firstOpenAt: now - 600_000,
+          lastActivityAt: now - 60_000,
+          activeMinutes: 15,
+          wrongSubmits: 0,
+          solvedAt: now - 30_000,
+        });
+      }
+
+      const pathRes = await student.get('/api/paths/owasp-core');
+      assert.equal(pathRes.status, 200);
+      const pathJson = pathRes.json() as { certificateId?: string | null };
+      const certId = pathJson.certificateId;
+      assert.ok(certId && certId.startsWith('T2A-'), `Expected issued certId, got ${certId}`);
+
+      // Step 1: Verify valid via both /api/verify/:certId and /api/public/certificates/:certId
+      const verifyValidRes = await fetch(`${base}/api/verify/${encodeURIComponent(certId)}`);
+      assert.equal(verifyValidRes.status, 200);
+      const verifyValid = (await verifyValidRes.json()) as Record<string, unknown>;
+      assert.equal(verifyValid.valid, true);
+      assert.equal(verifyValid.revoked, false);
+      assert.equal(verifyValid.revokedAt, null);
+      assert.equal(verifyValid.revokedReason, null);
+      assert.equal(verifyValid.pdfUrl, `/api/certificates/${encodeURIComponent(certId)}/pdf`);
+
+      const pdfBefore = await fetch(`${base}/api/certificates/${encodeURIComponent(certId)}/pdf`);
+      assert.equal(pdfBefore.status, 200);
+      assert.equal(pdfBefore.headers.get('content-type'), 'application/pdf');
+
+      // Step 2: Unauthorized / student revocation attempts are denied
+      const anonRevoke = await fetch(
+        `${base}/api/admin/certificates/${encodeURIComponent(certId)}/revoke`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
+          body: JSON.stringify({ reason: 'Unauthorized attempt' }),
+        },
+      );
+      assert.equal(anonRevoke.status, 401);
+
+      const studentRevoke = await student.post(
+        `/api/admin/certificates/${encodeURIComponent(certId)}/revoke`,
+        { reason: 'Student attempt' },
+      );
+      assert.equal(studentRevoke.status, 403);
+
+      // Step 3: Staff revokes the certificate with a reason
+      const reason = 'Confirmed flag sharing during academic integrity audit';
+      const revokeRes = await staff.post(
+        `/api/admin/certificates/${encodeURIComponent(certId)}/revoke`,
+        { reason },
+      );
+      assert.equal(revokeRes.status, 200);
+      const revokeJson = revokeRes.json() as Record<string, unknown>;
+      assert.equal(revokeJson.ok, true);
+      assert.equal(revokeJson.valid, false);
+      assert.equal(revokeJson.revoked, true);
+      assert.equal(revokeJson.revokedReason, reason);
+      assert.equal(typeof revokeJson.revokedAt, 'number');
+
+      // Durable store record & immutable audit log check
+      const storedCert = await store.findCertificateById(certId);
+      assert.equal(storedCert?.revoked, true);
+      assert.equal(storedCert?.revokedReason, reason);
+      assert.equal(typeof storedCert?.revokedAt, 'number');
+
+      const auditLogs = await store.listAuditLogs?.(50);
+      const revokeAudit = auditLogs?.find(
+        (l) => l.action === 'admin_certificate_revoked' && l.targetId === certId,
+      );
+      assert.ok(revokeAudit, 'Expected immutable admin_certificate_revoked audit log');
+      assert.equal(revokeAudit.uid, 'u_staff_cert');
+
+      // Step 4: Public verification endpoints reflect revoked state and block PDF download
+      for (const verifyPath of [
+        `/api/verify/${encodeURIComponent(certId)}`,
+        `/api/public/certificates/${encodeURIComponent(certId)}`,
+      ]) {
+        const res = await fetch(`${base}${verifyPath}`);
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as Record<string, unknown>;
+        assert.equal(body.valid, false);
+        assert.equal(body.revoked, true);
+        assert.equal(body.revokedReason, reason);
+        assert.equal(body.pdfUrl, null);
+      }
+
+      const pdfAfter = await fetch(`${base}/api/certificates/${encodeURIComponent(certId)}/pdf`);
+      assert.equal(pdfAfter.status, 410);
+      const pdfAfterJson = (await pdfAfter.json()) as Record<string, unknown>;
+      assert.equal(pdfAfterJson.code, 'certificate_revoked');
     });
   });
 });

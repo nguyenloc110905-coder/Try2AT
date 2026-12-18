@@ -1029,41 +1029,41 @@ export function academyRoutes(
   );
 
   /** Public unauthenticated certificate verification endpoint (never leaks private fields) */
-  r.get(
-    '/public/certificates/:certId',
-    wrap(async (req, res) => {
-      const certId = String(req.params.certId).trim();
-      if (!certId) throw new HttpError(404, 'Certificate not found.', 'not_found');
-      const found = await store.findCertificateById(certId);
-      if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
-      const user = await store.getUser(found.uid);
-      const revoked = Boolean(found.revokedAt);
-      const signatureDigest = computeCertificateSignature({
-        secret: certSigningSecret,
-        certId: found.id,
-        uid: found.uid,
-        pathId: found.pathId,
-        issuedAt: found.issuedAt,
-      });
-      res.json({
-        valid: !revoked,
-        revoked,
-        revokedAt: found.revokedAt ?? null,
-        revokedReason: found.revokedReason ?? null,
-        signatureDigest,
-        certId: found.id,
-        recipientName: user?.name ?? 'Try2AT Learner',
-        recipientHandle: user?.handle ?? null,
-        pathId: found.pathId,
-        pathTitle: found.pathTitle,
-        issuedAt: found.issuedAt,
-        solvedCount: found.solvedLabIds.length,
-        solvedLabIds: found.solvedLabIds,
-        issuer: 'Try2AT Web Security Academy',
-        pdfUrl: `/api/certificates/${encodeURIComponent(found.id)}/pdf`,
-      });
-    }),
-  );
+  const handlePublicVerifyCertificate = wrap(async (req, res) => {
+    const certId = String(req.params.certId).trim();
+    if (!certId) throw new HttpError(404, 'Certificate not found.', 'not_found');
+    const found = await store.findCertificateById(certId);
+    if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
+    const user = await store.getUser(found.uid);
+    const revoked = Boolean(found.revoked || found.revokedAt);
+    const signatureDigest = computeCertificateSignature({
+      secret: certSigningSecret,
+      certId: found.id,
+      uid: found.uid,
+      pathId: found.pathId,
+      issuedAt: found.issuedAt,
+    });
+    res.json({
+      valid: !revoked,
+      revoked,
+      revokedAt: found.revokedAt ?? null,
+      revokedReason: found.revokedReason ?? null,
+      signatureDigest,
+      certId: found.id,
+      recipientName: user?.name ?? 'Try2AT Learner',
+      recipientHandle: user?.handle ?? null,
+      pathId: found.pathId,
+      pathTitle: found.pathTitle,
+      issuedAt: found.issuedAt,
+      solvedCount: found.solvedLabIds.length,
+      solvedLabIds: found.solvedLabIds,
+      issuer: 'Try2AT Web Security Academy',
+      pdfUrl: revoked ? null : `/api/certificates/${encodeURIComponent(found.id)}/pdf`,
+    });
+  });
+
+  r.get('/public/certificates/:certId', handlePublicVerifyCertificate);
+  r.get('/verify/:certId', handlePublicVerifyCertificate);
 
   /** Downloadable PDF 1.4 certificate endpoint with vector QR code & HMAC-SHA256 digest */
   r.get(
@@ -1073,6 +1073,19 @@ export function academyRoutes(
       if (!certId) throw new HttpError(404, 'Certificate not found.', 'not_found');
       const found = await store.findCertificateById(certId);
       if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
+      if (found.revoked || found.revokedAt) {
+        throw new HttpError(
+          410,
+          'This certificate has been revoked and cannot be downloaded.',
+          'certificate_revoked',
+          {
+            certId: found.id,
+            revoked: true,
+            revokedAt: found.revokedAt ?? null,
+            revokedReason: found.revokedReason ?? null,
+          },
+        );
+      }
       const user = await store.getUser(found.uid);
       const safeFileCertId = found.id.replace(/[^a-zA-Z0-9_-]/g, '');
       const signatureDigest = computeCertificateSignature({

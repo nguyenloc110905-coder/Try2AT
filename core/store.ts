@@ -104,6 +104,7 @@ export interface Certificate {
   pathTitle: string;
   issuedAt: number;
   solvedLabIds: string[];
+  revoked?: boolean;
   revokedAt?: number;
   revokedReason?: string;
 }

@@ -114,30 +114,16 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
             </Link>
           </section>
         ) : (
-          <article className={styles.card} aria-labelledby="cert-heading">
+          <article
+            className={isRevoked ? `${styles.card} ${styles.cardRevoked}` : styles.card}
+            aria-labelledby="cert-heading"
+          >
             <div className={styles.cardTop}>
               <div>
                 {isRevoked ? (
-                  <div
-                    role="status"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      padding: '0.25rem 0.75rem',
-                      borderRadius: '999px',
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.07em',
-                      color: 'var(--danger)',
-                      background: 'var(--danger-bg)',
-                      border: '1px solid var(--danger)',
-                      marginBottom: '0.65rem',
-                    }}
-                  >
+                  <div role="status" className={styles.revokedPill} data-testid="revoked-badge">
                     <span aria-hidden="true">✕</span>
-                    <span>Revoked Credential</span>
+                    <span>REVOKED</span>
                   </div>
                 ) : (
                   <div className={styles.verifiedPill}>
@@ -209,19 +195,8 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
             </div>
 
             {isRevoked && (
-              <div
-                role="alert"
-                style={{
-                  marginTop: '1rem',
-                  padding: '0.85rem 1rem',
-                  borderRadius: '10px',
-                  background: 'var(--danger-bg)',
-                  border: '1px solid var(--danger)',
-                  color: 'var(--danger)',
-                  fontSize: '0.9rem',
-                }}
-              >
-                <strong>This credential has been revoked and is no longer valid.</strong>
+              <div role="alert" className={styles.revokedBanner} data-testid="revoked-banner">
+                <strong>REVOKED: This credential has been revoked and is no longer valid.</strong>
                 {cert.revokedAt && (
                   <span>
                     {' '}
@@ -305,10 +280,14 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
             )}
 
             <div className={styles.actions}>
-              {!isRevoked && (
+              {!isRevoked && cert.pdfUrl ? (
                 <a href={cert.pdfUrl} className="btn btn-primary" download>
                   Download Official PDF
                 </a>
+              ) : (
+                <span className={styles.revokedNotice}>
+                  PDF download disabled for revoked credentials
+                </span>
               )}
               <button type="button" className="btn btn-ghost" onClick={handleCopy}>
                 {copied ? 'Verification Link Copied ✓' : 'Copy Verification Link'}

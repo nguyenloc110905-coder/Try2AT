@@ -93,6 +93,10 @@ export const API_ERROR_CODES = {
     status: 403,
     message: 'Direct unauthenticated registration is disabled.',
   },
+  certificate_revoked: {
+    status: 410,
+    message: 'This certificate has been revoked and cannot be downloaded.',
+  },
   code_login_disabled: { status: 403, message: 'Access code sign-in is disabled.' },
   invite_required: { status: 403, message: 'Account is not linked to an invite code.' },
   lab_locked: {

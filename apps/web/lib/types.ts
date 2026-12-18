@@ -622,7 +622,7 @@ export interface PublicCertificateResponse {
   solvedCount: number;
   solvedLabIds: string[];
   issuer: string;
-  pdfUrl: string;
+  pdfUrl: string | null;
 }
 
 export interface AnalyticsResponse {

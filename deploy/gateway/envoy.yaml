@@ -1,0 +1,262 @@
+# Try2AT Production Sticky Wildcard Lab Gateway (Envoy Proxy v3)
+#
+# Implements deterministic RING_HASH session affinity across multi-instance `:memory:` lab-hub
+# and Class B container pools for `*.labs-try2at.net`, separated cleanly from `academy.try2at.com`.
+#
+# Affinity hash precedence:
+#   1. `X-Try2AT-Tenant` header (Repeater proxy / live traffic / internal lab calls)
+#   2. `lb_affinity` HttpOnly Secure SameSite=Lax cookie (browser learner sessions)
+#   3. `:authority` host (`<instance-slug>.labs-try2at.net`) deterministic fallback on first request
+#
+# Security:
+#   - `use_remote_address: true` + `xff_num_trusted_hops: 0` sanitizes untrusted `X-Forwarded-For`
+#   - Strict TLS & cross-origin isolation response headers enforced at the edge
+#   - Admin interface restricted exclusively to loopback (`127.0.0.1:9901`)
+
+admin:
+  address:
+    socket_address:
+      address: 127.0.0.1
+      port_value: 9901
+
+static_resources:
+  listeners:
+    - name: https_edge_gateway
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 443
+      filter_chains:
+        - transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              common_tls_context:
+                tls_params:
+                  tls_minimum_protocol_version: TLSv1_2
+                  tls_maximum_protocol_version: TLSv1_3
+                alpn_protocols:
+                  - h2
+                  - http/1.1
+                tls_certificates:
+                  - certificate_chain:
+                      filename: /etc/envoy/certs/fullchain.pem
+                    private_key:
+                      filename: /etc/envoy/certs/privkey.pem
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: try2at_edge
+                # Sanitize inbound X-Forwarded-For by trusting 0 upstream proxy hops
+                use_remote_address: true
+                xff_num_trusted_hops: 0
+                skip_xff_append: false
+                server_header_transformation: PASS_THROUGH
+                request_headers_timeout: 10s
+                stream_idle_timeout: 120s
+                route_config:
+                  name: try2at_routes
+                  response_headers_to_remove:
+                    - server
+                    - x-powered-by
+                  virtual_hosts:
+                    - name: portal_vhost
+                      domains:
+                        - academy.try2at.com
+                      response_headers_to_add:
+                        - header:
+                            key: Strict-Transport-Security
+                            value: 'max-age=31536000; includeSubDomains; preload'
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: X-Content-Type-Options
+                            value: nosniff
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: X-Frame-Options
+                            value: DENY
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: Referrer-Policy
+                            value: strict-origin-when-cross-origin
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: Cross-Origin-Opener-Policy
+                            value: same-origin
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                      routes:
+                        - match:
+                            prefix: /api/
+                          route:
+                            cluster: portal_cluster
+                            timeout: 60s
+                        - match:
+                            prefix: /
+                          route:
+                            cluster: web_cluster
+                            timeout: 30s
+
+                    - name: labs_wildcard_vhost
+                      domains:
+                        - '*.labs-try2at.net'
+                      response_headers_to_add:
+                        - header:
+                            key: Strict-Transport-Security
+                            value: 'max-age=31536000; includeSubDomains'
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: X-Content-Type-Options
+                            value: nosniff
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: X-Frame-Options
+                            value: DENY
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: Referrer-Policy
+                            value: no-referrer
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: Cross-Origin-Opener-Policy
+                            value: same-origin
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                        - header:
+                            key: Cross-Origin-Resource-Policy
+                            value: same-origin
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                      routes:
+                        - match:
+                            prefix: /
+                            headers:
+                              - name: ':authority'
+                                string_match:
+                                  prefix: b-
+                          route:
+                            cluster: class_b_pool
+                            timeout: 30s
+                            hash_policy:
+                              - header:
+                                  header_name: X-Try2AT-Tenant
+                                terminal: true
+                              - cookie:
+                                  name: lb_affinity
+                                  ttl: 3600s
+                                  path: /
+                                  attributes:
+                                    - name: HttpOnly
+                                    - name: Secure
+                                    - name: SameSite
+                                      value: Lax
+                                terminal: true
+                              - header:
+                                  header_name: ':authority'
+                        - match:
+                            prefix: /
+                          route:
+                            cluster: lab_hub_pool
+                            timeout: 30s
+                            hash_policy:
+                              - header:
+                                  header_name: X-Try2AT-Tenant
+                                terminal: true
+                              - cookie:
+                                  name: lb_affinity
+                                  ttl: 3600s
+                                  path: /
+                                  attributes:
+                                    - name: HttpOnly
+                                    - name: Secure
+                                    - name: SameSite
+                                      value: Lax
+                                terminal: true
+                              - header:
+                                  header_name: ':authority'
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: portal_cluster
+      type: STRICT_DNS
+      connect_timeout: 3s
+      lb_policy: ROUND_ROBIN
+      health_checks:
+        - timeout: 3s
+          interval: 15s
+          unhealthy_threshold: 3
+          healthy_threshold: 1
+          http_health_check:
+            path: /api/healthz
+      load_assignment:
+        cluster_name: portal_cluster
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: portal
+                      port_value: 3000
+
+    - name: web_cluster
+      type: STRICT_DNS
+      connect_timeout: 3s
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: web_cluster
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: web
+                      port_value: 3001
+
+    - name: lab_hub_pool
+      type: STRICT_DNS
+      connect_timeout: 3s
+      lb_policy: RING_HASH
+      ring_hash_lb_config:
+        minimum_ring_size: 1024
+        hash_function: XX_HASH
+      health_checks:
+        - timeout: 3s
+          interval: 15s
+          unhealthy_threshold: 2
+          healthy_threshold: 1
+          http_health_check:
+            path: /healthz
+      load_assignment:
+        cluster_name: lab_hub_pool
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: lab-hub
+                      port_value: 4100
+
+    - name: class_b_pool
+      type: STRICT_DNS
+      connect_timeout: 3s
+      lb_policy: RING_HASH
+      ring_hash_lb_config:
+        minimum_ring_size: 1024
+        hash_function: XX_HASH
+      health_checks:
+        - timeout: 3s
+          interval: 15s
+          unhealthy_threshold: 2
+          healthy_threshold: 1
+          http_health_check:
+            path: /healthz
+      load_assignment:
+        cluster_name: class_b_pool
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: orchestrator-proxy
+                      port_value: 4200
