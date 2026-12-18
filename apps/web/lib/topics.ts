@@ -148,6 +148,8 @@ export const LAB_TOPIC_MAP: Record<
   },
 };
 
+export const LIVE_PRACTICE_LAB_COUNT = Object.keys(LAB_TOPIC_MAP).length;
+
 export const SECURITY_TOPICS: SecurityTopic[] = [
   {
     slug: 'access-control',

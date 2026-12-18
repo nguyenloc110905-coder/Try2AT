@@ -209,14 +209,16 @@ export function billingRoutes(
   };
 
   /** Public catalog of commercial subscription tiers & practical exam voucher SKUs (USD & VND). */
-  r.get('/plans', (_req, res) => {
+  const sendCatalog: RequestHandler = (_req, res) => {
     res.json({
       plans: BILLING_PLANS,
       voucherSkus: EXAM_VOUCHER_SKUS,
       providers: ['stripe', 'payos'],
       sandboxEnabled: isSandboxAllowed(),
     });
-  });
+  };
+  r.get('/plans', sendCatalog);
+  r.get('/catalog', sendCatalog);
 
   /** Authenticated learner's active plan, feature entitlements, exam vouchers, and receipts. */
   r.get(
@@ -229,6 +231,7 @@ export function billingRoutes(
         uid,
         plan: entitlement.plan,
         planSpec: getPlanSpec(entitlement.plan),
+        seatLimit: entitlement.seatLimit ?? (entitlement.plan === 'enterprise' ? 25 : null),
         status: entitlement.status,
         provider: entitlement.provider ?? null,
         hasStripeCustomer: Boolean(entitlement.customerId),

@@ -912,6 +912,7 @@ export interface BillingMeResponse {
   uid: string;
   plan: BillingPlanId;
   planSpec: BillingPlanSpec;
+  seatLimit?: number | null;
   status: 'active' | 'past_due' | 'canceled' | 'trialing';
   provider: BillingProvider | null;
   hasStripeCustomer?: boolean;

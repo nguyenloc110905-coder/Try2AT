@@ -274,22 +274,67 @@
   border-bottom: none;
 }
 
-.sandboxPanel {
-  padding: 18px 20px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--accent);
-  background: var(--card);
+.enterpriseActions {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+.enterpriseBtnRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sandboxTestBtn {
+  font-size: var(--text-xs);
+  padding: 7px 12px;
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.sandboxModalCard {
+  border-color: var(--accent);
+}
+
+.sandboxModalHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sandboxSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  font-size: var(--text-sm);
+}
+
+.sandboxSummaryRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 12px;
 }
 
-.sandboxRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.sandboxSummaryLabel {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sandboxSummaryAmount {
+  font-family: var(--mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--fg);
 }
 
 .modalBackdrop {

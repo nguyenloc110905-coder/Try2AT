@@ -10,7 +10,12 @@ import {
   isEditableTarget,
   resolveShortcutAction,
 } from './lib/shortcuts.ts';
-import { getEffectiveCookieNames } from './components/workspace/types.ts';
+import {
+  buildSandboxedHtmlPreview,
+  getEffectiveCookieNames,
+  rewritePreviewHtmlUrls,
+} from './components/workspace/types.ts';
+import { LAB_TOPIC_MAP, LIVE_PRACTICE_LAB_COUNT } from './lib/topics.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const WEB_ROOT = path.join(REPO_ROOT, 'apps', 'web');
@@ -196,6 +201,69 @@ describe('PAG — Required portal routes & global states', () => {
       ],
     });
     assert.deepEqual(names, ['sess_ch01_orders_idor', 'prefs']);
+  });
+
+  it('rewrites relative preview HTML URLs without injecting <base> tags (CSP base-uri self safe)', () => {
+    const rawHtml = [
+      '<!doctype html><html><head>',
+      '<base href="https://evil.example/hijack/">',
+      '<link rel="stylesheet" href="/lab/ch01-orders-idor/theme.css">',
+      '<link rel="stylesheet" href="theme.css">',
+      '<style>.hero { background: url("/assets/hero.png"); } .icon { background-image: url(\'icons/star.svg\'); } .ext { background: url(https://cdn.example.com/bg.png); } .inline { background: url("data:image/svg+xml,<svg/>"); }</style>',
+      '</head><body>',
+      '<img src="/assets/logo.png" data-src="/unchanged/data-attr.png">',
+      '<form action="orders/submit"><a href="#details">Jump</a><a href="https://owasp.org/top10">OWASP</a><a href="mailto:sec@try2at.local">Mail</a><a href="data:text/plain,hi">Data</a><a href="javascript:void(0)">JS</a></form>',
+      '</body></html>',
+    ].join('\n');
+
+    const rewritten = rewritePreviewHtmlUrls(rawHtml, 'http://localhost:4100/lab/ch01-orders-idor');
+    assert.doesNotMatch(rewritten, /<base\b/i, 'must strip existing <base> tags and inject none');
+    assert.ok(rewritten.includes('href="http://localhost:4100/lab/ch01-orders-idor/theme.css"'));
+    assert.ok(rewritten.includes('src="http://localhost:4100/assets/logo.png"'));
+    assert.ok(
+      rewritten.includes('data-src="/unchanged/data-attr.png"'),
+      'must not mutate data-src attributes',
+    );
+    assert.ok(
+      rewritten.includes('action="http://localhost:4100/lab/ch01-orders-idor/orders/submit"'),
+    );
+    assert.ok(rewritten.includes('url("http://localhost:4100/assets/hero.png")'));
+    assert.ok(
+      rewritten.includes("url('http://localhost:4100/lab/ch01-orders-idor/icons/star.svg')"),
+    );
+    // External, anchor, data:, mailto:, and javascript: URLs must stay untouched
+    assert.ok(rewritten.includes('url(https://cdn.example.com/bg.png)'));
+    assert.ok(rewritten.includes('url("data:image/svg+xml,<svg/>")'));
+    assert.ok(rewritten.includes('href="#details"'));
+    assert.ok(rewritten.includes('href="https://owasp.org/top10"'));
+    assert.ok(rewritten.includes('href="mailto:sec@try2at.local"'));
+    assert.ok(rewritten.includes('href="data:text/plain,hi"'));
+    assert.ok(rewritten.includes('href="javascript:void(0)"'));
+
+    const previewDoc = buildSandboxedHtmlPreview(
+      rawHtml,
+      'http://localhost:4100/lab/ch01-orders-idor/enter?token=abc',
+    );
+    assert.doesNotMatch(previewDoc, /<base\b/i, 'srcDoc output must contain zero <base> tags');
+    assert.ok(
+      previewDoc.includes('.solved-banner:not(.show)'),
+      'must preserve existing inline preview style fix',
+    );
+    assert.ok(previewDoc.includes('href="http://localhost:4100/lab/ch01-orders-idor/theme.css"'));
+  });
+
+  it('keeps Landing / live lab count dynamically synced with LAB_TOPIC_MAP and surfaces billing sandbox modal + Enterprise test path', () => {
+    assert.equal(LIVE_PRACTICE_LAB_COUNT, Object.keys(LAB_TOPIC_MAP).length);
+    assert.ok(LIVE_PRACTICE_LAB_COUNT >= 14);
+
+    const landingSrc = readWeb('app/page.tsx');
+    assert.match(landingSrc, /LIVE_PRACTICE_LAB_COUNT/);
+    assert.doesNotMatch(landingSrc, /\b11\s+(?:verified|live|playable)\b/);
+
+    const billingSrc = readWeb('app/(app)/billing/page.tsx');
+    assert.match(billingSrc, /sandbox-checkout-title/);
+    assert.match(billingSrc, /Test Enterprise Sandbox/);
+    assert.match(billingSrc, /e\.key !== 'Escape'/);
   });
 
   it('gates /design-system behind NODE_ENV production 404 and uses English accessibility labels', () => {

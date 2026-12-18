@@ -6,7 +6,8 @@ import { labSecret, sign } from '../../core/crypto.ts';
 import { loadLab } from '../../core/spec.ts';
 import type { StructuredLabLog } from './context.ts';
 import { createLabRouter, type ActivityPingPayload } from './lab-router.ts';
-import { renderBriefMarkdownHtml } from './ui.ts';
+import { renderBriefMarkdownHtml, renderPage, renderThemeCss } from './ui.ts';
+import { loadTheme } from './themes/theme.ts';
 import {
   ROLE_PERMISSIONS,
   detectImageMagicMime,
@@ -449,5 +450,55 @@ describe('SHP Commercial Shop Template Hardening & E2E Flows', () => {
     assert.ok(!html.includes('<script>'));
     assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
     assert.ok(!html.includes('href="javascript:'));
+  });
+
+  it('prevents 640px split-pane header nav clipping and eliminates ch90-exam-* slug leaks on examOnly targets', () => {
+    const theme = loadTheme('volttech');
+    const css = renderThemeCss(theme);
+
+    // Responsive 640px split-view header regression check
+    assert.match(css, /@media\s*\(max-width:\s*760px\)/);
+    assert.match(css, /order:\s*3;\s*flex:\s*1 0 100%;/);
+    assert.match(css, /\.store-nav a[\s\S]*?flex-shrink:\s*0;/);
+    assert.doesNotMatch(
+      css,
+      /\.store-header-inner\s*\{[^}]*flex-wrap:\s*nowrap/i,
+      'store-header-inner must never force nowrap that crushes/clips nav labels',
+    );
+
+    // Zero raw ch90-exam-* slug leakage in examOnly HTML
+    const examHtml = renderPage({
+      basePath: '',
+      labId: 'ch90-exam-registry',
+      labTitle: 'Exam Assessment Target Beta',
+      topicLabel: 'Assessment Target',
+      examOnly: true,
+      theme,
+      actor: {
+        id: 1,
+        username: 'candidate',
+        display: 'Exam Candidate',
+        role: 'buyer',
+        balance: 50000,
+      },
+      activeNav: 'home',
+      portalOrigin: 'http://localhost:3001',
+      body: '<div class="panel"><h2>Assessment Ready</h2></div>',
+    });
+
+    assert.ok(!examHtml.includes('ch90-exam-'), 'examOnly HTML must never leak ch90-exam- prefix');
+    assert.ok(
+      !examHtml.includes('ch90-exam-registry'),
+      'examOnly HTML must never leak spec.id slug',
+    );
+    assert.ok(!examHtml.includes('data-lab-id='), 'examOnly HTML must omit data-lab-id attribute');
+    assert.ok(
+      examHtml.includes('href="http://localhost:3001/exam"'),
+      'examOnly academy-bar back link must point to /exam',
+    );
+    assert.ok(
+      examHtml.includes('← Back to Exam Room'),
+      'examOnly academy-bar back link must use neutral Back to Exam Room copy',
+    );
   });
 });

@@ -394,10 +394,14 @@ export async function applyBillingFulfillment(
     next.currentPeriodEnd =
       input.currentPeriodEnd ??
       (input.planId === 'free' ? undefined : now + 30 * 24 * 60 * 60 * 1000);
+    if (input.planId === 'enterprise') {
+      next.seatLimit = Math.max(next.seatLimit ?? 0, 25);
+    }
     receiptKind = 'plan';
     itemId = input.planId;
     if (input.amountUsd === undefined) {
-      computedAmountUsd = getPlanSpec(input.planId).priceUsdMonthly ?? 0;
+      computedAmountUsd =
+        getPlanSpec(input.planId).priceUsdMonthly ?? (input.planId === 'enterprise' ? 99 : 0);
     }
   }
 

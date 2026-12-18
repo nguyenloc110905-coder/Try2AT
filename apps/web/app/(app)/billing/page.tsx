@@ -65,9 +65,27 @@ export default function BillingPage() {
     }
   }, []);
 
+  const sandboxModalOpen = Boolean(
+    checkoutNote && checkoutNote.mode === 'sandbox' && !checkoutNote.activated,
+  );
+
   useEffect(() => {
     void loadBilling();
   }, [loadBilling]);
+
+  useEffect(() => {
+    if (!sandboxModalOpen && !quoteModalOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      if (sandboxModalOpen && busyKey !== 'sandbox_confirm') {
+        setCheckoutNote(null);
+      } else if (quoteModalOpen && !quoteSubmitting) {
+        setQuoteModalOpen(false);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sandboxModalOpen, quoteModalOpen, busyKey, quoteSubmitting]);
 
   async function handlePlanCheckout(planId: BillingPlanId) {
     setBusyKey(`plan_${planId}`);
@@ -177,6 +195,7 @@ export default function BillingPage() {
   const activePlan = billingMe?.plan ?? 'free';
   const vouchers = billingMe?.vouchers ?? { tcwa: 0, tcwp: 0, tcae: 0 };
   const isPayos = provider === 'payos';
+  const sandboxEnabled = Boolean(plansData?.sandboxEnabled ?? billingMe?.sandboxEnabled);
 
   return (
     <div className={styles.page}>
@@ -237,39 +256,6 @@ export default function BillingPage() {
         <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
           {infoNote}
         </div>
-      )}
-
-      {checkoutNote && checkoutNote.mode === 'sandbox' && !checkoutNote.activated && (
-        <section className={styles.sandboxPanel} aria-label="Sandbox checkout confirmation">
-          <div className={styles.sandboxRow}>
-            <div>
-              <strong>In-App Sandbox Checkout ({checkoutNote.provider.toUpperCase()})</strong>
-              <p className="muted small" style={{ margin: '4px 0 0' }}>
-                Session <code className="mono">{checkoutNote.sessionId}</code> ·{' '}
-                {checkoutNote.itemType === 'voucher' ? 'Exam Voucher' : 'Subscription'}{' '}
-                <strong className="mono">{checkoutNote.itemId.toUpperCase()}</strong> ·{' '}
-                <strong className="mono">
-                  {checkoutNote.currency === 'VND' && checkoutNote.amountVnd
-                    ? formatVnd(checkoutNote.amountVnd)
-                    : `$${checkoutNote.amountUsd} USD`}
-                </strong>
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busyKey === 'sandbox_confirm'}
-                onClick={() => void handleConfirmSandbox()}
-              >
-                {busyKey === 'sandbox_confirm' ? 'Confirming…' : 'Confirm Sandbox Payment'}
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => setCheckoutNote(null)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </section>
       )}
 
       {checkoutNote && checkoutNote.mode === 'live' && checkoutNote.checkoutUrl && (
@@ -369,17 +355,33 @@ export default function BillingPage() {
                       {isCurrent ? 'Current Plan' : 'Included Base Tier'}
                     </button>
                   ) : plan.id === 'enterprise' ? (
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <Link href="/org" className="btn btn-primary" style={{ flex: 1 }}>
-                        Manage B2B Org
-                      </Link>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() => setQuoteModalOpen(true)}
-                      >
-                        Request Seat Quote
-                      </button>
+                    <div className={styles.enterpriseActions}>
+                      <div className={styles.enterpriseBtnRow}>
+                        <Link href="/org" className="btn btn-primary" style={{ flex: 1 }}>
+                          Manage B2B Org
+                        </Link>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => setQuoteModalOpen(true)}
+                        >
+                          Request Seat Quote
+                        </button>
+                      </div>
+                      {sandboxEnabled && (
+                        <button
+                          type="button"
+                          className={`btn btn-ghost ${styles.sandboxTestBtn}`}
+                          disabled={isCurrent || busyKey === 'plan_enterprise'}
+                          onClick={() => void handlePlanCheckout('enterprise')}
+                        >
+                          {isCurrent
+                            ? 'Enterprise Active (Sandbox)'
+                            : busyKey === 'plan_enterprise'
+                              ? 'Preparing Enterprise sandbox…'
+                              : 'Test Enterprise Sandbox'}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <button
@@ -487,12 +489,94 @@ export default function BillingPage() {
         )}
       </section>
 
+      {sandboxModalOpen && checkoutNote && (
+        <div
+          className={styles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sandbox-checkout-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && busyKey !== 'sandbox_confirm') {
+              setCheckoutNote(null);
+            }
+          }}
+        >
+          <div className={`${styles.modalCard} ${styles.sandboxModalCard}`}>
+            <div className={styles.sandboxModalHead}>
+              <h2 id="sandbox-checkout-title" className={styles.sectionTitle}>
+                In-App Sandbox Checkout
+              </h2>
+              <span className={`${styles.badge} ${styles.badgeAccent}`}>
+                {checkoutNote.provider === 'payos' ? 'PAYOS · VND' : 'STRIPE · USD'}
+              </span>
+            </div>
+            <p className="muted small" style={{ margin: 0 }}>
+              Confirm this simulated sandbox payment to activate your entitlement immediately with
+              zero real charge.
+            </p>
+            <div className={styles.sandboxSummary}>
+              <div className={styles.sandboxSummaryRow}>
+                <span className={styles.sandboxSummaryLabel}>Item</span>
+                <strong>
+                  {checkoutNote.itemType === 'voucher' ? 'Exam Voucher' : 'Subscription'} ·{' '}
+                  <span className="mono">{checkoutNote.itemId.toUpperCase()}</span>
+                  {checkoutNote.itemType === 'plan' && checkoutNote.itemId === 'enterprise'
+                    ? ' (25 seats)'
+                    : ''}
+                </strong>
+              </div>
+              <div className={styles.sandboxSummaryRow}>
+                <span className={styles.sandboxSummaryLabel}>Provider</span>
+                <span>
+                  {checkoutNote.provider === 'payos' ? 'PayOS (VN / VND)' : 'Stripe (USD)'}
+                </span>
+              </div>
+              <div className={styles.sandboxSummaryRow}>
+                <span className={styles.sandboxSummaryLabel}>Amount</span>
+                <span className={styles.sandboxSummaryAmount}>
+                  {checkoutNote.currency === 'VND' && checkoutNote.amountVnd
+                    ? formatVnd(checkoutNote.amountVnd)
+                    : `$${checkoutNote.amountUsd} USD`}
+                </span>
+              </div>
+              <div className={styles.sandboxSummaryRow}>
+                <span className={styles.sandboxSummaryLabel}>Session</span>
+                <code className="mono small">{checkoutNote.sessionId}</code>
+              </div>
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busyKey === 'sandbox_confirm'}
+                onClick={() => setCheckoutNote(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busyKey === 'sandbox_confirm'}
+                onClick={() => void handleConfirmSandbox()}
+              >
+                {busyKey === 'sandbox_confirm' ? 'Confirming…' : 'Confirm Sandbox Payment'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {quoteModalOpen && (
         <div
           className={styles.modalBackdrop}
           role="dialog"
           aria-modal="true"
           aria-labelledby="seat-quote-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !quoteSubmitting) {
+              setQuoteModalOpen(false);
+            }
+          }}
         >
           <div className={styles.modalCard}>
             <h2 id="seat-quote-title" className={styles.sectionTitle}>

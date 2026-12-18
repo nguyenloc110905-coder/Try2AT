@@ -59,6 +59,7 @@ export class Client {
 }
 
 export interface Ctx {
+  labId: string;
   base: string;
   /** Issue a signed portal launch token for userId and return a session-bound Client. */
   enter(userId: string): Promise<Client>;
@@ -157,6 +158,7 @@ export async function withLab<T>(
     }
 
     const ctx: Ctx = {
+      labId: spec.id,
       base,
       secret,
       signal: ac.signal,

@@ -371,14 +371,20 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
             basePath,
             labId: spec.id,
             labTitle: spec.title,
-            topicLabel:
-              spec.mode === 'capstone' ? 'Capstone Assessment' : (spec.tags[0] ?? 'Web Security'),
+            examOnly: Boolean(spec.examOnly),
+            topicLabel: spec.examOnly
+              ? 'Assessment Target'
+              : spec.mode === 'capstone'
+                ? 'Capstone Assessment'
+                : (spec.tags[0] ?? 'Web Security'),
             theme,
             actor: null,
             activeNav: '',
             portalOrigin: effectivePortalOrigin,
             difficulty,
-            body: `<div class="panel"><h2>Lab Session Required</h2><p>Launch this lab via <strong>Access the lab</strong> on the Try2AT portal to receive an isolated tenant session.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/labs/${escHtml(spec.id)}">Return to Lab Page</a></div>`,
+            body: spec.examOnly
+              ? `<div class="panel"><h2>Assessment Session Required</h2><p>Launch this target from your active <strong>Try2AT Exam Room</strong> to receive an isolated session.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/exam">Return to Exam Room</a></div>`
+              : `<div class="panel"><h2>Lab Session Required</h2><p>Launch this lab via <strong>Access the lab</strong> on the Try2AT portal to receive an isolated tenant session.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/labs/${escHtml(spec.id)}">Return to Lab Page</a></div>`,
           }),
         );
     }
@@ -578,8 +584,10 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         basePath,
         labId: spec.id,
         labTitle: spec.title,
-        topicLabel:
-          spec.mode === 'capstone'
+        examOnly: Boolean(spec.examOnly),
+        topicLabel: spec.examOnly
+          ? 'Assessment Target'
+          : spec.mode === 'capstone'
             ? 'Capstone Assessment'
             : (pageOpts.topicLabel ?? ctx.topicLabel),
         theme,

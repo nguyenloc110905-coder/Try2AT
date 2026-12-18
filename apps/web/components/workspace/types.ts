@@ -193,19 +193,90 @@ export function extractLabBaseFromLaunchUrl(launchUrl: string): string | null {
   }
 }
 
+const SKIP_PREVIEW_URL_RE = /^(?:https?:|data:|mailto:|javascript:|tel:|blob:|#|\/\/)/i;
+
+function resolvePreviewUrl(rawUrl: string, normalizedBase: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || SKIP_PREVIEW_URL_RE.test(trimmed)) return null;
+  try {
+    const decoded = trimmed.replace(/&amp;/gi, '&');
+    return new URL(decoded, normalizedBase).toString();
+  } catch {
+    return null;
+  }
+}
+
+function escapeAttrValue(value: string, quote: '"' | "'"): string {
+  const escapedAmp = value.replace(/&/g, '&amp;');
+  return quote === '"' ? escapedAmp.replace(/"/g, '&quot;') : escapedAmp.replace(/'/g, '&#39;');
+}
+
+/**
+ * Strip any `<base>` tags and rewrite relative HTML (`href`, `src`, `action`) and CSS `url(...)`
+ * references against `labBaseUrl` using the standard URL resolver so sandboxed `srcDoc` previews
+ * load lab stylesheets/assets without violating `base-uri 'self'` CSP headers.
+ */
+export function rewritePreviewHtmlUrls(html: string, labBaseUrl: string): string {
+  const withoutBase = html.replace(/<base\b[^>]*>/gi, '');
+  let normalizedBase: string;
+  try {
+    const parsed = new URL(labBaseUrl);
+    if (!parsed.pathname.endsWith('/')) {
+      parsed.pathname = `${parsed.pathname}/`;
+    }
+    normalizedBase = parsed.toString();
+  } catch {
+    return withoutBase;
+  }
+
+  const withRewrittenAttrs = withoutBase.replace(
+    /(^|[\s<])(href|src|action)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi,
+    (
+      match,
+      prefix: string,
+      attr: string,
+      eq: string,
+      dq: string | undefined,
+      sq: string | undefined,
+      uq: string | undefined,
+    ) => {
+      const rawVal = dq ?? sq ?? uq ?? '';
+      const resolved = resolvePreviewUrl(rawVal, normalizedBase);
+      if (!resolved) return match;
+      if (dq !== undefined) {
+        return `${prefix}${attr}${eq}"${escapeAttrValue(resolved, '"')}"`;
+      }
+      if (sq !== undefined) {
+        return `${prefix}${attr}${eq}'${escapeAttrValue(resolved, "'")}'`;
+      }
+      return `${prefix}${attr}${eq}"${escapeAttrValue(resolved, '"')}"`;
+    },
+  );
+
+  return withRewrittenAttrs.replace(
+    /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']+))\s*\)/gi,
+    (match, dq: string | undefined, sq: string | undefined, uq: string | undefined) => {
+      const rawVal = dq ?? sq ?? uq ?? '';
+      const resolved = resolvePreviewUrl(rawVal, normalizedBase);
+      if (!resolved) return match;
+      if (dq !== undefined) return `url("${resolved.replace(/"/g, '\\"')}")`;
+      if (sq !== undefined) return `url('${resolved.replace(/'/g, "\\'")}')`;
+      return `url(${resolved})`;
+    },
+  );
+}
+
 export function buildSandboxedHtmlPreview(html: string, launchUrl: string | null): string {
   const base = launchUrl ? extractLabBaseFromLaunchUrl(launchUrl) : null;
-  const safeBase = base
-    ? `${base.replace(/\/+$/, '')}/`.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-    : null;
-  const baseTag = safeBase ? `<base href="${safeBase}">` : '';
+  const rewrittenHtml = base
+    ? rewritePreviewHtmlUrls(html, base)
+    : html.replace(/<base\b[^>]*>/gi, '');
   const styleTag =
     '<style>.academy-bar, .academy-drawer, .academy-backdrop, .drawer-backdrop, .solved-banner:not(.show) { display: none !important; } html, body { margin: 0 !important; padding: 0 0 40px 0 !important; height: auto !important; overflow-y: auto !important; }</style>';
-  const injection = `${baseTag}${styleTag}`;
-  if (/<head(\s[^>]*)?>/i.test(html)) {
-    return html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}${injection}`);
+  if (/<head(\s[^>]*)?>/i.test(rewrittenHtml)) {
+    return rewrittenHtml.replace(/<head(\s[^>]*)?>/i, (m) => `${m}${styleTag}`);
   }
-  return `${injection}${html}`;
+  return `${styleTag}${rewrittenHtml}`;
 }
 
 export function rowsToHeaderMap(rows: HeaderRow[]): Record<string, string> {

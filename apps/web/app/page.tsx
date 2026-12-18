@@ -2,6 +2,7 @@ import Link from 'next/link';
 import Logo from '../components/Logo';
 import ThemeToggle from '../components/ThemeToggle';
 import { BRAND, TAGLINE } from '../lib';
+import { LIVE_PRACTICE_LAB_COUNT } from '../lib/topics';
 
 const loop = [
   {
@@ -85,9 +86,9 @@ export default function LandingPage() {
                 <span className="grad">Master web defense.</span>
               </h1>
               <p className="lead">
-                {BRAND} is an interactive web security academy featuring 11 verified live labs and a
-                31-topic OWASP Top 10, WSTG, and API security curriculum. Practice on isolated
-                targets from Apprentice to Expert.
+                {BRAND} is an interactive web security academy featuring {LIVE_PRACTICE_LAB_COUNT}{' '}
+                verified live labs and a 31-topic OWASP Top 10, WSTG, and API security curriculum.
+                Practice on isolated targets from Apprentice to Expert.
               </p>
               <div className="cta">
                 <Link href="/login" className="btn btn-primary">
@@ -99,7 +100,7 @@ export default function LandingPage() {
               </div>
               <ul className="facts" aria-label="Platform highlights">
                 <li>
-                  <strong>11</strong> verified live labs
+                  <strong>{LIVE_PRACTICE_LAB_COUNT}</strong> verified live labs
                 </li>
                 <li>
                   <strong>31</strong> study topics
@@ -183,11 +184,13 @@ Cookie: sess=eyJ0ZW5hbnQi…
 
         <section id="topics" className="section" aria-labelledby="tp">
           <div className="wrap">
-            <h2 id="tp">11 live playable labs &amp; 31 security study guides</h2>
+            <h2 id="tp">
+              {LIVE_PRACTICE_LAB_COUNT} live playable labs &amp; 31 security study guides
+            </h2>
             <p className="muted lead-sm">
-              11 verified live labs spanning isolated storefront, bookstore, fashion, electronics,
-              and marketplace targets alongside 31 structured OWASP Top 10, WSTG, and API Security
-              study guides — plus Mystery Lab challenges for unguided recon.
+              {LIVE_PRACTICE_LAB_COUNT} verified live labs spanning isolated storefront, bookstore,
+              fashion, electronics, and marketplace targets alongside 31 structured OWASP Top 10,
+              WSTG, and API Security study guides — plus Mystery Lab challenges for unguided recon.
             </p>
             <ul className="road">
               {topicHighlights.map(([cat, desc]) => (
