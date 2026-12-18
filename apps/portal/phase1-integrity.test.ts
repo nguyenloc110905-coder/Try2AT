@@ -261,6 +261,13 @@ describe('Phase 1A Integrity Suite (Accuracy/Precision, Opaque Exams, Dynamic Se
     try {
       const client = makePortalClient(srv.baseUrl);
       assert.equal((await client.login('exam-op')).status, 200);
+      await store.saveEntitlement({
+        uid: 'u_exam_op',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: Date.now(),
+      });
 
       const started = await client.post('/api/exams/start', { tierId: 'tcwa' });
       assert.equal(started.status, 201);

@@ -4,22 +4,22 @@ export interface PaginationProps {
   onPageChange: (nextPage: number) => void;
 }
 
-/** Component phân trang chuẩn ARIA cho bảng và danh sách. */
+/** Accessible pagination navigation for tables and lists. */
 export default function Pagination({ page, totalPages, onPageChange }: PaginationProps) {
   if (totalPages <= 1) return null;
 
   return (
-    <nav className="pagination" aria-label="Phân trang">
+    <nav className="pagination" aria-label="Pagination">
       <button
         type="button"
         className="btn btn-secondary"
         disabled={page <= 1}
         onClick={() => onPageChange(page - 1)}
       >
-        Trang trước
+        Previous
       </button>
       <span className="muted" aria-current="page">
-        Trang {page}/{totalPages}
+        Page {page}/{totalPages}
       </span>
       <button
         type="button"
@@ -27,7 +27,7 @@ export default function Pagination({ page, totalPages, onPageChange }: Paginatio
         disabled={page >= totalPages}
         onClick={() => onPageChange(page + 1)}
       >
-        Trang sau
+        Next
       </button>
     </nav>
   );

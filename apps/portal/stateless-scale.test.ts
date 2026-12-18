@@ -111,7 +111,7 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
   it('survives full process restart (reopen MemoryStore JSON) for exams, missions, unified writeups+upvotes, topic progress, and all platform_state controls', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'try2at-t2-restart-'));
     const storeFile = join(dir, 'portal.json');
-    const fixedNow = Date.UTC(2026, 11, 17, 12, 0, 0);
+    const fixedNow = Date.now();
 
     try {
       // === INSTANCE 1 (before simulated restart) ===
@@ -158,6 +158,13 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
         assert.equal(claimRes.json.awardedXp, 25);
 
         // 3. Start practical exam (TCWA)
+        await store1.saveEntitlement({
+          uid: 'u_alice',
+          plan: 'pro',
+          status: 'active',
+          vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+          updatedAt: Date.now(),
+        });
         const startExam = await inst1.req('/api/exams/start', {
           cookie: aliceCookie,
           body: { tierId: 'tcwa' },

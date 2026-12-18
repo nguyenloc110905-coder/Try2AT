@@ -25,7 +25,11 @@ export interface Config {
   openSignup?: boolean;
   requireRulesAcceptance?: boolean;
   writeupUnlockDays?: number;
+  stripeSecretKey?: string;
   stripeWebhookSecret?: string;
+  payosClientId?: string;
+  payosApiKey?: string;
+  payosChecksumKey?: string;
   payosWebhookSecret?: string;
   billingSandbox?: boolean;
   invites: Map<string, Invite>;
@@ -102,9 +106,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env.SOCIAL_LOGIN !== '0' && !!(env.FIREBASE_PROJECT_ID || env.FIREBASE_AUTH_EMULATOR_HOST),
     openSignup: env.OPEN_SIGNUP === '1',
     requireRulesAcceptance: env.REQUIRE_RULES_ACCEPTANCE === '1',
+    ...(env.STRIPE_SECRET_KEY?.trim() ? { stripeSecretKey: env.STRIPE_SECRET_KEY.trim() } : {}),
     ...(env.STRIPE_WEBHOOK_SECRET?.trim()
       ? { stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET.trim() }
       : {}),
+    ...(env.PAYOS_CLIENT_ID?.trim() ? { payosClientId: env.PAYOS_CLIENT_ID.trim() } : {}),
+    ...(env.PAYOS_API_KEY?.trim() ? { payosApiKey: env.PAYOS_API_KEY.trim() } : {}),
+    ...(env.PAYOS_CHECKSUM_KEY?.trim() ? { payosChecksumKey: env.PAYOS_CHECKSUM_KEY.trim() } : {}),
     ...(env.PAYOS_WEBHOOK_SECRET?.trim()
       ? { payosWebhookSecret: env.PAYOS_WEBHOOK_SECRET.trim() }
       : {}),

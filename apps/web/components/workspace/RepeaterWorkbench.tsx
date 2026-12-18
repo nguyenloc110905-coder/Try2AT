@@ -233,6 +233,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
         const expandedRaw = effectiveRawTemplate.replace(parsedRange.token, val);
         const res: LabProxyResponse = await sendLabProxyRequest(labId, {
           rawRequest: expandedRaw,
+          intruderLite: true,
         });
         onUpdateActiveCookies(res.cookies);
         const entry: HistoryEntry = {

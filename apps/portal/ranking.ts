@@ -190,7 +190,8 @@ export function buildRollingQuarterlySeasons(nowMs = Date.now()): SeasonDefiniti
       status: 'active',
       startsAt: currentBounds.startsAt,
       endsAt: currentBounds.endsAt,
-      highlights: 'Live competitive leagues, First Blood bounties, and AI/MCP frontier labs.',
+      highlights:
+        'Live competitive leagues, First Blood bounties (+75 XP), precision & speed bonuses across verified OWASP & API security labs.',
     },
     {
       id: `season-${prevNum}-${prevYear}-q${prevQuarter}`,

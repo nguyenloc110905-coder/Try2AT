@@ -1,0 +1,21 @@
+version: 1
+id: ch90-exam-catalog
+chapter: 90
+order: 1
+class: A
+template: shop
+theme: marketplace
+mode: capstone
+examOnly: true
+title: Exam Assessment Target Alpha
+difficulty: apprentice
+topic: api-testing
+tags: [api-testing, exam]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

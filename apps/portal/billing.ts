@@ -37,7 +37,9 @@ export interface BillingPlanSpec {
   name: string;
   tagline: string;
   priceUsdMonthly: number | null;
+  priceVndMonthly: number | null;
   priceLabel: string;
+  priceLabelVnd: string;
   billingCycle: 'free' | 'monthly' | 'custom';
   highlighted: boolean;
   features: EntitlementFeature[];
@@ -49,6 +51,7 @@ export interface ExamVoucherSku {
   code: 'TCWA' | 'TCWP' | 'TCAE';
   title: string;
   priceUsd: number;
+  priceVnd: number;
   retakeCooldownHours: number;
   description: string;
 }
@@ -84,7 +87,9 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     name: 'Free',
     tagline: 'Essential web security academy fundamentals for individual learners.',
     priceUsdMonthly: 0,
+    priceVndMonthly: 0,
     priceLabel: '$0',
+    priceLabelVnd: '₫0',
     billingCycle: 'free',
     highlighted: false,
     features: FREE_FEATURES,
@@ -100,7 +105,9 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     name: 'Pro',
     tagline: 'Full offensive engineering toolkit with Class B sandboxes and certificates.',
     priceUsdMonthly: 29,
+    priceVndMonthly: 729_000,
     priceLabel: '$29 / mo',
+    priceLabelVnd: '₫729,000 / mo',
     billingCycle: 'monthly',
     highlighted: true,
     features: PRO_FEATURES,
@@ -117,7 +124,9 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     name: 'Enterprise',
     tagline: 'Organization-wide security training, cohorts, CISO reporting, and SSO/SCIM.',
     priceUsdMonthly: null,
+    priceVndMonthly: 2_490_000,
     priceLabel: 'Custom / seat',
+    priceLabelVnd: '₫2,490,000 / mo',
     billingCycle: 'custom',
     highlighted: false,
     features: ENTERPRISE_FEATURES,
@@ -137,6 +146,7 @@ export const EXAM_VOUCHER_SKUS: readonly ExamVoucherSku[] = [
     code: 'TCWA',
     title: 'Try2AT Certified Web Associate Voucher',
     priceUsd: 99,
+    priceVnd: 2_490_000,
     retakeCooldownHours: 24,
     description:
       '1 practical 2-stage Associate certification exam attempt with verified credential.',
@@ -146,6 +156,7 @@ export const EXAM_VOUCHER_SKUS: readonly ExamVoucherSku[] = [
     code: 'TCWP',
     title: 'Try2AT Certified Web Practitioner Voucher',
     priceUsd: 199,
+    priceVnd: 4_990_000,
     retakeCooldownHours: 48,
     description:
       '1 practical 3-stage Practitioner certification exam attempt covering multi-step exploits.',
@@ -155,6 +166,7 @@ export const EXAM_VOUCHER_SKUS: readonly ExamVoucherSku[] = [
     code: 'TCAE',
     title: 'Try2AT Certified AppSec Expert Voucher',
     priceUsd: 299,
+    priceVnd: 7_490_000,
     retakeCooldownHours: 72,
     description:
       '1 practical 4-stage Expert certification exam attempt including advanced chained vulns.',
@@ -276,6 +288,30 @@ export function verifyStripeWebhookSignature(
 /** Generate a PayOS HMAC-SHA256 hex webhook signature. */
 export function signPayosWebhook(rawBody: string, secret: string): string {
   return createHmac('sha256', secret).update(rawBody).digest('hex');
+}
+
+/**
+ * Compute PayOS v2 `/v2/payment-requests` HMAC-SHA256 checksum over canonically sorted keys:
+ * `amount`, `cancelUrl`, `description`, `orderCode`, `returnUrl`.
+ */
+export function computePayosPaymentRequestSignature(
+  params: {
+    amount: number;
+    cancelUrl: string;
+    description: string;
+    orderCode: number;
+    returnUrl: string;
+  },
+  checksumKey: string,
+): string {
+  const canonical = [
+    `amount=${params.amount}`,
+    `cancelUrl=${params.cancelUrl}`,
+    `description=${params.description}`,
+    `orderCode=${params.orderCode}`,
+    `returnUrl=${params.returnUrl}`,
+  ].join('&');
+  return createHmac('sha256', checksumKey).update(canonical).digest('hex');
 }
 
 /** Timing-safe verification of PayOS `X-PayOS-Signature` HMAC-SHA256 digest. */
@@ -400,6 +436,77 @@ export async function applyBillingFulfillment(
       ...(input.voucherTier
         ? { voucherTier: input.voucherTier, voucherQty: input.voucherQty ?? 1 }
         : {}),
+    },
+    createdAt: now,
+  });
+
+  return { duplicate: false, eventId: input.eventId, entitlement: next };
+}
+
+export interface SubscriptionLifecycleInput {
+  eventId: string;
+  provider: BillingProvider;
+  uid: string;
+  eventType: 'customer.subscription.deleted' | 'invoice.payment_failed';
+  customerId?: string;
+  subscriptionId?: string;
+  now?: number;
+}
+
+/**
+ * Idempotently handle Stripe subscription lifecycle downgrade (`customer.subscription.deleted`)
+ * and failed invoice renewal (`invoice.payment_failed`) webhooks with replay protection & audit logging.
+ */
+export async function applySubscriptionLifecycleEvent(
+  store: PortalStore,
+  input: SubscriptionLifecycleInput,
+): Promise<BillingFulfillmentResult> {
+  const now = input.now ?? Date.now();
+  const alreadyProcessed = await store.hasProcessedWebhook(input.eventId);
+  if (alreadyProcessed) {
+    const current = await getEffectiveEntitlement(store, input.uid);
+    return { duplicate: true, eventId: input.eventId, entitlement: current };
+  }
+
+  const claimed = await store.markWebhookProcessed(input.eventId, input.provider, now);
+  if (!claimed) {
+    const current = await getEffectiveEntitlement(store, input.uid);
+    return { duplicate: true, eventId: input.eventId, entitlement: current };
+  }
+
+  const current = await getEffectiveEntitlement(store, input.uid);
+  const next: EntitlementRecord = {
+    ...current,
+    vouchers: { ...current.vouchers },
+    receipts: [...(current.receipts ?? [])],
+    provider: input.provider,
+    ...(input.customerId ? { customerId: input.customerId } : {}),
+    ...(input.subscriptionId ? { subscriptionId: input.subscriptionId } : {}),
+    updatedAt: now,
+  };
+
+  if (input.eventType === 'customer.subscription.deleted') {
+    next.plan = 'free';
+    next.status = 'canceled';
+    next.currentPeriodEnd = undefined;
+  } else {
+    next.status = 'past_due';
+  }
+
+  await store.saveEntitlement(next);
+  await store.addAuditLog?.({
+    uid: input.uid,
+    action:
+      input.eventType === 'customer.subscription.deleted'
+        ? 'billing_subscription_canceled'
+        : 'billing_payment_failed',
+    targetId: input.subscriptionId ?? input.eventId,
+    metadata: {
+      provider: input.provider,
+      eventId: input.eventId,
+      eventType: input.eventType,
+      plan: next.plan,
+      status: next.status,
     },
     createdAt: now,
   });

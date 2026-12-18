@@ -1,7 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
-import type { OrganizationMember, OrganizationRecord, PortalStore } from '@core/store.ts';
+import { sendOrgInviteEmail } from '@core/mailer.ts';
+import type {
+  OrgInviteRecord,
+  OrganizationMember,
+  OrganizationRecord,
+  PortalStore,
+} from '@core/store.ts';
+import { assertPlan } from '../entitlements.ts';
 import { type Authed, HttpError, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import {
@@ -23,7 +30,7 @@ const CreateOrgBody = z.object({
     .trim()
     .toLowerCase()
     .regex(SLUG_RE, 'Slug must be 3-64 lowercase letters, numbers, or hyphens.'),
-  seatLimit: z.number().int().min(1).max(100_000).default(10),
+  seatLimit: z.number().int().min(1).optional(),
   ssoDomain: z
     .string()
     .trim()
@@ -36,17 +43,12 @@ const AddCohortBody = z.object({
   name: z.string().trim().min(2, 'Cohort name must be at least 2 characters.').max(120),
 });
 
-const AddMemberBody = z
-  .object({
-    uid: z.string().trim().min(1).max(128).optional(),
-    email: z.string().trim().email().max(254).optional(),
-    displayName: z.string().trim().min(1).max(120).optional(),
-    role: z.enum(['manager', 'member']).default('member'),
-    cohortId: z.string().trim().min(1).max(128).optional(),
-  })
-  .refine((v) => Boolean(v.uid) || Boolean(v.email), {
-    message: 'Either uid or email is required to add a member.',
-  });
+const InviteMemberBody = z.object({
+  email: z.string().trim().email('A valid email address is required to invite a member.').max(254),
+  displayName: z.string().trim().min(1).max(120).optional(),
+  role: z.enum(['manager', 'member']).default('member'),
+  cohortId: z.string().trim().min(1).max(128).optional(),
+});
 
 const CreateAssignmentBody = z.object({
   title: z.string().trim().min(2, 'Assignment title is required.').max(200),
@@ -132,7 +134,12 @@ function requireOrgAccess(
   return org;
 }
 
-export function orgRoutes(store: PortalStore, labs: LabsService, auth: RequestHandler) {
+export function orgRoutes(
+  store: PortalStore,
+  labs: LabsService,
+  auth: RequestHandler,
+  webOrigin = 'http://localhost:3001',
+) {
   const r = Router();
 
   /**
@@ -320,12 +327,24 @@ export function orgRoutes(store: PortalStore, labs: LabsService, auth: RequestHa
   // All remaining /api/orgs endpoints require standard authenticated Portal user session/token.
   r.use(auth);
 
-  /** Create a new B2B organization (creator becomes `owner`; returns one-time SCIM bearer token). */
+  /** Create a new B2B organization (requires Enterprise plan or staff; seatLimit derived server-side). */
   r.post(
     '/',
     wrap(async (req, res) => {
       const user = (req as Authed).user;
+      const entitlement = await store.getEntitlement(user.id);
+      assertPlan(entitlement, 'enterprise', {
+        userRole: user.role,
+        featureLabel: 'creating an organization',
+      });
+
       const body = parse(CreateOrgBody, req.body);
+      const entitledSeatLimit = Math.max(1, Math.min(500, entitlement?.seatLimit ?? 25));
+      const effectiveSeatLimit =
+        body.seatLimit !== undefined
+          ? Math.max(1, Math.min(entitledSeatLimit, body.seatLimit))
+          : entitledSeatLimit;
+
       const now = Date.now();
       const orgId = `org_${randomBytes(8).toString('hex')}`;
       const scim = generateScimToken();
@@ -335,7 +354,7 @@ export function orgRoutes(store: PortalStore, labs: LabsService, auth: RequestHa
         name: body.name,
         slug: body.slug,
         ownerUid: user.id,
-        seatLimit: body.seatLimit,
+        seatLimit: effectiveSeatLimit,
         ...(body.ssoDomain ? { ssoDomain: body.ssoDomain } : {}),
         scimTokenHash: scim.tokenHash,
         scimTokenPrefix: scim.tokenPrefix,
@@ -346,6 +365,7 @@ export function orgRoutes(store: PortalStore, labs: LabsService, auth: RequestHa
             displayName: user.name,
             role: 'owner',
             joinedAt: now,
+            consentedAt: new Date(now).toISOString(),
             provisionedBy: 'manual',
           },
         ],
@@ -404,15 +424,43 @@ export function orgRoutes(store: PortalStore, labs: LabsService, auth: RequestHa
         'manager',
         'member',
       ]);
+      const myRole = getMemberRole(org, uid);
       const analytics = await buildOrgAnalytics(org, store, labs);
+      const now = Date.now();
+      const pendingInvites =
+        myRole === 'owner' || myRole === 'manager'
+          ? (await store.listOrgInvitesForOrg(org.id)).filter(
+              (inv) => inv.status === 'pending' && inv.expiresAt > now,
+            )
+          : [];
       res.json({
         organization: sanitizeOrganization(org),
-        myRole: getMemberRole(org, uid),
+        myRole,
         seatUsage: analytics.seatUsage,
         cohorts: org.cohorts,
         assignments: analytics.assignments,
         leaderboard: analytics.leaderboard,
         owaspSkillMatrix: analytics.owaspSkillMatrix,
+        totalLiveLabs: analytics.totalLiveLabs,
+        pendingInvites,
+      });
+    }),
+  );
+
+  /** Private organization leaderboard (strictly accepted members only, never pending invitees). */
+  r.get(
+    '/:orgId/leaderboard',
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const org = requireOrgAccess(await store.getOrganization(req.params.orgId), uid, [
+        'owner',
+        'manager',
+        'member',
+      ]);
+      const analytics = await buildOrgAnalytics(org, store, labs);
+      res.json({
+        organizationId: org.id,
+        leaderboard: analytics.leaderboard,
         totalLiveLabs: analytics.totalLiveLabs,
       });
     }),
@@ -441,26 +489,22 @@ export function orgRoutes(store: PortalStore, labs: LabsService, auth: RequestHa
     }),
   );
 
-  /** Add a member to the organization (owner/manager only, strictly enforces seatLimit). */
+  /**
+   * Invite a member by email with explicit consent (owner/manager only).
+   * Never inserts the user into `org.members` before they accept, and never leaks account existence or progress.
+   */
   r.post(
     '/:orgId/members',
     wrap(async (req, res) => {
-      const actorUid = (req as Authed).user.id;
-      const org = requireOrgAccess(await store.getOrganization(req.params.orgId), actorUid, [
+      const actor = (req as Authed).user;
+      const org = requireOrgAccess(await store.getOrganization(req.params.orgId), actor.id, [
         'owner',
         'manager',
       ]);
-      const body = parse(AddMemberBody, req.body);
-      const targetEmail = body.email?.toLowerCase();
-      let targetUid = body.uid?.trim() ?? '';
+      const body = parse(InviteMemberBody, req.body);
+      const targetEmail = body.email.trim().toLowerCase();
 
-      if (!targetUid && targetEmail) {
-        const allUsers = await store.listUsers();
-        const found = allUsers.find((u) => u.email?.toLowerCase() === targetEmail);
-        targetUid = found?.id ?? deriveUidFromEmail(targetEmail);
-      }
-
-      if (org.members.some((m) => m.uid === targetUid)) {
+      if (org.members.some((m) => m.email?.toLowerCase() === targetEmail)) {
         throw new HttpError(
           409,
           'User is already a member of this organization.',
@@ -471,51 +515,200 @@ export function orgRoutes(store: PortalStore, labs: LabsService, auth: RequestHa
       if (org.members.length >= org.seatLimit) {
         throw new HttpError(
           409,
-          `Organization seat limit (${org.seatLimit}) reached. Upgrade seats before adding more members.`,
+          `Organization seat limit (${org.seatLimit}) reached. Upgrade seats before inviting more members.`,
           'seat_limit_reached',
           { seatLimit: org.seatLimit, seatsUsed: org.members.length },
         );
       }
 
       const now = Date.now();
-      const existingUser = await store.getUser(targetUid);
-      const displayName = body.displayName || existingUser?.name || targetEmail || targetUid;
-      if (!existingUser) {
-        await store.putUser({
-          id: targetUid,
-          name: displayName,
-          role: 'student',
-          ...(targetEmail ? { email: targetEmail } : {}),
-          organization: org.name,
-          createdAt: now,
-        });
-      }
+      const existingInvites = await store.listOrgInvitesForOrg(org.id);
+      const existingPending = existingInvites.find(
+        (inv) =>
+          inv.status === 'pending' &&
+          inv.expiresAt > now &&
+          inv.email.toLowerCase() === targetEmail,
+      );
 
-      const newMember: OrganizationMember = {
-        uid: targetUid,
-        ...(targetEmail || existingUser?.email
-          ? { email: targetEmail ?? existingUser?.email }
-          : {}),
-        displayName,
+      const invite: OrgInviteRecord = existingPending ?? {
+        id: `oinv_${randomBytes(8).toString('hex')}`,
+        orgId: org.id,
+        orgName: org.name,
+        email: targetEmail,
+        ...(body.displayName ? { displayName: body.displayName } : {}),
         role: body.role,
         ...(body.cohortId ? { cohortId: body.cohortId } : {}),
-        joinedAt: now,
-        provisionedBy: 'manual',
+        invitedBy: actor.id,
+        status: 'pending',
+        createdAt: now,
+        expiresAt: now + 7 * 86_400_000,
       };
-      org.members.push(newMember);
-      org.updatedAt = now;
-      await store.saveOrganization(org);
+
+      if (!existingPending) {
+        await store.createOrgInvite(invite);
+      }
+
+      await sendOrgInviteEmail({
+        to: targetEmail,
+        orgName: org.name,
+        inviterName: actor.name || actor.email || 'Organization Admin',
+        role: invite.role,
+        acceptUrl: `${webOrigin.replace(/\/+$/, '')}/org`,
+        expiresDays: 7,
+      }).catch(() => {});
+
       await store.addAuditLog?.({
-        uid: actorUid,
-        action: 'org_member_added',
-        targetId: targetUid,
-        metadata: { orgId: org.id, role: body.role },
+        uid: actor.id,
+        action: 'org_member_invited',
+        targetId: invite.id,
+        metadata: { orgId: org.id, role: invite.role },
         createdAt: now,
       });
 
-      res.status(201).json({
-        member: newMember,
+      res.status(202).json({
+        ok: true,
+        status: 'invited',
+        invite,
+      });
+    }),
+  );
+
+  /** Accept an explicit-consent organization invitation (recipient email must match authenticated user). */
+  r.post(
+    '/:orgId/invites/:inviteId/accept',
+    wrap(async (req, res) => {
+      const user = (req as Authed).user;
+      const orgId = String(req.params.orgId ?? '').trim();
+      const inviteId = String(req.params.inviteId ?? '').trim();
+
+      const invite = await store.getOrgInvite(inviteId);
+      if (!invite || invite.orgId !== orgId) {
+        throw new HttpError(404, 'Organization invitation not found.', 'not_found');
+      }
+
+      const userEmail = user.email?.trim().toLowerCase() ?? '';
+      if (!userEmail || userEmail !== invite.email.trim().toLowerCase()) {
+        throw new HttpError(
+          403,
+          'This invitation is addressed to a different email address.',
+          'forbidden',
+        );
+      }
+
+      const now = Date.now();
+      if (invite.status !== 'pending') {
+        throw new HttpError(409, 'This invitation has already been processed.', 'invite_processed');
+      }
+      if (invite.expiresAt <= now) {
+        throw new HttpError(410, 'This invitation has expired.', 'invite_expired');
+      }
+
+      const org = await store.getOrganization(orgId);
+      if (!org) {
+        throw new HttpError(404, 'Organization not found.', 'not_found');
+      }
+
+      const alreadyMember = org.members.some((m) => m.uid === user.id);
+      if (!alreadyMember) {
+        if (org.members.length >= org.seatLimit) {
+          throw new HttpError(
+            409,
+            `Organization seat limit (${org.seatLimit}) reached. Ask an organization admin to free or upgrade a seat.`,
+            'seat_limit_reached',
+            { seatLimit: org.seatLimit, seatsUsed: org.members.length },
+          );
+        }
+
+        const newMember: OrganizationMember = {
+          uid: user.id,
+          email: userEmail,
+          displayName: user.name || invite.displayName || userEmail,
+          role: invite.role,
+          ...(invite.cohortId ? { cohortId: invite.cohortId } : {}),
+          joinedAt: now,
+          consentedAt: new Date(now).toISOString(),
+          provisionedBy: 'invite',
+        };
+        org.members.push(newMember);
+        org.updatedAt = now;
+        await store.saveOrganization(org);
+      }
+
+      const updatedInvite = (await store.updateOrgInvite(invite.id, {
+        status: 'accepted',
+        respondedAt: now,
+      })) ?? {
+        ...invite,
+        status: 'accepted' as const,
+        respondedAt: now,
+      };
+
+      await store.addAuditLog?.({
+        uid: user.id,
+        action: 'org_invite_accepted',
+        targetId: invite.id,
+        metadata: { orgId: org.id, role: invite.role },
+        createdAt: now,
+      });
+
+      res.status(200).json({
+        ok: true,
+        status: 'accepted',
+        invite: updatedInvite,
+        organization: sanitizeOrganization(org),
         seatUsage: computeSeatUsage(org),
+      });
+    }),
+  );
+
+  /** Decline an organization invitation (recipient email must match authenticated user). */
+  r.post(
+    '/:orgId/invites/:inviteId/decline',
+    wrap(async (req, res) => {
+      const user = (req as Authed).user;
+      const orgId = String(req.params.orgId ?? '').trim();
+      const inviteId = String(req.params.inviteId ?? '').trim();
+
+      const invite = await store.getOrgInvite(inviteId);
+      if (!invite || invite.orgId !== orgId) {
+        throw new HttpError(404, 'Organization invitation not found.', 'not_found');
+      }
+
+      const userEmail = user.email?.trim().toLowerCase() ?? '';
+      if (!userEmail || userEmail !== invite.email.trim().toLowerCase()) {
+        throw new HttpError(
+          403,
+          'This invitation is addressed to a different email address.',
+          'forbidden',
+        );
+      }
+
+      if (invite.status !== 'pending') {
+        throw new HttpError(409, 'This invitation has already been processed.', 'invite_processed');
+      }
+
+      const now = Date.now();
+      const updatedInvite = (await store.updateOrgInvite(invite.id, {
+        status: 'declined',
+        respondedAt: now,
+      })) ?? {
+        ...invite,
+        status: 'declined' as const,
+        respondedAt: now,
+      };
+
+      await store.addAuditLog?.({
+        uid: user.id,
+        action: 'org_invite_declined',
+        targetId: invite.id,
+        metadata: { orgId },
+        createdAt: now,
+      });
+
+      res.status(200).json({
+        ok: true,
+        status: 'declined',
+        invite: updatedInvite,
       });
     }),
   );

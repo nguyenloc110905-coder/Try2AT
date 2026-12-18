@@ -1,0 +1,21 @@
+version: 1
+id: ch90-exam-registry
+chapter: 90
+order: 2
+class: A
+template: shop
+theme: volttech
+mode: capstone
+examOnly: true
+title: Exam Assessment Target Beta
+difficulty: practitioner
+topic: llm-security
+tags: [api-testing, llm, exam]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

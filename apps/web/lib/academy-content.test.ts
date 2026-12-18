@@ -158,7 +158,7 @@ test('getAcademyTopic and getAdjacentTopics return accurate navigation links', (
   assert.equal(midAdj.next?.slug, ACADEMY_TOPICS[11]!.slug);
 });
 
-test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all 11 live labs', () => {
+test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all 14 live labs', () => {
   const seenIds = new Set<string>();
   let total = 0;
 
@@ -195,6 +195,9 @@ test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all
     'ch03-file-viewer',
     'ch04-cors-config',
     'ch05-api-docs',
+    'ch05-graphql-introspection',
+    'ch05-hr-directory',
+    'ch05-mcp-tool-scope',
   ];
   for (const id of liveLabIds) {
     assert.ok(seenIds.has(id), `Live lab "${id}" must be mapped into SECURITY_TOPICS`);
@@ -213,7 +216,7 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
     .filter((name) => fs.existsSync(path.join(labsRoot, name, 'lab.yaml')))
     .sort();
 
-  assert.ok(labDirs.length >= 11, `Expected at least 11 live labs on disk, got ${labDirs.length}`);
+  assert.ok(labDirs.length >= 14, `Expected at least 14 live labs on disk, got ${labDirs.length}`);
 
   const roadmapById = new Map<string, { topicSlug: string; item: RoadmapLabItem }>();
   for (const topic of SECURITY_TOPICS) {
@@ -229,6 +232,7 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
       id?: string;
       difficulty?: string;
       mode?: string;
+      examOnly?: boolean;
     };
 
     assert.equal(parsed.id, dirName, `${yamlPath}: id must match directory name`);
@@ -237,6 +241,20 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
         validDifficulties.has(parsed.difficulty as Difficulty),
       `${yamlPath}: must declare explicit valid difficulty (apprentice | practitioner | expert), got "${String(parsed.difficulty)}"`,
     );
+
+    if (parsed.examOnly) {
+      assert.equal(
+        LAB_TOPIC_MAP[dirName],
+        undefined,
+        `examOnly target "${dirName}" must not be exposed in public LAB_TOPIC_MAP`,
+      );
+      assert.equal(
+        roadmapById.get(dirName),
+        undefined,
+        `examOnly target "${dirName}" must not be exposed in public SECURITY_TOPICS roadmap`,
+      );
+      continue;
+    }
 
     const yamlDifficulty = parsed.difficulty as Difficulty;
     diskIds.add(dirName);

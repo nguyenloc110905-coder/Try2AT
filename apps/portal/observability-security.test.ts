@@ -172,6 +172,11 @@ describe('OBS-013..026: PlatformMetrics & Prometheus Exposition', () => {
     assert.equal(snap.flagSubmissions.total, 2);
     assert.equal(snap.flagSubmissions.byOutcome.correct, 1);
     assert.equal(snap.rateLimitHits.total, 1);
+    assert.equal(snap.requests.errors5xx, 1);
+    assert.equal(snap.slo.labLaunchSuccessRate, 0.5);
+    assert.equal(snap.slo.p95LatencyMs, snap.latency.p95Ms);
+    assert.equal(snap.slo.error5xxRate, Math.round((1 / 101) * 10000) / 10000);
+    assert.equal(snap.slo.healthy, false);
 
     assert.equal(
       normalizeRoutePath('/api/labs/ch02-sqli-auth/submit?foo=bar'),
@@ -192,6 +197,10 @@ describe('OBS-013..026: PlatformMetrics & Prometheus Exposition', () => {
       /try2at_flag_submissions_total\{lab_id="ch01-orders-idor",outcome="correct"\} 1/,
     );
     assert.match(prom, /try2at_rate_limit_hits_total\{scope="\/api\/labs\/:id\/submit"\} 1/);
+    assert.match(prom, /try2at_slo_lab_launch_success_rate 0\.5/);
+    assert.match(prom, /try2at_slo_p95_latency_ms /);
+    assert.match(prom, /try2at_slo_error_5xx_rate /);
+    assert.match(prom, /try2at_slo_healthy 0/);
   });
 });
 
@@ -259,6 +268,11 @@ describe('OBS & SEC Portal HTTP Integration (metrics auth, healthz diagnostics, 
     assert.ok(afterSnap.flagSubmissions.total >= 2);
     assert.ok(afterSnap.flagSubmissions.byOutcome.correct >= 1);
     assert.ok(afterSnap.flagSubmissions.byOutcome.incorrect >= 1);
+    assert.equal(typeof afterSnap.slo.labLaunchSuccessRate, 'number');
+    assert.equal(typeof afterSnap.slo.p95LatencyMs, 'number');
+    assert.equal(typeof afterSnap.slo.error5xxRate, 'number');
+    assert.equal(afterSnap.slo.labLaunchSuccessRate, 1);
+    assert.equal(afterSnap.slo.error5xxRate, 0);
   });
 
   it('OBS-023: GET /api/healthz exposes deep readiness diagnostics without leaking secrets', async () => {

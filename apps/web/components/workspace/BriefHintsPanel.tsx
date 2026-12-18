@@ -102,6 +102,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
 
   const noteLines = countValidNoteLines(scratchpad);
   const l3Ready = hasEnoughNoteLinesForL3(scratchpad);
+  const hintsDisabled = isCapstone || isExamMode;
 
   return (
     <>
@@ -143,13 +144,14 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
               autoComplete="off"
               spellCheck={false}
               maxLength={200}
+              disabled={solved}
             />
             <button
               type="submit"
               className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
-              disabled={submittingFlag}
+              disabled={submittingFlag || solved || !flagInput.trim()}
             >
-              {submittingFlag ? '…' : 'Submit'}
+              {submittingFlag ? '…' : solved ? 'Solved ✓' : 'Submit'}
             </button>
           </form>
         </div>
@@ -218,7 +220,8 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
                   </div>
                 ) : lv.condition ? (
                   <p className="muted small" style={{ margin: 0 }}>
-                    Requirement: {lv.condition.need} (Current: {lv.condition.have})
+                    Requirement: {lv.condition.need}
+                    {lv.condition.have?.trim() ? ` (Current: ${lv.condition.have})` : ''}
                   </p>
                 ) : null}
               </div>
@@ -233,7 +236,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
           <span>Scratchpad &amp; Investigation Notes (auto-saved)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="muted" style={{ fontSize: '0.73rem' }}>
-              {noteLines} lines {l3Ready ? '✓ L3 ready' : ''}
+              {noteLines} lines {!hintsDisabled && l3Ready ? '✓ L3 ready' : ''}
             </span>
             <button
               type="button"
@@ -251,7 +254,11 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
           style={{ minHeight: 140, fontFamily: 'var(--sans)' }}
           value={scratchpad}
           onChange={(e) => onChangeScratchpad(e.target.value)}
-          placeholder="Record endpoints, payloads, credentials, and hypotheses here. Drafts auto-save in your browser; save 3+ lines to unlock L3 hints."
+          placeholder={
+            hintsDisabled
+              ? 'Record endpoints, parameters, and findings here...'
+              : 'Record endpoints, payloads, credentials, and hypotheses here. Drafts auto-save in your browser; save 3+ lines to unlock L3 hints.'
+          }
         />
         {noteStatus && (
           <div

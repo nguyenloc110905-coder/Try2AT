@@ -37,6 +37,8 @@ const LabProxyBody = z
     body: z.string().max(65_536).optional(),
     rawRequest: z.string().min(1).max(73_728).optional(),
     resetCookies: z.boolean().optional(),
+    intruderLite: z.boolean().optional(),
+    batch: z.boolean().optional(),
   })
   .refine((v) => Boolean(v.rawRequest) || Boolean(v.path), {
     message: 'Either path or rawRequest is required.',

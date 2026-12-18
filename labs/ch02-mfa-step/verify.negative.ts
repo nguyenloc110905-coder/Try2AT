@@ -33,6 +33,12 @@ export default async function negative(ctx: Ctx) {
     (await a.post('/api/login', { username: 'alice', password: 'alice123' })).status === 200,
     'login tenant A succeeds',
   );
+  // /mfa-verify page links to live /mail webmail client (not dead /tools/email)
+  const mfaPage = await a.get('/mfa-verify');
+  assert(mfaPage.status === 200, '/mfa-verify page loads');
+  assert(mfaPage.text.includes('/mail"'), '/mfa-verify links to /mail Webmail Client');
+  assert(!mfaPage.text.includes('/tools/email'), '/mfa-verify contains no dead /tools/email link');
+
   const badCode = await a.post('/mfa-verify', { code: '000000' });
   assert(badCode.status === 401, 'wrong 6-digit MFA code rejected with 401');
   assert(!/FLAG\{/.test(badCode.text), 'no flag returned on wrong MFA code');

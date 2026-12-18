@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
 import { labSecret, sign } from '../../core/crypto.ts';
+import { MemoryDistributedCache, type DistributedCache } from '../../core/distributed-cache.ts';
 import { clearDevMailOutbox, getDevMailOutbox, sendEmail } from '../../core/mailer.ts';
 import {
   buildOtpAuthUri,
@@ -48,8 +49,10 @@ async function startPortal(opts?: {
   openSignup?: boolean;
   labUrlTemplate?: string;
   invites?: string;
+  cache?: DistributedCache;
+  store?: MemoryStore;
 }) {
-  const store = new MemoryStore();
+  const store = opts?.store ?? new MemoryStore();
   const cfg = loadConfig({
     MASTER_SECRET: MASTER,
     WEB_ORIGIN: ORIGIN,
@@ -59,7 +62,7 @@ async function startPortal(opts?: {
     LAB_URL_TEMPLATE: opts?.labUrlTemplate ?? 'http://127.0.0.1:4199/lab/{lab}',
     INVITES: opts?.invites ?? 'stu_code:u_stu1:Alice Student,staff_code:u_staff1:Admin Staff:staff',
   });
-  const app = createApp(cfg, store);
+  const app = createApp(cfg, store, undefined, opts?.cache ? { cache: opts.cache } : undefined);
   const server = createServer(app);
   const port = await listen(server);
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -320,6 +323,48 @@ describe('P0-1: Registration ATO Lockdown, Transactional Mailer, Password Reset 
     } finally {
       await env.close();
     }
+
+    // 4. Multi-replica password reset replay guard via DistributedCache
+    const sharedStore = new MemoryStore();
+    const sharedCache = new MemoryDistributedCache();
+    const replicaA = await startPortal({ store: sharedStore, cache: sharedCache });
+    const replicaB = await startPortal({ store: sharedStore, cache: sharedCache });
+    try {
+      clearDevMailOutbox();
+      const reqRes = await replicaA.req('/api/auth/password-reset', {
+        headers: CSRF,
+        body: { email: 'replica.user@example.com' },
+      });
+      assert.equal(reqRes.status, 200);
+      const tokenMatch = /Reset token:\s*(\S+)/.exec(getDevMailOutbox()[0]!.text);
+      assert.ok(tokenMatch?.[1]);
+      const token = tokenMatch[1];
+
+      // Consume token on replica A
+      const okA = await replicaA.req('/api/auth/password-reset/confirm', {
+        headers: CSRF,
+        body: { token, newPassword: 'ReplicaStrongPassword2026!' },
+      });
+      assert.equal(okA.status, 200);
+
+      // Verify distributed cache key format `pwdreset:used:<sha256(token)>`
+      const expectedKey = `pwdreset:used:${createHash('sha256').update(token).digest('hex')}`;
+      assert.ok(
+        await sharedCache.getJson(expectedKey),
+        'Distributed cache must record consumed reset token',
+      );
+
+      // Replay on replica B MUST be rejected (400 invalid_reset_token)
+      const replayB = await replicaB.req('/api/auth/password-reset/confirm', {
+        headers: CSRF,
+        body: { token, newPassword: 'AnotherReplicaPassword2026!' },
+      });
+      assert.equal(replayB.status, 400);
+      assert.equal(replayB.json.code, 'invalid_reset_token');
+    } finally {
+      await replicaA.close();
+      await replicaB.close();
+    }
   });
 
   it('implements RFC 6238 TOTP MFA with ±1 step drift, backup codes, and /api/me/mfa/* endpoints without leaking secrets', async () => {
@@ -368,6 +413,20 @@ describe('P0-1: Registration ATO Lockdown, Transactional Mailer, Password Reset 
       assert.equal(setup.status, 200);
       assert.ok(setup.json.secret);
       assert.ok(setup.json.otpauthUri.startsWith('otpauth://totp/'));
+      assert.ok(
+        typeof setup.json.qrSvg === 'string' &&
+          setup.json.qrSvg.startsWith('<svg ') &&
+          setup.json.qrSvg.endsWith('</svg>'),
+      );
+      assert.ok(
+        typeof setup.json.qrDataUri === 'string' &&
+          setup.json.qrDataUri.startsWith('data:image/svg+xml;base64,'),
+      );
+      const decodedSvg = Buffer.from(
+        setup.json.qrDataUri.slice('data:image/svg+xml;base64,'.length),
+        'base64',
+      ).toString('utf8');
+      assert.ok(decodedSvg.includes('fill="#ffffff"') && decodedSvg.includes('<path d="M'));
 
       // /api/me must NEVER expose mfaPendingSecret
       const meDuringSetup = await env.req('/api/me', { cookie: login.cookie });

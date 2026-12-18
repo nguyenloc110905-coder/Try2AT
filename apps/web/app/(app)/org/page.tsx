@@ -3,20 +3,34 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ApiError,
+  acceptOrgInvite,
   addOrganizationMember,
   createOrganization,
   createOrganizationAssignment,
+  declineOrgInvite,
+  fetchMyOrgInvites,
   fetchMyOrganizations,
   fetchOrganizationDetail,
   removeOrganizationMember,
   rotateOrganizationScimToken,
   updateOrganizationSso,
 } from '../../../lib/api';
-import type { OrgDetailResponse, OrgSummaryItem } from '../../../lib/types';
+import type { OrgDetailResponse, OrgInviteItem, OrgSummaryItem } from '../../../lib/types';
 import styles from './org.module.css';
+
+function slugifyOrgName(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
 
 export default function OrganizationsPage() {
   const [orgs, setOrgs] = useState<OrgSummaryItem[]>([]);
+  const [myInvites, setMyInvites] = useState<OrgInviteItem[]>([]);
+  const [inviteBusyId, setInviteBusyId] = useState<string | null>(null);
   const [selectedOrgId, setSelectedOrgId] = useState<string>('');
   const [detail, setDetail] = useState<OrgDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -28,6 +42,7 @@ export default function OrganizationsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [orgName, setOrgName] = useState('');
   const [orgSlug, setOrgSlug] = useState('');
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
   const [seatLimit, setSeatLimit] = useState('25');
   const [ssoDomainInput, setSsoDomainInput] = useState('');
 
@@ -49,7 +64,9 @@ export default function OrganizationsPage() {
   const [ssoAllowedDomain, setSsoAllowedDomain] = useState('');
   const [ssoUrl, setSsoUrl] = useState('');
   const [ssoEntityId, setSsoEntityId] = useState('');
+  const [ssoCertFingerprint, setSsoCertFingerprint] = useState('');
   const [ssoEnabled, setSsoEnabled] = useState(true);
+  const [copiedSsoKey, setCopiedSsoKey] = useState<string | null>(null);
 
   const loadDetail = useCallback(async (orgId: string) => {
     if (!orgId) {
@@ -66,6 +83,7 @@ export default function OrganizationsPage() {
     setSsoEntityId(
       res.organization.ssoConfig?.idpEntityId ?? res.organization.ssoConfig?.clientId ?? '',
     );
+    setSsoCertFingerprint(res.organization.ssoConfig?.certificateFingerprint ?? '');
     setSsoEnabled(res.organization.ssoConfig?.enabled ?? true);
   }, []);
 
@@ -74,8 +92,12 @@ export default function OrganizationsPage() {
       setLoading(true);
       setError(null);
       try {
-        const listRes = await fetchMyOrganizations();
+        const [listRes, invitesRes] = await Promise.all([
+          fetchMyOrganizations(),
+          fetchMyOrgInvites().catch(() => ({ invites: [] as OrgInviteItem[] })),
+        ]);
         setOrgs(listRes.organizations);
+        setMyInvites(invitesRes.invites);
         const nextId =
           preferOrgId ||
           (listRes.organizations.some((o) => o.id === selectedOrgId)
@@ -130,10 +152,41 @@ export default function OrganizationsPage() {
       setShowCreate(false);
       setOrgName('');
       setOrgSlug('');
+      setSlugManuallyEdited(false);
       setSsoDomainInput('');
       await loadOrgs(res.organization.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to create organization.');
+    }
+  }
+
+  async function handleAcceptInvite(inv: OrgInviteItem) {
+    setInviteBusyId(inv.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await acceptOrgInvite(inv.orgId, inv.id);
+      setNotice(`Joined organization "${inv.orgName}".`);
+      await loadOrgs(inv.orgId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to accept invitation.');
+    } finally {
+      setInviteBusyId(null);
+    }
+  }
+
+  async function handleDeclineInvite(inv: OrgInviteItem) {
+    setInviteBusyId(inv.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await declineOrgInvite(inv.orgId, inv.id);
+      setNotice(`Declined invitation to "${inv.orgName}".`);
+      await loadOrgs();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to decline invitation.');
+    } finally {
+      setInviteBusyId(null);
     }
   }
 
@@ -150,10 +203,10 @@ export default function OrganizationsPage() {
       });
       setMemberEmail('');
       setMemberName('');
-      setNotice('Member added to organization.');
+      setNotice('Invitation sent. The member will join once they explicitly accept.');
       await loadDetail(detail.organization.id);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to add member.');
+      setError(err instanceof ApiError ? err.message : 'Unable to send invitation.');
     }
   }
 
@@ -208,7 +261,11 @@ export default function OrganizationsPage() {
         enabled: ssoEnabled,
         allowedDomain: ssoAllowedDomain.trim().toLowerCase(),
         ...(ssoProtocol === 'saml2'
-          ? { idpEntityId: ssoEntityId.trim() || undefined, ssoUrl: ssoUrl.trim() || undefined }
+          ? {
+              idpEntityId: ssoEntityId.trim() || undefined,
+              ssoUrl: ssoUrl.trim() || undefined,
+              certificateFingerprint: ssoCertFingerprint.trim() || undefined,
+            }
           : { clientId: ssoEntityId.trim() || undefined, issuerUrl: ssoUrl.trim() || undefined }),
       });
       setNotice('Enterprise SSO configuration updated.');
@@ -233,6 +290,24 @@ export default function OrganizationsPage() {
 
   const canManage = detail?.myRole === 'owner' || detail?.myRole === 'manager';
   const isOwner = detail?.myRole === 'owner';
+  const publicOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://try2at.dev';
+  const orgSlugEncoded = detail ? encodeURIComponent(detail.organization.slug) : '';
+  const samlAcsUrl = detail ? `${publicOrigin}/api/auth/saml/${orgSlugEncoded}/acs` : '';
+  const samlMetadataUrl = detail ? `${publicOrigin}/api/auth/saml/${orgSlugEncoded}/metadata` : '';
+  const oidcCallbackUrl = detail ? `${publicOrigin}/api/auth/oidc/${orgSlugEncoded}/callback` : '';
+
+  async function copySsoEndpoint(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedSsoKey(key);
+      setTimeout(() => {
+        setCopiedSsoKey((cur) => (cur === key ? null : cur));
+      }, 1800);
+    } catch {
+      setNotice(`Copy failed. Endpoint: ${value}`);
+    }
+  }
 
   return (
     <div className={styles.page}>
@@ -297,6 +372,48 @@ export default function OrganizationsPage() {
         </div>
       )}
 
+      {myInvites.length > 0 && (
+        <section className={styles.card} aria-label="Pending organization invitations">
+          <h2 className={styles.cardTitle}>
+            Pending Organization Invitations ({myInvites.length})
+          </h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            Accepting shares your lab progress, XP, and active study time with organization admins.
+          </p>
+          {myInvites.map((inv) => (
+            <div key={inv.id} className={styles.assignmentItem}>
+              <div className={styles.assignmentHead}>
+                <div>
+                  <strong>{inv.orgName}</strong> <span className={styles.rolePill}>{inv.role}</span>
+                  <div className="muted small">
+                    Invited for <code className="mono">{inv.email}</code> · Expires{' '}
+                    {new Date(inv.expiresAt).toLocaleDateString()}
+                  </div>
+                </div>
+                <div className={styles.toolbar}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={inviteBusyId === inv.id}
+                    onClick={() => void handleAcceptInvite(inv)}
+                  >
+                    {inviteBusyId === inv.id ? 'Processing…' : 'Accept & Join'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={inviteBusyId === inv.id}
+                    onClick={() => void handleDeclineInvite(inv)}
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
       {showCreate && (
         <section className={styles.card} aria-label="Create organization">
           <h2 className={styles.cardTitle}>Create B2B Organization</h2>
@@ -308,7 +425,13 @@ export default function OrganizationsPage() {
                 required
                 placeholder="Acme AppSec Team"
                 value={orgName}
-                onChange={(e) => setOrgName(e.target.value)}
+                onChange={(e) => {
+                  const nextName = e.target.value;
+                  setOrgName(nextName);
+                  if (!slugManuallyEdited) {
+                    setOrgSlug(slugifyOrgName(nextName));
+                  }
+                }}
               />
             </label>
             <label className={styles.field}>
@@ -318,7 +441,11 @@ export default function OrganizationsPage() {
                 required
                 placeholder="acme-appsec"
                 value={orgSlug}
-                onChange={(e) => setOrgSlug(e.target.value)}
+                onChange={(e) => {
+                  const nextSlug = e.target.value;
+                  setOrgSlug(nextSlug);
+                  setSlugManuallyEdited(nextSlug.trim().length > 0);
+                }}
               />
             </label>
             <label className={styles.field}>
@@ -327,7 +454,7 @@ export default function OrganizationsPage() {
                 className={styles.input}
                 type="number"
                 min={1}
-                max={10000}
+                max={500}
                 value={seatLimit}
                 onChange={(e) => setSeatLimit(e.target.value)}
               />
@@ -420,7 +547,7 @@ export default function OrganizationsPage() {
                     </select>
                   </label>
                   <button type="submit" className="btn btn-primary">
-                    Add Seat
+                    Send Invite
                   </button>
                 </form>
               )}
@@ -466,6 +593,43 @@ export default function OrganizationsPage() {
                   </tbody>
                 </table>
               </div>
+
+              {canManage && (detail.pendingInvites?.length ?? 0) > 0 && (
+                <div>
+                  <h3 className={styles.cardTitle} style={{ fontSize: '0.92rem', marginBottom: 8 }}>
+                    Pending Invitations ({detail.pendingInvites?.length ?? 0})
+                  </h3>
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table}>
+                      <thead>
+                        <tr>
+                          <th>Invited Email</th>
+                          <th>Role</th>
+                          <th>Status</th>
+                          <th>Expires</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(detail.pendingInvites ?? []).map((inv) => (
+                          <tr key={inv.id}>
+                            <td>
+                              {inv.displayName && <div>{inv.displayName}</div>}
+                              <div className="muted small mono">{inv.email}</div>
+                            </td>
+                            <td>
+                              <span className={styles.rolePill}>{inv.role}</span>
+                            </td>
+                            <td className="mono">{inv.status}</td>
+                            <td className="muted small">
+                              {new Date(inv.expiresAt).toLocaleDateString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </section>
 
             <section className={styles.card} aria-label="Private organization leaderboard">
@@ -599,6 +763,60 @@ export default function OrganizationsPage() {
                 <code className="mono">{detail.organization.scimTokenPrefix ?? 'Not issued'}</code>
               </p>
 
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--line)',
+                  background: 'var(--bg2)',
+                }}
+              >
+                <div className="muted small" style={{ fontWeight: 600 }}>
+                  Service Provider &amp; Callback Endpoints
+                </div>
+                {[
+                  { key: 'saml_acs', label: 'SAML ACS URL', value: samlAcsUrl },
+                  {
+                    key: 'saml_meta',
+                    label: 'SP Entity ID / Metadata URL',
+                    value: samlMetadataUrl,
+                  },
+                  {
+                    key: 'oidc_cb',
+                    label: 'OIDC Redirect / Callback URL',
+                    value: oidcCallbackUrl,
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.key}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="muted small">{item.label}</div>
+                      <code className="mono small" style={{ wordBreak: 'break-all' }}>
+                        {item.value}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => void copySsoEndpoint(item.key, item.value)}
+                    >
+                      {copiedSsoKey === item.key ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
               <form className={styles.formGrid} onSubmit={(e) => void handleSaveSso(e)}>
                 <label className={styles.field}>
                   Protocol
@@ -640,11 +858,23 @@ export default function OrganizationsPage() {
                   <input
                     className={styles.input}
                     disabled={!isOwner}
-                    placeholder="urn:acme:idp"
+                    placeholder={ssoProtocol === 'saml2' ? 'urn:acme:idp' : 'try2at-oidc-client'}
                     value={ssoEntityId}
                     onChange={(e) => setSsoEntityId(e.target.value)}
                   />
                 </label>
+                {ssoProtocol === 'saml2' && (
+                  <label className={styles.field}>
+                    IdP X.509 SHA-256 Fingerprint
+                    <input
+                      className={styles.input}
+                      disabled={!isOwner}
+                      placeholder="AA:BB:CC:... (64 hex chars)"
+                      value={ssoCertFingerprint}
+                      onChange={(e) => setSsoCertFingerprint(e.target.value)}
+                    />
+                  </label>
+                )}
                 <label className={styles.field}>
                   Status
                   <select

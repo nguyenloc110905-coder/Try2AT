@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import { clearDevMailOutbox, getDevMailOutbox } from '../../core/mailer.ts';
 import { MemoryStore } from '../../core/store.ts';
 import {
   clearRecordedSpans,
@@ -16,6 +17,7 @@ import {
 import { createApp } from './app.ts';
 import {
   assertEntitlement,
+  computePayosPaymentRequestSignature,
   defaultEntitlement,
   signPayosWebhook,
   signStripeWebhook,
@@ -290,11 +292,32 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
     });
   });
 
-  describe('2. B2B Organizations, Seat Limits, Assignments, CSV Injection Defense, SSO & SCIM', () => {
-    it('supports org lifecycle, enforces seatLimit, tracks assignment progress, escapes CSV formulas, and handles SSO/SCIM', async () => {
+  describe('2. B2B Organizations, Enterprise Entitlement, Seat Limits, Explicit Consent Invites, CSV Injection Defense, SSO & SCIM', () => {
+    it('enforces enterprise entitlement & server-side seatLimit clamping, requires explicit invite consent before exposing progress/CSV, and handles SSO/SCIM', async () => {
+      clearDevMailOutbox();
       const aliceCookie = await loginCookie(baseUrl, 'CODE-ALICE');
       const bobCookie = await loginCookie(baseUrl, 'CODE-BOB');
-      await loginCookie(baseUrl, 'CODE-CAROL');
+      const carolCookie = await loginCookie(baseUrl, 'CODE-CAROL');
+
+      // Attach verified emails to Alice, Bob, and Carol
+      await store.putUser({
+        id: 'u_alice',
+        name: 'Alice Chen',
+        email: 'alice@acme.com',
+        role: 'student',
+      });
+      await store.putUser({
+        id: 'u_bob',
+        name: '=CMD|"/C calc"!A0',
+        email: 'bob@acme.com',
+        role: 'student',
+      });
+      await store.putUser({
+        id: 'u_carol',
+        name: 'Carol Lin',
+        email: 'carol@acme.com',
+        role: 'student',
+      });
 
       // Seed progress for Alice & Bob
       await store.putProgress('u_alice', 'ch01-orders-idor', {
@@ -313,7 +336,48 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         solvedAt: Date.now() - 3000,
       });
 
-      // Create org with seatLimit = 2 (Alice occupies seat 1/2)
+      // 1) Non-enterprise user (Pro or Free) MUST be rejected with 403 enterprise_required
+      const nonEntRes = await fetch(`${baseUrl}/api/orgs`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({
+          name: 'Blocked Org',
+          slug: 'blocked-org',
+          seatLimit: 50,
+        }),
+      });
+      assert.equal(nonEntRes.status, 403);
+      const nonEntJson = (await nonEntRes.json()) as { code: string };
+      assert.equal(nonEntJson.code, 'enterprise_required');
+
+      // Grant Alice Enterprise entitlement (default seatLimit = 25)
+      await store.saveEntitlement({
+        uid: 'u_alice',
+        plan: 'enterprise',
+        status: 'active',
+        vouchers: { tcwa: 0, tcwp: 2, tcae: 0 },
+        updatedAt: Date.now(),
+      });
+
+      // 2) Client-supplied huge seatLimit (100000) MUST be clamped server-side to entitled allowance (25)
+      const clampedRes = await fetch(`${baseUrl}/api/orgs`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({
+          name: 'Clamped Org',
+          slug: 'clamped-org',
+          seatLimit: 100_000,
+        }),
+      });
+      assert.equal(clampedRes.status, 201);
+      const clampedJson = (await clampedRes.json()) as {
+        organization: { seatLimit: number };
+        seatUsage: { limit: number };
+      };
+      assert.equal(clampedJson.organization.seatLimit, 25);
+      assert.equal(clampedJson.seatUsage.limit, 25);
+
+      // 3) Create org with seatLimit = 2 (within entitled allowance; Alice occupies seat 1/2)
       const createRes = await fetch(`${baseUrl}/api/orgs`, {
         method: 'POST',
         headers: authedHeaders(aliceCookie),
@@ -341,22 +405,122 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       assert.equal(created.seatUsage.limit, 2);
       assert.ok(scimToken.startsWith('scim_'));
 
-      // Add Bob -> seat 2/2 succeeds
-      const addBob = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+      // 4) Invite Bob by email -> 202 pending invite (NOT added to org.members yet!)
+      const inviteBobRes = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
         method: 'POST',
         headers: authedHeaders(aliceCookie),
-        body: JSON.stringify({ uid: 'u_bob', role: 'member' }),
+        body: JSON.stringify({ email: 'bob@acme.com', role: 'member' }),
       });
-      assert.equal(addBob.status, 201);
+      assert.equal(inviteBobRes.status, 202);
+      const inviteBobJson = (await inviteBobRes.json()) as {
+        ok: boolean;
+        status: string;
+        invite: { id: string; orgId: string; email: string; status: string };
+      };
+      assert.equal(inviteBobJson.ok, true);
+      assert.equal(inviteBobJson.status, 'invited');
+      assert.equal(inviteBobJson.invite.status, 'pending');
+      assert.equal(inviteBobJson.invite.email, 'bob@acme.com');
 
-      // Add Carol -> seatLimit 2 reached -> 409 seat_limit_reached!
-      const addCarol = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+      // Invite email dispatched via core/mailer.ts
+      const inviteMail = getDevMailOutbox().find(
+        (m) => m.to === 'bob@acme.com' && m.tags?.category === 'org_invite',
+      );
+      assert.ok(inviteMail, 'Org invitation must send email via core/mailer.ts');
+
+      // PRIVACY CHECK: Before Bob accepts, Bob's progress/XP/name MUST NOT leak in leaderboard or CSV!
+      const lbBeforeRes = await fetch(`${baseUrl}/api/orgs/${orgId}/leaderboard`, {
+        headers: authedHeaders(aliceCookie),
+      });
+      assert.equal(lbBeforeRes.status, 200);
+      const lbBefore = (await lbBeforeRes.json()) as {
+        leaderboard: Array<{ uid: string }>;
+      };
+      assert.equal(lbBefore.leaderboard.length, 1);
+      assert.equal(lbBefore.leaderboard[0].uid, 'u_alice');
+
+      const csvBeforeRes = await fetch(`${baseUrl}/api/orgs/${orgId}/report.csv`, {
+        headers: { cookie: aliceCookie },
+      });
+      assert.equal(csvBeforeRes.status, 200);
+      const csvBefore = await csvBeforeRes.text();
+      assert.ok(!csvBefore.includes('u_bob'), 'Pending invitee must never appear in CISO CSV');
+      assert.ok(!csvBefore.includes('CMD|'), 'Pending invitee display name must never leak in CSV');
+
+      // 5) Invite Carol too, then Carol declines her invite -> never added to org
+      const inviteCarolRes = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
         method: 'POST',
         headers: authedHeaders(aliceCookie),
-        body: JSON.stringify({ uid: 'u_carol', role: 'member' }),
+        body: JSON.stringify({ email: 'carol@acme.com', role: 'member' }),
       });
-      assert.equal(addCarol.status, 409);
-      const carolErr = (await addCarol.json()) as { code: string };
+      assert.equal(inviteCarolRes.status, 202);
+      const carolInviteId = ((await inviteCarolRes.json()) as { invite: { id: string } }).invite.id;
+
+      // Carol cannot accept Bob's invite (403 email mismatch)
+      const wrongUserAccept = await fetch(
+        `${baseUrl}/api/orgs/${orgId}/invites/${inviteBobJson.invite.id}/accept`,
+        {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        },
+      );
+      assert.equal(wrongUserAccept.status, 403);
+
+      // Carol sees her pending invite via GET /api/me/org-invites and declines it
+      const carolInvitesRes = await fetch(`${baseUrl}/api/me/org-invites`, {
+        headers: authedHeaders(carolCookie),
+      });
+      assert.equal(carolInvitesRes.status, 200);
+      const carolInvites = (await carolInvitesRes.json()) as { invites: Array<{ id: string }> };
+      assert.ok(carolInvites.invites.some((i) => i.id === carolInviteId));
+
+      const declineRes = await fetch(
+        `${baseUrl}/api/orgs/${orgId}/invites/${carolInviteId}/decline`,
+        {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        },
+      );
+      assert.equal(declineRes.status, 200);
+      const declineJson = (await declineRes.json()) as { status: string };
+      assert.equal(declineJson.status, 'declined');
+
+      // 6) Bob lists his invites via GET /api/me/org-invites and explicitly accepts -> seat 2/2 succeeds with consentedAt!
+      const bobInvitesRes = await fetch(`${baseUrl}/api/me/org-invites`, {
+        headers: authedHeaders(bobCookie),
+      });
+      assert.equal(bobInvitesRes.status, 200);
+      const bobInvites = (await bobInvitesRes.json()) as { invites: Array<{ id: string }> };
+      assert.ok(bobInvites.invites.some((i) => i.id === inviteBobJson.invite.id));
+
+      const acceptBobRes = await fetch(
+        `${baseUrl}/api/orgs/${orgId}/invites/${inviteBobJson.invite.id}/accept`,
+        {
+          method: 'POST',
+          headers: authedHeaders(bobCookie),
+          body: JSON.stringify({}),
+        },
+      );
+      assert.equal(acceptBobRes.status, 200);
+      const acceptBobJson = (await acceptBobRes.json()) as {
+        ok: boolean;
+        status: string;
+        organization: { members: Array<{ uid: string; consentedAt?: string }> };
+      };
+      assert.equal(acceptBobJson.status, 'accepted');
+      const bobMember = acceptBobJson.organization.members.find((m) => m.uid === 'u_bob');
+      assert.ok(bobMember?.consentedAt, 'Accepted member must record ISO consentedAt timestamp');
+
+      // Inviting Carol again while seatLimit 2 is full -> 409 seat_limit_reached!
+      const inviteCarolFull = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({ email: 'carol@acme.com', role: 'member' }),
+      });
+      assert.equal(inviteCarolFull.status, 409);
+      const carolErr = (await inviteCarolFull.json()) as { code: string };
       assert.equal(carolErr.code, 'seat_limit_reached');
 
       // SCIM provisioning while full -> also rejected with 409 seat_limit_reached!
@@ -432,6 +596,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       const csvText = await csvRes.text();
       assert.ok(csvText.includes("'=CMD|"), 'CSV must neutralize leading = formula injection');
       assert.ok(!csvText.includes(',=CMD|'), 'Raw unescaped formula cell must never appear');
+      assert.ok(!csvText.includes('u_carol'), 'Declined invitee must never appear in CSV');
 
       // SSO config: Bob (member) gets 403; Alice (owner) succeeds
       const bobSso = await fetch(`${baseUrl}/api/orgs/${orgId}/sso`, {
@@ -642,6 +807,509 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         headers: { cookie: gdprCookie },
       });
       assert.equal(afterMe.status, 401);
+    });
+  });
+
+  describe('4. Batch S3 — Real Stripe & PayOS APIs, VND Pricing, Sandbox Confirm, Quote Requests & Strict Entitlements', () => {
+    it('calls live Stripe Checkout & Customer Portal APIs and live PayOS VND API with valid HMAC-SHA256 checksum via mocked fetchImpl', async () => {
+      const capturedCalls: Array<{
+        url: string;
+        method: string;
+        headers: Record<string, string>;
+        body: string;
+      }> = [];
+      const mockFetch: typeof fetch = async (input, init) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const headers: Record<string, string> = {};
+        if (init?.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers)) {
+          for (const [k, v] of Object.entries(init.headers)) {
+            headers[k.toLowerCase()] = String(v);
+          }
+        }
+        const body = typeof init?.body === 'string' ? init.body : '';
+        capturedCalls.push({ url, method: init?.method ?? 'GET', headers, body });
+
+        if (url === 'https://api.stripe.com/v1/checkout/sessions') {
+          return new Response(
+            JSON.stringify({
+              id: 'cs_live_test_999',
+              url: 'https://checkout.stripe.com/c/pay/cs_live_test_999',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url === 'https://api.stripe.com/v1/billing_portal/sessions') {
+          return new Response(
+            JSON.stringify({
+              id: 'bps_live_test_111',
+              url: 'https://billing.stripe.com/p/session/bps_live_test_111',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url === 'https://api-merchant.payos.vn/v2/payment-requests') {
+          return new Response(
+            JSON.stringify({
+              code: '00',
+              desc: 'success',
+              data: {
+                paymentLinkId: 'payos_link_001',
+                checkoutUrl: 'https://pay.payos.vn/web/live_payos_link_001',
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        throw new Error(`Unexpected upstream fetch URL: ${url}`);
+      };
+
+      const liveStore = new MemoryStore();
+      const payosChecksumKey = 'payos_checksum_secret_for_unit_tests_only_12345';
+      const liveCfg = makeConfig({
+        labUrlTemplate: mockLabHubUrl,
+        stripeSecretKey: 'sk_test_mock_key_unit_only',
+        payosClientId: 'payos_client_unit',
+        payosApiKey: 'payos_api_key_unit',
+        payosChecksumKey,
+      });
+      const liveApp = createApp(liveCfg, liveStore, undefined, { fetchImpl: mockFetch });
+      const liveSrv = http.createServer(liveApp);
+      await new Promise<void>((resolve) => liveSrv.listen(0, '127.0.0.1', resolve));
+      const liveBase = `http://127.0.0.1:${(liveSrv.address() as AddressInfo).port}`;
+
+      try {
+        const aliceCookie = await loginCookie(liveBase, 'CODE-ALICE');
+
+        // 1) Public plans expose accurate VND pricing
+        const plansRes = await fetch(`${liveBase}/api/billing/plans`);
+        assert.equal(plansRes.status, 200);
+        const plansJson = (await plansRes.json()) as {
+          plans: Array<{ id: string; priceVndMonthly: number | null }>;
+          voucherSkus: Array<{ tierId: string; priceVnd: number }>;
+        };
+        assert.equal(plansJson.plans.find((p) => p.id === 'pro')?.priceVndMonthly, 729_000);
+        assert.equal(
+          plansJson.plans.find((p) => p.id === 'enterprise')?.priceVndMonthly,
+          2_490_000,
+        );
+        assert.equal(plansJson.voucherSkus.find((v) => v.tierId === 'tcwa')?.priceVnd, 2_490_000);
+        assert.equal(plansJson.voucherSkus.find((v) => v.tierId === 'tcwp')?.priceVnd, 4_990_000);
+        assert.equal(plansJson.voucherSkus.find((v) => v.tierId === 'tcae')?.priceVnd, 7_490_000);
+
+        // 2) Live Stripe checkout (Pro subscription)
+        const stripeCheckout = await fetch(`${liveBase}/api/billing/checkout`, {
+          method: 'POST',
+          headers: authedHeaders(aliceCookie),
+          body: JSON.stringify({ planId: 'pro', provider: 'stripe' }),
+        });
+        assert.equal(stripeCheckout.status, 201);
+        const stripeJson = (await stripeCheckout.json()) as {
+          ok: boolean;
+          mode: string;
+          sessionId: string;
+          checkoutUrl: string;
+          provider: string;
+          currency: string;
+          amountCents: number;
+        };
+        assert.equal(stripeJson.ok, true);
+        assert.equal(stripeJson.mode, 'live');
+        assert.equal(stripeJson.sessionId, 'cs_live_test_999');
+        assert.equal(stripeJson.checkoutUrl, 'https://checkout.stripe.com/c/pay/cs_live_test_999');
+        assert.equal(stripeJson.currency, 'USD');
+        assert.equal(stripeJson.amountCents, 2900);
+
+        const stripeCall = capturedCalls[0];
+        assert.equal(stripeCall.url, 'https://api.stripe.com/v1/checkout/sessions');
+        assert.equal(stripeCall.headers['content-type'], 'application/x-www-form-urlencoded');
+        const stripeParams = new URLSearchParams(stripeCall.body);
+        assert.equal(stripeParams.get('mode'), 'subscription');
+        assert.equal(stripeParams.get('metadata[uid]'), 'u_alice');
+        assert.equal(stripeParams.get('metadata[planId]'), 'pro');
+
+        // 3) Live Stripe Customer Portal (when user has customerId)
+        await liveStore.saveEntitlement({
+          uid: 'u_alice',
+          plan: 'pro',
+          status: 'active',
+          provider: 'stripe',
+          customerId: 'cus_live_alice',
+          subscriptionId: 'sub_live_alice',
+          vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+          updatedAt: Date.now(),
+        });
+        const portalRes = await fetch(`${liveBase}/api/billing/portal`, {
+          method: 'POST',
+          headers: authedHeaders(aliceCookie),
+          body: JSON.stringify({}),
+        });
+        assert.equal(portalRes.status, 200);
+        const portalJson = (await portalRes.json()) as { mode: string; portalUrl: string };
+        assert.equal(portalJson.mode, 'live');
+        assert.equal(
+          portalJson.portalUrl,
+          'https://billing.stripe.com/p/session/bps_live_test_111',
+        );
+
+        // 4) Live PayOS checkout (TCWP voucher in VND with verified HMAC-SHA256 checksum)
+        const payosCheckout = await fetch(`${liveBase}/api/billing/checkout`, {
+          method: 'POST',
+          headers: authedHeaders(aliceCookie),
+          body: JSON.stringify({ voucherTier: 'tcwp', quantity: 1, provider: 'payos' }),
+        });
+        assert.equal(payosCheckout.status, 201);
+        const payosJson = (await payosCheckout.json()) as {
+          ok: boolean;
+          mode: string;
+          checkoutUrl: string;
+          provider: string;
+          currency: string;
+          amountVnd: number;
+        };
+        assert.equal(payosJson.mode, 'live');
+        assert.equal(payosJson.provider, 'payos');
+        assert.equal(payosJson.currency, 'VND');
+        assert.equal(payosJson.amountVnd, 4_990_000);
+        assert.equal(payosJson.checkoutUrl, 'https://pay.payos.vn/web/live_payos_link_001');
+
+        const payosCall = capturedCalls.find(
+          (c) => c.url === 'https://api-merchant.payos.vn/v2/payment-requests',
+        );
+        assert.ok(payosCall);
+        const payosReqBody = JSON.parse(payosCall.body) as {
+          orderCode: number;
+          amount: number;
+          description: string;
+          cancelUrl: string;
+          returnUrl: string;
+          signature: string;
+        };
+        const expectedSig = computePayosPaymentRequestSignature(
+          {
+            amount: payosReqBody.amount,
+            cancelUrl: payosReqBody.cancelUrl,
+            description: payosReqBody.description,
+            orderCode: payosReqBody.orderCode,
+            returnUrl: payosReqBody.returnUrl,
+          },
+          payosChecksumKey,
+        );
+        assert.equal(payosReqBody.signature, expectedSig);
+
+        // 5) Stripe webhook invoice.payment_failed -> marks past_due; customer.subscription.deleted -> downgrades to free/canceled
+        const failedRaw = JSON.stringify({
+          id: 'evt_stripe_inv_fail_01',
+          type: 'invoice.payment_failed',
+          data: {
+            object: {
+              customer: 'cus_live_alice',
+              subscription: 'sub_live_alice',
+              subscription_details: { metadata: { uid: 'u_alice' } },
+            },
+          },
+        });
+        const failRes = await fetch(`${liveBase}/api/billing/webhooks/stripe`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'stripe-signature': signStripeWebhook(failedRaw, liveCfg.stripeWebhookSecret!),
+          },
+          body: failedRaw,
+        });
+        assert.equal(failRes.status, 200);
+        assert.equal(
+          ((await failRes.json()) as { entitlement: { status: string } }).entitlement.status,
+          'past_due',
+        );
+
+        const deletedRaw = JSON.stringify({
+          id: 'evt_stripe_sub_del_01',
+          type: 'customer.subscription.deleted',
+          data: {
+            object: {
+              id: 'sub_live_alice',
+              customer: 'cus_live_alice',
+              metadata: { uid: 'u_alice' },
+            },
+          },
+        });
+        const delRes = await fetch(`${liveBase}/api/billing/webhooks/stripe`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'stripe-signature': signStripeWebhook(deletedRaw, liveCfg.stripeWebhookSecret!),
+          },
+          body: deletedRaw,
+        });
+        assert.equal(delRes.status, 200);
+        const delJson = (await delRes.json()) as {
+          duplicate: boolean;
+          entitlement: { plan: string; status: string };
+        };
+        assert.equal(delJson.duplicate, false);
+        assert.equal(delJson.entitlement.plan, 'free');
+        assert.equal(delJson.entitlement.status, 'canceled');
+
+        // Replay customer.subscription.deleted -> duplicate: true
+        const delReplay = await fetch(`${liveBase}/api/billing/webhooks/stripe`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'stripe-signature': signStripeWebhook(deletedRaw, liveCfg.stripeWebhookSecret!),
+          },
+          body: deletedRaw,
+        });
+        assert.equal(delReplay.status, 200);
+        assert.equal(((await delReplay.json()) as { duplicate: boolean }).duplicate, true);
+      } finally {
+        await new Promise<void>((resolve) => liveSrv.close(() => resolve()));
+      }
+    });
+
+    it('never returns fake external 404 checkout URLs, supports sandbox confirm & 503 in production, and persists seat quote requests with email notifications', async () => {
+      clearDevMailOutbox();
+      const sbxStore = new MemoryStore();
+      const sbxCfg = makeConfig({ labUrlTemplate: mockLabHubUrl });
+      const sbxApp = createApp(sbxCfg, sbxStore);
+      const sbxSrv = http.createServer(sbxApp);
+      await new Promise<void>((resolve) => sbxSrv.listen(0, '127.0.0.1', resolve));
+      const sbxBase = `http://127.0.0.1:${(sbxSrv.address() as AddressInfo).port}`;
+
+      const prevNodeEnv = process.env.NODE_ENV;
+      const prevAllowSbx = process.env.ALLOW_SANDBOX_BILLING;
+      try {
+        const carolCookie = await loginCookie(sbxBase, 'CODE-CAROL');
+
+        // 1) Sandbox checkout returns checkoutUrl: null (no fake external URL) + sandboxConfirmPath
+        const chkRes = await fetch(`${sbxBase}/api/billing/checkout`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ planId: 'pro', provider: 'stripe' }),
+        });
+        assert.equal(chkRes.status, 200);
+        const chkJson = (await chkRes.json()) as {
+          ok: boolean;
+          mode: string;
+          sessionId: string;
+          checkoutUrl: string | null;
+          sandboxConfirmPath: string;
+        };
+        assert.equal(chkJson.mode, 'sandbox');
+        assert.equal(chkJson.checkoutUrl, null);
+        assert.equal(chkJson.sandboxConfirmPath, '/api/billing/sandbox/confirm');
+
+        // Confirm sandbox payment -> activates Pro entitlement
+        const confirmRes = await fetch(`${sbxBase}/api/billing/sandbox/confirm`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ sessionId: chkJson.sessionId }),
+        });
+        assert.equal(confirmRes.status, 200);
+        const confirmJson = (await confirmRes.json()) as {
+          activated: boolean;
+          entitlement: { plan: string };
+        };
+        assert.equal(confirmJson.activated, true);
+        assert.equal(confirmJson.entitlement.plan, 'pro');
+
+        // Sandbox portal fallback returns portalUrl: null with helpful message
+        const sbxPortal = await fetch(`${sbxBase}/api/billing/portal`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        });
+        assert.equal(sbxPortal.status, 200);
+        const sbxPortalJson = (await sbxPortal.json()) as {
+          mode: string;
+          portalUrl: string | null;
+        };
+        assert.equal(sbxPortalJson.mode, 'sandbox');
+        assert.equal(sbxPortalJson.portalUrl, null);
+
+        // 2) Enterprise Seat Quote Request persists in quote_requests & dispatches 2 emails
+        const quoteRes = await fetch(`${sbxBase}/api/billing/quote-request`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({
+            orgName: 'CyberDefense VN',
+            contactEmail: 'ciso@cyberdefense.vn',
+            seats: 50,
+            notes: 'Need Okta SAML 2.0 + quarterly CISO reports.',
+          }),
+        });
+        assert.equal(quoteRes.status, 201);
+        const quoteJson = (await quoteRes.json()) as {
+          ok: boolean;
+          quote: { id: string; orgName: string; seats: number; status: string };
+        };
+        assert.equal(quoteJson.ok, true);
+        assert.equal(quoteJson.quote.orgName, 'CyberDefense VN');
+        assert.equal(quoteJson.quote.seats, 50);
+        assert.equal(quoteJson.quote.status, 'pending');
+
+        const storedQuotes = await sbxStore.listQuoteRequests('u_carol');
+        assert.equal(storedQuotes.length, 1);
+        assert.equal(storedQuotes[0].id, quoteJson.quote.id);
+
+        const outbox = getDevMailOutbox();
+        assert.ok(
+          outbox.some(
+            (m) =>
+              m.to === 'ciso@cyberdefense.vn' && m.tags?.category === 'quote_request_confirmation',
+          ),
+        );
+        assert.ok(outbox.some((m) => m.tags?.category === 'quote_request_sales_alert'));
+
+        // 3) In production without provider keys -> 503 provider_not_configured & 403 sandbox_disabled
+        process.env.NODE_ENV = 'production';
+        delete process.env.ALLOW_SANDBOX_BILLING;
+        const prodChk = await fetch(`${sbxBase}/api/billing/checkout`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ planId: 'pro', provider: 'stripe' }),
+        });
+        assert.equal(prodChk.status, 503);
+        assert.equal(((await prodChk.json()) as { code: string }).code, 'provider_not_configured');
+
+        const prodConfirm = await fetch(`${sbxBase}/api/billing/sandbox/confirm`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ sessionId: 'sbx_fake_prod_session' }),
+        });
+        assert.equal(prodConfirm.status, 403);
+        assert.equal(((await prodConfirm.json()) as { code: string }).code, 'sandbox_disabled');
+      } finally {
+        if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = prevNodeEnv;
+        if (prevAllowSbx === undefined) delete process.env.ALLOW_SANDBOX_BILLING;
+        else process.env.ALLOW_SANDBOX_BILLING = prevAllowSbx;
+        await new Promise<void>((resolve) => sbxSrv.close(() => resolve()));
+      }
+    });
+
+    it('strictly enforces Pro plan on Range Runner & Practitioner labs, Exam Vouchers with atomic decrement, and retake cooldown (429)', async () => {
+      const prevBypass = process.env.DEV_BYPASS_ENTITLEMENTS;
+      process.env.DEV_BYPASS_ENTITLEMENTS = '0';
+      const entStore = new MemoryStore();
+      const entCfg = makeConfig({ labUrlTemplate: mockLabHubUrl });
+      const entApp = createApp(entCfg, entStore);
+      const entSrv = http.createServer(entApp);
+      await new Promise<void>((resolve) => entSrv.listen(0, '127.0.0.1', resolve));
+      const entBase = `http://127.0.0.1:${(entSrv.address() as AddressInfo).port}`;
+
+      try {
+        const carolCookie = await loginCookie(entBase, 'CODE-CAROL');
+
+        // 1) Free user CAN launch Apprentice lab (ch01-orders-idor) & run standard Repeater proxy
+        const freeApprenticeLaunch = await fetch(`${entBase}/api/labs/ch01-orders-idor/launch`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        });
+        assert.equal(freeApprenticeLaunch.status, 200);
+
+        const freeNormalProxy = await fetch(`${entBase}/api/labs/ch01-orders-idor/proxy`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ method: 'GET', path: '/' }),
+        });
+        assert.equal(freeNormalProxy.status, 200);
+
+        // 2) Free user gets 403 pro_required on Range Runner (intruderLite: true)
+        const freeIntruder = await fetch(`${entBase}/api/labs/ch01-orders-idor/proxy`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ method: 'GET', path: '/', intruderLite: true }),
+        });
+        assert.equal(freeIntruder.status, 403);
+        assert.equal(((await freeIntruder.json()) as { code: string }).code, 'pro_required');
+
+        // 3) Free user gets 403 pro_required on Practitioner lab launch (ch01-admin-access)
+        const freePractitioner = await fetch(`${entBase}/api/labs/ch01-admin-access/launch`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        });
+        assert.equal(freePractitioner.status, 403);
+        assert.equal(((await freePractitioner.json()) as { code: string }).code, 'pro_required');
+
+        // 4) Free user with 0 vouchers gets 402 voucher_required on POST /api/exams/start
+        const noVoucherExam = await fetch(`${entBase}/api/exams/start`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ tierId: 'tcwa' }),
+        });
+        assert.equal(noVoucherExam.status, 402);
+        assert.equal(((await noVoucherExam.json()) as { code: string }).code, 'voucher_required');
+
+        // 5) Purchase 1 TCWA voucher via sandbox checkout -> confirm -> start exam -> voucher atomically decrements 1 -> 0
+        const vChk = await fetch(`${entBase}/api/billing/checkout`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ voucherTier: 'tcwa', quantity: 1, provider: 'payos' }),
+        });
+        const vSessionId = ((await vChk.json()) as { sessionId: string }).sessionId;
+        const vConfirm = await fetch(`${entBase}/api/billing/sandbox/confirm`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ sessionId: vSessionId }),
+        });
+        assert.equal(vConfirm.status, 200);
+        assert.equal((await entStore.getEntitlement('u_carol'))?.vouchers.tcwa, 1);
+
+        const examStartOk = await fetch(`${entBase}/api/exams/start`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ tierId: 'tcwa' }),
+        });
+        assert.equal(examStartOk.status, 201);
+        const attemptId = ((await examStartOk.json()) as { id: string }).id;
+        assert.equal((await entStore.getEntitlement('u_carol'))?.vouchers.tcwa, 0);
+
+        // End exam early, then verify retakeCooldownUntil triggers 429 retake_cooldown
+        await fetch(`${entBase}/api/exams/${attemptId}/finish`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        });
+        const curEnt = (await entStore.getEntitlement('u_carol'))!;
+        await entStore.saveEntitlement({
+          ...curEnt,
+          plan: 'pro',
+          status: 'active',
+          vouchers: { ...curEnt.vouchers, tcwa: 1 },
+          retakeCooldownUntil: Date.now() + 60 * 60_000,
+          updatedAt: Date.now(),
+        });
+
+        const cooldownRes = await fetch(`${entBase}/api/exams/start`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ tierId: 'tcwa' }),
+        });
+        assert.equal(cooldownRes.status, 429);
+        assert.equal(((await cooldownRes.json()) as { code: string }).code, 'retake_cooldown');
+
+        // 6) With Pro plan active, Practitioner lab launch & Range Runner now succeed!
+        const proPractitioner = await fetch(`${entBase}/api/labs/ch01-admin-access/launch`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        });
+        assert.equal(proPractitioner.status, 200);
+
+        const proIntruder = await fetch(`${entBase}/api/labs/ch01-orders-idor/proxy`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ method: 'GET', path: '/', intruderLite: true }),
+        });
+        assert.equal(proIntruder.status, 200);
+      } finally {
+        if (prevBypass === undefined) delete process.env.DEV_BYPASS_ENTITLEMENTS;
+        else process.env.DEV_BYPASS_ENTITLEMENTS = prevBypass;
+        await new Promise<void>((resolve) => entSrv.close(() => resolve()));
+      }
     });
   });
 });

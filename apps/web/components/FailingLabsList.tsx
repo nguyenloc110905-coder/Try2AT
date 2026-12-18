@@ -18,15 +18,15 @@ import { useApi } from '../lib/use-api';
 
 function buildHealthErrorMessage(error: ApiError): string {
   if (error.status === 404) {
-    return 'Chưa tải được danh sách lab đang hỏng bộ kiểm. Máy chủ chưa mở nguồn dữ liệu kiểm tra sức khỏe lab. Kiểm tra lại sau hoặc tải lại trang.';
+    return 'Could not load failing lab checks. The lab health check endpoint is not available yet. Try reloading later.';
   }
   if (error.status === 0) {
-    return 'Không kết nối được tới máy chủ để lấy trạng thái bộ kiểm lab. Kết nối mạng có thể bị gián đoạn. Kiểm tra mạng rồi bấm Tải lại.';
+    return 'Unable to reach the server to fetch lab health checks. Your network connection may be interrupted. Check your connection and click Retry.';
   }
-  return 'Không tải được danh sách lab đang hỏng bộ kiểm. Máy chủ trả về phản hồi không hợp lệ. Thử tải lại sau ít phút.';
+  return 'Could not load failing lab checks. The server returned an unexpected response. Try again in a moment.';
 }
 
-/** ADM-003: Danh sách các lab đang hỏng bộ kiểm, kèm thời điểm hỏng và liên kết báo cáo. */
+/** ADM-003: List of labs currently failing automated verification checks with timestamps and report links. */
 export default function FailingLabsList() {
   const { data, loading, error, reload } = useApi<unknown>('/admin/health');
 
@@ -34,7 +34,7 @@ export default function FailingLabsList() {
     return (
       <section className="panel" aria-labelledby="adm-failing-labs-title">
         <h2 id="adm-failing-labs-title" className="h-panel">
-          Lab đang hỏng bộ kiểm
+          Failing Lab Checks
         </h2>
         <Skeleton lines={3} />
       </section>
@@ -45,12 +45,12 @@ export default function FailingLabsList() {
     return (
       <section className="panel" aria-labelledby="adm-failing-labs-title">
         <h2 id="adm-failing-labs-title" className="h-panel">
-          Lab đang hỏng bộ kiểm
+          Failing Lab Checks
         </h2>
         <InlineError
           message={buildHealthErrorMessage(error)}
           onRetry={() => void reload()}
-          retryLabel="Tải lại"
+          retryLabel="Retry"
         />
       </section>
     );
@@ -62,19 +62,19 @@ export default function FailingLabsList() {
     <section className="panel" aria-labelledby="adm-failing-labs-title">
       <div className="row between" style={{ marginTop: 0, marginBottom: 14 }}>
         <h2 id="adm-failing-labs-title" className="h-panel" style={{ marginBottom: 0 }}>
-          Lab đang hỏng bộ kiểm
+          Failing Lab Checks
         </h2>
         {failingLabs.length > 0 ? (
-          <Badge label={`${failingLabs.length} lab hỏng`} tone="danger" />
+          <Badge label={`${failingLabs.length} failing`} tone="danger" />
         ) : (
-          <Badge label="Tất cả ổn định" tone="success" />
+          <Badge label="All healthy" tone="success" />
         )}
       </div>
 
       {failingLabs.length === 0 ? (
         <EmptyState
-          title="Không có lab nào đang hỏng bộ kiểm"
-          description="Tất cả lab đã kiểm đều đạt bộ kiểm tự động. Danh sách sẽ tự cập nhật khi có lần kiểm mới."
+          title="No labs failing verification checks"
+          description="All checked labs pass automated verification. This list updates automatically on the next run."
         />
       ) : (
         <ul className="labs">
@@ -89,11 +89,11 @@ export default function FailingLabsList() {
                 <div>
                   <div className="row" style={{ alignItems: 'center' }}>
                     <strong>{lab.title ?? lab.labId}</strong>
-                    <Badge label="Hỏng bộ kiểm" tone="danger" />
+                    <Badge label="Failed" tone="danger" />
                     {stepLabel && <Badge label={stepLabel} tone="warning" />}
                   </div>
                   <div className="small muted">
-                    <code>{lab.labId}</code> · Hỏng từ: {failedSinceText}
+                    <code>{lab.labId}</code> · Failing since: {failedSinceText}
                   </div>
                   {errorSummary && <p className="small form-err">{errorSummary}</p>}
                 </div>
@@ -105,11 +105,11 @@ export default function FailingLabsList() {
                     rel="noopener noreferrer"
                     className="link-arrow"
                   >
-                    Xem báo cáo →
+                    View report →
                   </a>
                 ) : (
                   <Link href={reportHref} className="link-arrow">
-                    Xem báo cáo →
+                    View report →
                   </Link>
                 )}
               </li>

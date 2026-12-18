@@ -1,0 +1,171 @@
+# Try2AT Production Sticky Wildcard Lab Gateway (Caddy v2)
+#
+# Origin & Cookie Isolation (Invariant 9):
+# - Portal control-plane: `{$PORTAL_DOMAIN:academy.try2at.com}` (host-only session cookies).
+# - Ephemeral lab sandboxes: `*.{$LABS_DOMAIN:labs-try2at.net}` (separate eTLD+1 domain).
+#
+# Multi-Instance Session Affinity:
+# - Serverless / multi-replica `:memory:` lab-hub replicas hold per-tenant SQLite state in RAM.
+# - Sticky routing pins each tenant/instance slug consistently to the same replica via:
+#     1) `X-Try2AT-Tenant` header hash (Portal Repeater proxy, traffic polling, internal calls)
+#     2) `lb_affinity` sticky cookie (interactive browser sessions on `<instance-slug>.labs-try2at.net`)
+#     3) `<instance-slug>` subdomain forwarding (`X-Try2AT-Instance-Slug`) for Class B pool routing.
+# - Inbound `X-Forwarded-For` headers are stripped and replaced with the real edge peer IP
+#   to prevent client IP spoofing and rate-limit bypass.
+
+{
+	email {$ACME_EMAIL:ops@try2at.com}
+	# Bind Admin API strictly to loopback for dynamic Class B instance route registration
+	admin 127.0.0.1:2019
+	servers {
+		timeouts {
+			read_body 15s
+			read_header 10s
+			write 30s
+			idle 120s
+		}
+		max_header_size 16KB
+	}
+}
+
+(edge_tls_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+		-X-Powered-By
+	}
+}
+
+(lab_isolation_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+		-X-Powered-By
+	}
+}
+
+(sanitize_forwarded_headers) {
+	# Strip any client-supplied forwarding headers before injecting trusted edge peer metadata
+	header_up -X-Forwarded-For
+	header_up -X-Real-IP
+	header_up -Forwarded
+	header_up X-Forwarded-For {remote_host}
+	header_up X-Real-IP {remote_host}
+	header_up X-Forwarded-Proto {scheme}
+}
+
+{$PORTAL_DOMAIN:academy.try2at.com} {
+	encode zstd gzip
+	import edge_tls_headers
+
+	request_body {
+		max_size 2MB
+	}
+
+	@api path /api/* /healthz
+	handle @api {
+		reverse_proxy {$PORTAL_UPSTREAM:portal:3000} {
+			import sanitize_forwarded_headers
+			health_uri /api/healthz
+			health_interval 15s
+			health_timeout 3s
+			fail_duration 30s
+		}
+	}
+
+	handle {
+		reverse_proxy {$WEB_UPSTREAM:web:3001} {
+			import sanitize_forwarded_headers
+			health_uri /
+			health_interval 30s
+			health_timeout 3s
+		}
+	}
+}
+
+*.{$LABS_DOMAIN:labs-try2at.net} {
+	encode zstd gzip
+
+	# Automated wildcard TLS certificate via ACME DNS-01 challenge
+	tls {
+		dns {$DNS_PROVIDER:cloudflare} {env.DNS_API_TOKEN}
+	}
+
+	import lab_isolation_headers
+
+	request_body {
+		max_size 2MB
+	}
+
+	# Route 1: Header-keyed sticky affinity for Portal Repeater / Traffic API calls (`X-Try2AT-Tenant`)
+	@tenant_header header X-Try2AT-Tenant *
+	handle @tenant_header {
+		reverse_proxy {$LAB_HUB_POOL:lab-hub-1:4100 lab-hub-2:4100} {
+			import sanitize_forwarded_headers
+			header_up X-Try2AT-Instance-Slug {http.request.host.labels.2}
+			lb_policy header X-Try2AT-Tenant
+			lb_try_duration 3s
+			lb_try_interval 250ms
+			health_uri /healthz
+			health_interval 15s
+			health_timeout 3s
+			fail_duration 30s
+		}
+	}
+
+	# Route 2: Class B dedicated orchestrator pool keyed by `<instance-slug>` subdomain
+	@class_b_instance host_regexp slug ^b-[a-z0-9-]+\.labs-try2at\.net$
+	handle @class_b_instance {
+		reverse_proxy {$CLASS_B_POOL:orchestrator-proxy:4200} {
+			import sanitize_forwarded_headers
+			header_up X-Try2AT-Instance-Slug {re.slug.0}
+			lb_policy cookie lb_affinity {
+				fallback header X-Try2AT-Instance-Slug
+			}
+			lb_try_duration 3s
+			health_uri /healthz
+			health_interval 15s
+			health_timeout 3s
+		}
+	}
+
+	# Route 3: Browser interactive sessions on `<instance-slug>.labs-try2at.net` -> sticky lab-hub pool
+	handle {
+		reverse_proxy {$LAB_HUB_POOL:lab-hub-1:4100 lab-hub-2:4100} {
+			import sanitize_forwarded_headers
+			header_up X-Try2AT-Instance-Slug {http.request.host.labels.2}
+			lb_policy cookie lb_affinity {
+				fallback ip_hash
+			}
+			lb_try_duration 3s
+			lb_try_interval 250ms
+			health_uri /healthz
+			health_interval 15s
+			health_timeout 3s
+			fail_duration 30s
+		}
+	}
+
+	handle_errors {
+		@upstream_down expression `{err.status_code} in [502, 503, 504]`
+		handle @upstream_down {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			rewrite * /instance-expired.html
+			file_server {
+				root /etc/caddy/pages
+			}
+		}
+	}
+}

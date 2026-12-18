@@ -1,10 +1,14 @@
 import Link from 'next/link';
 import LoginPanel from '../../components/LoginPanel';
 import Logo from '../../components/Logo';
+import ThemeToggle from '../../components/ThemeToggle';
 
 export default function LoginPage() {
   return (
     <main className="login">
+      <div className="login-theme-corner">
+        <ThemeToggle />
+      </div>
       <Logo size={40} />
       <h1 className="h-page">Sign in to {`Try2AT`}</h1>
       <p className="muted">

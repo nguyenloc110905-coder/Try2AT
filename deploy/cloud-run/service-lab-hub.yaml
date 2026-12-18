@@ -22,6 +22,9 @@ spec:
         autoscaling.knative.dev/maxScale: '20'
         run.googleapis.com/cpu-throttling: 'true'
         run.googleapis.com/execution-environment: gen2
+        # Multi-instance `:memory:` lab state affinity: pins each learner's requests to the same
+        # warm replica alongside external Caddy/Envoy sticky wildcard routing (`*.labs-try2at.net`).
+        run.googleapis.com/sessionAffinity: 'true'
     spec:
       containerConcurrency: 40
       timeoutSeconds: 30

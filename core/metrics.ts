@@ -20,18 +20,40 @@ export interface LatencyQuantiles {
   buckets: Record<string, number>;
 }
 
+export interface SloSummary {
+  labLaunchSuccessRate: number;
+  p95LatencyMs: number;
+  error5xxRate: number;
+  targets: {
+    labLaunchSuccessRateMin: number;
+    p95LatencyMsMax: number;
+    error5xxRateMax: number;
+  };
+  healthy: boolean;
+}
+
+export const DEFAULT_SLO_TARGETS = {
+  labLaunchSuccessRateMin: 0.99,
+  p95LatencyMsMax: 500,
+  error5xxRateMax: 0.01,
+} as const;
+
 export interface MetricsSnapshot {
   uptimeSeconds: number;
   requests: {
     total: number;
     errors: number;
+    errors5xx: number;
     errorRate: number;
+    error5xxRate: number;
     byRoute: Record<string, number>;
     byStatus: Record<string, number>;
   };
   latency: LatencyQuantiles;
   labs: {
     launchesTotal: number;
+    launchFailuresTotal: number;
+    launchSuccessRate: number;
     activeInstances: number;
     byLab: Record<string, number>;
     launchFailuresByReason: Record<string, number>;
@@ -47,6 +69,7 @@ export interface MetricsSnapshot {
   orchestrator: {
     queueDepth: number;
   };
+  slo: SloSummary;
 }
 
 /**
@@ -84,6 +107,7 @@ export class PlatformMetrics {
 
   private totalRequests = 0;
   private totalErrors = 0;
+  private total5xxErrors = 0;
   private latencySumMs = 0;
   private readonly bucketCounts: number[];
   private readonly latencySamples: number[] = [];
@@ -94,6 +118,7 @@ export class PlatformMetrics {
   private readonly errorsByKey = new Map<string, number>();
 
   private labLaunchesTotal = 0;
+  private labLaunchFailuresTotal = 0;
   private activeLabInstances = 0;
   private readonly labLaunchesByLab = new Map<string, number>();
   private readonly launchFailuresByReason = new Map<string, number>();
@@ -141,6 +166,9 @@ export class PlatformMetrics {
 
     if (status >= 400) {
       this.totalErrors += 1;
+      if (status >= 500) {
+        this.total5xxErrors += 1;
+      }
       const statusClass = status >= 500 ? '5xx' : '4xx';
       const errKey = `${route}|${statusClass}`;
       this.errorsByKey.set(errKey, (this.errorsByKey.get(errKey) ?? 0) + 1);
@@ -164,6 +192,7 @@ export class PlatformMetrics {
 
   recordLabLaunchFailure(reason: string): void {
     const safeReason = (reason || 'unknown').slice(0, 64);
+    this.labLaunchFailuresTotal += 1;
     this.launchFailuresByReason.set(
       safeReason,
       (this.launchFailuresByReason.get(safeReason) ?? 0) + 1,
@@ -199,15 +228,35 @@ export class PlatformMetrics {
     }
     buckets['+Inf'] = this.totalRequests;
 
+    const p50Ms = percentile(sorted, 50);
+    const p95Ms = percentile(sorted, 95);
+    const p99Ms = percentile(sorted, 99);
+    const errorRate =
+      this.totalRequests > 0
+        ? Math.round((this.totalErrors / this.totalRequests) * 10000) / 10000
+        : 0;
+    const error5xxRate =
+      this.totalRequests > 0
+        ? Math.round((this.total5xxErrors / this.totalRequests) * 10000) / 10000
+        : 0;
+    const totalLaunchAttempts = this.labLaunchesTotal + this.labLaunchFailuresTotal;
+    const labLaunchSuccessRate =
+      totalLaunchAttempts > 0
+        ? Math.round((this.labLaunchesTotal / totalLaunchAttempts) * 10000) / 10000
+        : 1;
+    const sloHealthy =
+      labLaunchSuccessRate >= DEFAULT_SLO_TARGETS.labLaunchSuccessRateMin &&
+      p95Ms <= DEFAULT_SLO_TARGETS.p95LatencyMsMax &&
+      error5xxRate <= DEFAULT_SLO_TARGETS.error5xxRateMax;
+
     return {
       uptimeSeconds: Math.floor((Date.now() - this.startedAtMs) / 1000),
       requests: {
         total: this.totalRequests,
         errors: this.totalErrors,
-        errorRate:
-          this.totalRequests > 0
-            ? Math.round((this.totalErrors / this.totalRequests) * 10000) / 10000
-            : 0,
+        errors5xx: this.total5xxErrors,
+        errorRate,
+        error5xxRate,
         byRoute: Object.fromEntries(this.requestsByRoute),
         byStatus: Object.fromEntries(this.requestsByStatus),
       },
@@ -217,13 +266,15 @@ export class PlatformMetrics {
           this.totalRequests > 0
             ? Math.round((this.latencySumMs / this.totalRequests) * 100) / 100
             : 0,
-        p50Ms: percentile(sorted, 50),
-        p95Ms: percentile(sorted, 95),
-        p99Ms: percentile(sorted, 99),
+        p50Ms,
+        p95Ms,
+        p99Ms,
         buckets,
       },
       labs: {
         launchesTotal: this.labLaunchesTotal,
+        launchFailuresTotal: this.labLaunchFailuresTotal,
+        launchSuccessRate: labLaunchSuccessRate,
         activeInstances: this.activeLabInstances,
         byLab: Object.fromEntries(this.labLaunchesByLab),
         launchFailuresByReason: Object.fromEntries(this.launchFailuresByReason),
@@ -238,6 +289,13 @@ export class PlatformMetrics {
       },
       orchestrator: {
         queueDepth: this.orchestratorQueueDepth,
+      },
+      slo: {
+        labLaunchSuccessRate,
+        p95LatencyMs: p95Ms,
+        error5xxRate,
+        targets: { ...DEFAULT_SLO_TARGETS },
+        healthy: sloHealthy,
       },
     };
   }
@@ -330,6 +388,26 @@ export class PlatformMetrics {
     for (const [scope, count] of this.rateLimitHitsByScope.entries()) {
       lines.push(`try2at_rate_limit_hits_total{scope="${escapePromLabel(scope)}"} ${count}`);
     }
+
+    lines.push(
+      '# HELP try2at_slo_lab_launch_success_rate Ratio of successful lab launches (0..1).',
+    );
+    lines.push('# TYPE try2at_slo_lab_launch_success_rate gauge');
+    lines.push(`try2at_slo_lab_launch_success_rate ${snap.slo.labLaunchSuccessRate}`);
+
+    lines.push('# HELP try2at_slo_p95_latency_ms Rolling HTTP p95 latency in milliseconds.');
+    lines.push('# TYPE try2at_slo_p95_latency_ms gauge');
+    lines.push(`try2at_slo_p95_latency_ms ${snap.slo.p95LatencyMs}`);
+
+    lines.push('# HELP try2at_slo_error_5xx_rate Ratio of HTTP 5xx responses (0..1).');
+    lines.push('# TYPE try2at_slo_error_5xx_rate gauge');
+    lines.push(`try2at_slo_error_5xx_rate ${snap.slo.error5xxRate}`);
+
+    lines.push(
+      '# HELP try2at_slo_healthy Whether all production SLO thresholds are met (1=healthy, 0=degraded).',
+    );
+    lines.push('# TYPE try2at_slo_healthy gauge');
+    lines.push(`try2at_slo_healthy ${snap.slo.healthy ? 1 : 0}`);
 
     return `${lines.join('\n')}\n`;
   }

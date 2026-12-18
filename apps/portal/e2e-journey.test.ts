@@ -192,7 +192,14 @@ test('QAT E2E Journey 1: Learner Onboarding -> Live Lab Solve -> Leaderboard & A
     const detail1 = (await alice.get('/api/labs/ch01-orders-idor')).json();
     assert.ok(typeof detail1.progress.solvedAt === 'number' && detail1.progress.solvedAt > 0);
 
-    // 8. Launch & exploit second owasp-core live lab (ch01-admin-access) to complete the Learning Path!
+    // 8. Launch & exploit second owasp-core live lab (ch01-admin-access, Practitioner tier -> requires Pro) to complete the Learning Path!
+    await env.store.saveEntitlement({
+      uid: 'u_e2e_alice',
+      plan: 'pro',
+      status: 'active',
+      vouchers: { tcwa: 1, tcwp: 1, tcae: 1 },
+      updatedAt: Date.now(),
+    });
     const launch2 = await alice.post('/api/labs/ch01-admin-access/launch', {});
     assert.equal(launch2.status, 200);
     const labClient2 = new Client(env.labBase);

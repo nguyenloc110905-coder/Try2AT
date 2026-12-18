@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, resetLab, sendLabProxyRequest, submitExamFlag } from '@/lib/api';
 import { formatRawHttpRequest, parseRawHttpRequest } from '@/lib/decoder';
 import { formatActionableError, formatWrongFlagMessage } from '@/lib/error-messages';
@@ -58,7 +58,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     setMobilePane,
   } = opts;
 
-  // Target iframe state
+  // Target iframe state (guard ensures background refreshes never reset active lab iframe session)
   const [launchUrl, setLaunchUrl] = useState<string | null>(null);
   const [iframeSrc, setIframeSrc] = useState<string | null>(null);
   const [iframeKey, setIframeKey] = useState(0);
@@ -66,6 +66,8 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const [iframePathLabel, setIframePathLabel] = useState('/');
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
+  const initializedLabRef = useRef<string | null>(null);
+  const launchingRef = useRef(false);
 
   // Flag & reset state
   const [flagInput, setFlagInput] = useState('');
@@ -92,29 +94,66 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const [diffBaseEntry, setDiffBaseEntry] = useState<HistoryEntry | null>(null);
   const [responseView, setResponseView] = useState<ResponseViewMode>('raw');
 
-  const initializeLabFrame = useCallback(async () => {
-    setLaunching(true);
-    setLaunchError(null);
-    try {
-      const res = await api<{ url: string }>(`/labs/${labId}/launch`, { method: 'POST', body: {} });
-      const normalized = normalizeLoopbackForIframe(res.url);
-      setLaunchUrl(normalized);
-      setIframeSrc(normalized);
-      setCompanionTarget('app');
-      setIframePathLabel('/');
-      setIframeKey((k) => k + 1);
-    } catch (e) {
-      setLaunchError((e as ApiError).message || 'Unable to launch target lab environment.');
-    } finally {
-      setLaunching(false);
-    }
-  }, [labId]);
+  const initializeLabFrame = useCallback(
+    async (initOpts?: { fresh?: boolean; force?: boolean }) => {
+      const force = Boolean(initOpts?.force || initOpts?.fresh);
+      if (!force && initializedLabRef.current === labId) return;
+      if (launchingRef.current) return;
+      launchingRef.current = true;
+      setLaunching(true);
+      setLaunchError(null);
+      try {
+        const res = await api<{ url: string }>(`/labs/${labId}/launch`, {
+          method: 'POST',
+          body: {},
+        });
+        const normalized = normalizeLoopbackForIframe(res.url);
+        let targetSrc = normalized;
+        if (initOpts?.fresh) {
+          try {
+            const parsed = new URL(normalized);
+            parsed.searchParams.set('fresh', '1');
+            targetSrc = parsed.toString();
+          } catch {
+            // Keep normalized URL if parsing fails
+          }
+        }
+        initializedLabRef.current = labId;
+        setLaunchUrl(normalized);
+        setIframeSrc(targetSrc);
+        setCompanionTarget('app');
+        setIframePathLabel('/');
+        setIframeKey((k) => k + 1);
+      } catch (e) {
+        setLaunchError((e as ApiError).message || 'Unable to launch target lab environment.');
+      } finally {
+        launchingRef.current = false;
+        setLaunching(false);
+      }
+    },
+    [labId],
+  );
 
   useEffect(() => {
-    if (launchable && !launchUrl && !launching && !launchError) {
+    if (
+      launchable &&
+      initializedLabRef.current !== labId &&
+      !launchingRef.current &&
+      !launchError
+    ) {
       void initializeLabFrame();
     }
-  }, [launchable, launchUrl, launching, launchError, initializeLabFrame]);
+  }, [labId, launchable, launchError, initializeLabFrame]);
+
+  const reloadIframe = useCallback(() => {
+    if (!iframeSrc) return;
+    const base = launchUrl ? extractLabBaseFromLaunchUrl(launchUrl) : null;
+    if (base) {
+      const safePath = iframePathLabel.startsWith('/') ? iframePathLabel : '/';
+      setIframeSrc(`${base}${safePath}`);
+    }
+    setIframeKey((k) => k + 1);
+  }, [iframeSrc, launchUrl, iframePathLabel]);
 
   const navigateIframe = useCallback(
     (target: CompanionTarget) => {
@@ -329,7 +368,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         text: 'Lab state, traffic history, and Repeater cookies reset cleanly.',
       });
       reloadLab();
-      void initializeLabFrame();
+      void initializeLabFrame({ fresh: true });
     } catch (e) {
       setResetOpen(false);
       setFlagBanner({ kind: 'err', text: (e as ApiError).message || 'Could not reset lab.' });
@@ -373,15 +412,16 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   }, [history, iframePathLabel, headerRows, loadHistoryIntoRepeater, setActiveTab, setMobilePane]);
 
   const effectiveCookieNames = useMemo(
-    () => getEffectiveCookieNames({ activeCookies, repeaterMode, rawRequestText, headerRows }),
-    [activeCookies, repeaterMode, rawRequestText, headerRows],
+    () =>
+      getEffectiveCookieNames({ activeCookies, repeaterMode, rawRequestText, headerRows, history }),
+    [activeCookies, repeaterMode, rawRequestText, headerRows, history],
   );
 
   return {
     launchUrl,
     iframeSrc,
     iframeKey,
-    reloadIframe: () => setIframeKey((k) => k + 1),
+    reloadIframe,
     companionTarget,
     iframePathLabel,
     setIframePathLabel,

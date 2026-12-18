@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import type { Progress } from './hints.ts';
-import type {
-  ActivityEvent,
-  AuditLogEntry,
-  NoteRecord,
-  SchemaMeta,
-  SeasonRecord,
+import {
+  QuoteRequestSchema,
+  type ActivityEvent,
+  type AuditLogEntry,
+  type NoteRecord,
+  type SchemaMeta,
+  type SeasonRecord,
 } from './schema.ts';
+
+export { QuoteRequestSchema };
 import type {
   ApiTokenRecord,
   BillingReceiptRecord,
@@ -19,6 +22,7 @@ import type {
   FlagIndexEntry,
   InviteRecord,
   MissionClaimRecord,
+  OrgInviteRecord,
   OrganizationAssignment,
   OrganizationCohort,
   OrganizationMember,
@@ -96,6 +100,7 @@ export const CertificateSchema: z.ZodType<Certificate> = z.object({
   pathTitle: z.string().min(1).max(200),
   issuedAt: EpochMs,
   solvedLabIds: z.array(z.string().min(1).max(128)).max(200),
+  revoked: z.boolean().optional(),
   revokedAt: EpochMs.optional(),
   revokedReason: z.string().max(400).optional(),
 });
@@ -260,6 +265,7 @@ export const ExamAttemptSchema: z.ZodType<ExamAttemptRecord> = z.object({
   tierCode: z.enum(['TCWA', 'TCWP', 'TCAE']),
   tierTitle: z.string().min(1).max(200),
   durationMinutes: z.number().int().positive().max(600),
+  attemptSeed: z.string().min(8).max(128).optional(),
   status: z.enum(['in_progress', 'passed', 'failed', 'expired']),
   startedAt: EpochMs,
   expiresAt: EpochMs,
@@ -355,6 +361,7 @@ export const EntitlementSchema: z.ZodType<EntitlementRecord> = z.object({
   customerId: z.string().max(128).optional(),
   subscriptionId: z.string().max(128).optional(),
   currentPeriodEnd: EpochMs.optional(),
+  seatLimit: z.number().int().min(1).max(100_000).optional(),
   vouchers: ExamVoucherInventorySchema,
   retakeCooldownUntil: EpochMs.optional(),
   receipts: z.array(BillingReceiptSchema).max(200).optional(),
@@ -374,8 +381,24 @@ export const OrganizationMemberSchema: z.ZodType<OrganizationMember> = z.object(
   role: z.enum(['owner', 'manager', 'member']),
   cohortId: z.string().max(128).optional(),
   joinedAt: EpochMs,
-  provisionedBy: z.enum(['manual', 'scim', 'sso']).optional(),
+  consentedAt: z.string().max(64).optional(),
+  provisionedBy: z.enum(['manual', 'scim', 'sso', 'invite']).optional(),
   externalId: z.string().max(200).optional(),
+});
+
+export const OrgInviteSchema: z.ZodType<OrgInviteRecord> = z.object({
+  id: z.string().min(1).max(128),
+  orgId: z.string().min(1).max(128),
+  orgName: z.string().min(1).max(140),
+  email: z.string().min(3).max(254),
+  displayName: z.string().max(120).optional(),
+  role: z.enum(['manager', 'member']),
+  cohortId: z.string().max(128).optional(),
+  invitedBy: z.string().min(1).max(128),
+  status: z.enum(['pending', 'accepted', 'declined']),
+  createdAt: EpochMs,
+  expiresAt: EpochMs,
+  respondedAt: EpochMs.optional(),
 });
 
 export const OrganizationCohortSchema: z.ZodType<OrganizationCohort> = z.object({

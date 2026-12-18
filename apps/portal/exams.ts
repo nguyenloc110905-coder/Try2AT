@@ -12,6 +12,7 @@ import type {
   PortalStore,
 } from '../../core/store.ts';
 import type { Config } from './config.ts';
+import { checkExamAccess, shouldEnforceEntitlements } from './entitlements.ts';
 import { HttpError, checkRateLimit } from './http.ts';
 import type { LabProxyRequestInput, LabsService } from './labs-service.ts';
 import { type Difficulty, difficultyForLab } from './ranking.ts';
@@ -183,11 +184,12 @@ function cryptoShuffle<T>(items: readonly T[]): T[] {
 }
 
 /**
- * Draw N distinct verified live labs for a certification tier, respecting difficulty mix
- * and preferring distinct chapters so every exam covers broad practical attack surfaces.
+ * Draw N distinct verified live labs for a certification tier, prioritizing dedicated
+ * `examOnly: true` assessment targets while respecting difficulty mix and preferring
+ * distinct chapters so every exam covers broad practical attack surfaces.
  */
-export function selectLabsForTier(tier: ExamTierDef, visibleLabs: readonly LabSpec[]): LabSpec[] {
-  const pool = cryptoShuffle(visibleLabs);
+export function selectLabsForTier(tier: ExamTierDef, availableLabs: readonly LabSpec[]): LabSpec[] {
+  const pool = cryptoShuffle(availableLabs);
   if (pool.length < tier.stageCount) {
     throw new HttpError(
       503,
@@ -210,12 +212,17 @@ export function selectLabsForTier(tier: ExamTierDef, visibleLabs: readonly LabSp
   const usedChapters = new Set<number>();
 
   const tryPickFrom = (candidates: LabSpec[], preferNewChapter: boolean): boolean => {
-    const ordered = preferNewChapter
-      ? [
-          ...candidates.filter((c) => !chosenIds.has(c.id) && !usedChapters.has(c.chapter)),
-          ...candidates.filter((c) => !chosenIds.has(c.id) && usedChapters.has(c.chapter)),
-        ]
-      : candidates.filter((c) => !chosenIds.has(c.id));
+    const remaining = candidates.filter((c) => !chosenIds.has(c.id));
+    const examOnly = remaining.filter((c) => Boolean(c.examOnly));
+    const standard = remaining.filter((c) => !c.examOnly);
+    const orderGroup = (group: LabSpec[]) =>
+      preferNewChapter
+        ? [
+            ...group.filter((c) => !usedChapters.has(c.chapter)),
+            ...group.filter((c) => usedChapters.has(c.chapter)),
+          ]
+        : group;
+    const ordered = [...orderGroup(examOnly), ...orderGroup(standard)];
     const pick = ordered[0];
     if (!pick) return false;
     chosen.push(pick);
@@ -293,7 +300,7 @@ export class ExamService {
       return stage.stageToken;
     }
     return `stg_${createHash('sha256')
-      .update(`${attempt.id}:${stage.stageIndex}`)
+      .update(`${attempt.id}:${attempt.attemptSeed ?? ''}:${stage.stageIndex}`)
       .digest('hex')
       .slice(0, 16)}`;
   }
@@ -500,8 +507,8 @@ export class ExamService {
       throw new HttpError(400, 'Invalid certification exam tier.', 'invalid_exam_tier');
     }
 
+    const user = await this.store.getUser(uid);
     if (this.cfg.requireRulesAcceptance) {
-      const user = await this.store.getUser(uid);
       if (!user?.rulesAcceptedAt) {
         throw new HttpError(
           403,
@@ -525,9 +532,46 @@ export class ExamService {
       );
     }
 
-    const pickedLabs = selectLabsForTier(tier, this.labs.listVisible());
     const now = this.now();
+    const enforceEntitlements = shouldEnforceEntitlements(user?.role);
+    if (enforceEntitlements) {
+      const entitlement = await this.store.getEntitlement(uid);
+      const access = checkExamAccess(entitlement, tier.id, now, { userRole: user?.role });
+      if (!access.ok) {
+        throw new HttpError(
+          access.status,
+          access.error,
+          access.code,
+          access.retryAfterSeconds ? { retryAfterSeconds: access.retryAfterSeconds } : undefined,
+        );
+      }
+    }
+
+    const pickedLabs = selectLabsForTier(tier, this.labs.listExamPool());
+
+    if (enforceEntitlements) {
+      const consumed = await this.store.consumeExamVoucher(uid, tier.id, now);
+      if (!consumed.ok) {
+        if (consumed.reason === 'retake_cooldown') {
+          const retryAfterSeconds = consumed.entitlement.retakeCooldownUntil
+            ? Math.max(1, Math.ceil((consumed.entitlement.retakeCooldownUntil - now) / 1000))
+            : 60;
+          throw new HttpError(
+            429,
+            `Exam retake cooldown is active. Please wait before starting another ${tier.code} exam attempt.`,
+            'retake_cooldown',
+            { retryAfterSeconds },
+          );
+        }
+        throw new HttpError(
+          402,
+          `A valid ${tier.code} exam voucher is required to start this certification exam. Purchase a voucher on /billing.`,
+          'voucher_required',
+        );
+      }
+    }
     const attemptId = `exam_${tier.id}_${randomBytes(8).toString('hex')}`;
+    const attemptSeed = randomBytes(16).toString('hex');
     const record: ExamAttemptRecord = {
       id: attemptId,
       uid,
@@ -535,6 +579,7 @@ export class ExamService {
       tierCode: tier.code,
       tierTitle: tier.title,
       durationMinutes: tier.durationMinutes,
+      attemptSeed,
       status: 'in_progress',
       startedAt: now,
       expiresAt: now + tier.durationMinutes * 60_000,
@@ -544,7 +589,10 @@ export class ExamService {
       certificateId: null,
       stages: pickedLabs.map((lab, idx) => ({
         stageIndex: idx,
-        stageToken: `stg_${randomBytes(8).toString('hex')}`,
+        stageToken: `stg_${createHash('sha256')
+          .update(`${attemptId}:${attemptSeed}:${idx}:${randomBytes(8).toString('hex')}`)
+          .digest('hex')
+          .slice(0, 16)}`,
         label: `Stage ${idx + 1} — Live Target`,
         labId: lab.id,
         launched: false,

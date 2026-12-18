@@ -57,6 +57,7 @@ import {
   sanitizeTrafficHeaders,
 } from '../lab-shop/traffic.ts';
 import type { Config } from './config.ts';
+import { assertPlan } from './entitlements.ts';
 import { HttpError, checkRateLimit } from './http.ts';
 import { difficultyForLab } from './ranking.ts';
 import { scrubFlagTokens } from './routes/community.ts';
@@ -196,6 +197,8 @@ export interface LabProxyRequestInput {
   body?: string;
   rawRequest?: string;
   resetCookies?: boolean;
+  intruderLite?: boolean;
+  batch?: boolean;
 }
 
 export interface LabTrafficEntry {
@@ -1016,7 +1019,8 @@ export class LabsService {
     return [...sorted];
   }
 
-  visible(): LabSpec[] {
+  /** All healthy/published lab specs including dedicated `examOnly: true` assessment targets. */
+  allHealthy(): LabSpec[] {
     if (this.catalogOverride) {
       return this.catalogOverride().filter((l) =>
         this.publishOverrides.has(l.id) ? Boolean(this.publishOverrides.get(l.id)) : true,
@@ -1026,14 +1030,29 @@ export class LabsService {
     return this.allCatalogSpecs().filter((spec) => this.healthy(spec.id, healthMap));
   }
 
-  /** Alias for visible() used by certification exam selector and catalog services. */
+  /** Public practice catalog specs — strictly filters out `examOnly: true` certification targets. */
+  visible(): LabSpec[] {
+    return this.allHealthy().filter((spec) => !spec.examOnly);
+  }
+
+  /** Alias for visible() used by catalog services (excludes exam-only targets). */
   listVisible(): LabSpec[] {
     return this.visible();
   }
 
+  /** Dedicated healthy `examOnly: true` assessment targets reserved for timed exams. */
+  listExamOnly(): LabSpec[] {
+    return this.allHealthy().filter((spec) => Boolean(spec.examOnly));
+  }
+
+  /** Full healthy pool available to the certification exam engine (exam-only + practice targets). */
+  listExamPool(): LabSpec[] {
+    return this.allHealthy();
+  }
+
   /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
   get(id: string): LabSpec {
-    const l = this.visible().find((x) => x.id === id);
+    const l = this.allHealthy().find((x) => x.id === id);
     if (!l) throw new HttpError(404, 'Lab not found.', 'not_found');
     return l;
   }
@@ -1054,9 +1073,19 @@ export class LabsService {
     return { uid, labId, unlocked };
   }
 
-  /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override/active-exam bypasses). */
+  /** API-026 / CAP-045: Returns 403 `lab_locked` or `exam_only_target` when gated (staff/override/active-exam bypasses). */
   async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
     await this.ensurePlatformStateLoaded();
+    if (target.examOnly) {
+      if (await this.isLabInActiveExam(uid, target.id)) return;
+      const caller = await this.store.getUser(uid);
+      if (caller?.role === 'staff') return;
+      throw new HttpError(
+        403,
+        'This target is reserved exclusively for active certification exams.',
+        'exam_only_target',
+      );
+    }
     if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
     if (await this.isLabInActiveExam(uid, target.id)) return;
     const caller = await this.store.getUser(uid);
@@ -1588,8 +1617,11 @@ export class LabsService {
   ): Promise<LabProxyResponseResult> {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
+    const user =
+      this.cfg.requireRulesAcceptance || input.intruderLite || input.batch
+        ? await this.store.getUser(uid)
+        : null;
     if (this.cfg.requireRulesAcceptance) {
-      const user = await this.store.getUser(uid);
       if (!user?.rulesAcceptedAt) {
         throw new HttpError(
           403,
@@ -1597,6 +1629,13 @@ export class LabsService {
           'rules_not_accepted',
         );
       }
+    }
+    if (input.intruderLite || input.batch) {
+      const entitlement = await this.store.getEntitlement(uid);
+      assertPlan(entitlement, 'pro', {
+        userRole: user?.role,
+        featureLabel: 'Intruder-Lite Range Runner',
+      });
     }
     if (!opaqueToken && !opts?.bypassUnlock) {
       await this.assertLabUnlocked(uid, l);
@@ -1784,6 +1823,9 @@ export class LabsService {
     const setCookies = extractSetCookies(upstream.headers)
       .map((sc) => redactSetCookieValue(sc))
       .filter((sc): sc is string => sc !== null);
+    for (const [cName, cVal] of callerCookies.entries()) {
+      jar.set(cName, cVal);
+    }
     applySetCookiesToJar(jar, setCookies);
     await this.cache.setJson(jarKey, Object.fromEntries(jar), 3600);
 
@@ -1935,6 +1977,14 @@ export class LabsService {
     }
     const l = this.get(id);
     const user = await this.store.getUser(uid);
+    const inActiveExam = await this.isLabInActiveExam(uid, l.id);
+    if (l.examOnly && user?.role !== 'staff' && !inActiveExam) {
+      throw new HttpError(
+        403,
+        'This target is reserved exclusively for active certification exams.',
+        'exam_only_target',
+      );
+    }
     if (this.cfg.requireRulesAcceptance) {
       if (!user?.rulesAcceptedAt) {
         throw new HttpError(
@@ -1943,6 +1993,18 @@ export class LabsService {
           'rules_not_accepted',
         );
       }
+    }
+    const difficulty = difficultyForLab(l);
+    if (
+      !inActiveExam &&
+      (l.class === 'B' || difficulty === 'practitioner' || difficulty === 'expert')
+    ) {
+      const entitlement = await this.store.getEntitlement(uid);
+      assertPlan(entitlement, 'pro', {
+        userRole: user?.role,
+        featureLabel:
+          l.class === 'B' ? `Class B container lab "${l.title}"` : `${difficulty} lab "${l.title}"`,
+      });
     }
     await this.assertLabUnlocked(uid, l);
     // CHT-010: Rate limit lab launches per user+lab to prevent instance thrashing.
@@ -3140,6 +3202,7 @@ export class LabsService {
         chapter: l.chapter,
         title: l.title,
         mode: l.mode,
+        examOnly: Boolean(l.examOnly),
         class: l.class,
         tags: l.tags,
         published,

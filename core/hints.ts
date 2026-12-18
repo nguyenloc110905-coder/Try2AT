@@ -335,7 +335,7 @@ export function conditions(
     },
     L4: {
       need: `solve the lab, or wait ${thresholds.l4WriteupDays} days from first opening it`,
-      have: p.solvedAt ? 'solved' : '',
+      have: p.solvedAt ? 'solved' : 'not solved yet',
     },
   };
 }

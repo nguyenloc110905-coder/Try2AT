@@ -2,13 +2,13 @@ export interface FieldBadgeProps {
   required?: boolean;
 }
 
-/** Chỉ báo nhất quán trường bắt buộc (*) hoặc (tuỳ chọn) trên mọi biểu mẫu. */
+/** Consistent required (*) or (optional) indicator for form fields. */
 export default function FieldBadge({ required }: FieldBadgeProps) {
   return required ? (
-    <span className="field-req" aria-label="bắt buộc">
+    <span className="field-req" aria-label="required">
       *
     </span>
   ) : (
-    <span className="muted field-opt">(tuỳ chọn)</span>
+    <span className="muted field-opt">(optional)</span>
   );
 }

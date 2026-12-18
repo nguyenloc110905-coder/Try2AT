@@ -1,12 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ApiError,
+  confirmSandboxBilling,
   createBillingCheckout,
+  createBillingPortalSession,
   fetchBillingMe,
   fetchBillingPlans,
+  submitSeatQuoteRequest,
 } from '../../../lib/api';
 import type {
   BillingCheckoutResponse,
@@ -26,6 +29,10 @@ function formatDate(ts: number | null | undefined): string {
   });
 }
 
+function formatVnd(amount: number): string {
+  return `₫${Math.round(amount).toLocaleString('en-US')}`;
+}
+
 export default function BillingPage() {
   const [plansData, setPlansData] = useState<BillingPlansResponse | null>(null);
   const [billingMe, setBillingMe] = useState<BillingMeResponse | null>(null);
@@ -33,7 +40,16 @@ export default function BillingPage() {
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [infoNote, setInfoNote] = useState<string | null>(null);
   const [checkoutNote, setCheckoutNote] = useState<BillingCheckoutResponse | null>(null);
+
+  // Enterprise Seat Quote modal state
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false);
+  const [quoteOrgName, setQuoteOrgName] = useState('');
+  const [quoteEmail, setQuoteEmail] = useState('');
+  const [quoteSeats, setQuoteSeats] = useState('25');
+  const [quoteNotes, setQuoteNotes] = useState('');
+  const [quoteSubmitting, setQuoteSubmitting] = useState(false);
 
   const loadBilling = useCallback(async () => {
     setLoading(true);
@@ -56,11 +72,14 @@ export default function BillingPage() {
   async function handlePlanCheckout(planId: BillingPlanId) {
     setBusyKey(`plan_${planId}`);
     setError(null);
+    setInfoNote(null);
     setCheckoutNote(null);
     try {
       const res = await createBillingCheckout({ planId, provider });
       setCheckoutNote(res);
-      if (res.activated) {
+      if (res.mode === 'live' && res.checkoutUrl) {
+        window.open(res.checkoutUrl, '_blank', 'noopener,noreferrer');
+      } else if (res.activated) {
         await loadBilling();
       }
     } catch (err) {
@@ -73,11 +92,14 @@ export default function BillingPage() {
   async function handleVoucherCheckout(voucherTier: ExamTierId) {
     setBusyKey(`voucher_${voucherTier}`);
     setError(null);
+    setInfoNote(null);
     setCheckoutNote(null);
     try {
       const res = await createBillingCheckout({ voucherTier, quantity: 1, provider });
       setCheckoutNote(res);
-      if (res.activated) {
+      if (res.mode === 'live' && res.checkoutUrl) {
+        window.open(res.checkoutUrl, '_blank', 'noopener,noreferrer');
+      } else if (res.activated) {
         await loadBilling();
       }
     } catch (err) {
@@ -87,8 +109,74 @@ export default function BillingPage() {
     }
   }
 
+  async function handleConfirmSandbox() {
+    if (!checkoutNote?.sessionId) return;
+    setBusyKey('sandbox_confirm');
+    setError(null);
+    setInfoNote(null);
+    try {
+      const confirmed = await confirmSandboxBilling(checkoutNote.sessionId);
+      setCheckoutNote(confirmed);
+      setInfoNote(
+        `Sandbox payment confirmed for ${confirmed.itemType} ${confirmed.itemId.toUpperCase()}. Entitlements refreshed.`,
+      );
+      await loadBilling();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to confirm sandbox payment.');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleManageSubscription() {
+    setBusyKey('portal');
+    setError(null);
+    setInfoNote(null);
+    try {
+      const res = await createBillingPortalSession();
+      if (res.mode === 'live' && res.portalUrl) {
+        window.open(res.portalUrl, '_blank', 'noopener,noreferrer');
+        setInfoNote('Opened Stripe Customer Portal in a new tab.');
+      } else {
+        setInfoNote(res.message || 'Stripe Customer Portal requires live STRIPE_SECRET_KEY.');
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to open subscription portal.');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleQuoteSubmit(e: FormEvent) {
+    e.preventDefault();
+    setQuoteSubmitting(true);
+    setError(null);
+    setInfoNote(null);
+    try {
+      const res = await submitSeatQuoteRequest({
+        orgName: quoteOrgName.trim(),
+        contactEmail: quoteEmail.trim(),
+        seats: Math.max(1, Number.parseInt(quoteSeats, 10) || 10),
+        ...(quoteNotes.trim() ? { notes: quoteNotes.trim() } : {}),
+      });
+      setQuoteModalOpen(false);
+      setQuoteOrgName('');
+      setQuoteEmail('');
+      setQuoteSeats('25');
+      setQuoteNotes('');
+      setInfoNote(
+        `Seat quote request submitted (${res.quote.id}) for ${res.quote.orgName} (${res.quote.seats} seats). Confirmation sent to ${res.quote.contactEmail}.`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to submit seat quote request.');
+    } finally {
+      setQuoteSubmitting(false);
+    }
+  }
+
   const activePlan = billingMe?.plan ?? 'free';
   const vouchers = billingMe?.vouchers ?? { tcwa: 0, tcwp: 0, tcae: 0 };
+  const isPayos = provider === 'payos';
 
   return (
     <div className={styles.page}>
@@ -109,6 +197,17 @@ export default function BillingPage() {
             {billingMe?.status && <span className="muted small">({billingMe.status})</span>}
           </div>
 
+          {activePlan !== 'free' && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busyKey === 'portal'}
+              onClick={() => void handleManageSubscription()}
+            >
+              {busyKey === 'portal' ? 'Opening…' : 'Manage Subscription'}
+            </button>
+          )}
+
           <div className={styles.providerToggle} role="group" aria-label="Payment provider">
             <button
               type="button"
@@ -122,7 +221,7 @@ export default function BillingPage() {
               className={`${styles.providerBtn} ${provider === 'payos' ? styles.providerBtnActive : ''}`}
               onClick={() => setProvider('payos')}
             >
-              PayOS (VietQR)
+              PayOS (VN / VND)
             </button>
           </div>
         </div>
@@ -134,31 +233,61 @@ export default function BillingPage() {
         </div>
       )}
 
-      {checkoutNote && (
+      {infoNote && (
         <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
-          {checkoutNote.activated ? (
-            <span>
-              <strong>Sandbox activation complete:</strong> {checkoutNote.itemType}{' '}
-              <code className="mono">{checkoutNote.itemId.toUpperCase()}</code> has been credited
-              instantly (Checkout <code className="mono">{checkoutNote.checkoutId}</code>).
-            </span>
-          ) : (
-            <span>
-              <strong>Checkout session created ({checkoutNote.provider.toUpperCase()}):</strong>{' '}
-              Session <code className="mono">{checkoutNote.checkoutId}</code> for $
-              {checkoutNote.amountUsd} {checkoutNote.currency}.{' '}
-              {checkoutNote.checkoutUrl && (
-                <a
-                  href={checkoutNote.checkoutUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="link"
-                >
-                  Open hosted checkout →
-                </a>
-              )}
-            </span>
-          )}
+          {infoNote}
+        </div>
+      )}
+
+      {checkoutNote && checkoutNote.mode === 'sandbox' && !checkoutNote.activated && (
+        <section className={styles.sandboxPanel} aria-label="Sandbox checkout confirmation">
+          <div className={styles.sandboxRow}>
+            <div>
+              <strong>In-App Sandbox Checkout ({checkoutNote.provider.toUpperCase()})</strong>
+              <p className="muted small" style={{ margin: '4px 0 0' }}>
+                Session <code className="mono">{checkoutNote.sessionId}</code> ·{' '}
+                {checkoutNote.itemType === 'voucher' ? 'Exam Voucher' : 'Subscription'}{' '}
+                <strong className="mono">{checkoutNote.itemId.toUpperCase()}</strong> ·{' '}
+                <strong className="mono">
+                  {checkoutNote.currency === 'VND' && checkoutNote.amountVnd
+                    ? formatVnd(checkoutNote.amountVnd)
+                    : `$${checkoutNote.amountUsd} USD`}
+                </strong>
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busyKey === 'sandbox_confirm'}
+                onClick={() => void handleConfirmSandbox()}
+              >
+                {busyKey === 'sandbox_confirm' ? 'Confirming…' : 'Confirm Sandbox Payment'}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setCheckoutNote(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {checkoutNote && checkoutNote.mode === 'live' && checkoutNote.checkoutUrl && (
+        <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
+          <strong>Live checkout ready ({checkoutNote.provider.toUpperCase()}):</strong> Session{' '}
+          <code className="mono">{checkoutNote.sessionId}</code> for{' '}
+          {checkoutNote.currency === 'VND' && checkoutNote.amountVnd
+            ? formatVnd(checkoutNote.amountVnd)
+            : `$${checkoutNote.amountUsd} USD`}
+          .{' '}
+          <a
+            href={checkoutNote.checkoutUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="link"
+          >
+            Continue to hosted checkout →
+          </a>
         </div>
       )}
 
@@ -195,9 +324,9 @@ export default function BillingPage() {
         <div className={styles.sectionHeader}>
           <h2 className={styles.sectionTitle}>Subscription Plans</h2>
           <span className="muted small">
-            {plansData?.sandboxEnabled
-              ? 'Dev Sandbox Active (instant activation enabled)'
-              : 'Secure checkout via Stripe or PayOS'}
+            {isPayos
+              ? 'Displaying Vietnam Dong (VND) pricing for PayOS VietQR'
+              : 'Displaying US Dollar (USD) pricing for Stripe'}
           </span>
         </div>
 
@@ -207,6 +336,7 @@ export default function BillingPage() {
           <div className={styles.planGrid}>
             {(plansData?.plans ?? []).map((plan) => {
               const isCurrent = activePlan === plan.id;
+              const displayPrice = isPayos ? plan.priceLabelVnd : plan.priceLabel;
               return (
                 <article
                   key={plan.id}
@@ -220,7 +350,7 @@ export default function BillingPage() {
                       <span className={`${styles.badge} ${styles.badgeAccent}`}>Recommended</span>
                     ) : null}
                   </div>
-                  <div className={styles.price}>{plan.priceLabel}</div>
+                  <div className={styles.price}>{displayPrice}</div>
                   <p className={styles.tagline}>{plan.tagline}</p>
 
                   <ul className={styles.featureList}>
@@ -243,16 +373,13 @@ export default function BillingPage() {
                       <Link href="/org" className="btn btn-primary" style={{ flex: 1 }}>
                         Manage B2B Org
                       </Link>
-                      {!isCurrent && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          disabled={busyKey === `plan_${plan.id}`}
-                          onClick={() => void handlePlanCheckout('enterprise')}
-                        >
-                          {busyKey === `plan_${plan.id}` ? 'Starting…' : 'Request Seat Quote'}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => setQuoteModalOpen(true)}
+                      >
+                        Request Seat Quote
+                      </button>
                     </div>
                   ) : (
                     <button
@@ -265,7 +392,7 @@ export default function BillingPage() {
                         ? 'Current Plan'
                         : busyKey === `plan_${plan.id}`
                           ? 'Preparing checkout…'
-                          : `Upgrade to Pro (${provider.toUpperCase()})`}
+                          : `Upgrade to Pro (${isPayos ? 'PayOS VND' : 'Stripe USD'})`}
                     </button>
                   )}
                 </article>
@@ -293,7 +420,9 @@ export default function BillingPage() {
                 </span>
               </div>
               <h3 className={styles.planName}>{sku.title}</h3>
-              <div className={styles.price}>${sku.priceUsd}</div>
+              <div className={styles.price}>
+                {isPayos ? formatVnd(sku.priceVnd) : `$${sku.priceUsd}`}
+              </div>
               <p className={styles.tagline}>{sku.description}</p>
               <span className="muted small">
                 Retake cooldown window: {sku.retakeCooldownHours}h
@@ -306,7 +435,7 @@ export default function BillingPage() {
               >
                 {busyKey === `voucher_${sku.tierId}`
                   ? 'Processing…'
-                  : `Buy ${sku.code} Voucher (${provider.toUpperCase()})`}
+                  : `Buy ${sku.code} Voucher (${isPayos ? 'PayOS' : 'Stripe'})`}
               </button>
             </article>
           ))}
@@ -357,6 +486,83 @@ export default function BillingPage() {
           </div>
         )}
       </section>
+
+      {quoteModalOpen && (
+        <div
+          className={styles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="seat-quote-title"
+        >
+          <div className={styles.modalCard}>
+            <h2 id="seat-quote-title" className={styles.sectionTitle}>
+              Request Enterprise Seat Quote
+            </h2>
+            <p className="muted small" style={{ margin: 0 }}>
+              Tell us about your security team size and SSO/SCIM requirements. Our enterprise team
+              will respond within 1 business day.
+            </p>
+            <form className={styles.modalForm} onSubmit={(e) => void handleQuoteSubmit(e)}>
+              <label className={styles.field}>
+                Organization Name
+                <input
+                  className={styles.input}
+                  required
+                  placeholder="Acme Security Engineering"
+                  value={quoteOrgName}
+                  onChange={(e) => setQuoteOrgName(e.target.value)}
+                />
+              </label>
+              <label className={styles.field}>
+                Work Contact Email
+                <input
+                  className={styles.input}
+                  type="email"
+                  required
+                  placeholder="security-lead@acme.com"
+                  value={quoteEmail}
+                  onChange={(e) => setQuoteEmail(e.target.value)}
+                />
+              </label>
+              <label className={styles.field}>
+                Estimated Seats
+                <input
+                  className={styles.input}
+                  type="number"
+                  min={1}
+                  max={100000}
+                  required
+                  value={quoteSeats}
+                  onChange={(e) => setQuoteSeats(e.target.value)}
+                />
+              </label>
+              <label className={styles.field}>
+                Notes &amp; Compliance Requirements (optional)
+                <textarea
+                  className={styles.textarea}
+                  placeholder="Okta SAML 2.0, SCIM 2.0 provisioning, quarterly CISO reports..."
+                  maxLength={2000}
+                  value={quoteNotes}
+                  onChange={(e) => setQuoteNotes(e.target.value)}
+                />
+              </label>
+              <div className={styles.modalActions}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={quoteSubmitting}
+                  onClick={() => setQuoteModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={quoteSubmitting}>
+                  {quoteSubmitting ? 'Submitting…' : 'Submit Quote Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

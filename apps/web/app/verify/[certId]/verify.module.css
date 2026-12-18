@@ -59,6 +59,56 @@
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
+.cardRevoked {
+  background: linear-gradient(
+    155deg,
+    rgba(248, 113, 113, 0.12),
+    var(--card) 40%,
+    rgba(248, 113, 113, 0.04)
+  );
+  border: 1px solid rgba(248, 113, 113, 0.55);
+}
+
+.revokedPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.34rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger);
+  margin-bottom: 0.85rem;
+}
+
+.revokedBanner {
+  margin-top: 1.1rem;
+  padding: 0.95rem 1.15rem;
+  border-radius: 12px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.revokedNotice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
 .cardTop {
   display: flex;
   align-items: flex-start;

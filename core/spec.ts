@@ -112,6 +112,7 @@ function buildLabSpecSchema(strictId: boolean) {
       template: LabTemplateSchema,
       theme: z.string().trim().regex(SAFE_SLUG_PATTERN, 'theme phải là kebab-case hợp lệ'),
       mode: LabModeSchema,
+      examOnly: z.boolean().optional().default(LAB_DEFAULTS.examOnly),
       title: z.string().trim().min(3, 'title quá ngắn').max(160, 'title quá dài'),
       difficulty: LabDifficultySchema.optional(),
       topic: z.string().trim().min(1, 'topic phải là chuỗi không rỗng').max(80).optional(),
@@ -150,8 +151,9 @@ function buildLabSpecSchema(strictId: boolean) {
       verify: LabVerifySchema,
     })
     .superRefine((data, ctx) => {
-      // CON-011: Capstone labs MUST NOT declare tags (no topic spoilers).
-      if (data.mode === 'capstone' && data.tags.length > 0) {
+      // CON-011: Practice capstone labs MUST NOT declare tags (no topic spoilers).
+      // Dedicated exam-only targets (examOnly: true) are isolated from public catalogs and stripped from active exam views.
+      if (data.mode === 'capstone' && !data.examOnly && data.tags.length > 0) {
         ctx.addIssue({
           code: 'custom',
           path: ['tags'],

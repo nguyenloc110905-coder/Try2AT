@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
 import { parseCookies } from '@try2at/shared';
 import { safeEqual, sign, verify } from '@core/crypto.ts';
-import type { SessionCache } from '@core/distributed-cache.ts';
+import {
+  createDistributedCache,
+  type DistributedCache,
+  type SessionCache,
+} from '@core/distributed-cache.ts';
 import { deleteFirebaseAuthUser, revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
 import {
   mapPortalRoleToFirebaseClaim,
@@ -21,6 +25,7 @@ import {
 import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/store.ts';
 import type { Config, Invite } from '../config.ts';
 import { HttpError, SESSION_COOKIE, type Authed, checkRateLimit, parse, wrap } from '../http.ts';
+import { renderQrSvg } from '../qr.ts';
 
 const HANDLE_RE = /^[a-zA-Z0-9_-]{3,24}$/;
 const RELATIVE_AVATAR_RE = /^\/avatars\/[a-zA-Z0-9._/-]{1,200}$/;
@@ -226,23 +231,19 @@ function providerFromIdentityKey(key: string): string {
   return idx > 0 ? key.slice(0, idx) : key;
 }
 
+const PASSWORD_RESET_TTL_SEC = 900; // 15 minutes (900_000 ms)
+
 export function authRoutes(
   cfg: Config,
   store: PortalStore,
   auth: RequestHandler,
   verifier?: IdentityVerifier,
   sessionCache?: SessionCache,
+  cache?: DistributedCache,
 ) {
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
-  /** Single-use password reset token replay guard (jti -> expMs). */
-  const consumedResetTokens = new Map<string, number>();
-
-  const pruneConsumedResetTokens = (now: number) => {
-    for (const [jti, expMs] of consumedResetTokens.entries()) {
-      if (expMs <= now) consumedResetTokens.delete(jti);
-    }
-  };
+  const resetTokenCache = cache ?? createDistributedCache();
 
   const startSession = async (req: Request, res: Response, user: User, provider = 'code') => {
     const now = Date.now();
@@ -475,7 +476,8 @@ export function authRoutes(
       const { token, newPassword } = parse(PasswordResetConfirm, req.body);
       const payload = verify<{ purpose?: string; email?: string; jti?: string }>(cfg.master, token);
       const now = Date.now();
-      pruneConsumedResetTokens(now);
+      const resetKey = `pwdreset:used:${hash(token)}`;
+      const alreadyConsumed = await resetTokenCache.getJson<{ usedAt: number }>(resetKey);
 
       if (
         !payload ||
@@ -484,7 +486,7 @@ export function authRoutes(
         !payload.email ||
         typeof payload.jti !== 'string' ||
         !payload.jti ||
-        consumedResetTokens.has(payload.jti)
+        alreadyConsumed
       ) {
         throw new HttpError(
           400,
@@ -502,8 +504,12 @@ export function authRoutes(
         );
       }
 
-      // Mark single-use token as consumed immediately before mutating account state.
-      consumedResetTokens.set(payload.jti, payload.exp * 1000);
+      // Mark single-use token as consumed across replicas before mutating account state.
+      await resetTokenCache.setJson(
+        resetKey,
+        { usedAt: now, jti: payload.jti },
+        PASSWORD_RESET_TTL_SEC,
+      );
 
       const normEmail = payload.email.toLowerCase();
       const derivedUid = `u_${hash(normEmail).slice(0, 12)}`;
@@ -711,15 +717,19 @@ export function authRoutes(
         ...existing,
         mfaPendingSecret: secret,
       });
-      const accountName = existing.email || existing.handle || existing.id;
+      const accountName = (existing.email || existing.handle || existing.id).slice(0, 80);
       const otpauthUri = buildOtpAuthUri({
         secret,
         accountName,
         issuer: 'Try2AT Academy',
       });
+      const qrSvg = renderQrSvg(otpauthUri, { moduleSize: 4, margin: 4 });
+      const qrDataUri = `data:image/svg+xml;base64,${Buffer.from(qrSvg, 'utf8').toString('base64')}`;
       res.json({
         secret,
         otpauthUri,
+        qrSvg,
+        qrDataUri,
         issuer: 'Try2AT Academy',
         digits: 6,
         period: 30,

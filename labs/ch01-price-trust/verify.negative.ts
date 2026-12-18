@@ -16,6 +16,18 @@ export default async function negative(ctx: Ctx) {
     'login A',
   );
 
+  // HTML /wallet page renders cleanly and /api/wallet JSON endpoint keeps working
+  const walletPage = await a.get('/wallet');
+  assert(walletPage.status === 200, 'HTML /wallet page loads');
+  assert(
+    walletPage.text.includes('MiniMart Store Wallet'),
+    'HTML /wallet page renders wallet balance heading',
+  );
+  assert(!/FLAG\{/.test(walletPage.text), 'HTML /wallet page leaks no flag');
+  const walletApi = await a.get('/api/wallet');
+  assert(walletApi.status === 200, 'GET /api/wallet JSON endpoint still works');
+  assert(typeof walletApi.json().balance === 'number', 'GET /api/wallet returns numeric balance');
+
   // Normal full-price checkout for flagship item MUST fail with insufficient credit
   const fullPrice = await a.post('/express-checkout/confirm', {
     productId: 1,

@@ -4,6 +4,7 @@ import type { LabContext, LabReq } from '../../apps/lab-shop/context.ts';
 import { escHtml } from '../../apps/lab-shop/ui.ts';
 
 const HTTP_ORIGIN_RE = /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/i;
+const TRUSTED_PARTNER_ORIGIN = 'https://partners.tradehub.local';
 
 function isCrossOriginHeader(origin: string, hostHeader: string | undefined): boolean {
   if (!HTTP_ORIGIN_RE.test(origin)) return false;
@@ -31,7 +32,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
 
     const statusHtml = actor
       ? `<div class="alert alert-ok">Signed in as <strong>${escHtml(actor.display)}</strong> (<code>${escHtml(actor.username)}</code>). You can inspect <code>GET /api/account/export-key</code> with custom request headers.</div>`
-      : `<div class="alert">Sign in first (<a href="${escHtml(ctx.basePath)}/login">Login as alice</a>) to test authenticated requests to <code>GET /api/account/export-key</code>.</div>`;
+      : `<div class="alert">Sign in first (<a href="${escHtml(ctx.basePath)}/account">Login as alice</a>) to test authenticated requests to <code>GET /api/account/export-key</code>.</div>`;
 
     const body = `
       <div class="panel">
@@ -116,6 +117,17 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
       res.setHeader('Access-Control-Allow-Origin', rawOrigin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
+
+      if (rawOrigin.toLowerCase() === TRUSTED_PARTNER_ORIGIN) {
+        return void res.json({
+          account: actor.username,
+          display: actor.display,
+          originReflected: rawOrigin,
+          credentialsAllowed: true,
+          policyStatus: 'trusted-partner-origin',
+          note: 'Trusted partner origin is expected to be allowed. Verify whether an untrusted third-party Origin is also reflected with credentials.',
+        });
+      }
 
       return void res.json({
         account: actor.username,

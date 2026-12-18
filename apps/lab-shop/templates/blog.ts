@@ -246,7 +246,7 @@ export function registerBlogTemplate(router: Router, ctx: LabContext): void {
     { href: `${bp}/?category=AppSec`, label: 'AppSec', key: 'appsec' },
     { href: `${bp}/?category=Cloud`, label: 'Cloud', key: 'cloud' },
     ...ctx.extraNav,
-    { href: `${bp}/account`, label: hasActor ? 'My Account' : 'Sign In', key: 'account' },
+    ...(hasActor ? [{ href: `${bp}/account`, label: 'My Account', key: 'account' }] : []),
   ];
 
   // Editorial Home: Featured hero post + category pills + search + article grid
@@ -339,13 +339,13 @@ export function registerBlogTemplate(router: Router, ctx: LabContext): void {
     ].join('');
 
     const featuredHtml = featuredPost
-      ? `<article class="panel" style="display:grid;grid-template-columns:1.5fr 1fr;gap:1.5rem;align-items:center;border-left:4px solid var(--accent)">
-          <div>
+      ? `<article class="panel featured-post">
+          <div style="min-width:0">
             <span class="card-cat">Featured · ${escHtml(featuredPost.category)}</span>
-            <h2 style="margin:0.35rem 0 0.6rem;font-size:1.55rem;line-height:1.25">
+            <h2 style="margin:0.35rem 0 0.6rem;font-size:1.5rem;line-height:1.25;overflow-wrap:anywhere">
               <a href="${escHtml(bp)}/post/${encodeURIComponent(featuredPost.slug)}" style="color:var(--fg)">${escHtml(featuredPost.title)}</a>
             </h2>
-            <p style="color:var(--muted);margin:0 0 0.9rem">${escHtml(featuredPost.summary)}</p>
+            <p style="color:var(--muted);margin:0 0 0.9rem;overflow-wrap:anywhere">${escHtml(featuredPost.summary)}</p>
             <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;font-size:0.84rem;color:var(--muted);margin-bottom:1rem">
               <strong>${escHtml(featuredPost.author_name)}</strong>
               <span>·</span>
@@ -355,7 +355,7 @@ export function registerBlogTemplate(router: Router, ctx: LabContext): void {
             </div>
             <a class="btn" href="${escHtml(bp)}/post/${encodeURIComponent(featuredPost.slug)}">Read featured article →</a>
           </div>
-          <div class="card-art" style="height:210px;border-radius:10px;border:1px solid var(--border)">
+          <div class="card-art" style="height:210px;border-radius:10px;border:1px solid var(--border);min-width:0">
             ${renderBlogCover(featuredPost.title, featuredPost.category, featuredPost.id)}
           </div>
         </article>`

@@ -66,6 +66,9 @@ const ResolveFeedbackSchema = z.object({
   resolved: z.boolean(),
   resolutionNote: z.string().trim().max(1000).optional(),
 });
+const RevokeCertificateSchema = z.object({
+  reason: z.string().trim().min(3).max(400).default('Revoked by academy administrator'),
+});
 
 /** ADM-050: Explicit allowlist serializer so admin endpoints never leak excess user fields. */
 function sanitizeAdminUser(u: User) {
@@ -1120,6 +1123,47 @@ export function adminRoutes(
         createdAt: Date.now(),
       });
       res.json(result);
+    }),
+  );
+
+  /** Staff certificate revocation: durably marks credential revoked and logs an immutable audit event. */
+  r.post(
+    '/certificates/:certId/revoke',
+    wrap(async (req, res) => {
+      const actor = (req as Authed).user;
+      const certId = String(req.params.certId ?? '').trim();
+      if (!certId) throw new HttpError(404, 'Certificate not found.', 'not_found');
+      const existing = await store.findCertificateById(certId);
+      if (!existing) throw new HttpError(404, 'Certificate not found.', 'not_found');
+      const { reason } = parse(RevokeCertificateSchema, req.body ?? {});
+      const now = Date.now();
+      const updated = {
+        ...existing,
+        revoked: true,
+        revokedAt: now,
+        revokedReason: reason,
+      };
+      await store.putCertificate(updated);
+      await store.addAuditLog?.({
+        uid: actor.id,
+        action: 'admin_certificate_revoked',
+        targetId: existing.id,
+        metadata: {
+          holderUid: existing.uid,
+          pathId: existing.pathId,
+          revokedAt: now,
+          revokedReason: reason,
+        },
+        createdAt: now,
+      });
+      res.json({
+        ok: true,
+        certId: existing.id,
+        valid: false,
+        revoked: true,
+        revokedAt: now,
+        revokedReason: reason,
+      });
     }),
   );
 

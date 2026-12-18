@@ -380,7 +380,7 @@ export default function LeaderboardPage() {
                 className={`${styles.tab} ${windowMode === t.id ? styles.tabActive : ''}`}
                 onClick={() => handleWindowChange(t.id)}
               >
-                {t.label}
+                {t.id === 'season' ? (season?.shortName ?? t.label) : t.label}
               </button>
             ))}
           </div>

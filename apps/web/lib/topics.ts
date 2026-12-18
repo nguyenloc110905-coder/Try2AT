@@ -125,6 +125,27 @@ export const LAB_TOPIC_MAP: Record<
     summary:
       'Review exposed OpenAPI metadata to identify administrative endpoints missing consistent authorization.',
   },
+  'ch05-graphql-introspection': {
+    topic: 'graphql',
+    difficulty: 'apprentice',
+    titleEn: 'GraphQL schema introspection exposes internal audit query',
+    summary:
+      'Review schema visibility controls and resolver authorization when production introspection reveals internal query fields.',
+  },
+  'ch05-hr-directory': {
+    topic: 'access-control',
+    difficulty: 'apprentice',
+    titleEn: 'Department scope filter exposes restricted HR compliance records',
+    summary:
+      'Audit how HR directory query filters validate and authorize restricted department scopes server-side.',
+  },
+  'ch05-mcp-tool-scope': {
+    topic: 'llm-security',
+    difficulty: 'practitioner',
+    titleEn: 'Unscoped MCP diagnostic tool exposed in support assistant registry',
+    summary:
+      'Inspect MCP tool discovery manifests and enforce server-side role authorization on every assistant tool invocation.',
+  },
 };
 
 export const SECURITY_TOPICS: SecurityTopic[] = [
@@ -150,11 +171,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Audit content listing query filters that accept arbitrary publication states without role checks.',
       },
       {
-        id: 'ch01-profile-mass-assign',
-        title: 'Role escalation via profile mass assignment',
+        id: 'ch05-hr-directory',
+        title: 'Department scope filter exposes restricted HR compliance records',
         difficulty: 'apprentice',
         summary:
-          'Analyze object property binding when update handlers omit an explicit field allowlist.',
+          'Audit HR directory API filters that allow callers to switch into restricted compliance scopes without admin checks.',
       },
       {
         id: 'ch01-admin-access',
@@ -1437,10 +1458,10 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
     roadmapLabs: [
       {
         id: 'ch05-graphql-introspection',
-        title: 'Production GraphQL introspection exposing internal admin mutations',
+        title: 'GraphQL schema introspection exposes internal audit query',
         difficulty: 'apprentice',
         summary:
-          'Review schema visibility controls and understand why disabling introspection complements real authz.',
+          'Review schema visibility controls and understand why disabling introspection complements resolver-level authorization.',
       },
       {
         id: 'ch05-graphql-private',
@@ -2049,11 +2070,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Filter vector retrieval queries strictly by authenticated tenant and document ACL metadata.',
       },
       {
-        id: 'ch06-llm-tool-args',
-        title: 'Unvalidated model-generated parameters passed to backend APIs',
+        id: 'ch05-mcp-tool-scope',
+        title: 'Unscoped MCP diagnostic tool exposed in support assistant registry',
         difficulty: 'practitioner',
         summary:
-          'Validate every LLM tool invocation with the same Zod schemas and RBAC checks as human API calls.',
+          'Audit MCP tool registries and verify that internal-ops assistant tools enforce server-side role authorization.',
       },
       {
         id: 'ch06-llm-markdown-exfil',

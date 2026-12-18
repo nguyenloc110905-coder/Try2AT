@@ -6,18 +6,18 @@ import { ApiError, api } from '@/lib/api';
 import type { EventRow, Me, Review, SubmissionRow } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
-const when = (ts: number) => new Date(ts).toLocaleString('vi-VN');
+const when = (ts: number) => new Date(ts).toLocaleString('en-US');
 const EVT: Record<EventRow['type'], string> = {
-  login: 'Đăng nhập',
-  launch: 'Mở lab',
-  solve: 'Giải xong',
+  login: 'Sign in',
+  launch: 'Lab launch',
+  solve: 'Lab solved',
 };
 
 const STATUS_LABEL: Record<NonNullable<Review['status']>, string> = {
-  pending: 'Cần xác minh',
-  reviewed: 'Đã xem xét',
-  dismissed: 'Đã bỏ qua (hợp lệ)',
-  confirmed: 'Đã xác nhận cần trao đổi',
+  pending: 'Needs review',
+  reviewed: 'Reviewed',
+  dismissed: 'Dismissed (valid)',
+  confirmed: 'Confirmed for follow-up',
 };
 
 export default function StaffPage() {
@@ -33,7 +33,7 @@ export default function StaffPage() {
   if (me.loading) {
     return (
       <p className="muted" role="status">
-        Đang tải…
+        Loading…
       </p>
     );
   }
@@ -63,14 +63,14 @@ export default function StaffPage() {
   if (reviews.loading)
     return (
       <p className="muted" role="status">
-        Đang tải…
+        Loading…
       </p>
     );
   if (reviews.error)
     return (
       <div className="notice err" role="alert">
         {reviews.error.status === 403
-          ? 'Trang này chỉ dành cho người đứng lớp.'
+          ? 'This page is restricted to academy instructors.'
           : reviews.error.message}
       </div>
     );
@@ -79,21 +79,21 @@ export default function StaffPage() {
   return (
     <>
       <div className="page-head">
-        <h1 className="h-page">Dành cho người đứng lớp</h1>
+        <h1 className="h-page">Instructor Review Panel</h1>
         <Link href="/admin/suspicious" className="btn btn-secondary">
-          Mở Command Center →
+          Open Command Center →
         </Link>
       </div>
 
       <section className="chap" aria-labelledby="hc">
         <h2 id="hc" className="h-chap">
-          Hàng chờ xem xét
+          Review Queue
         </h2>
         <p className="muted lead-sm">
-          Các tín hiệu kỹ thuật cần người đứng lớp xác minh (ví dụ: flag khớp giữa hai tài khoản
-          hoặc thời gian giải khác thường). Hệ thống không bao giờ tự động xử phạt — hai người học
-          nhóm hoặc mượn máy nhau có thể tạo tín hiệu tương tự. Hãy trao đổi trực tiếp trước khi kết
-          luận.
+          Technical integrity signals flagged for instructor verification (for example,
+          cross-account flag matches or unusual solve velocity). The platform never applies
+          automatic penalties — pair programming or shared workstations can produce similar signals.
+          Follow up directly before drawing conclusions.
         </p>
         {actionErr && (
           <div className="notice err" role="alert">
@@ -101,19 +101,19 @@ export default function StaffPage() {
           </div>
         )}
         {rows.length === 0 ? (
-          <div className="notice">Chưa có mục nào cần xem xét.</div>
+          <div className="notice">No items currently require review.</div>
         ) : (
           <div className="tbl-wrap">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th scope="col">Thời điểm</th>
-                  <th scope="col">Bài</th>
-                  <th scope="col">Người nộp</th>
-                  <th scope="col">Tín hiệu</th>
-                  <th scope="col">Liên quan</th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col">Xử lý</th>
+                  <th scope="col">Time</th>
+                  <th scope="col">Lab</th>
+                  <th scope="col">Submitter</th>
+                  <th scope="col">Signal</th>
+                  <th scope="col">Related</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Resolution</th>
                 </tr>
               </thead>
               <tbody>
@@ -127,7 +127,7 @@ export default function StaffPage() {
                       <td>{r.submitter}</td>
                       <td>
                         {r.summary ?? 'Flag match across accounts — needs verification'}
-                        {r.signals && r.signals.length > 1 ? ` (${r.signals.length} tín hiệu)` : ''}
+                        {r.signals && r.signals.length > 1 ? ` (${r.signals.length} signals)` : ''}
                       </td>
                       <td>{r.owner || '—'}</td>
                       <td>
@@ -142,7 +142,7 @@ export default function StaffPage() {
                             <input
                               type="text"
                               className="input"
-                              placeholder="Ghi chú xác minh (trung lập)…"
+                              placeholder="Neutral verification note…"
                               value={noteById[r.id] ?? ''}
                               onChange={(e) =>
                                 setNoteById((prev) => ({ ...prev, [r.id!]: e.target.value }))
@@ -155,7 +155,7 @@ export default function StaffPage() {
                                 disabled={busyId === r.id}
                                 onClick={() => void resolveReview(r.id!, 'reviewed')}
                               >
-                                Đã xem
+                                Reviewed
                               </button>
                               <button
                                 type="button"
@@ -163,7 +163,7 @@ export default function StaffPage() {
                                 disabled={busyId === r.id}
                                 onClick={() => void resolveReview(r.id!, 'dismissed')}
                               >
-                                Bỏ qua
+                                Dismiss
                               </button>
                               <button
                                 type="button"
@@ -171,13 +171,13 @@ export default function StaffPage() {
                                 disabled={busyId === r.id}
                                 onClick={() => void resolveReview(r.id!, 'confirmed')}
                               >
-                                Xác nhận
+                                Confirm
                               </button>
                             </div>
                           </div>
                         ) : (
                           <span className="small muted">
-                            {r.resolvedBy ? `Bởi ${r.resolvedBy}` : '—'}
+                            {r.resolvedBy ? `By ${r.resolvedBy}` : '—'}
                           </span>
                         )}
                       </td>
@@ -192,22 +192,22 @@ export default function StaffPage() {
 
       <section className="chap" aria-labelledby="ln">
         <h2 id="ln" className="h-chap">
-          Lần nộp gần đây
+          Recent Submissions
         </h2>
         {subs.loading ? (
-          <p className="muted">Đang tải…</p>
+          <p className="muted">Loading…</p>
         ) : (subs.data ?? []).length === 0 ? (
-          <div className="notice">Chưa có lần nộp nào.</div>
+          <div className="notice">No submissions recorded yet.</div>
         ) : (
           <div className="tbl-wrap">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th scope="col">Thời điểm</th>
-                  <th scope="col">Người</th>
-                  <th scope="col">Bài</th>
-                  <th scope="col">Giá trị nộp</th>
-                  <th scope="col">Kết quả</th>
+                  <th scope="col">Time</th>
+                  <th scope="col">Learner</th>
+                  <th scope="col">Lab</th>
+                  <th scope="col">Submitted Value</th>
+                  <th scope="col">Result</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,7 +219,7 @@ export default function StaffPage() {
                     <td className="mono clip">{x.value}</td>
                     <td>
                       <span className={x.correct ? 'pill on' : 'pill'}>
-                        {x.correct ? 'Đúng' : 'Sai'}
+                        {x.correct ? 'Correct' : 'Incorrect'}
                       </span>
                     </td>
                   </tr>
@@ -232,21 +232,21 @@ export default function StaffPage() {
 
       <section className="chap" aria-labelledby="hd">
         <h2 id="hd" className="h-chap">
-          Hoạt động gần đây
+          Recent Activity
         </h2>
         {events.loading ? (
-          <p className="muted">Đang tải…</p>
+          <p className="muted">Loading…</p>
         ) : (events.data ?? []).length === 0 ? (
-          <div className="notice">Chưa có hoạt động nào.</div>
+          <div className="notice">No recent activity yet.</div>
         ) : (
           <div className="tbl-wrap">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th scope="col">Thời điểm</th>
-                  <th scope="col">Người</th>
-                  <th scope="col">Sự kiện</th>
-                  <th scope="col">Chi tiết</th>
+                  <th scope="col">Time</th>
+                  <th scope="col">Learner</th>
+                  <th scope="col">Event</th>
+                  <th scope="col">Details</th>
                 </tr>
               </thead>
               <tbody>

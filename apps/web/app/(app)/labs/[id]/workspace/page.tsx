@@ -69,7 +69,7 @@ export default function LabWorkspacePage() {
     [ctrl],
   );
 
-  if (lab.loading) {
+  if (lab.loading && !lab.data) {
     return (
       <div className={styles.shell} aria-busy="true" aria-label="Loading lab workspace">
         <div style={{ padding: 24, maxWidth: 720 }}>
@@ -330,24 +330,22 @@ export default function LabWorkspacePage() {
           />
         )}
 
-        {showRight && (
-          <TargetFramePane
-            style={rightPaneStyle}
-            displayTitle={displayTitle}
-            launchUrl={ctrl.launchUrl}
-            iframeSrc={ctrl.iframeSrc}
-            iframeKey={ctrl.iframeKey}
-            companionTarget={ctrl.companionTarget}
-            iframePathLabel={ctrl.iframePathLabel}
-            launching={ctrl.launching}
-            launchError={ctrl.launchError}
-            isDragging={ui.isDragging}
-            onNavigateCompanion={ctrl.navigateIframe}
-            onSendCurrentToRepeater={ctrl.handleSendCurrentTargetToRepeater}
-            onReloadIframe={ctrl.reloadIframe}
-            onRetryLaunch={() => void ctrl.initializeLabFrame()}
-          />
-        )}
+        <TargetFramePane
+          style={showRight ? rightPaneStyle : { display: 'none' }}
+          displayTitle={displayTitle}
+          launchUrl={ctrl.launchUrl}
+          iframeSrc={ctrl.iframeSrc}
+          iframeKey={ctrl.iframeKey}
+          companionTarget={ctrl.companionTarget}
+          iframePathLabel={ctrl.iframePathLabel}
+          launching={ctrl.launching}
+          launchError={ctrl.launchError}
+          isDragging={ui.isDragging}
+          onNavigateCompanion={ctrl.navigateIframe}
+          onSendCurrentToRepeater={ctrl.handleSendCurrentTargetToRepeater}
+          onReloadIframe={ctrl.reloadIframe}
+          onRetryLaunch={() => void ctrl.initializeLabFrame({ force: true })}
+        />
       </div>
 
       <ConfirmDialog

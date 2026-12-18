@@ -35,7 +35,7 @@ async function fetchLabHealthPayload(): Promise<unknown> {
   }
 }
 
-/** ADM-031: Trang xem trạng thái bộ kiểm từng lab (xanh/đỏ, bước kiểm, lần kiểm gần nhất). */
+/** ADM-031: Automated verification status per lab (pass/fail, step results, last checked). */
 export default function AdminLabChecksPage() {
   const router = useRouter();
   const [items, setItems] = useState<LabCheckItem[]>([]);
@@ -87,7 +87,7 @@ export default function AdminLabChecksPage() {
     },
     {
       key: 'status',
-      header: 'Trạng thái',
+      header: 'Status',
       render: (row) => {
         const display = getHealthDisplay(row.status);
         return <Badge label={`${display.marker} ${display.label}`} tone={display.tone} />;
@@ -95,7 +95,7 @@ export default function AdminLabChecksPage() {
     },
     {
       key: 'steps',
-      header: 'Bước kiểm',
+      header: 'Checks',
       render: (row) => {
         const intended = getStepDisplay(row.steps.intended);
         const negative = getStepDisplay(row.steps.negative);
@@ -109,30 +109,30 @@ export default function AdminLabChecksPage() {
     },
     {
       key: 'lastCheckedAt',
-      header: 'Lần kiểm gần nhất',
+      header: 'Last Checked',
       render: (row) =>
         row.lastCheckedAt !== null ? (
           <time dateTime={new Date(row.lastCheckedAt).toISOString()}>
-            {formatLastCheckedAt(row.lastCheckedAt)}
+            {formatLastCheckedAt(row.lastCheckedAt, 'en-US')}
           </time>
         ) : (
-          <span className="muted">Chưa kiểm</span>
+          <span className="muted">Not checked</span>
         ),
     },
     {
       key: 'duration',
-      header: 'Thời gian chạy',
+      header: 'Duration',
       render: (row) => <span className="mono">{formatDurationMs(row.durationMs)}</span>,
     },
     {
       key: 'error',
-      header: 'Chi tiết lỗi',
+      header: 'Error Details',
       render: (row) => {
         if (row.status !== 'failed') return <span className="muted">—</span>;
         return (
           <div className="lab-check-error">
-            {row.failedStep && <span className="small muted">Bước hỏng: {row.failedStep}</span>}
-            <code>{row.error ?? 'Không có thông báo lỗi chi tiết.'}</code>
+            {row.failedStep && <span className="small muted">Failed step: {row.failedStep}</span>}
+            <code>{row.error ?? 'No detailed error message recorded.'}</code>
           </div>
         );
       },
@@ -144,10 +144,10 @@ export default function AdminLabChecksPage() {
       <div className="page-head">
         <div>
           <h1 id="adm-lab-checks-title" className="h-page">
-            Trạng thái bộ kiểm từng lab
+            Lab Verification Health Checks
           </h1>
           <p className="muted small">
-            Lần kiểm gần nhất: {formatLastCheckedAt(summary.latestCheckAt)}
+            Last checked: {formatLastCheckedAt(summary.latestCheckAt, 'en-US')}
           </p>
         </div>
         <Button
@@ -156,7 +156,7 @@ export default function AdminLabChecksPage() {
           disabled={loading}
           aria-busy={loading}
         >
-          {loading ? 'Đang tải trạng thái…' : 'Tải lại trạng thái'}
+          {loading ? 'Refreshing status…' : 'Refresh status'}
         </Button>
       </div>
 
@@ -166,25 +166,25 @@ export default function AdminLabChecksPage() {
         <InlineError
           message={errorMessage}
           onRetry={() => void loadHealth()}
-          retryLabel="Tải lại trạng thái"
+          retryLabel="Refresh status"
         />
       ) : (
         <>
-          <div className="grid-4 lab-check-summary" aria-label="Tổng quan trạng thái bộ kiểm">
+          <div className="grid-4 lab-check-summary" aria-label="Verification status summary">
             <Card>
-              <div className="muted">Tổng số lab</div>
+              <div className="muted">Total Labs</div>
               <strong className="lab-check-metric">{summary.total}</strong>
             </Card>
             <Card className="lab-check-card-pass">
-              <div className="muted">Đạt (xanh)</div>
+              <div className="muted">Passing</div>
               <strong className="lab-check-metric">{summary.passed}</strong>
             </Card>
             <Card className="lab-check-card-fail">
-              <div className="muted">Hỏng (đỏ)</div>
+              <div className="muted">Failing</div>
               <strong className="lab-check-metric">{summary.failed}</strong>
             </Card>
             <Card>
-              <div className="muted">Chưa kiểm (xám)</div>
+              <div className="muted">Unchecked</div>
               <strong className="lab-check-metric">{summary.unknown}</strong>
             </Card>
           </div>
@@ -192,30 +192,30 @@ export default function AdminLabChecksPage() {
           <div className="filters">
             <Select
               id="lab-check-status-filter"
-              label="Trạng thái"
+              label="Status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as LabCheckFilter)}
               options={[
-                { value: 'all', label: `Tất cả (${summary.total})` },
-                { value: 'passed', label: `Đạt (${summary.passed})` },
-                { value: 'failed', label: `Hỏng (${summary.failed})` },
-                { value: 'unknown', label: `Chưa kiểm (${summary.unknown})` },
+                { value: 'all', label: `All (${summary.total})` },
+                { value: 'passed', label: `Passing (${summary.passed})` },
+                { value: 'failed', label: `Failing (${summary.failed})` },
+                { value: 'unknown', label: `Unchecked (${summary.unknown})` },
               ]}
             />
           </div>
 
           {items.length === 0 ? (
             <EmptyState
-              title="Chưa có kết quả bộ kiểm lab"
-              description="Hệ thống chưa ghi nhận lần chạy bộ kiểm nào. Chạy bộ kiểm tự động rồi bấm tải lại để xem trạng thái từng lab."
-              actionLabel="Tải lại trạng thái"
+              title="No verification check results yet"
+              description="No automated verification runs have been recorded yet. Run the lab verifier and refresh to view per-lab health."
+              actionLabel="Refresh status"
               onAction={() => void loadHealth()}
             />
           ) : filtered.length === 0 ? (
             <EmptyState
-              title="Không có lab ở trạng thái đã chọn"
-              description="Chưa có lab nào khớp bộ lọc trạng thái hiện tại. Chuyển về Tất cả để xem toàn bộ danh sách."
-              actionLabel="Xem tất cả lab"
+              title="No labs match the selected status"
+              description="No labs match the active filter. Switch back to All to view every lab."
+              actionLabel="Show all labs"
               onAction={() => setStatusFilter('all')}
             />
           ) : (

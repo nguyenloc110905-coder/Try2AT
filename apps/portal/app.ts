@@ -38,6 +38,7 @@ import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
 import { orgRoutes } from './routes/orgs.ts';
+import { ssoRoutes } from './routes/sso.ts';
 import { staffRoutes } from './routes/staff.ts';
 
 export interface CreateAppOptions {
@@ -48,6 +49,8 @@ export interface CreateAppOptions {
   examFile?: string;
   missionsNow?: () => number;
   cache?: DistributedCache;
+  fetchImpl?: typeof fetch;
+  ssoNow?: () => number;
 }
 
 export function createApp(
@@ -65,7 +68,10 @@ export function createApp(
     requestLogger(opts?.logSink, [
       cfg.master,
       cfg.internalApiKey,
+      cfg.stripeSecretKey,
       cfg.stripeWebhookSecret,
+      cfg.payosApiKey,
+      cfg.payosChecksumKey,
       cfg.payosWebhookSecret,
       ...(cfg.previousMasters ?? []),
       ...(cfg.previousInternalApiKeys ?? []),
@@ -82,7 +88,15 @@ export function createApp(
   const json72kb = express.json({ limit: '72kb', verify: captureRawBody });
   const json32kb = express.json({ limit: '32kb', verify: captureRawBody });
   const json16kb = express.json({ limit: '16kb', verify: captureRawBody });
+  const samlUrlencoded = express.urlencoded({ extended: false, limit: '192kb' });
+  const samlJson = express.json({ limit: '192kb', verify: captureRawBody });
   app.use((req, res, next) => {
+    if (req.method === 'POST' && /^\/api\/auth\/saml\/[^/]+\/acs\/?$/.test(req.path)) {
+      if (req.is('application/x-www-form-urlencoded')) {
+        return samlUrlencoded(req, res, next);
+      }
+      return samlJson(req, res, next);
+    }
     if (
       (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') &&
       /^\/api\/labs\/[^/]+\/notes(?:\/[^/]+)?\/?$/.test(req.path)
@@ -264,6 +278,9 @@ export function createApp(
         p95Ms: snap.latency.p95Ms,
         p99Ms: snap.latency.p99Ms,
         errorRate: snap.requests.errorRate,
+        error5xxRate: snap.slo.error5xxRate,
+        labLaunchSuccessRate: snap.slo.labLaunchSuccessRate,
+        slo: snap.slo,
         rateLimitHits: snap.rateLimitHits.total,
         launches,
         solves,
@@ -274,9 +291,34 @@ export function createApp(
   // INT-001..INT-025: Internal service-to-service endpoints (X-Internal-Key only).
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
-  app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache));
-  app.use('/api/billing', billingRoutes(cfg, store, auth));
-  app.use('/api/orgs', orgRoutes(store, labs, auth));
+  app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache, cache));
+  app.use(
+    '/api/auth',
+    ssoRoutes(cfg, store, {
+      cache,
+      sessionCache,
+      fetchImpl: opts?.fetchImpl,
+      now: opts?.ssoNow,
+    }),
+  );
+  app.use('/api/billing', billingRoutes(cfg, store, auth, { fetchImpl: opts?.fetchImpl, cache }));
+  app.get(
+    '/api/me/org-invites',
+    auth,
+    wrap(async (req, res) => {
+      const user = (req as Authed).user;
+      const normEmail = user.email?.trim().toLowerCase() ?? '';
+      if (!normEmail) {
+        return void res.json({ invites: [] });
+      }
+      const now = Date.now();
+      const invites = (await store.listOrgInvitesForEmail(normEmail)).filter(
+        (inv) => inv.status === 'pending' && inv.expiresAt > now,
+      );
+      res.json({ invites });
+    }),
+  );
+  app.use('/api/orgs', orgRoutes(store, labs, auth, cfg.webOrigin));
   app.use('/api', academyRoutes(store, labs, auth, missions, cfg));
   app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(
