@@ -1,14 +1,25 @@
 /**
  * @module apps/portal/routes/sso
  *
- * Enterprise SSO Runtime:
+ * Enterprise SSO Runtime (Okta / Microsoft Entra ID / Google Workspace compatible):
  * - OIDC Authorization Code + PKCE (S256) with single-use DistributedCache state & nonce validation
+ *   and cryptographic JWKS JWS verification (RS256/RS384/RS512/ES256/ES384 with key-rotation retry).
  * - SAML 2.0 Service Provider Metadata XML + HTTP-POST Assertion Consumer Service (ACS) with strict
- *   Issuer, Audience, Conditions (NotBefore/NotOnOrAfter), X.509 SHA-256 certificate fingerprint,
- *   enveloped SHA-256 DigestValue, and Node crypto RSA-SHA256 SignatureValue verification.
+ *   DOM XML parsing (XXE/DTD blocked), Exclusive C14N (`xml-crypto` SignedXml), X.509 SHA-256
+ *   fingerprint pinning, XSW Reference-binding & single-Assertion enforcement, XML comment-splitting
+ *   guards on NameID, Conditions/Issuer/Audience checks, and DistributedCache Assertion ID replay protection.
  */
-import { createHash, randomBytes, verify as cryptoVerify, X509Certificate } from 'node:crypto';
+import {
+  createHash,
+  createPublicKey,
+  randomBytes,
+  verify as cryptoVerify,
+  X509Certificate,
+  type JsonWebKey,
+} from 'node:crypto';
+import { DOMParser, onErrorStopParsing, type Document, type Element } from '@xmldom/xmldom';
 import { Router, type Request, type Response } from 'express';
+import { SignedXml } from 'xml-crypto';
 import { safeEqual, sign } from '@core/crypto.ts';
 import {
   createDistributedCache,
@@ -20,8 +31,55 @@ import type { Config } from '../config.ts';
 import { HttpError, SESSION_COOKIE, wrap } from '../http.ts';
 
 const OIDC_STATE_TTL_SEC = 600;
+const OIDC_JWKS_TTL_SEC = 3600;
+const SAML_REPLAY_MIN_TTL_SEC = 600;
+const SAML_REPLAY_MAX_TTL_SEC = 86_400;
 const CLOCK_SKEW_MS = 60_000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+
+const SAML_PROTOCOL_NS = 'urn:oasis:names:tc:SAML:2.0:protocol';
+const SAML_ASSERTION_NS = 'urn:oasis:names:tc:SAML:2.0:assertion';
+const XMLDSIG_NS = 'http://www.w3.org/2000/09/xmldsig#';
+const ENVELOPED_SIG_TRANSFORM = 'http://www.w3.org/2000/09/xmldsig#enveloped-signature';
+
+const ALLOWED_SAML_C14N_ALGS = new Set([
+  'http://www.w3.org/2001/10/xml-exc-c14n#',
+  'http://www.w3.org/2001/10/xml-exc-c14n#WithComments',
+]);
+
+const ALLOWED_SAML_SIG_ALGS = new Set([
+  'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+  'http://www.w3.org/2001/04/xmldsig-more#rsa-sha384',
+  'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512',
+  'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256',
+  'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384',
+  'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512',
+]);
+
+const ALLOWED_SAML_DIGEST_ALGS = new Set([
+  'http://www.w3.org/2001/04/xmlenc#sha256',
+  'http://www.w3.org/2001/04/xmldsig-more#sha384',
+  'http://www.w3.org/2001/04/xmlenc#sha512',
+]);
+
+type OidcJwsAlg = 'RS256' | 'RS384' | 'RS512' | 'ES256' | 'ES384';
+
+const OIDC_JWS_ALG_CONFIG: Record<
+  OidcJwsAlg,
+  { digest: string; kty: 'RSA' | 'EC'; crv?: string; isEcdsa: boolean }
+> = {
+  RS256: { digest: 'sha256', kty: 'RSA', isEcdsa: false },
+  RS384: { digest: 'sha384', kty: 'RSA', isEcdsa: false },
+  RS512: { digest: 'sha512', kty: 'RSA', isEcdsa: false },
+  ES256: { digest: 'sha256', kty: 'EC', crv: 'P-256', isEcdsa: true },
+  ES384: { digest: 'sha384', kty: 'EC', crv: 'P-384', isEcdsa: true },
+};
+
+const NODE_TYPE_ELEMENT = 1;
+const NODE_TYPE_TEXT = 3;
+const NODE_TYPE_CDATA = 4;
+const NODE_TYPE_COMMENT = 8;
 
 interface OidcPendingState {
   orgId: string;
@@ -30,6 +88,20 @@ interface OidcPendingState {
   codeVerifier: string;
   redirectUri: string;
   createdAt: number;
+}
+
+interface OidcJwk extends JsonWebKey {
+  kid?: string;
+  use?: string;
+  alg?: string;
+  kty?: string;
+  crv?: string;
+}
+
+interface CachedOidcJwks {
+  jwksUri: string;
+  keys: OidcJwk[];
+  fetchedAt: number;
 }
 
 export interface SsoRoutesOptions {
@@ -65,9 +137,10 @@ function escapeXml(raw: string): string {
 }
 
 function decodeBase64UrlJson(segment: string): Record<string, unknown> {
-  const padded = segment.replace(/-/g, '+').replace(/_/g, '/');
-  const padLen = (4 - (padded.length % 4)) % 4;
-  const raw = Buffer.from(padded + '='.repeat(padLen), 'base64').toString('utf8');
+  if (!BASE64URL_RE.test(segment)) {
+    throw new Error('Invalid base64url JWT segment.');
+  }
+  const raw = Buffer.from(segment, 'base64url').toString('utf8');
   const parsed = JSON.parse(raw) as unknown;
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('JWT segment is not a JSON object.');
@@ -75,26 +148,210 @@ function decodeBase64UrlJson(segment: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-function extractXmlTagContent(xml: string, localName: string): string | null {
-  const re = new RegExp(
-    `<(?:[A-Za-z0-9_-]+:)?${localName}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[A-Za-z0-9_-]+:)?${localName}>`,
-  );
-  const m = re.exec(xml);
-  return m ? m[1].trim() : null;
+function isAllowedOidcAlg(alg: string): alg is OidcJwsAlg {
+  return Object.prototype.hasOwnProperty.call(OIDC_JWS_ALG_CONFIG, alg);
 }
 
-function extractXmlElement(xml: string, localName: string): string | null {
-  const re = new RegExp(
-    `<(?:[A-Za-z0-9_-]+:)?${localName}(?:\\s[^>]*)?>[\\s\\S]*?</(?:[A-Za-z0-9_-]+:)?${localName}>`,
-  );
-  const m = re.exec(xml);
-  return m ? m[0] : null;
+function findMatchingJwk(
+  keys: OidcJwk[],
+  kid: string | undefined,
+  alg: OidcJwsAlg,
+): OidcJwk | null {
+  const algCfg = OIDC_JWS_ALG_CONFIG[alg];
+  const candidates = keys.filter((k) => {
+    if (!k || typeof k !== 'object') return false;
+    if (k.use && k.use !== 'sig') return false;
+    if (k.kty && k.kty !== algCfg.kty) return false;
+    if (algCfg.crv && k.crv && k.crv !== algCfg.crv) return false;
+    if (k.alg && k.alg !== alg) return false;
+    return true;
+  });
+
+  if (kid) {
+    return candidates.find((k) => k.kid === kid) ?? null;
+  }
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
-function extractXmlAttribute(tag: string, attrName: string): string | null {
-  const re = new RegExp(`\\b${attrName}\\s*=\\s*["']([^"']+)["']`);
-  const m = re.exec(tag);
-  return m ? m[1].trim() : null;
+async function fetchOidcJwks(
+  issuer: string,
+  fetchFn: typeof fetch,
+  now: number,
+): Promise<CachedOidcJwks> {
+  let jwksUri = `${issuer}/.well-known/jwks.json`;
+  try {
+    const discRes = await fetchFn(`${issuer}/.well-known/openid-configuration`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+    });
+    if (discRes.ok) {
+      const discData = (await discRes.json().catch(() => null)) as {
+        jwks_uri?: unknown;
+      } | null;
+      if (typeof discData?.jwks_uri === 'string' && /^https:\/\//i.test(discData.jwks_uri.trim())) {
+        jwksUri = discData.jwks_uri.trim();
+      }
+    }
+  } catch {
+    // Fall back to ${issuer}/.well-known/jwks.json when discovery is unavailable
+  }
+
+  let jwksRes: globalThis.Response;
+  try {
+    jwksRes = await fetchFn(jwksUri, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+    });
+  } catch {
+    throw new HttpError(401, 'Signing key not found in IdP JWKS.', 'jwks_key_not_found');
+  }
+  if (!jwksRes.ok) {
+    throw new HttpError(401, 'Signing key not found in IdP JWKS.', 'jwks_key_not_found');
+  }
+  const jwksData = (await jwksRes.json().catch(() => null)) as { keys?: unknown } | null;
+  if (!jwksData || !Array.isArray(jwksData.keys)) {
+    throw new HttpError(401, 'Signing key not found in IdP JWKS.', 'jwks_key_not_found');
+  }
+  return {
+    jwksUri,
+    keys: jwksData.keys as OidcJwk[],
+    fetchedAt: now,
+  };
+}
+
+function parseStrictXml(xml: string): Document {
+  if (!xml.includes('<') || /<!DOCTYPE|<!ENTITY/i.test(xml)) {
+    throw new HttpError(
+      400,
+      'Malformed SAML XML or disallowed DOCTYPE/ENTITY declaration.',
+      'bad_request',
+    );
+  }
+  let doc: Document;
+  try {
+    doc = new DOMParser({ onError: onErrorStopParsing }).parseFromString(xml, 'text/xml');
+  } catch {
+    throw new HttpError(400, 'Malformed SAML XML document.', 'bad_request');
+  }
+  if (doc.doctype || !doc.documentElement) {
+    throw new HttpError(
+      400,
+      'Malformed SAML XML or disallowed DOCTYPE declaration.',
+      'bad_request',
+    );
+  }
+  return doc;
+}
+
+function collectElements(root: Document | Element, predicate: (el: Element) => boolean): Element[] {
+  const results: Element[] = [];
+  const stack: Array<Document | Element> = [root];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const children = current.childNodes;
+    for (let i = children.length - 1; i >= 0; i--) {
+      const child = children.item(i);
+      if (child && child.nodeType === NODE_TYPE_ELEMENT) {
+        const el = child as Element;
+        if (predicate(el)) {
+          results.push(el);
+        }
+        stack.push(el);
+      }
+    }
+  }
+  return results;
+}
+
+function directChildElements(parent: Element, localName: string, namespaceUri?: string): Element[] {
+  const results: Element[] = [];
+  const children = parent.childNodes;
+  for (let i = 0; i < children.length; i++) {
+    const child = children.item(i);
+    if (child && child.nodeType === NODE_TYPE_ELEMENT) {
+      const el = child as Element;
+      if (el.localName === localName && (!namespaceUri || el.namespaceURI === namespaceUri)) {
+        results.push(el);
+      }
+    }
+  }
+  return results;
+}
+
+function findElementsByAnyIdAttr(doc: Document, targetId: string): Element[] {
+  return collectElements(doc, (el) => {
+    const attrs = el.attributes;
+    for (let i = 0; i < attrs.length; i++) {
+      const attr = attrs.item(i);
+      if (!attr) continue;
+      if (
+        (attr.localName === 'ID' || attr.localName === 'Id' || attr.localName === 'id') &&
+        attr.value === targetId
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+function getStrictLeafText(el: Element, opts: { rejectComments?: boolean } = {}): string {
+  const parts: string[] = [];
+  const children = el.childNodes;
+  for (let i = 0; i < children.length; i++) {
+    const child = children.item(i);
+    if (!child) continue;
+    if (child.nodeType === NODE_TYPE_COMMENT) {
+      if (opts.rejectComments) {
+        throw new HttpError(
+          401,
+          'SAML identity element must not contain XML comments.',
+          'invalid_saml_assertion',
+        );
+      }
+      continue;
+    }
+    if (child.nodeType === NODE_TYPE_ELEMENT) {
+      throw new HttpError(
+        401,
+        'Unexpected nested XML element inside SAML leaf value.',
+        'invalid_saml_assertion',
+      );
+    }
+    if (child.nodeType === NODE_TYPE_TEXT || child.nodeType === NODE_TYPE_CDATA) {
+      parts.push(child.nodeValue ?? '');
+    }
+  }
+  return parts.join('').trim();
+}
+
+function extractDisplayNameFromAssertion(assertionEl: Element): string | undefined {
+  const preferredNames = new Set([
+    'displayname',
+    'name',
+    'cn',
+    'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
+  ]);
+  const attrStatements = directChildElements(assertionEl, 'AttributeStatement', SAML_ASSERTION_NS);
+  let fallback: string | undefined;
+  for (const stmt of attrStatements) {
+    const attrs = directChildElements(stmt, 'Attribute', SAML_ASSERTION_NS);
+    for (const attr of attrs) {
+      const attrName = (attr.getAttribute('Name') ?? '').trim().toLowerCase();
+      const values = directChildElements(attr, 'AttributeValue', SAML_ASSERTION_NS);
+      for (const valEl of values) {
+        const text = getStrictLeafText(valEl, { rejectComments: true });
+        if (!text) continue;
+        if (preferredNames.has(attrName)) {
+          return text;
+        }
+        if (!fallback) {
+          fallback = text;
+        }
+      }
+    }
+  }
+  return fallback;
 }
 
 function verifyEmailMatchesAllowedDomain(email: string, allowedDomain?: string): void {
@@ -415,8 +672,70 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       }
 
       const jwtParts = tokenData.id_token.split('.');
-      if (jwtParts.length !== 3) {
+      if (
+        jwtParts.length !== 3 ||
+        !BASE64URL_RE.test(jwtParts[0]) ||
+        !BASE64URL_RE.test(jwtParts[1]) ||
+        !BASE64URL_RE.test(jwtParts[2])
+      ) {
         throw new HttpError(401, 'Malformed OIDC id_token format.', 'invalid_identity');
+      }
+
+      let header: Record<string, unknown>;
+      try {
+        header = decodeBase64UrlJson(jwtParts[0]);
+      } catch {
+        throw new HttpError(401, 'Unable to decode OIDC id_token header.', 'invalid_identity');
+      }
+
+      const alg = typeof header.alg === 'string' ? header.alg.trim() : '';
+      if (!alg || alg.toLowerCase() === 'none' || !isAllowedOidcAlg(alg)) {
+        throw new HttpError(
+          401,
+          'Unsupported or insecure OIDC id_token signing algorithm.',
+          'invalid_id_token_signature',
+        );
+      }
+      const kid =
+        typeof header.kid === 'string' && header.kid.trim() ? header.kid.trim() : undefined;
+
+      const now = clock();
+      const jwksCacheKey = `sso:oidc:jwks:${sha256Hex(issuer)}`;
+      let cachedJwks = await cache.getJson<CachedOidcJwks>(jwksCacheKey);
+      let jwk: OidcJwk | null = cachedJwks ? findMatchingJwk(cachedJwks.keys, kid, alg) : null;
+
+      if (!jwk) {
+        // Cache miss or IdP key rotation — fetch fresh JWKS once and update cache
+        cachedJwks = await fetchOidcJwks(issuer, fetchFn, now);
+        await cache.setJson(jwksCacheKey, cachedJwks, OIDC_JWKS_TTL_SEC);
+        jwk = findMatchingJwk(cachedJwks.keys, kid, alg);
+      }
+
+      if (!jwk) {
+        throw new HttpError(401, 'Signing key not found in IdP JWKS.', 'jwks_key_not_found');
+      }
+
+      const algCfg = OIDC_JWS_ALG_CONFIG[alg];
+      let jwsValid = false;
+      try {
+        const publicKey = createPublicKey({ key: jwk, format: 'jwk' });
+        const signingInput = Buffer.from(`${jwtParts[0]}.${jwtParts[1]}`, 'ascii');
+        const sigBuf = Buffer.from(jwtParts[2], 'base64url');
+        if (sigBuf.length > 0) {
+          jwsValid = algCfg.isEcdsa
+            ? cryptoVerify(
+                algCfg.digest,
+                signingInput,
+                { key: publicKey, dsaEncoding: 'ieee-p1363' },
+                sigBuf,
+              )
+            : cryptoVerify(algCfg.digest, signingInput, publicKey, sigBuf);
+        }
+      } catch {
+        jwsValid = false;
+      }
+      if (!jwsValid) {
+        throw new HttpError(401, 'Invalid ID token signature.', 'invalid_id_token_signature');
       }
 
       let claims: Record<string, unknown>;
@@ -426,7 +745,6 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         throw new HttpError(401, 'Unable to decode OIDC id_token claims.', 'invalid_identity');
       }
 
-      const now = clock();
       const tokenIss = typeof claims.iss === 'string' ? stripTrailingSlash(claims.iss.trim()) : '';
       if (!tokenIss || tokenIss !== issuer) {
         throw new HttpError(401, 'OIDC id_token issuer mismatch.', 'invalid_identity');
@@ -511,7 +829,7 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
     }),
   );
 
-  /** SAML 2.0 HTTP-POST Assertion Consumer Service (ACS) with strict RSA-SHA256 & X.509 fingerprint verification. */
+  /** SAML 2.0 HTTP-POST Assertion Consumer Service (ACS) with Exclusive C14N, XSW protection, and replay guard. */
   r.post(
     '/saml/:orgSlug/acs',
     wrap(async (req, res) => {
@@ -543,91 +861,91 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         throw new HttpError(400, 'Missing or oversized SAMLResponse payload.', 'bad_request');
       }
 
-      const xml = Buffer.from(rawSamlResponse, 'base64').toString('utf8').replace(/\r\n/g, '\n');
-      if (!xml.includes('<') || /<!DOCTYPE|<!ENTITY/i.test(xml)) {
-        throw new HttpError(
-          400,
-          'Malformed SAML XML or disallowed DOCTYPE/ENTITY declaration.',
-          'bad_request',
-        );
-      }
-
-      const assertionXml = extractXmlElement(xml, 'Assertion');
-      if (!assertionXml) {
+      const xml = Buffer.from(rawSamlResponse, 'base64').toString('utf8');
+      const doc = parseStrictXml(xml);
+      const rootEl = doc.documentElement;
+      if (!rootEl || rootEl.localName !== 'Response' || rootEl.namespaceURI !== SAML_PROTOCOL_NS) {
         throw new HttpError(
           401,
-          'SAMLResponse does not contain an Assertion element.',
+          'SAMLResponse root element must be a valid SAML 2.0 Response.',
           'invalid_saml_assertion',
         );
       }
 
-      // 1) Validate <Issuer>
-      const issuer =
-        extractXmlTagContent(assertionXml, 'Issuer') ?? extractXmlTagContent(xml, 'Issuer');
-      if (!issuer || !safeEqual(issuer, expectedIssuer)) {
+      // 1) XSW Guard: require strictly ONE <Assertion> in the entire document, direct child of <Response>
+      const allAssertions = collectElements(doc, (el) => el.localName === 'Assertion');
+      if (allAssertions.length !== 1) {
         throw new HttpError(
           401,
-          'SAML assertion Issuer does not match configured IdP Entity ID.',
+          'SAMLResponse must contain exactly one Assertion element.',
+          'invalid_saml_assertion',
+        );
+      }
+      const assertionEl = allAssertions[0];
+      if (assertionEl.parentNode !== rootEl || assertionEl.namespaceURI !== SAML_ASSERTION_NS) {
+        throw new HttpError(
+          401,
+          'SAML Assertion must be a direct child of the root Response element.',
+          'invalid_saml_assertion',
+        );
+      }
+      const assertionId = assertionEl.getAttribute('ID')?.trim() ?? '';
+      if (!assertionId) {
+        throw new HttpError(
+          401,
+          'SAML assertion is missing required ID attribute.',
           'invalid_saml_assertion',
         );
       }
 
-      // 2) Validate <Audience>
-      const audience = extractXmlTagContent(assertionXml, 'Audience');
-      const expectedSpEntityId = `${publicOrigin}/api/auth/saml/${encodeURIComponent(org.slug)}/metadata`;
-      const normalizedAudience = audience ? stripTrailingSlash(audience) : '';
-      if (
-        !normalizedAudience ||
-        (normalizedAudience !== stripTrailingSlash(expectedSpEntityId) &&
-          normalizedAudience !== publicOrigin)
-      ) {
-        throw new HttpError(
-          401,
-          'SAML assertion Audience does not match this Service Provider.',
-          'invalid_saml_assertion',
-        );
-      }
-
-      // 3) Validate <Conditions NotBefore="..." NotOnOrAfter="...">
-      const conditionsOpenMatch = /<(?:[A-Za-z0-9_-]+:)?Conditions\b[^>]*>/.exec(assertionXml);
-      if (!conditionsOpenMatch) {
-        throw new HttpError(
-          401,
-          'SAML assertion is missing required Conditions element.',
-          'invalid_saml_assertion',
-        );
-      }
-      const notBeforeStr = extractXmlAttribute(conditionsOpenMatch[0], 'NotBefore');
-      const notOnOrAfterStr = extractXmlAttribute(conditionsOpenMatch[0], 'NotOnOrAfter');
-      const notBeforeMs = notBeforeStr ? Date.parse(notBeforeStr) : Number.NaN;
-      const notOnOrAfterMs = notOnOrAfterStr ? Date.parse(notOnOrAfterStr) : Number.NaN;
-      const now = clock();
-      if (!Number.isFinite(notBeforeMs) || !Number.isFinite(notOnOrAfterMs)) {
-        throw new HttpError(
-          401,
-          'SAML assertion Conditions must specify valid NotBefore and NotOnOrAfter timestamps.',
-          'invalid_saml_assertion',
-        );
-      }
-      if (now + CLOCK_SKEW_MS < notBeforeMs || now - CLOCK_SKEW_MS >= notOnOrAfterMs) {
-        throw new HttpError(
-          401,
-          'SAML assertion has expired or is not yet valid.',
-          'invalid_saml_assertion',
-        );
-      }
-
-      // 4) Extract embedded <X509Certificate> & verify DER SHA-256 fingerprint against org config
-      const signatureXml = extractXmlElement(assertionXml, 'Signature');
-      if (!signatureXml) {
+      // 2) Locate <Signature> via DOM and validate placement (only direct child of <Assertion> or <Response>)
+      const allSignatures = collectElements(doc, (el) => el.localName === 'Signature');
+      if (allSignatures.length === 0) {
         throw new HttpError(
           401,
           'Unsigned SAML assertions are strictly rejected.',
           'invalid_saml_assertion',
         );
       }
+      for (const sigEl of allSignatures) {
+        if (
+          sigEl.namespaceURI !== XMLDSIG_NS ||
+          (sigEl.parentNode !== assertionEl && sigEl.parentNode !== rootEl)
+        ) {
+          throw new HttpError(
+            401,
+            'Disallowed XML Signature placement in SAMLResponse.',
+            'invalid_saml_assertion',
+          );
+        }
+      }
+      const assertionSigs = directChildElements(assertionEl, 'Signature', XMLDSIG_NS);
+      const responseSigs = directChildElements(rootEl, 'Signature', XMLDSIG_NS);
+      if (assertionSigs.length > 1 || responseSigs.length > 1) {
+        throw new HttpError(
+          401,
+          'Ambiguous multiple XML Signatures on the same SAML element.',
+          'invalid_saml_assertion',
+        );
+      }
+      const signatureEl = assertionSigs[0] ?? responseSigs[0];
 
-      const certB64 = extractXmlTagContent(signatureXml, 'X509Certificate');
+      // 3) Extract embedded <X509Certificate> & pin DER SHA-256 fingerprint BEFORE trusting key
+      const keyInfoEls = directChildElements(signatureEl, 'KeyInfo', XMLDSIG_NS);
+      const x509DataEls =
+        keyInfoEls.length === 1 ? directChildElements(keyInfoEls[0], 'X509Data', XMLDSIG_NS) : [];
+      const x509CertEls =
+        x509DataEls.length >= 1
+          ? directChildElements(x509DataEls[0], 'X509Certificate', XMLDSIG_NS)
+          : [];
+      if (x509CertEls.length !== 1) {
+        throw new HttpError(
+          401,
+          'SAML XML Signature is missing embedded X509Certificate.',
+          'invalid_saml_assertion',
+        );
+      }
+      const certB64 = getStrictLeafText(x509CertEls[0]);
       if (!certB64) {
         throw new HttpError(
           401,
@@ -657,67 +975,261 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         );
       }
 
-      // 5) Cryptographically verify Enveloped SHA-256 DigestValue + RSA-SHA256 SignatureValue over SignedInfo
-      const signedInfoXml = extractXmlElement(signatureXml, 'SignedInfo');
-      const digestValueB64 = signedInfoXml
-        ? extractXmlTagContent(signedInfoXml, 'DigestValue')
-        : null;
-      const signatureValueB64 = extractXmlTagContent(signatureXml, 'SignatureValue');
-      if (!signedInfoXml || !digestValueB64 || !signatureValueB64) {
+      // 4) Validate <SignedInfo> algorithms (Exclusive C14N + SHA-256+ asymmetric signature)
+      const signedInfoEls = directChildElements(signatureEl, 'SignedInfo', XMLDSIG_NS);
+      if (signedInfoEls.length !== 1) {
         throw new HttpError(
           401,
-          'SAML XML Signature is missing SignedInfo, DigestValue, or SignatureValue.',
+          'SAML XML Signature must contain exactly one SignedInfo element.',
+          'invalid_saml_assertion',
+        );
+      }
+      const signedInfoEl = signedInfoEls[0];
+      const c14nMethodEls = directChildElements(signedInfoEl, 'CanonicalizationMethod', XMLDSIG_NS);
+      const sigMethodEls = directChildElements(signedInfoEl, 'SignatureMethod', XMLDSIG_NS);
+      const c14nAlg =
+        c14nMethodEls.length === 1
+          ? (c14nMethodEls[0].getAttribute('Algorithm')?.trim() ?? '')
+          : '';
+      const sigAlg =
+        sigMethodEls.length === 1 ? (sigMethodEls[0].getAttribute('Algorithm')?.trim() ?? '') : '';
+      if (!ALLOWED_SAML_C14N_ALGS.has(c14nAlg) || !ALLOWED_SAML_SIG_ALGS.has(sigAlg)) {
+        throw new HttpError(
+          401,
+          'SAML XML Signature uses an unsupported canonicalization or signature algorithm.',
           'invalid_saml_assertion',
         );
       }
 
-      const canonicalAssertion = assertionXml.replace(signatureXml, '');
-      const expectedDigestB64 = createHash('sha256')
-        .update(canonicalAssertion, 'utf8')
-        .digest('base64');
-      if (!safeEqual(digestValueB64.replace(/\s+/g, ''), expectedDigestB64)) {
-        throw new HttpError(
-          401,
-          'SAML assertion digest mismatch (payload tampered).',
-          'invalid_saml_assertion',
-        );
-      }
-
+      // 5) Cryptographically verify Exclusive C14N XML Signature using xml-crypto SignedXml
+      const verifier = new SignedXml({ publicCert: x509.toString() });
       let sigValid = false;
       try {
-        const sigBuf = Buffer.from(signatureValueB64.replace(/\s+/g, ''), 'base64');
-        sigValid = cryptoVerify(
-          'RSA-SHA256',
-          Buffer.from(signedInfoXml, 'utf8'),
-          x509.publicKey,
-          sigBuf,
-        );
+        verifier.loadSignature(signatureEl as unknown as Node);
+        sigValid = verifier.checkSignature(xml);
       } catch {
         sigValid = false;
       }
       if (!sigValid) {
         throw new HttpError(
           401,
-          'SAML assertion cryptographic RSA-SHA256 signature verification failed.',
+          'SAML assertion cryptographic XML signature verification failed.',
           'invalid_saml_assertion',
         );
       }
 
-      // 6) Extract <NameID> email & provision/load user + org membership + durable session
-      const nameId = extractXmlTagContent(assertionXml, 'NameID');
-      if (!nameId) {
+      // 6) XSW Reference-binding check: verify the single <Reference URI="#..."> covers the exact <Assertion> or root <Response>
+      const refs = verifier.getReferences();
+      const signedRefs = verifier.getSignedReferences();
+      if (refs.length !== 1 || signedRefs.length !== 1) {
         throw new HttpError(
           401,
-          'SAML assertion is missing required NameID email.',
+          'SAML XML Signature must contain exactly one signed Reference.',
           'invalid_saml_assertion',
         );
       }
-      const displayName = extractXmlTagContent(assertionXml, 'AttributeValue') ?? undefined;
+      const ref = refs[0];
+      if (
+        !ref.uri ||
+        !ref.uri.startsWith('#') ||
+        ref.uri.length < 2 ||
+        !ALLOWED_SAML_DIGEST_ALGS.has(ref.digestAlgorithm) ||
+        !ref.transforms.includes(ENVELOPED_SIG_TRANSFORM) ||
+        !ref.transforms.some((t) => ALLOWED_SAML_C14N_ALGS.has(t))
+      ) {
+        throw new HttpError(
+          401,
+          'SAML XML Signature Reference URI, digest algorithm, or transforms are invalid.',
+          'invalid_saml_assertion',
+        );
+      }
+      const refId = ref.uri.slice(1);
+      const idMatches = findElementsByAnyIdAttr(doc, refId);
+      if (idMatches.length !== 1) {
+        throw new HttpError(
+          401,
+          'SAML XML Signature Reference ID is missing or ambiguous (duplicate ID detected).',
+          'invalid_saml_assertion',
+        );
+      }
+      const referencedEl = idMatches[0];
+      const coversAssertion =
+        referencedEl === assertionEl && assertionEl.getAttribute('ID')?.trim() === refId;
+      const coversResponse = referencedEl === rootEl && rootEl.getAttribute('ID')?.trim() === refId;
+      if (!coversAssertion && !coversResponse) {
+        throw new HttpError(
+          401,
+          'SAML XML Signature Reference does not cover the Assertion or root Response.',
+          'invalid_saml_assertion',
+        );
+      }
+
+      // Parse the exact signed canonical XML returned by xml-crypto to guarantee all extracted fields were signed
+      const signedDoc = parseStrictXml(signedRefs[0]);
+      const signedRoot = signedDoc.documentElement;
+      let signedAssertionEl: Element;
+      if (coversAssertion) {
+        if (
+          !signedRoot ||
+          signedRoot.localName !== 'Assertion' ||
+          signedRoot.namespaceURI !== SAML_ASSERTION_NS ||
+          signedRoot.getAttribute('ID')?.trim() !== assertionId
+        ) {
+          throw new HttpError(
+            401,
+            'Verified signed SAML Reference does not match Assertion element.',
+            'invalid_saml_assertion',
+          );
+        }
+        signedAssertionEl = signedRoot;
+      } else {
+        if (
+          !signedRoot ||
+          signedRoot.localName !== 'Response' ||
+          signedRoot.namespaceURI !== SAML_PROTOCOL_NS
+        ) {
+          throw new HttpError(
+            401,
+            'Verified signed SAML Reference does not match Response element.',
+            'invalid_saml_assertion',
+          );
+        }
+        const signedAssertions = directChildElements(signedRoot, 'Assertion', SAML_ASSERTION_NS);
+        if (
+          signedAssertions.length !== 1 ||
+          signedAssertions[0].getAttribute('ID')?.trim() !== assertionId
+        ) {
+          throw new HttpError(
+            401,
+            'Verified signed SAML Response does not contain the expected Assertion.',
+            'invalid_saml_assertion',
+          );
+        }
+        signedAssertionEl = signedAssertions[0];
+      }
+
+      // 7) Validate <Issuer> strictly from verified signed <Assertion>
+      const issuerEls = directChildElements(signedAssertionEl, 'Issuer', SAML_ASSERTION_NS);
+      if (issuerEls.length !== 1) {
+        throw new HttpError(
+          401,
+          'SAML assertion is missing required Issuer element.',
+          'invalid_saml_assertion',
+        );
+      }
+      const issuer = getStrictLeafText(issuerEls[0], { rejectComments: true });
+      if (!issuer || !safeEqual(issuer, expectedIssuer)) {
+        throw new HttpError(
+          401,
+          'SAML assertion Issuer does not match configured IdP Entity ID.',
+          'invalid_saml_assertion',
+        );
+      }
+
+      // 8) Validate <Conditions NotBefore NotOnOrAfter> & <Audience> strictly from verified signed <Assertion>
+      const conditionsEls = directChildElements(signedAssertionEl, 'Conditions', SAML_ASSERTION_NS);
+      if (conditionsEls.length !== 1) {
+        throw new HttpError(
+          401,
+          'SAML assertion is missing required Conditions element.',
+          'invalid_saml_assertion',
+        );
+      }
+      const conditionsEl = conditionsEls[0];
+      const notBeforeStr = conditionsEl.getAttribute('NotBefore')?.trim() ?? '';
+      const notOnOrAfterStr = conditionsEl.getAttribute('NotOnOrAfter')?.trim() ?? '';
+      const notBeforeMs = notBeforeStr ? Date.parse(notBeforeStr) : Number.NaN;
+      const notOnOrAfterMs = notOnOrAfterStr ? Date.parse(notOnOrAfterStr) : Number.NaN;
+      const now = clock();
+      if (!Number.isFinite(notBeforeMs) || !Number.isFinite(notOnOrAfterMs)) {
+        throw new HttpError(
+          401,
+          'SAML assertion Conditions must specify valid NotBefore and NotOnOrAfter timestamps.',
+          'invalid_saml_assertion',
+        );
+      }
+      if (now + CLOCK_SKEW_MS < notBeforeMs || now - CLOCK_SKEW_MS >= notOnOrAfterMs) {
+        throw new HttpError(
+          401,
+          'SAML assertion has expired or is not yet valid.',
+          'invalid_saml_assertion',
+        );
+      }
+
+      const expectedSpEntityId = `${publicOrigin}/api/auth/saml/${encodeURIComponent(org.slug)}/metadata`;
+      const expectedAudienceSet = new Set([stripTrailingSlash(expectedSpEntityId), publicOrigin]);
+      const audienceRestrictions = directChildElements(
+        conditionsEl,
+        'AudienceRestriction',
+        SAML_ASSERTION_NS,
+      );
+      let audienceMatched = false;
+      for (const restriction of audienceRestrictions) {
+        const audienceEls = directChildElements(restriction, 'Audience', SAML_ASSERTION_NS);
+        for (const audEl of audienceEls) {
+          const audVal = stripTrailingSlash(getStrictLeafText(audEl, { rejectComments: true }));
+          if (audVal && expectedAudienceSet.has(audVal)) {
+            audienceMatched = true;
+            break;
+          }
+        }
+        if (audienceMatched) break;
+      }
+      if (!audienceMatched) {
+        throw new HttpError(
+          401,
+          'SAML assertion Audience does not match this Service Provider.',
+          'invalid_saml_assertion',
+        );
+      }
+
+      // 9) Safe <NameID> extraction: reject XML comment nodes on original DOM (comment-splitting guard) and verify match with signed DOM
+      const origSubjectEls = directChildElements(assertionEl, 'Subject', SAML_ASSERTION_NS);
+      const origNameIdEls =
+        origSubjectEls.length === 1
+          ? directChildElements(origSubjectEls[0], 'NameID', SAML_ASSERTION_NS)
+          : [];
+      const signedSubjectEls = directChildElements(signedAssertionEl, 'Subject', SAML_ASSERTION_NS);
+      const signedNameIdEls =
+        signedSubjectEls.length === 1
+          ? directChildElements(signedSubjectEls[0], 'NameID', SAML_ASSERTION_NS)
+          : [];
+      if (origNameIdEls.length !== 1 || signedNameIdEls.length !== 1) {
+        throw new HttpError(
+          401,
+          'SAML assertion is missing required Subject NameID email.',
+          'invalid_saml_assertion',
+        );
+      }
+      const origNameId = getStrictLeafText(origNameIdEls[0], { rejectComments: true });
+      const signedNameId = getStrictLeafText(signedNameIdEls[0], { rejectComments: true });
+      if (!origNameId || !signedNameId || !safeEqual(origNameId, signedNameId)) {
+        throw new HttpError(
+          401,
+          'SAML assertion NameID failed integrity verification.',
+          'invalid_saml_assertion',
+        );
+      }
+
+      // 10) Assertion ID Replay Protection (DistributedCache)
+      const replayKey = `sso:saml:assertion:${org.id}:${sha256Hex(assertionId)}`;
+      const existingReplay = await cache.getJson<{ usedAt: number }>(replayKey);
+      if (existingReplay !== null) {
+        throw new HttpError(401, 'SAML assertion has already been used.', 'assertion_replayed');
+      }
+      const remainingSec = Math.ceil((notOnOrAfterMs + CLOCK_SKEW_MS - now) / 1000);
+      const replayTtlSec = Math.min(
+        SAML_REPLAY_MAX_TTL_SEC,
+        Math.max(SAML_REPLAY_MIN_TTL_SEC, remainingSec),
+      );
+      await cache.setJson(replayKey, { usedAt: now }, replayTtlSec);
+
+      const displayName = extractDisplayNameFromAssertion(signedAssertionEl);
 
       const user = await provisionSsoUserAndMembership(
         store,
         org,
-        { email: nameId, displayName, provider: 'saml2' },
+        { email: signedNameId, displayName, provider: 'saml2' },
         now,
       );
       await createSsoSessionAndCookie(
