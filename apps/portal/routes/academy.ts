@@ -84,9 +84,15 @@ export const LEARNING_PATHS: LearningPathDef[] = [
     id: 'api-injection',
     title: 'Data, File & API Security',
     subtitle:
-      'Audit query visibility scopes, virtual file containment boundaries, and undocumented OpenAPI routes.',
+      'Audit query visibility scopes, HR directory filters, virtual file containment, OpenAPI routes, and GraphQL introspection.',
     difficulty: 'practitioner',
-    labIds: ['ch03-filter-scope', 'ch03-file-viewer', 'ch05-api-docs'],
+    labIds: [
+      'ch03-filter-scope',
+      'ch03-file-viewer',
+      'ch05-api-docs',
+      'ch05-hr-directory',
+      'ch05-graphql-introspection',
+    ],
   },
   {
     id: 'client-ai-frontier',

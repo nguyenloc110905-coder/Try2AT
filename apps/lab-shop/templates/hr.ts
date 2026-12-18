@@ -352,7 +352,7 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
     { href: `${bp}/documents`, label: 'Documents', key: 'documents' },
     { href: `${bp}/leave`, label: 'Leave', key: 'leave' },
     ...ctx.extraNav,
-    { href: `${bp}/account`, label: hasActor ? 'My Account' : 'Sign In', key: 'account' },
+    ...(hasActor ? [{ href: `${bp}/account`, label: 'My Account', key: 'account' }] : []),
   ];
 
   // Intranet Dashboard: Quick stats + company announcements + workspace links

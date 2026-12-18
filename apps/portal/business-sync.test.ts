@@ -103,7 +103,7 @@ async function startEnv(opts?: { withLabHub?: boolean; nowMs?: number }) {
 }
 
 describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () => {
-  it('P0-5: LEARNING_PATHS map 100% valid live labs, every path has >=2 live labs, and all 11 live labs are covered', () => {
+  it('P0-5: LEARNING_PATHS map 100% valid live labs, every path has >=2 live labs, and all 13 live labs are covered', () => {
     const liveIds = new Set(listLabIds());
     const liveSpecs = [...liveIds].map((id) => loadLab(id));
     const covered = new Set<string>();
