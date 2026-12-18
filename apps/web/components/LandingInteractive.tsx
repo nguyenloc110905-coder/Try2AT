@@ -630,16 +630,23 @@ export function InteractiveMethodSection({ brand }: { brand: string }) {
                 <li
                   key={step.n}
                   className={`${styles.stepItem} ${active ? styles.stepItemActive : ''}`}
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onClick={() => setActiveIndex(idx)}
                 >
-                  <span className={styles.stepNum} aria-hidden="true">
-                    {step.n}
-                  </span>
-                  <div>
-                    <h3 className={styles.stepTitle}>{step.title}</h3>
-                    <p className={styles.stepDesc}>{step.body}</p>
-                  </div>
+                  <button
+                    type="button"
+                    className={styles.stepBtn}
+                    aria-pressed={active}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onFocus={() => setActiveIndex(idx)}
+                    onClick={() => setActiveIndex(idx)}
+                  >
+                    <span className={styles.stepNum} aria-hidden="true">
+                      {step.n}
+                    </span>
+                    <span className={styles.stepContent}>
+                      <span className={styles.stepTitle}>{step.title}</span>
+                      <span className={styles.stepDesc}>{step.body}</span>
+                    </span>
+                  </button>
                 </li>
               );
             })}

@@ -145,7 +145,8 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     await expect(previewFrame).toBeVisible();
     const srcDoc = await previewFrame.getAttribute('srcdoc');
     expect(srcDoc).toBeTruthy();
-    expect(srcDoc).toContain('<base href=');
+    expect(srcDoc).not.toMatch(/<base\b/i);
+    expect(srcDoc).toMatch(/href="https?:\/\/[^"]+\/theme\.css"/i);
 
     const domCspViolations = await page.evaluate(
       () => (window as unknown as { __e2eCspViolations?: string[] }).__e2eCspViolations ?? [],

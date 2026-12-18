@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FLAG_ANY_PATTERN, flagFor, labSecret, sign } from '../core/crypto.ts';
+import { FLAG_ANY_PATTERN, examStageAlias, flagFor, labSecret, sign } from '../core/crypto.ts';
 import type { LabSpec } from '../core/spec.ts';
 
 /** Error thrown when a lab startup or verification step exceeds its configured timeout (`VER-008`). */
@@ -168,6 +168,7 @@ export async function withLab<T>(
       await new Promise((r) => setTimeout(r, 80));
     }
 
+    const tokenLab = spec.examOnly ? examStageAlias(secret, spec.id) : spec.id;
     const ctx: Ctx = {
       labId: spec.id,
       base,
@@ -175,10 +176,10 @@ export async function withLab<T>(
       signal: ac.signal,
       anon: () => new Client(base, ac.signal),
       flag: (u) => flagFor(secret, u),
-      forgeToken: (s, u, ttl = 300) => sign(s, { uid: u, lab: spec.id }, ttl),
+      forgeToken: (s, u, ttl = 300) => sign(s, { uid: u, lab: tokenLab }, ttl),
       async enter(userId) {
         const c = new Client(base, ac.signal);
-        const r = await c.get(`/enter?token=${sign(secret, { uid: userId, lab: spec.id }, 300)}`);
+        const r = await c.get(`/enter?token=${sign(secret, { uid: userId, lab: tokenLab }, 300)}`);
         assert(r.status === 302, `vào lab phải redirect, nhận ${r.status}`);
         return c;
       },

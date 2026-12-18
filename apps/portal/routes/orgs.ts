@@ -13,11 +13,11 @@ import { assertPlan } from '../entitlements.ts';
 import { type Authed, HttpError, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import {
-  ORG_SSO_SECRET_CONTEXT,
   buildOrgAnalytics,
   computeSeatUsage,
   generateOrgCisoReportCsv,
   generateScimToken,
+  orgSsoSecretContext,
   sanitizeOrganization,
   sanitizeSsoConfig,
   verifyScimBearerToken,
@@ -845,8 +845,9 @@ export function orgRoutes(
         }
         nextOidcClientSecretEnc = encryptSecret(
           masterSecret,
-          ORG_SSO_SECRET_CONTEXT,
+          orgSsoSecretContext(org.id),
           body.oidcClientSecret,
+          org.id,
         );
       }
 

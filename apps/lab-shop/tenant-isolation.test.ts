@@ -579,8 +579,9 @@ describe('TEN Hard Multi-Tenant Isolation & Invariant 6 Regression Suite', () =>
           : `/lab/${labId}`;
         const cA = makeClient(srv.baseUrl);
         const cB = makeClient(srv.baseUrl);
-        const tokA = sign(secret, { uid: 'auto_ten_a', lab: labId }, 3600);
-        const tokB = sign(secret, { uid: 'auto_ten_b', lab: labId }, 3600);
+        const tokenLab = spec.examOnly ? examStageAlias(secret, labId) : labId;
+        const tokA = sign(secret, { uid: 'auto_ten_a', lab: tokenLab }, 3600);
+        const tokB = sign(secret, { uid: 'auto_ten_b', lab: tokenLab }, 3600);
 
         assert.equal(
           (await cA.get(`${mountPath}/enter?token=${encodeURIComponent(tokA)}`)).status,

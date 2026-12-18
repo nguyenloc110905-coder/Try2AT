@@ -438,9 +438,32 @@ describe('LAB-RT-02 / LAB-RT-04: createServerlessLabHandler() multi-lab :memory:
       const directRes = await fetch(`${srv.baseUrl}/lab/${spec.id}/`);
       assert.equal(directRes.status, 404, 'examOnly target must not be mounted at /lab/:id');
 
-      // Enter via opaque /stage/s_<12-hex>/enter?token=...
+      // Plaintext labId in launch token must be rejected on examOnly targets
+      const plaintextLabToken = sign(secret, { uid: 'u_exam_cand', lab: spec.id }, 120);
+      const rejectedPlain = await fetch(
+        `${srv.baseUrl}/stage/${alias}/enter?token=${plaintextLabToken}`,
+        { redirect: 'manual' },
+      );
+      assert.equal(
+        rejectedPlain.status,
+        401,
+        'examOnly /enter must reject plaintext spec.id in launch token',
+      );
+
+      // Enter via opaque /stage/s_<12-hex>/enter?token=... signed with opaque alias
       const candidate = makeClient(srv.baseUrl);
-      const token = sign(secret, { uid: 'u_exam_cand', lab: spec.id }, 120);
+      const token = sign(secret, { uid: 'u_exam_cand', lab: alias }, 120);
+      const decodedLaunchPayload = Buffer.from(token.split('.')[0], 'base64url').toString('utf8');
+      assert.ok(
+        !decodedLaunchPayload.includes('ch90-exam'),
+        'decoded launch ?token= must leak 0 ch90-exam occurrences',
+      );
+      assert.ok(
+        !/graphql/i.test(decodedLaunchPayload),
+        'decoded launch ?token= must leak 0 graphql occurrences',
+      );
+      assert.equal(JSON.parse(decodedLaunchPayload).lab, alias);
+
       const enterRes = await candidate.get(`/stage/${alias}/enter?token=${token}`);
       assert.equal(enterRes.status, 302);
       assert.equal(enterRes.headers.get('location'), `/stage/${alias}/`);
@@ -451,6 +474,23 @@ describe('LAB-RT-02 / LAB-RT-04: createServerlessLabHandler() multi-lab :memory:
       );
       assert.ok(!setCookie.includes('ch90_exam'), 'Set-Cookie must never leak ch90_exam');
       assert.ok(!/graphql/i.test(setCookie), 'Set-Cookie must never leak graphql');
+
+      // Decode the base64url session cookie payload and verify ZERO ch90-exam / graphql leaks
+      const cookieValMatch = new RegExp(`sess_${alias}=([^;]+)`).exec(setCookie);
+      assert.ok(cookieValMatch, 'Set-Cookie must contain opaque session value');
+      const decodedCookiePayload = Buffer.from(
+        cookieValMatch[1].split('.')[0],
+        'base64url',
+      ).toString('utf8');
+      assert.ok(
+        !decodedCookiePayload.includes('ch90-exam'),
+        'decoded session cookie payload must leak 0 ch90-exam occurrences',
+      );
+      assert.ok(
+        !/graphql/i.test(decodedCookiePayload),
+        'decoded session cookie payload must leak 0 graphql occurrences',
+      );
+      assert.equal(JSON.parse(decodedCookiePayload).lab, alias);
 
       // Home page HTML must contain 0 occurrences of ch90-exam, graphql, or lab/ch90
       const home = await candidate.get(`/stage/${alias}/`);

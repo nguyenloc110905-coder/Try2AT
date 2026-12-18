@@ -1397,11 +1397,12 @@ export class LabsService {
     const safeTtlMinutes = Math.max(15, Math.min(240, Math.round(ttlMinutes)));
     const ttlSec = safeTtlMinutes * 60;
     const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
+    const tokenLab = l.examOnly ? examStageAlias(secret, l.id) : l.id;
     const base = this.resolveLabBaseUrl(l);
     if (l.class === 'B' && this.cfg.orchestratorUrl) {
       const token = sign(
         secret,
-        { uid, lab: l.id, sandbox: true, ttlMinutes: safeTtlMinutes },
+        { uid, lab: tokenLab, sandbox: true, ttlMinutes: safeTtlMinutes },
         ttlSec,
       );
       return {
@@ -1413,7 +1414,7 @@ export class LabsService {
     if (l.class === 'B') {
       const token = sign(
         secret,
-        { uid, lab: l.id, sandbox: true, ttlMinutes: safeTtlMinutes },
+        { uid, lab: tokenLab, sandbox: true, ttlMinutes: safeTtlMinutes },
         ttlSec,
       );
       return {
@@ -1422,7 +1423,7 @@ export class LabsService {
         ttlMinutes: safeTtlMinutes,
       };
     }
-    const token = sign(secret, { uid, lab: l.id, ttlMinutes: safeTtlMinutes }, ttlSec);
+    const token = sign(secret, { uid, lab: tokenLab, ttlMinutes: safeTtlMinutes }, ttlSec);
     return {
       url: `${base}/enter?token=${token}`,
       runtime: 'hub',

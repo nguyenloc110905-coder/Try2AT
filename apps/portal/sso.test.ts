@@ -16,6 +16,8 @@ import { MemoryDistributedCache } from '../../core/distributed-cache.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import type { Config } from './config.ts';
+import { orgSsoSecretContext } from './orgs.ts';
+import { assertSafeOidcUrl, isPrivateOrReservedIp, type OidcDnsLookup } from './routes/sso.ts';
 
 // ---------------------------------------------------------------------------
 // Minimal zero-dependency ASN.1 DER builder to create a real RFC 5280 self-signed
@@ -1381,5 +1383,336 @@ describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N AC
       stripKeyInfo: true,
     });
     assert.equal((await postAcs(noKeyInfoRogue)).status, 401);
+  });
+
+  it('blocks private, loopback, metadata, internal, and DNS-rebinding SSRF URLs on OIDC discovery, token & JWKS endpoints', async () => {
+    // 1) Unit checks for isPrivateOrReservedIp across IPv4 & IPv6 reserved ranges
+    for (const badIp of [
+      '0.0.0.0',
+      '0.1.2.3',
+      '10.0.0.5',
+      '100.64.0.1',
+      '100.127.255.254',
+      '127.0.0.1',
+      '127.255.255.254',
+      '169.254.169.254',
+      '172.16.0.1',
+      '172.31.255.254',
+      '192.168.1.1',
+      '224.0.0.1',
+      '240.0.0.1',
+      '255.255.255.255',
+      '::',
+      '::1',
+      'fc00::1',
+      'fd12:3456:789a::1',
+      'fe80::1',
+      'ff02::1',
+      '::ffff:169.254.169.254',
+      '::ffff:127.0.0.1',
+      '::ffff:a9fe:a9fe',
+    ]) {
+      assert.equal(isPrivateOrReservedIp(badIp), true, `Expected ${badIp} to be private/reserved`);
+    }
+    for (const publicIp of [
+      '93.184.216.34',
+      '8.8.8.8',
+      '1.1.1.1',
+      '2606:2800:220:1:248:1893:25c8:1946',
+    ]) {
+      assert.equal(isPrivateOrReservedIp(publicIp), false, `Expected ${publicIp} to be public`);
+    }
+
+    // 2) Unit checks for assertSafeOidcUrl on direct IP literals, metadata domains, and DNS rebinding
+    const blockedUrls = [
+      'https://169.254.169.254/latest/meta-data',
+      'https://127.0.0.1/oauth',
+      'https://10.0.0.5/oauth',
+      'https://192.168.1.1/oauth',
+      'https://172.16.0.10/oauth',
+      'https://100.64.0.10/oauth',
+      'https://0.0.0.0/oauth',
+      'https://[::1]/oauth',
+      'https://[fe80::1]/oauth',
+      'https://[fc00::1]/oauth',
+      'https://[::ffff:169.254.169.254]/oauth',
+      'https://metadata.google.internal/computeMetadata/v1',
+      'https://idp.internal/oauth',
+      'https://idp.local/oauth',
+      'https://localhost/oauth',
+      'https://sub.localhost/oauth',
+      'http://127.0.0.1:8080/oauth',
+      'http://idp.acme.com/oauth',
+      'https://user:pass@idp.acme.com/oauth',
+    ];
+    for (const badUrl of blockedUrls) {
+      await assert.rejects(
+        () => assertSafeOidcUrl(badUrl, { skipDnsLookup: true }),
+        (err: unknown) =>
+          Boolean(
+            err &&
+            typeof err === 'object' &&
+            (err as { status?: number; code?: string }).status === 400 &&
+            (err as { code?: string }).code === 'unsafe_oidc_endpoint',
+          ),
+        `Expected ${badUrl} to be rejected with 400 unsafe_oidc_endpoint`,
+      );
+    }
+
+    // Explicit non-prod allowLoopback permits http://127.0.0.1 for local mock tests
+    const allowedLocal = await assertSafeOidcUrl('http://127.0.0.1:4567/oidc', {
+      allowLoopback: true,
+    });
+    assert.equal(allowedLocal.hostname, '127.0.0.1');
+
+    // Mocked DNS lookup resolving a public-looking hostname to metadata/private IP -> BLOCKED
+    for (const resolvedIp of [
+      '169.254.169.254',
+      '10.1.2.3',
+      '192.168.0.5',
+      '::1',
+      '::ffff:10.0.0.1',
+    ]) {
+      const rebindLookup: OidcDnsLookup = async () => [
+        { address: resolvedIp, family: resolvedIp.includes(':') ? 6 : 4 },
+      ];
+      await assert.rejects(
+        () =>
+          assertSafeOidcUrl('https://rebind.attacker.example/oidc', { lookupImpl: rebindLookup }),
+        (err: unknown) =>
+          Boolean(
+            err &&
+            typeof err === 'object' &&
+            (err as { status?: number; code?: string }).status === 400 &&
+            (err as { code?: string }).code === 'unsafe_oidc_endpoint',
+          ),
+        `Expected hostname resolving to ${resolvedIp} to be rejected`,
+      );
+    }
+
+    // Public IP resolution succeeds cleanly
+    const publicLookup: OidcDnsLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+    const okUrl = await assertSafeOidcUrl('https://idp.example.com/oidc', {
+      lookupImpl: publicLookup,
+    });
+    assert.equal(okUrl.origin, 'https://idp.example.com');
+
+    // 3) End-to-end Portal route SSRF checks (issuerUrl, DNS rebinding, and malicious discovery endpoints)
+    const ssrfStore = new MemoryStore();
+    let outboundFetchCalls = 0;
+    let discoveryDocOverride: Record<string, string> | null = null;
+    const dnsRecordsByHost = new Map<string, Array<{ address: string; family: number }>>([
+      ['safe-idp.example.com', [{ address: '93.184.216.34', family: 4 }]],
+      ['rebind-meta.example.com', [{ address: '169.254.169.254', family: 4 }]],
+      ['rebind-rfc1918.example.com', [{ address: '10.1.2.3', family: 4 }]],
+    ]);
+
+    const addOidcOrg = async (id: string, slug: string, issuerUrl: string) => {
+      await ssrfStore.saveOrganization({
+        id,
+        name: `SSRF Org ${slug}`,
+        slug,
+        ownerUid: 'u_ssrf_owner',
+        seatLimit: 10,
+        ssoDomain: `${slug}.example.com`,
+        ssoConfig: {
+          protocol: 'oidc',
+          enabled: true,
+          allowedDomain: `${slug}.example.com`,
+          issuerUrl,
+          clientId: 'ssrf-client',
+          updatedAt: nowMs,
+        },
+        members: [],
+        cohorts: [],
+        assignments: [],
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      });
+    };
+
+    await addOidcOrg('org_ssrf_meta', 'ssrf-meta', 'https://169.254.169.254/latest');
+    await addOidcOrg('org_ssrf_loop', 'ssrf-loop', 'https://127.0.0.1/oidc');
+    await addOidcOrg('org_ssrf_rfc1918', 'ssrf-rfc1918', 'https://10.0.0.5/oidc');
+    await addOidcOrg('org_ssrf_v6', 'ssrf-v6', 'https://[::1]/oidc');
+    await addOidcOrg('org_ssrf_gcp', 'ssrf-gcp', 'https://metadata.google.internal/v1');
+    await addOidcOrg('org_ssrf_rebind_meta', 'ssrf-rebind-meta', 'https://rebind-meta.example.com');
+    await addOidcOrg(
+      'org_ssrf_rebind_priv',
+      'ssrf-rebind-priv',
+      'https://rebind-rfc1918.example.com',
+    );
+    await addOidcOrg('org_ssrf_disc', 'ssrf-disc', 'https://safe-idp.example.com');
+
+    const ssrfApp = createApp(makeConfig(), ssrfStore, undefined, {
+      ssoNow: () => nowMs,
+      ssoLookupImpl: async (hostname) => {
+        const recs = dnsRecordsByHost.get(hostname);
+        if (!recs) throw new Error(`ENOTFOUND ${hostname}`);
+        return recs;
+      },
+      fetchImpl: async (input) => {
+        outboundFetchCalls += 1;
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (
+          url === 'https://safe-idp.example.com/.well-known/openid-configuration' &&
+          discoveryDocOverride
+        ) {
+          return new Response(JSON.stringify(discoveryDocOverride), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        throw new Error(`Unexpected SSRF fetch to ${url}`);
+      },
+    });
+    const ssrfSrv = http.createServer(ssrfApp);
+    await new Promise<void>((resolve) => ssrfSrv.listen(0, '127.0.0.1', resolve));
+    const ssrfBase = `http://127.0.0.1:${(ssrfSrv.address() as AddressInfo).port}`;
+
+    try {
+      for (const slug of [
+        'ssrf-meta',
+        'ssrf-loop',
+        'ssrf-rfc1918',
+        'ssrf-v6',
+        'ssrf-gcp',
+        'ssrf-rebind-meta',
+        'ssrf-rebind-priv',
+      ]) {
+        const res = await fetch(`${ssrfBase}/api/auth/oidc/${slug}/start?format=json`);
+        assert.equal(res.status, 400, `Expected 400 for ${slug}`);
+        assert.equal(
+          ((await res.json()) as { code: string }).code,
+          'unsafe_oidc_endpoint',
+          `Expected unsafe_oidc_endpoint for ${slug}`,
+        );
+      }
+      assert.equal(outboundFetchCalls, 0, 'SSRF guard must block BEFORE any outbound fetch occurs');
+
+      // Malicious discovery document pointing token_endpoint or jwks_uri to private/metadata IPs -> BLOCKED
+      discoveryDocOverride = {
+        issuer: 'https://safe-idp.example.com',
+        authorization_endpoint: 'https://safe-idp.example.com/authorize',
+        token_endpoint: 'https://169.254.169.254/latest/meta-data/iam/security-credentials/',
+        jwks_uri: 'https://safe-idp.example.com/jwks.json',
+      };
+      const badTokenDiscRes = await fetch(`${ssrfBase}/api/auth/oidc/ssrf-disc/start?format=json`);
+      assert.equal(badTokenDiscRes.status, 400);
+      assert.equal(
+        ((await badTokenDiscRes.json()) as { code: string }).code,
+        'unsafe_oidc_endpoint',
+      );
+
+      discoveryDocOverride = {
+        issuer: 'https://safe-idp.example.com',
+        authorization_endpoint: 'https://safe-idp.example.com/authorize',
+        token_endpoint: 'https://safe-idp.example.com/token',
+        jwks_uri: 'https://rebind-rfc1918.example.com/jwks.json',
+      };
+      const badJwksDiscRes = await fetch(`${ssrfBase}/api/auth/oidc/ssrf-disc/start?format=json`);
+      assert.equal(badJwksDiscRes.status, 400);
+      assert.equal(
+        ((await badJwksDiscRes.json()) as { code: string }).code,
+        'unsafe_oidc_endpoint',
+      );
+    } finally {
+      await new Promise<void>((resolve) => ssrfSrv.close(() => resolve()));
+    }
+  });
+
+  it('binds per-org AES-256-GCM OIDC client secret ciphertext to org.id via key context + AAD (blocks cross-org transplant)', async () => {
+    const master = makeConfig().master;
+    const orgAId = 'org_aad_alpha';
+    const orgBId = 'org_aad_beta';
+    const secretA = 'org-alpha-super-secret-value';
+
+    // 1) Unit test AAD & per-org context binding
+    const ctA = encryptSecret(master, orgSsoSecretContext(orgAId), secretA, orgAId);
+    assert.equal(decryptSecret(master, orgSsoSecretContext(orgAId), ctA, orgAId), secretA);
+    assert.throws(
+      () => decryptSecret(master, orgSsoSecretContext(orgAId), ctA, orgBId),
+      'Mismatched AAD must fail GCM tag verification',
+    );
+    assert.throws(
+      () => decryptSecret(master, orgSsoSecretContext(orgAId), ctA),
+      'Missing AAD must fail GCM tag verification',
+    );
+    assert.throws(
+      () => decryptSecret(master, orgSsoSecretContext(orgBId), ctA, orgBId),
+      'Transplanting Org A ciphertext to Org B must fail decryption',
+    );
+
+    // 2) Integration test: transplanting Org A's oidcClientSecretEnc onto Org B fails callback cleanly
+    const aadStore = new MemoryStore();
+    await aadStore.saveOrganization({
+      id: orgBId,
+      name: 'Org Beta',
+      slug: 'org-beta-aad',
+      ownerUid: 'u_beta_owner',
+      seatLimit: 10,
+      ssoDomain: 'beta.example.com',
+      ssoConfig: {
+        protocol: 'oidc',
+        enabled: true,
+        allowedDomain: 'beta.example.com',
+        issuerUrl: 'https://idp.beta.example.com',
+        clientId: 'beta-client',
+        oidcClientSecretEnc: ctA, // Transplanted from Org A!
+        updatedAt: nowMs,
+      },
+      members: [],
+      cohorts: [],
+      assignments: [],
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    });
+
+    let tokenEndpointCalled = false;
+    const aadApp = createApp(makeConfig(), aadStore, undefined, {
+      ssoNow: () => nowMs,
+      fetchImpl: async (input) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === 'https://idp.beta.example.com/.well-known/openid-configuration') {
+          return new Response(
+            JSON.stringify({
+              issuer: 'https://idp.beta.example.com',
+              authorization_endpoint: 'https://idp.beta.example.com/authorize',
+              token_endpoint: 'https://idp.beta.example.com/token',
+              jwks_uri: 'https://idp.beta.example.com/jwks.json',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url === 'https://idp.beta.example.com/token') {
+          tokenEndpointCalled = true;
+        }
+        throw new Error(`Unexpected fetch to ${url}`);
+      },
+    });
+    const aadSrv = http.createServer(aadApp);
+    await new Promise<void>((resolve) => aadSrv.listen(0, '127.0.0.1', resolve));
+    const aadBase = `http://127.0.0.1:${(aadSrv.address() as AddressInfo).port}`;
+
+    try {
+      const startRes = await fetch(`${aadBase}/api/auth/oidc/org-beta-aad/start?format=json`);
+      assert.equal(startRes.status, 200);
+      const { state } = (await startRes.json()) as { state: string };
+
+      const cbRes = await fetch(
+        `${aadBase}/api/auth/oidc/org-beta-aad/callback?code=code_123&state=${encodeURIComponent(state)}`,
+      );
+      assert.equal(cbRes.status, 500);
+      assert.equal(((await cbRes.json()) as { code: string }).code, 'sso_config_error');
+      assert.equal(
+        tokenEndpointCalled,
+        false,
+        'Decryption failure on transplanted secret must abort before calling token endpoint',
+      );
+    } finally {
+      await new Promise<void>((resolve) => aadSrv.close(() => resolve()));
+    }
   });
 });

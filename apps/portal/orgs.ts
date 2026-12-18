@@ -63,6 +63,11 @@ export interface OrgAssignmentView extends OrganizationAssignment {
 
 export const ORG_SSO_SECRET_CONTEXT = 'try2at-org-sso-secret-v1';
 
+/** Derive a per-organization AES-256-GCM key context so ciphertexts cannot be transplanted across orgs. */
+export function orgSsoSecretContext(orgId: string): string {
+  return `${ORG_SSO_SECRET_CONTEXT}:${orgId}`;
+}
+
 export interface SanitizedOrganizationSsoConfig extends Omit<
   OrganizationSsoConfig,
   'oidcClientSecretEnc'
