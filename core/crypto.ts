@@ -258,13 +258,21 @@ function deriveAes256Key(masterSecret: string, context: string): Buffer {
 
 /**
  * Encrypt sensitive configuration secrets at rest using AES-256-GCM with a context-bound
- * 32-byte key derived via HMAC-SHA256(masterSecret, context).
+ * 32-byte key derived via HMAC-SHA256(masterSecret, context) and optional AAD binding.
  * Format: `v1:<iv-b64url>:<tag-b64url>:<ct-b64url>`.
  */
-export function encryptSecret(masterSecret: string, context: string, plaintext: string): string {
+export function encryptSecret(
+  masterSecret: string,
+  context: string,
+  plaintext: string,
+  aad?: string,
+): string {
   const key = deriveAes256Key(masterSecret, context);
   const iv = randomBytes(AES_256_GCM_IV_BYTES);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
+  if (aad !== undefined) {
+    cipher.setAAD(Buffer.from(aad, 'utf8'));
+  }
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `${AES_256_GCM_PREFIX}:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
@@ -272,9 +280,14 @@ export function encryptSecret(masterSecret: string, context: string, plaintext: 
 
 /**
  * Decrypt an AES-256-GCM secret produced by `encryptSecret`.
- * Throws if version prefix, auth tag, context, or masterSecret is invalid.
+ * Throws if version prefix, auth tag, context, AAD, or masterSecret is invalid.
  */
-export function decryptSecret(masterSecret: string, context: string, ciphertext: string): string {
+export function decryptSecret(
+  masterSecret: string,
+  context: string,
+  ciphertext: string,
+  aad?: string,
+): string {
   const parts = ciphertext.split(':');
   if (parts.length !== 4 || parts[0] !== AES_256_GCM_PREFIX) {
     throw new Error('Invalid encrypted secret format.');
@@ -287,6 +300,9 @@ export function decryptSecret(masterSecret: string, context: string, ciphertext:
   }
   const key = deriveAes256Key(masterSecret, context);
   const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  if (aad !== undefined) {
+    decipher.setAAD(Buffer.from(aad, 'utf8'));
+  }
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
 }

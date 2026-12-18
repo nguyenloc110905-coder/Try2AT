@@ -38,7 +38,7 @@ import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
 import { orgRoutes } from './routes/orgs.ts';
-import { ssoRoutes } from './routes/sso.ts';
+import { ssoRoutes, type OidcDnsLookup } from './routes/sso.ts';
 import { staffRoutes } from './routes/staff.ts';
 
 export interface CreateAppOptions {
@@ -50,6 +50,7 @@ export interface CreateAppOptions {
   missionsNow?: () => number;
   cache?: DistributedCache;
   fetchImpl?: typeof fetch;
+  ssoLookupImpl?: OidcDnsLookup;
   ssoNow?: () => number;
 }
 
@@ -298,6 +299,7 @@ export function createApp(
       cache,
       sessionCache,
       fetchImpl: opts?.fetchImpl,
+      lookupImpl: opts?.ssoLookupImpl,
       now: opts?.ssoNow,
     }),
   );

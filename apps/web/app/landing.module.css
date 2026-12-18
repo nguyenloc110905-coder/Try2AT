@@ -498,10 +498,11 @@
 
 .wbPane {
   position: relative;
-  padding: 20px 24px 22px;
+  padding: 20px 24px 26px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  height: auto;
   overflow: hidden;
 }
 
@@ -575,14 +576,17 @@
 
 .wbCode {
   margin: 0;
+  padding-bottom: 4px;
   font-family: var(--font-mono);
   font-size: var(--lp-sm);
   line-height: 1.65;
   color: var(--lp-workbench-fg);
   white-space: pre-wrap;
   word-break: break-word;
-  overflow-x: auto;
-  min-height: 208px;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  min-height: 224px;
+  height: auto;
 }
 
 .wbCodeAnimated {
@@ -712,25 +716,49 @@
 
 .stepItem {
   position: relative;
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 20px;
-  padding: 28px 0 28px 18px;
   border-top: 1px solid var(--line);
   border-left: 2px solid transparent;
-  cursor: pointer;
   transition:
     border-left-color 200ms var(--lp-ease),
     background-color 200ms var(--lp-ease);
 }
 
 .stepItem:first-child {
-  padding-top: 12px;
   border-top: 0;
 }
 
 .stepItemActive {
   border-left-color: var(--accent);
+}
+
+.stepBtn {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 20px;
+  padding: 28px 12px 28px 18px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 180ms var(--lp-ease);
+}
+
+.stepItem:first-child .stepBtn {
+  padding-top: 12px;
+}
+
+.stepBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.stepContent {
+  display: block;
 }
 
 .stepNum {
@@ -742,6 +770,7 @@
 }
 
 .stepTitle {
+  display: block;
   margin: 0;
   font-size: var(--lp-body);
   font-weight: 600;
@@ -750,6 +779,7 @@
 }
 
 .stepDesc {
+  display: block;
   margin: 8px 0 0;
   font-size: var(--lp-body);
   line-height: 1.65;
@@ -1014,15 +1044,25 @@
     padding: 12px 14px;
   }
 
+  .wbControls {
+    width: 100%;
+  }
+
   .segmented {
     width: 100%;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     overflow-x: visible;
   }
 
+  .segmented[role='tablist'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .segOption {
-    flex: 1 1 auto;
-    padding: 7px 10px;
+    min-width: 0;
+    font-size: 0.8125rem;
+    padding: 7px 4px;
     text-align: center;
   }
 
@@ -1069,6 +1109,7 @@
   .wbSendBtn,
   .trackTab,
   .stepItem,
+  .stepBtn,
   .plateImg,
   .footerLink {
     transition: none;

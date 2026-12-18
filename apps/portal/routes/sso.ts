@@ -17,6 +17,8 @@ import {
   X509Certificate,
   type JsonWebKey,
 } from 'node:crypto';
+import { promises as dnsPromises } from 'node:dns';
+import { isIP } from 'node:net';
 import { DOMParser, onErrorStopParsing, type Document, type Element } from '@xmldom/xmldom';
 import { Router, type Request, type Response } from 'express';
 import { SignedXml } from 'xml-crypto';
@@ -29,7 +31,7 @@ import {
 import type { OrganizationMember, OrganizationRecord, PortalStore, User } from '@core/store.ts';
 import type { Config } from '../config.ts';
 import { HttpError, SESSION_COOKIE, wrap } from '../http.ts';
-import { ORG_SSO_SECRET_CONTEXT } from '../orgs.ts';
+import { orgSsoSecretContext } from '../orgs.ts';
 
 const OIDC_STATE_TTL_SEC = 600;
 const OIDC_DISCOVERY_TTL_SEC = 3600;
@@ -114,10 +116,23 @@ export interface OidcDiscoveryDocument {
   fetchedAt: number;
 }
 
+export type OidcDnsLookup = (
+  hostname: string,
+  options: { all: true },
+) => Promise<Array<{ address: string; family?: number }>>;
+
+export interface AssertSafeOidcUrlOptions {
+  allowLoopback?: boolean;
+  lookupImpl?: OidcDnsLookup;
+  skipDnsLookup?: boolean;
+}
+
 export interface SsoRoutesOptions {
   cache?: DistributedCache;
   sessionCache?: SessionCache;
   fetchImpl?: typeof fetch;
+  lookupImpl?: OidcDnsLookup;
+  allowLoopbackOidc?: boolean;
   now?: () => number;
 }
 
@@ -183,23 +198,219 @@ function findMatchingJwk(
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-function isAllowedOidcEndpointUrl(rawUrl: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
+const OIDC_FETCH_TIMEOUT_MS = 5_000;
+
+function isPrivateOrReservedIpv4Octets(a: number, b: number, _c: number, _d: number): boolean {
+  if (a === 0) return true; // 0.0.0.0/8 ("this" network)
+  if (a === 10) return true; // 10.0.0.0/8 (RFC 1918)
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT / RFC 6598)
+  if (a === 127) return true; // 127.0.0.0/8 (loopback)
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local & cloud metadata)
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 (RFC 1918)
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC 1918)
+  if (a >= 224) return true; // 224.0.0.0/4 (multicast) & 240.0.0.0/4 (reserved/broadcast)
+  return false;
+}
+
+function parseIpv4Octets(ip: string): [number, number, number, number] | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  const nums: number[] = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    nums.push(n);
+  }
+  return [nums[0], nums[1], nums[2], nums[3]];
+}
+
+function parseIpv6Hextets(raw: string): number[] | null {
+  const zoneIdx = raw.indexOf('%');
+  const cleaned = (zoneIdx >= 0 ? raw.slice(0, zoneIdx) : raw).toLowerCase();
+  const doubleColonParts = cleaned.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const v4 = parseIpv4Octets(tok);
+        if (!v4) return null;
+        out.push((v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+        out.push(Number.parseInt(tok, 16));
+      }
+    }
+    return out;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const full = parseSide(doubleColonParts[0]);
+    return full && full.length === 8 ? full : null;
+  }
+
+  const left = parseSide(doubleColonParts[0]);
+  const right = parseSide(doubleColonParts[1]);
+  if (!left || !right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+/**
+ * Returns true if the given IPv4 or IPv6 address belongs to a private, loopback,
+ * link-local/metadata, multicast, reserved, or IPv4-mapped IPv6 range (fail-closed).
+ */
+export function isPrivateOrReservedIp(ip: string): boolean {
+  const trimmed = ip.trim().replace(/^\[|\]$/g, '');
+  if (!trimmed) return true;
+  const zoneIdx = trimmed.indexOf('%');
+  const bare = zoneIdx >= 0 ? trimmed.slice(0, zoneIdx) : trimmed;
+  const family = isIP(bare);
+  if (family === 4) {
+    const octets = parseIpv4Octets(bare);
+    if (!octets) return true;
+    return isPrivateOrReservedIpv4Octets(octets[0], octets[1], octets[2], octets[3]);
+  }
+  if (family === 6) {
+    const g = parseIpv6Hextets(bare);
+    if (!g) return true;
+    // Unspecified (::), loopback (::1), and deprecated IPv4-compatible (::/96)
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+      return true;
+    }
+    // IPv4-mapped IPv6 (::ffff:0:0/96) — block unconditionally to prevent IPv4 SSRF bypasses
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
+      return true;
+    }
+    // Unique local (fc00::/7)
+    if ((g[0] & 0xfe00) === 0xfc00) return true;
+    // Link-local (fe80::/10)
+    if ((g[0] & 0xffc0) === 0xfe80) return true;
+    // Multicast (ff00::/8)
+    if ((g[0] & 0xff00) === 0xff00) return true;
     return false;
   }
-  if (parsed.username || parsed.password) return false;
-  if (parsed.protocol === 'https:') return true;
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    parsed.protocol === 'http:' &&
-    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
-  ) {
-    return true;
+  return true;
+}
+
+/**
+ * SSRF guard for all outbound OIDC URLs (issuer, discovery, authorization, token, JWKS).
+ * Enforces https://, blocks localhost/internal/metadata hostnames, rejects private/reserved
+ * IP literals, and resolves DNS to block private/reserved/rebinding targets.
+ */
+export async function assertSafeOidcUrl(
+  rawUrl: string,
+  opts: AssertSafeOidcUrlOptions = {},
+): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new HttpError(400, 'OIDC endpoint must be a valid https:// URL.', 'unsafe_oidc_endpoint');
   }
-  return false;
+
+  if (parsed.username || parsed.password) {
+    throw new HttpError(
+      400,
+      'OIDC endpoint URL must not include embedded credentials.',
+      'unsafe_oidc_endpoint',
+    );
+  }
+
+  const allowLoopback = process.env.NODE_ENV !== 'production' && Boolean(opts.allowLoopback);
+  const rawHost = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+  if (!host) {
+    throw new HttpError(
+      400,
+      'OIDC endpoint URL is missing a valid hostname.',
+      'unsafe_oidc_endpoint',
+    );
+  }
+
+  const isExplicitLoopback = host === 'localhost' || host === '127.0.0.1';
+  if (parsed.protocol === 'http:') {
+    if (!allowLoopback || !isExplicitLoopback) {
+      throw new HttpError(
+        400,
+        'OIDC endpoints must use https:// (plaintext http:// is forbidden).',
+        'unsafe_oidc_endpoint',
+      );
+    }
+    return parsed;
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new HttpError(400, 'OIDC endpoints must use https://.', 'unsafe_oidc_endpoint');
+  }
+
+  if (allowLoopback && isExplicitLoopback) {
+    return parsed;
+  }
+
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
+  ) {
+    throw new HttpError(
+      400,
+      'OIDC endpoint hostname targets a restricted local or internal domain.',
+      'unsafe_oidc_endpoint',
+    );
+  }
+
+  if (isIP(host) !== 0) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new HttpError(
+        400,
+        'OIDC endpoint must not target private, loopback, or metadata IP addresses.',
+        'unsafe_oidc_endpoint',
+      );
+    }
+    return parsed;
+  }
+
+  if (!opts.skipDnsLookup) {
+    const lookupFn: OidcDnsLookup =
+      opts.lookupImpl ?? ((hostname, options) => dnsPromises.lookup(hostname, options));
+    let resolved: Array<{ address: string; family?: number }>;
+    try {
+      resolved = await lookupFn(host, { all: true });
+    } catch {
+      throw new HttpError(
+        400,
+        'OIDC endpoint hostname could not be safely resolved.',
+        'unsafe_oidc_endpoint',
+      );
+    }
+    if (!Array.isArray(resolved) || resolved.length === 0) {
+      throw new HttpError(
+        400,
+        'OIDC endpoint hostname resolved to no addresses.',
+        'unsafe_oidc_endpoint',
+      );
+    }
+    for (const entry of resolved) {
+      if (!entry?.address || isPrivateOrReservedIp(entry.address)) {
+        throw new HttpError(
+          400,
+          'OIDC endpoint hostname resolved to a private, loopback, or metadata IP address.',
+          'unsafe_oidc_endpoint',
+        );
+      }
+    }
+  }
+
+  return parsed;
 }
 
 function matchesAnyFingerprint(actual: string, allowed: readonly string[]): boolean {
@@ -223,18 +434,16 @@ export async function fetchOidcDiscovery(
   cache: DistributedCache,
   fetchImpl: typeof fetch,
   now = Date.now(),
+  urlOpts: AssertSafeOidcUrlOptions = {},
 ): Promise<OidcDiscoveryDocument> {
   const normIssuer = stripTrailingSlash(issuer.trim());
-  if (!isAllowedOidcEndpointUrl(normIssuer)) {
-    throw new HttpError(
-      400,
-      'Organization OIDC configuration is missing a valid https:// issuerUrl.',
-      'bad_request',
-    );
-  }
+  await assertSafeOidcUrl(normIssuer, urlOpts);
   const cacheKey = `sso:oidc:discovery:${sha256Hex(normIssuer)}`;
   const cached = await cache.getJson<OidcDiscoveryDocument>(cacheKey);
   if (cached) {
+    await assertSafeOidcUrl(cached.authorization_endpoint, urlOpts);
+    await assertSafeOidcUrl(cached.token_endpoint, urlOpts);
+    await assertSafeOidcUrl(cached.jwks_uri, urlOpts);
     return cached;
   }
 
@@ -251,6 +460,7 @@ export async function fetchOidcDiscovery(
     discRes = await fetchImpl(`${normIssuer}/.well-known/openid-configuration`, {
       method: 'GET',
       headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(OIDC_FETCH_TIMEOUT_MS),
     });
   } catch {
     throw new HttpError(
@@ -281,41 +491,37 @@ export async function fetchOidcDiscovery(
     );
   }
 
-  const resolveEndpoint = (field: string, defaultUrl: string): string => {
+  const resolveEndpoint = async (field: string, defaultUrl: string): Promise<string> => {
     const raw = discData[field];
     if (raw === undefined || raw === null || raw === '') {
       return defaultUrl;
     }
-    if (typeof raw !== 'string' || !isAllowedOidcEndpointUrl(raw.trim())) {
+    if (typeof raw !== 'string') {
       throw new HttpError(
         400,
         `OIDC discovery ${field} must be a valid https:// URL.`,
-        'invalid_oidc_discovery',
+        'unsafe_oidc_endpoint',
       );
     }
-    return raw.trim();
+    const candidate = raw.trim();
+    await assertSafeOidcUrl(candidate, urlOpts);
+    return candidate;
   };
 
   const resolvedIssuer =
     typeof discData.issuer === 'string' && discData.issuer.trim()
       ? stripTrailingSlash(discData.issuer.trim())
       : normIssuer;
-  if (!isAllowedOidcEndpointUrl(resolvedIssuer)) {
-    throw new HttpError(
-      400,
-      'OIDC discovery issuer must be a valid https:// URL.',
-      'invalid_oidc_discovery',
-    );
-  }
+  await assertSafeOidcUrl(resolvedIssuer, urlOpts);
 
   const doc: OidcDiscoveryDocument = {
     issuer: resolvedIssuer,
-    authorization_endpoint: resolveEndpoint(
+    authorization_endpoint: await resolveEndpoint(
       'authorization_endpoint',
       fallback.authorization_endpoint,
     ),
-    token_endpoint: resolveEndpoint('token_endpoint', fallback.token_endpoint),
-    jwks_uri: resolveEndpoint('jwks_uri', fallback.jwks_uri),
+    token_endpoint: await resolveEndpoint('token_endpoint', fallback.token_endpoint),
+    jwks_uri: await resolveEndpoint('jwks_uri', fallback.jwks_uri),
     fetchedAt: now,
   };
 
@@ -327,15 +533,15 @@ async function fetchOidcJwks(
   jwksUri: string,
   fetchFn: typeof fetch,
   now: number,
+  urlOpts: AssertSafeOidcUrlOptions = {},
 ): Promise<CachedOidcJwks> {
-  if (!isAllowedOidcEndpointUrl(jwksUri)) {
-    throw new HttpError(401, 'Signing key not found in IdP JWKS.', 'jwks_key_not_found');
-  }
+  await assertSafeOidcUrl(jwksUri, urlOpts);
   let jwksRes: globalThis.Response;
   try {
     jwksRes = await fetchFn(jwksUri, {
       method: 'GET',
       headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(OIDC_FETCH_TIMEOUT_MS),
     });
   } catch {
     throw new HttpError(401, 'Signing key not found in IdP JWKS.', 'jwks_key_not_found');
@@ -640,6 +846,14 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
   const fetchFn: typeof fetch = opts.fetchImpl ?? globalThis.fetch;
   const clock = opts.now ?? (() => Date.now());
   const publicOrigin = stripTrailingSlash(cfg.webOrigin);
+  const oidcUrlOpts: AssertSafeOidcUrlOptions = {
+    allowLoopback:
+      opts.allowLoopbackOidc ??
+      (process.env.NODE_ENV !== 'production' && process.env.ALLOW_LOCAL_OIDC_ENDPOINTS === '1'),
+    lookupImpl: opts.lookupImpl,
+    // Skip real OS DNS only when a custom fetchImpl test double is injected without lookupImpl
+    skipDnsLookup: Boolean(opts.fetchImpl) && !opts.lookupImpl,
+  };
 
   /** Public lookup for /login Enterprise SSO form (returns non-sensitive initiation metadata only when enabled). */
   r.get(
@@ -687,16 +901,18 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       }
       const issuer = org.ssoConfig.issuerUrl?.trim() ?? '';
       const clientId = org.ssoConfig.clientId?.trim() ?? '';
-      if (!isAllowedOidcEndpointUrl(issuer) || !clientId) {
+      if (!issuer || !clientId) {
         throw new HttpError(
           400,
           'Organization OIDC configuration is missing a valid https:// issuerUrl or clientId.',
           'bad_request',
         );
       }
+      await assertSafeOidcUrl(issuer, oidcUrlOpts);
 
       const now = clock();
-      const discovery = await fetchOidcDiscovery(issuer, cache, fetchFn, now);
+      const discovery = await fetchOidcDiscovery(issuer, cache, fetchFn, now, oidcUrlOpts);
+      await assertSafeOidcUrl(discovery.authorization_endpoint, oidcUrlOpts);
 
       const state = randomBytes(24).toString('base64url');
       const nonce = randomBytes(24).toString('base64url');
@@ -780,7 +996,8 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       }
 
       const now = clock();
-      const discovery = await fetchOidcDiscovery(issuer, cache, fetchFn, now);
+      const discovery = await fetchOidcDiscovery(issuer, cache, fetchFn, now, oidcUrlOpts);
+      await assertSafeOidcUrl(discovery.token_endpoint, oidcUrlOpts);
 
       const tokenBody = new URLSearchParams();
       tokenBody.set('grant_type', 'authorization_code');
@@ -793,8 +1010,9 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         try {
           clientSecret = decryptSecret(
             cfg.master,
-            ORG_SSO_SECRET_CONTEXT,
+            orgSsoSecretContext(org.id),
             org.ssoConfig.oidcClientSecretEnc,
+            org.id,
           ).trim();
         } catch {
           throw new HttpError(
@@ -814,6 +1032,7 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: tokenBody.toString(),
+        signal: AbortSignal.timeout(OIDC_FETCH_TIMEOUT_MS),
       });
       const tokenData = (await tokenRes.json().catch(() => ({}))) as {
         id_token?: string;
@@ -862,7 +1081,7 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
 
       if (!jwk) {
         // Cache miss or IdP key rotation — fetch fresh JWKS once and update cache
-        cachedJwks = await fetchOidcJwks(discovery.jwks_uri, fetchFn, now);
+        cachedJwks = await fetchOidcJwks(discovery.jwks_uri, fetchFn, now, oidcUrlOpts);
         await cache.setJson(jwksCacheKey, cachedJwks, OIDC_JWKS_TTL_SEC);
         jwk = findMatchingJwk(cachedJwks.keys, kid, alg);
       }

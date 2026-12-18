@@ -158,10 +158,12 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     tenantOptions,
   );
 
+  const stageAlias = spec.examOnly ? examStageAlias(secret, spec.id) : null;
+  const sessionLabId = stageAlias ?? spec.id;
   const publicLabId = spec.examOnly ? 'exam-target' : spec.id;
   const cookieName = basePath
-    ? spec.examOnly
-      ? `sess_${examStageAlias(secret, spec.id)}`
+    ? stageAlias
+      ? `sess_${stageAlias}`
       : `sess_${spec.id.replace(/[^a-z0-9]/gi, '_')}`
     : 'sess';
   const cookiePath = basePath || '/';
@@ -201,7 +203,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     if (!rawCookie) return null;
     const payload = verify<Sess>(secret, rawCookie);
     if (!payload) return null;
-    if (payload.lab !== spec.id) return null;
+    if (payload.lab !== sessionLabId) return null;
     if (!isValidTenantId(payload.tenant)) return null;
     return payload;
   };
@@ -228,7 +230,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         ? Math.max(15 * 60, Math.min(240 * 60, Math.floor(ttlSec)))
         : 3600;
     const exp = Math.floor(Date.now() / 1000) + safeTtlSec;
-    const bound: Sess = { ...s, tenant: validTenant, lab: spec.id, exp };
+    const bound: Sess = { ...s, tenant: validTenant, lab: sessionLabId, exp };
     res.setHeader(
       'Set-Cookie',
       `${cookieName}=${sign(secret, bound, safeTtlSec)}; HttpOnly; Path=${cookiePath}; ${cookieSecurityAttrs(res)}`,
@@ -627,7 +629,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       secret,
       String(req.query.token ?? ''),
     );
-    if (!t || t.lab !== spec.id || !isValidTenantId(t.uid)) {
+    if (!t || t.lab !== sessionLabId || !isValidTenantId(t.uid)) {
       return void res.status(401).send('Invalid launch token');
     }
     const ttlMinutes =
@@ -637,14 +639,14 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     // Preserve existing logged-in actor for the same (tenant, lab) unless fresh=1 is explicitly requested (e.g. Reset Lab)
     const existing = req.query.fresh === '1' ? null : getSess(req);
     const preserveActor =
-      existing && existing.tenant === t.uid && existing.lab === spec.id
+      existing && existing.tenant === t.uid && existing.lab === sessionLabId
         ? existing.actor
         : undefined;
     setSess(
       res,
       preserveActor !== undefined
-        ? { tenant: t.uid, lab: spec.id, actor: preserveActor }
-        : { tenant: t.uid, lab: spec.id },
+        ? { tenant: t.uid, lab: sessionLabId, actor: preserveActor }
+        : { tenant: t.uid, lab: sessionLabId },
       ttlMinutes * 60,
     );
     res.redirect(`${basePath}/`);
@@ -706,7 +708,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       const parsed = verify<{ uid: string; lab: string; scope?: string }>(secret, signedHeader);
       if (
         parsed &&
-        parsed.lab === spec.id &&
+        (parsed.lab === spec.id || (stageAlias !== null && parsed.lab === stageAlias)) &&
         typeof parsed.scope === 'string' &&
         allowedScopes.has(parsed.scope) &&
         isValidTenantId(parsed.uid)
@@ -803,7 +805,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     }
     tenants.reset(authTenant.tenantId);
     if (authTenant.fromCookie) {
-      setSess(res, { tenant: authTenant.tenantId, lab: spec.id });
+      setSess(res, { tenant: authTenant.tenantId, lab: sessionLabId });
     }
     res.json({ ok: true, labId: publicLabId, reset: true });
   });

@@ -1630,11 +1630,17 @@ h1 {
   height: 100%;
   background: var(--card);
   border-left: 1px solid var(--line);
-  padding: var(--space-6);
+  padding: 18px 20px max(28px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 6px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   box-shadow: var(--shadow-lg);
+}
+.mobile-drawer > a,
+.mobile-drawer > button {
+  flex-shrink: 0;
 }
 .mobile-drawer a {
   padding: var(--space-2) var(--space-3);

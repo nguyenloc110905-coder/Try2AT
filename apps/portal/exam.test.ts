@@ -573,6 +573,21 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
         'stageToken detail response must not leak underlying examOnly labId',
       );
 
+      const assertOpaqueLaunchToken = (rawUrl: string) => {
+        const parsedUrl = new URL(rawUrl);
+        const rawTok = parsedUrl.searchParams.get('token') ?? '';
+        assert.ok(rawTok.includes('.'), 'launch URL must carry signed ?token=');
+        const decoded = Buffer.from(rawTok.split('.')[0], 'base64url').toString('utf8');
+        assert.ok(!decoded.includes('ch90-exam'), 'decoded ?token= must leak 0 ch90-exam strings');
+        assert.ok(!/graphql/i.test(decoded), 'decoded ?token= must leak 0 graphql strings');
+        assert.ok(
+          !/catalog|registry/i.test(decoded),
+          'decoded ?token= must leak 0 exam slug names',
+        );
+        const payload = JSON.parse(decoded) as { lab?: string };
+        assert.match(payload.lab ?? '', /^s_[0-9a-f]{12}$/);
+      };
+
       const launchStage0 = await dana.post(`/api/exams/${attempt.id}/launch/0`, {});
       assert.equal(launchStage0.status, 200);
       assert.equal(launchStage0.json.ok, true);
@@ -586,6 +601,7 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
         !launchStage0.json.url.includes('ch90-exam'),
         'examOnly launch URL must never expose ch90-exam slug',
       );
+      assertOpaqueLaunchToken(launchStage0.json.url);
 
       const launchByToken = await dana.post(`/api/labs/${token0}/launch`, {});
       assert.equal(launchByToken.status, 200);
@@ -597,6 +613,7 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
         !launchByToken.json.url.includes('ch90-exam'),
         'opaque stageToken launch URL must never expose ch90-exam slug',
       );
+      assertOpaqueLaunchToken(launchByToken.json.url);
 
       // 5. Submit HMAC flags for both isolated exam-only stages -> validates & passes TCWA
       nowMs += 4 * 60_000;
