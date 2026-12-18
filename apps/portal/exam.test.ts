@@ -3,7 +3,7 @@ import type express from 'express';
 import { createServer } from 'node:http';
 import { describe, it } from 'node:test';
 import { flagFor, labSecret } from '../../core/crypto.ts';
-import { loadLab } from '../../core/spec.ts';
+import { listLabIds, loadLab } from '../../core/spec.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import type { Config } from './config.ts';
@@ -613,6 +613,142 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       const postExamDirectLaunch = await dana.post('/api/labs/ch90-exam-catalog/launch', {});
       assert.equal(postExamDirectLaunch.status, 403);
       assert.equal(postExamDirectLaunch.json.code, 'exam_only_target');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('draws TCWA (2), TCWP (3), and TCAE (4) 100% from the 6 isolated examOnly targets while GET /api/labs exposes strictly 18 public practice labs', async () => {
+    const allSpecs = listLabIds().map((id) => loadLab(id));
+    const publicSpecs = allSpecs.filter((s) => !s.examOnly);
+    const examOnlySpecs = allSpecs
+      .filter((s) => Boolean(s.examOnly))
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+    assert.equal(allSpecs.length, 24, 'expected 24 total live labs (18 public + 6 examOnly)');
+    assert.equal(publicSpecs.length, 18, 'expected 18 public practice labs');
+    assert.equal(examOnlySpecs.length, 6, 'expected 6 isolated examOnly targets');
+    assert.deepEqual(
+      examOnlySpecs.map((s) => s.id),
+      [
+        'ch90-exam-catalog',
+        'ch90-exam-registry',
+        'ch90-exam-directory',
+        'ch90-exam-graphql',
+        'ch90-exam-router',
+        'ch90-exam-rag',
+      ],
+    );
+    for (let i = 1; i < examOnlySpecs.length; i++) {
+      assert.notEqual(
+        examOnlySpecs[i].theme,
+        examOnlySpecs[i - 1].theme,
+        `adjacent examOnly targets ${examOnlySpecs[i - 1].id} and ${examOnlySpecs[i].id} must not share theme`,
+      );
+    }
+
+    const publicIdSet = new Set(publicSpecs.map((s) => s.id));
+    const examOnlyIdSet = new Set(examOnlySpecs.map((s) => s.id));
+
+    for (const [tierId, expectedCount] of [
+      ['tcwa', 2],
+      ['tcwp', 3],
+      ['tcae', 4],
+    ] as const) {
+      const tier = getExamTier(tierId)!;
+      for (let trial = 0; trial < 10; trial++) {
+        const picked = selectLabsForTier(tier, allSpecs);
+        assert.equal(picked.length, expectedCount);
+        const pickedIds = picked.map((p) => p.id);
+        assert.equal(new Set(pickedIds).size, expectedCount, `${tierId} must pick distinct labs`);
+        for (const p of picked) {
+          assert.equal(Boolean(p.examOnly), true, `${tierId} picked non-examOnly lab ${p.id}`);
+          assert.ok(examOnlyIdSet.has(p.id), `${tierId} picked unexpected lab ${p.id}`);
+          assert.ok(!publicIdSet.has(p.id), `${tierId} fell back to public lab ${p.id}`);
+        }
+      }
+    }
+
+    let nowMs = Date.UTC(2026, 7, 1, 10, 0, 0);
+    const store = new MemoryStore();
+    const cfg: Config = {
+      master: MASTER,
+      port: 0,
+      labUrlTemplate: 'http://127.0.0.1:4100/lab/{lab}',
+      webOrigin: 'http://localhost:3001',
+      allowUnverified: true,
+      secureCookies: false,
+      trustProxy: false,
+      healthFile: 'data/nonexistent-health-exam-pool-test.json',
+      codeLogin: true,
+      socialLogin: false,
+      invites: new Map([
+        [
+          'exam-pool-tester',
+          { code: 'exam-pool-tester', id: 'u_exam_pool', name: 'Pool Tester', role: 'student' },
+        ],
+      ]),
+    };
+
+    const app = createApp(cfg, store, undefined, {
+      catalogOverride: () => allSpecs,
+      examNow: () => nowMs,
+    });
+    const srv = await startServer(app);
+
+    try {
+      const tester = makePortalClient(srv.baseUrl);
+      assert.equal((await tester.loginWithCode('exam-pool-tester')).status, 200);
+      await store.saveEntitlement({
+        uid: 'u_exam_pool',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: nowMs,
+      });
+
+      const labsRes = await tester.get('/api/labs');
+      assert.equal(labsRes.status, 200);
+      const visibleIds = (labsRes.json as Array<{ id: string }>).map((l) => l.id);
+      assert.equal(visibleIds.length, 18, 'GET /api/labs must expose strictly 18 public labs');
+      assert.equal(
+        visibleIds.filter((id) => id.startsWith('ch90-exam-')).length,
+        0,
+        'GET /api/labs must expose zero ch90-exam-* labs',
+      );
+
+      for (const [tierId, expectedCount] of [
+        ['tcwa', 2],
+        ['tcwp', 3],
+        ['tcae', 4],
+      ] as const) {
+        const started = await tester.post('/api/exams/start', { tierId });
+        assert.equal(started.status, 201, `start ${tierId} failed`);
+        const attempt = started.json;
+        assert.equal(attempt.stages.length, expectedCount);
+        assert.ok(
+          !started.text.includes('ch90-exam-'),
+          `${tierId} start response must contain zero ch90-exam-* spoilers`,
+        );
+        for (const stage of attempt.stages) {
+          assert.match(stage.stageToken, /^stg_[0-9a-f]{16}$/);
+          assert.equal(stage.labId, undefined);
+          assert.equal(stage.labTitle, undefined);
+        }
+
+        const stored = await store.getExamAttempt(attempt.id);
+        assert.ok(stored);
+        const assignedIds = stored.stages.map((s) => s.labId);
+        assert.equal(new Set(assignedIds).size, expectedCount);
+        for (const labId of assignedIds) {
+          assert.ok(examOnlyIdSet.has(labId), `${tierId} assigned non-examOnly lab ${labId}`);
+          assert.ok(!publicIdSet.has(labId), `${tierId} overlapped public lab ${labId}`);
+        }
+
+        nowMs += 60_000;
+        const finished = await tester.post(`/api/exams/${attempt.id}/finish`, {});
+        assert.equal(finished.status, 200);
+      }
     } finally {
       await srv.close();
     }
