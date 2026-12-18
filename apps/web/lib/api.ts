@@ -37,6 +37,7 @@ import type {
   MfaStatusResponse,
   MissionsResponse,
   OrgDetailResponse,
+  OrgInviteItem,
   OrgSsoConfig,
   OrgSummaryItem,
   PublicCertificateResponse,
@@ -503,16 +504,39 @@ export function createOrganization(payload: {
 export function addOrganizationMember(
   orgId: string,
   payload: {
-    uid?: string;
-    email?: string;
+    email: string;
     displayName?: string;
     role?: 'manager' | 'member';
     cohortId?: string;
   },
-): Promise<{ member: unknown; seatUsage: { used: number; limit: number } }> {
+): Promise<{ ok: boolean; status: 'invited'; invite: OrgInviteItem }> {
   return api(`/orgs/${encodeURIComponent(orgId)}/members`, {
     method: 'POST',
     body: payload,
+  });
+}
+
+export function fetchMyOrgInvites(): Promise<{ invites: OrgInviteItem[] }> {
+  return api<{ invites: OrgInviteItem[] }>('/me/org-invites');
+}
+
+export function acceptOrgInvite(
+  orgId: string,
+  inviteId: string,
+): Promise<{ ok: boolean; status: 'accepted'; invite: OrgInviteItem }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/invites/${encodeURIComponent(inviteId)}/accept`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function declineOrgInvite(
+  orgId: string,
+  inviteId: string,
+): Promise<{ ok: boolean; status: 'declined'; invite: OrgInviteItem }> {
+  return api(`/orgs/${encodeURIComponent(orgId)}/invites/${encodeURIComponent(inviteId)}/decline`, {
+    method: 'POST',
+    body: {},
   });
 }
 

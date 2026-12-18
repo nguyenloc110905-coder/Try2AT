@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import { clearDevMailOutbox, getDevMailOutbox } from '../../core/mailer.ts';
 import { MemoryStore } from '../../core/store.ts';
 import {
   clearRecordedSpans,
@@ -290,11 +291,32 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
     });
   });
 
-  describe('2. B2B Organizations, Seat Limits, Assignments, CSV Injection Defense, SSO & SCIM', () => {
-    it('supports org lifecycle, enforces seatLimit, tracks assignment progress, escapes CSV formulas, and handles SSO/SCIM', async () => {
+  describe('2. B2B Organizations, Enterprise Entitlement, Seat Limits, Explicit Consent Invites, CSV Injection Defense, SSO & SCIM', () => {
+    it('enforces enterprise entitlement & server-side seatLimit clamping, requires explicit invite consent before exposing progress/CSV, and handles SSO/SCIM', async () => {
+      clearDevMailOutbox();
       const aliceCookie = await loginCookie(baseUrl, 'CODE-ALICE');
       const bobCookie = await loginCookie(baseUrl, 'CODE-BOB');
-      await loginCookie(baseUrl, 'CODE-CAROL');
+      const carolCookie = await loginCookie(baseUrl, 'CODE-CAROL');
+
+      // Attach verified emails to Alice, Bob, and Carol
+      await store.putUser({
+        id: 'u_alice',
+        name: 'Alice Chen',
+        email: 'alice@acme.com',
+        role: 'student',
+      });
+      await store.putUser({
+        id: 'u_bob',
+        name: '=CMD|"/C calc"!A0',
+        email: 'bob@acme.com',
+        role: 'student',
+      });
+      await store.putUser({
+        id: 'u_carol',
+        name: 'Carol Lin',
+        email: 'carol@acme.com',
+        role: 'student',
+      });
 
       // Seed progress for Alice & Bob
       await store.putProgress('u_alice', 'ch01-orders-idor', {
@@ -313,7 +335,48 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         solvedAt: Date.now() - 3000,
       });
 
-      // Create org with seatLimit = 2 (Alice occupies seat 1/2)
+      // 1) Non-enterprise user (Pro or Free) MUST be rejected with 403 enterprise_required
+      const nonEntRes = await fetch(`${baseUrl}/api/orgs`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({
+          name: 'Blocked Org',
+          slug: 'blocked-org',
+          seatLimit: 50,
+        }),
+      });
+      assert.equal(nonEntRes.status, 403);
+      const nonEntJson = (await nonEntRes.json()) as { code: string };
+      assert.equal(nonEntJson.code, 'enterprise_required');
+
+      // Grant Alice Enterprise entitlement (default seatLimit = 25)
+      await store.saveEntitlement({
+        uid: 'u_alice',
+        plan: 'enterprise',
+        status: 'active',
+        vouchers: { tcwa: 0, tcwp: 2, tcae: 0 },
+        updatedAt: Date.now(),
+      });
+
+      // 2) Client-supplied huge seatLimit (100000) MUST be clamped server-side to entitled allowance (25)
+      const clampedRes = await fetch(`${baseUrl}/api/orgs`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({
+          name: 'Clamped Org',
+          slug: 'clamped-org',
+          seatLimit: 100_000,
+        }),
+      });
+      assert.equal(clampedRes.status, 201);
+      const clampedJson = (await clampedRes.json()) as {
+        organization: { seatLimit: number };
+        seatUsage: { limit: number };
+      };
+      assert.equal(clampedJson.organization.seatLimit, 25);
+      assert.equal(clampedJson.seatUsage.limit, 25);
+
+      // 3) Create org with seatLimit = 2 (within entitled allowance; Alice occupies seat 1/2)
       const createRes = await fetch(`${baseUrl}/api/orgs`, {
         method: 'POST',
         headers: authedHeaders(aliceCookie),
@@ -341,22 +404,122 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       assert.equal(created.seatUsage.limit, 2);
       assert.ok(scimToken.startsWith('scim_'));
 
-      // Add Bob -> seat 2/2 succeeds
-      const addBob = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+      // 4) Invite Bob by email -> 202 pending invite (NOT added to org.members yet!)
+      const inviteBobRes = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
         method: 'POST',
         headers: authedHeaders(aliceCookie),
-        body: JSON.stringify({ uid: 'u_bob', role: 'member' }),
+        body: JSON.stringify({ email: 'bob@acme.com', role: 'member' }),
       });
-      assert.equal(addBob.status, 201);
+      assert.equal(inviteBobRes.status, 202);
+      const inviteBobJson = (await inviteBobRes.json()) as {
+        ok: boolean;
+        status: string;
+        invite: { id: string; orgId: string; email: string; status: string };
+      };
+      assert.equal(inviteBobJson.ok, true);
+      assert.equal(inviteBobJson.status, 'invited');
+      assert.equal(inviteBobJson.invite.status, 'pending');
+      assert.equal(inviteBobJson.invite.email, 'bob@acme.com');
 
-      // Add Carol -> seatLimit 2 reached -> 409 seat_limit_reached!
-      const addCarol = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+      // Invite email dispatched via core/mailer.ts
+      const inviteMail = getDevMailOutbox().find(
+        (m) => m.to === 'bob@acme.com' && m.tags?.category === 'org_invite',
+      );
+      assert.ok(inviteMail, 'Org invitation must send email via core/mailer.ts');
+
+      // PRIVACY CHECK: Before Bob accepts, Bob's progress/XP/name MUST NOT leak in leaderboard or CSV!
+      const lbBeforeRes = await fetch(`${baseUrl}/api/orgs/${orgId}/leaderboard`, {
+        headers: authedHeaders(aliceCookie),
+      });
+      assert.equal(lbBeforeRes.status, 200);
+      const lbBefore = (await lbBeforeRes.json()) as {
+        leaderboard: Array<{ uid: string }>;
+      };
+      assert.equal(lbBefore.leaderboard.length, 1);
+      assert.equal(lbBefore.leaderboard[0].uid, 'u_alice');
+
+      const csvBeforeRes = await fetch(`${baseUrl}/api/orgs/${orgId}/report.csv`, {
+        headers: { cookie: aliceCookie },
+      });
+      assert.equal(csvBeforeRes.status, 200);
+      const csvBefore = await csvBeforeRes.text();
+      assert.ok(!csvBefore.includes('u_bob'), 'Pending invitee must never appear in CISO CSV');
+      assert.ok(!csvBefore.includes('CMD|'), 'Pending invitee display name must never leak in CSV');
+
+      // 5) Invite Carol too, then Carol declines her invite -> never added to org
+      const inviteCarolRes = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
         method: 'POST',
         headers: authedHeaders(aliceCookie),
-        body: JSON.stringify({ uid: 'u_carol', role: 'member' }),
+        body: JSON.stringify({ email: 'carol@acme.com', role: 'member' }),
       });
-      assert.equal(addCarol.status, 409);
-      const carolErr = (await addCarol.json()) as { code: string };
+      assert.equal(inviteCarolRes.status, 202);
+      const carolInviteId = ((await inviteCarolRes.json()) as { invite: { id: string } }).invite.id;
+
+      // Carol cannot accept Bob's invite (403 email mismatch)
+      const wrongUserAccept = await fetch(
+        `${baseUrl}/api/orgs/${orgId}/invites/${inviteBobJson.invite.id}/accept`,
+        {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        },
+      );
+      assert.equal(wrongUserAccept.status, 403);
+
+      // Carol sees her pending invite via GET /api/me/org-invites and declines it
+      const carolInvitesRes = await fetch(`${baseUrl}/api/me/org-invites`, {
+        headers: authedHeaders(carolCookie),
+      });
+      assert.equal(carolInvitesRes.status, 200);
+      const carolInvites = (await carolInvitesRes.json()) as { invites: Array<{ id: string }> };
+      assert.ok(carolInvites.invites.some((i) => i.id === carolInviteId));
+
+      const declineRes = await fetch(
+        `${baseUrl}/api/orgs/${orgId}/invites/${carolInviteId}/decline`,
+        {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({}),
+        },
+      );
+      assert.equal(declineRes.status, 200);
+      const declineJson = (await declineRes.json()) as { status: string };
+      assert.equal(declineJson.status, 'declined');
+
+      // 6) Bob lists his invites via GET /api/me/org-invites and explicitly accepts -> seat 2/2 succeeds with consentedAt!
+      const bobInvitesRes = await fetch(`${baseUrl}/api/me/org-invites`, {
+        headers: authedHeaders(bobCookie),
+      });
+      assert.equal(bobInvitesRes.status, 200);
+      const bobInvites = (await bobInvitesRes.json()) as { invites: Array<{ id: string }> };
+      assert.ok(bobInvites.invites.some((i) => i.id === inviteBobJson.invite.id));
+
+      const acceptBobRes = await fetch(
+        `${baseUrl}/api/orgs/${orgId}/invites/${inviteBobJson.invite.id}/accept`,
+        {
+          method: 'POST',
+          headers: authedHeaders(bobCookie),
+          body: JSON.stringify({}),
+        },
+      );
+      assert.equal(acceptBobRes.status, 200);
+      const acceptBobJson = (await acceptBobRes.json()) as {
+        ok: boolean;
+        status: string;
+        organization: { members: Array<{ uid: string; consentedAt?: string }> };
+      };
+      assert.equal(acceptBobJson.status, 'accepted');
+      const bobMember = acceptBobJson.organization.members.find((m) => m.uid === 'u_bob');
+      assert.ok(bobMember?.consentedAt, 'Accepted member must record ISO consentedAt timestamp');
+
+      // Inviting Carol again while seatLimit 2 is full -> 409 seat_limit_reached!
+      const inviteCarolFull = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({ email: 'carol@acme.com', role: 'member' }),
+      });
+      assert.equal(inviteCarolFull.status, 409);
+      const carolErr = (await inviteCarolFull.json()) as { code: string };
       assert.equal(carolErr.code, 'seat_limit_reached');
 
       // SCIM provisioning while full -> also rejected with 409 seat_limit_reached!
@@ -432,6 +595,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       const csvText = await csvRes.text();
       assert.ok(csvText.includes("'=CMD|"), 'CSV must neutralize leading = formula injection');
       assert.ok(!csvText.includes(',=CMD|'), 'Raw unescaped formula cell must never appear');
+      assert.ok(!csvText.includes('u_carol'), 'Declined invitee must never appear in CSV');
 
       // SSO config: Bob (member) gets 403; Alice (owner) succeeds
       const bobSso = await fetch(`${baseUrl}/api/orgs/${orgId}/sso`, {

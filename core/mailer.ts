@@ -274,3 +274,48 @@ export async function sendNewDeviceLoginAlertEmail(
     env,
   );
 }
+
+export interface OrgInviteEmailParams {
+  to: string;
+  orgName: string;
+  inviterName: string;
+  role: 'manager' | 'member';
+  acceptUrl: string;
+  expiresDays?: number;
+}
+
+export async function sendOrgInviteEmail(
+  params: OrgInviteEmailParams,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<MailSendResult> {
+  const expiresDays = params.expiresDays ?? 7;
+  const subject = `You're invited to join ${params.orgName} on Try2AT Academy`;
+  const text = [
+    `${params.inviterName} has invited you to join the organization "${params.orgName}" on Try2AT Web Security Academy as a ${params.role}.`,
+    '',
+    'Privacy Notice: Accepting this invitation shares your lab progress, XP, and active study time with organization admins.',
+    '',
+    `Review and accept or decline this invitation (expires in ${expiresDays} days):`,
+    params.acceptUrl,
+    '',
+    'If you did not expect this invitation, you can safely ignore this email or decline it in your account.',
+  ].join('\n');
+
+  const html = [
+    `<p><strong>${escapeHtml(params.inviterName)}</strong> has invited you to join <strong>${escapeHtml(params.orgName)}</strong> on Try2AT Web Security Academy as a <strong>${escapeHtml(params.role)}</strong>.</p>`,
+    '<p><strong>Privacy Notice:</strong> Accepting this invitation shares your lab progress, XP, and active study time with organization admins.</p>',
+    `<p><a href="${escapeHtml(params.acceptUrl)}">Review Invitation</a> (expires in ${expiresDays} days)</p>`,
+    '<p>If you did not expect this invitation, you can safely ignore this email or decline it from your organization page.</p>',
+  ].join('');
+
+  return sendEmail(
+    {
+      to: params.to,
+      subject,
+      text,
+      html,
+      tags: { category: 'org_invite' },
+    },
+    env,
+  );
+}

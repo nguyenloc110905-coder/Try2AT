@@ -32,6 +32,7 @@ export const C = {
   // Reserved for Batch T7 (Commercial Billing & B2B Organizations):
   entitlements: 'entitlements', // entitlements/{entitlementId} active plans & seats
   organizations: 'organizations', // organizations/{orgId} B2B cohorts & enterprise tenants
+  orgInvites: 'org_invites', // org_invites/{inviteId} explicit-consent organization member invitations
   processedWebhooks: 'processed_webhooks', // processed_webhooks/{eventId} idempotency ledger for billing webhooks
 } as const;
 
@@ -108,6 +109,7 @@ export const docPath = {
   flagIndex: (hash: string) => `${C.flagIndex}/${hash}`,
   entitlement: (id: string) => `${C.entitlements}/${id}`,
   organization: (id: string) => `${C.organizations}/${id}`,
+  orgInvite: (inviteId: string) => `${C.orgInvites}/${inviteId}`,
   processedWebhook: (eventId: string) => `${C.processedWebhooks}/${eventId}`,
 } as const;
 

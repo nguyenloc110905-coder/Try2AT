@@ -274,9 +274,25 @@ export function createApp(
   // INT-001..INT-025: Internal service-to-service endpoints (X-Internal-Key only).
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
-  app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache));
+  app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache, cache));
   app.use('/api/billing', billingRoutes(cfg, store, auth));
-  app.use('/api/orgs', orgRoutes(store, labs, auth));
+  app.get(
+    '/api/me/org-invites',
+    auth,
+    wrap(async (req, res) => {
+      const user = (req as Authed).user;
+      const normEmail = user.email?.trim().toLowerCase() ?? '';
+      if (!normEmail) {
+        return void res.json({ invites: [] });
+      }
+      const now = Date.now();
+      const invites = (await store.listOrgInvitesForEmail(normEmail)).filter(
+        (inv) => inv.status === 'pending' && inv.expiresAt > now,
+      );
+      res.json({ invites });
+    }),
+  );
+  app.use('/api/orgs', orgRoutes(store, labs, auth, cfg.webOrigin));
   app.use('/api', academyRoutes(store, labs, auth, missions, cfg));
   app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(

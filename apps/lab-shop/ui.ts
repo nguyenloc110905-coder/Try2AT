@@ -101,8 +101,32 @@ html.try2at-embedded .academy-bar {
   display: none !important;
 }
 html.try2at-embedded .store-header-inner {
-  padding-top: 0.6rem;
-  padding-bottom: 0.6rem;
+  padding: 0.55rem 0.9rem;
+  gap: 0.55rem;
+  flex-wrap: nowrap;
+}
+html.try2at-embedded .brand-lockup {
+  font-size: 1.02rem;
+  gap: 0.45rem;
+}
+html.try2at-embedded .store-nav {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 0.15rem;
+  font-size: 0.82rem;
+}
+html.try2at-embedded .store-nav::-webkit-scrollbar {
+  display: none;
+}
+html.try2at-embedded .store-nav a {
+  padding: 0.3rem 0.52rem;
+}
+html.try2at-embedded .store-auth .btn {
+  padding: 0.36rem 0.72rem;
+  font-size: 0.8rem;
 }
 html.try2at-embedded .container {
   padding-top: 1rem;
@@ -469,6 +493,8 @@ html.try2at-embedded .container {
   font-weight: 700;
   font-size: 1.2rem;
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .brand-lockup:hover { text-decoration: none; }
 .brand-mark {
@@ -509,6 +535,40 @@ html.try2at-embedded .container {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  white-space: nowrap;
+}
+.store-auth {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .store-header-inner {
+    padding: 0.6rem 0.9rem;
+    gap: 0.55rem;
+    flex-wrap: nowrap;
+  }
+  .brand-lockup {
+    font-size: 1.02rem;
+  }
+  .store-nav {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 0.15rem;
+    font-size: 0.82rem;
+  }
+  .store-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .store-nav a {
+    padding: 0.3rem 0.52rem;
+  }
+  .store-auth .btn {
+    padding: 0.36rem 0.72rem;
+    font-size: 0.8rem;
+  }
 }
 .nav-pill {
   display: inline-flex;
@@ -793,6 +853,7 @@ body[data-hero-layout='banner'] .hero {
   font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 .btn:hover { opacity: 0.92; text-decoration: none; color: #fff; }
 .btn-secondary {
@@ -887,6 +948,23 @@ pre.code {
   overflow: auto;
   font-size: 0.84rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.featured-post {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: center;
+  border-left: 4px solid var(--accent);
+  overflow: hidden;
+}
+.featured-post > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .featured-post {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .two-col {
   display: grid;
@@ -1140,7 +1218,7 @@ export function renderPage(opts: LayoutOpts): string {
       <nav class="store-nav" aria-label="Store navigation">
         ${navHtml}
       </nav>
-      <div>${actorChip}</div>
+      <div class="store-auth">${actorChip}</div>
     </div>
   </header>
 

@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
 import { parseCookies } from '@try2at/shared';
 import { safeEqual, sign, verify } from '@core/crypto.ts';
-import type { SessionCache } from '@core/distributed-cache.ts';
+import {
+  createDistributedCache,
+  type DistributedCache,
+  type SessionCache,
+} from '@core/distributed-cache.ts';
 import { deleteFirebaseAuthUser, revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
 import {
   mapPortalRoleToFirebaseClaim,
@@ -226,23 +230,19 @@ function providerFromIdentityKey(key: string): string {
   return idx > 0 ? key.slice(0, idx) : key;
 }
 
+const PASSWORD_RESET_TTL_SEC = 900; // 15 minutes (900_000 ms)
+
 export function authRoutes(
   cfg: Config,
   store: PortalStore,
   auth: RequestHandler,
   verifier?: IdentityVerifier,
   sessionCache?: SessionCache,
+  cache?: DistributedCache,
 ) {
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
-  /** Single-use password reset token replay guard (jti -> expMs). */
-  const consumedResetTokens = new Map<string, number>();
-
-  const pruneConsumedResetTokens = (now: number) => {
-    for (const [jti, expMs] of consumedResetTokens.entries()) {
-      if (expMs <= now) consumedResetTokens.delete(jti);
-    }
-  };
+  const resetTokenCache = cache ?? createDistributedCache();
 
   const startSession = async (req: Request, res: Response, user: User, provider = 'code') => {
     const now = Date.now();
@@ -475,7 +475,8 @@ export function authRoutes(
       const { token, newPassword } = parse(PasswordResetConfirm, req.body);
       const payload = verify<{ purpose?: string; email?: string; jti?: string }>(cfg.master, token);
       const now = Date.now();
-      pruneConsumedResetTokens(now);
+      const resetKey = `pwdreset:used:${hash(token)}`;
+      const alreadyConsumed = await resetTokenCache.getJson<{ usedAt: number }>(resetKey);
 
       if (
         !payload ||
@@ -484,7 +485,7 @@ export function authRoutes(
         !payload.email ||
         typeof payload.jti !== 'string' ||
         !payload.jti ||
-        consumedResetTokens.has(payload.jti)
+        alreadyConsumed
       ) {
         throw new HttpError(
           400,
@@ -502,8 +503,12 @@ export function authRoutes(
         );
       }
 
-      // Mark single-use token as consumed immediately before mutating account state.
-      consumedResetTokens.set(payload.jti, payload.exp * 1000);
+      // Mark single-use token as consumed across replicas before mutating account state.
+      await resetTokenCache.setJson(
+        resetKey,
+        { usedAt: now, jti: payload.jti },
+        PASSWORD_RESET_TTL_SEC,
+      );
 
       const normEmail = payload.email.toLowerCase();
       const derivedUid = `u_${hash(normEmail).slice(0, 12)}`;

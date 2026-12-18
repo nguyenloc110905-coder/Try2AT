@@ -26,6 +26,7 @@ import {
   InviteRecordSchema,
   MissionClaimSchema,
   NoteRecordSchema,
+  OrgInviteSchema,
   OrganizationSchema,
   PlatformStateSchema,
   ProcessedWebhookSchema,
@@ -333,6 +334,7 @@ export interface EntitlementRecord {
   customerId?: string;
   subscriptionId?: string;
   currentPeriodEnd?: number;
+  seatLimit?: number;
   vouchers: ExamVoucherInventory;
   retakeCooldownUntil?: number;
   receipts?: BillingReceiptRecord[];
@@ -354,8 +356,26 @@ export interface OrganizationMember {
   role: OrgMemberRole;
   cohortId?: string;
   joinedAt: number;
-  provisionedBy?: 'manual' | 'scim' | 'sso';
+  consentedAt?: string;
+  provisionedBy?: 'manual' | 'scim' | 'sso' | 'invite';
   externalId?: string;
+}
+
+export type OrgInviteStatus = 'pending' | 'accepted' | 'declined';
+
+export interface OrgInviteRecord {
+  id: string;
+  orgId: string;
+  orgName: string;
+  email: string;
+  displayName?: string;
+  role: 'manager' | 'member';
+  cohortId?: string;
+  invitedBy: string;
+  status: OrgInviteStatus;
+  createdAt: number;
+  expiresAt: number;
+  respondedAt?: number;
 }
 
 export interface OrganizationCohort {
@@ -562,6 +582,15 @@ export interface PortalStore {
   saveOrganization(org: OrganizationRecord): Promise<void>;
   getOrganization(orgId: string): Promise<OrganizationRecord | null>;
   listOrganizationsForUser(uid: string): Promise<OrganizationRecord[]>;
+  /** Batch S1: Explicit-consent organization member invitations. */
+  createOrgInvite(invite: OrgInviteRecord): Promise<void>;
+  getOrgInvite(inviteId: string): Promise<OrgInviteRecord | null>;
+  listOrgInvitesForOrg(orgId: string): Promise<OrgInviteRecord[]>;
+  listOrgInvitesForEmail(email: string): Promise<OrgInviteRecord[]>;
+  updateOrgInvite(
+    inviteId: string,
+    patch: Partial<Pick<OrgInviteRecord, 'status' | 'respondedAt'>>,
+  ): Promise<OrgInviteRecord | null>;
   /** Batch T7: GDPR / Decree 13 audit-log anonymization (retains immutable trail with zero PII). */
   anonymizeUserAuditLogs?(uid: string, replacementUid: string): Promise<number>;
   /** Optional callback hook notified immediately whenever a session is revoked/deleted (for distributed cache eviction). */
@@ -608,6 +637,7 @@ interface Data {
   entitlements?: Record<string, EntitlementRecord>;
   processedWebhooks?: Record<string, ProcessedWebhookRecord>;
   organizations?: Record<string, OrganizationRecord>;
+  orgInvites?: Record<string, OrgInviteRecord>;
   rate: Record<string, { start: number; n: number }>;
   identities: Record<string, string>;
   claims: Record<string, string>;
@@ -639,6 +669,7 @@ export class MemoryStore implements PortalStore {
     entitlements: {},
     processedWebhooks: {},
     organizations: {},
+    orgInvites: {},
     rate: {},
     identities: {},
     claims: {},
@@ -665,6 +696,7 @@ export class MemoryStore implements PortalStore {
         entitlements: {},
         processedWebhooks: {},
         organizations: {},
+        orgInvites: {},
         ...JSON.parse(readFileSync(file, 'utf8')),
       };
   }
@@ -1279,6 +1311,50 @@ export class MemoryStore implements PortalStore {
       .filter((org) => org.ownerUid === uid || org.members.some((m) => m.uid === uid))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map((org) => JSON.parse(JSON.stringify(org)) as OrganizationRecord);
+  }
+  async createOrgInvite(invite: OrgInviteRecord): Promise<void> {
+    const validated = OrgInviteSchema.parse({
+      ...invite,
+      email: invite.email.trim().toLowerCase(),
+    });
+    (this.d.orgInvites ??= {})[validated.id] = JSON.parse(
+      JSON.stringify(validated),
+    ) as OrgInviteRecord;
+    this.save();
+  }
+  async getOrgInvite(inviteId: string): Promise<OrgInviteRecord | null> {
+    const found = this.d.orgInvites?.[inviteId];
+    if (!found) return null;
+    return JSON.parse(JSON.stringify(found)) as OrgInviteRecord;
+  }
+  async listOrgInvitesForOrg(orgId: string): Promise<OrgInviteRecord[]> {
+    return Object.values(this.d.orgInvites ?? {})
+      .filter((inv) => inv.orgId === orgId)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((inv) => JSON.parse(JSON.stringify(inv)) as OrgInviteRecord);
+  }
+  async listOrgInvitesForEmail(email: string): Promise<OrgInviteRecord[]> {
+    const norm = email.trim().toLowerCase();
+    if (!norm) return [];
+    return Object.values(this.d.orgInvites ?? {})
+      .filter((inv) => inv.email.trim().toLowerCase() === norm)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((inv) => JSON.parse(JSON.stringify(inv)) as OrgInviteRecord);
+  }
+  async updateOrgInvite(
+    inviteId: string,
+    patch: Partial<Pick<OrgInviteRecord, 'status' | 'respondedAt'>>,
+  ): Promise<OrgInviteRecord | null> {
+    const existing = this.d.orgInvites?.[inviteId];
+    if (!existing) return null;
+    const updated = OrgInviteSchema.parse({
+      ...existing,
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.respondedAt !== undefined ? { respondedAt: patch.respondedAt } : {}),
+    });
+    this.d.orgInvites![inviteId] = JSON.parse(JSON.stringify(updated)) as OrgInviteRecord;
+    this.save();
+    return JSON.parse(JSON.stringify(updated)) as OrgInviteRecord;
   }
   async anonymizeUserAuditLogs(uid: string, replacementUid: string): Promise<number> {
     const logs = this.d.auditLogs ?? [];
@@ -2425,6 +2501,52 @@ export async function firestoreStore(): Promise<PortalStore> {
         snap.docs.map((d) => d.data()),
         C.organizations,
       ).sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    async createOrgInvite(invite) {
+      const normalized: OrgInviteRecord = {
+        ...invite,
+        email: invite.email.trim().toLowerCase(),
+      };
+      await db
+        .doc(docPath.orgInvite(normalized.id))
+        .set(serializeDoc(OrgInviteSchema, normalized), { merge: true });
+    },
+    async getOrgInvite(inviteId) {
+      const snap = await db.doc(docPath.orgInvite(inviteId)).get();
+      if (!snap.exists) return null;
+      return parseDoc(OrgInviteSchema, snap.data(), docPath.orgInvite(inviteId));
+    },
+    async listOrgInvitesForOrg(orgId) {
+      const snap = await db.collection(C.orgInvites).where('orgId', '==', orgId).get();
+      return parseDocList(
+        OrgInviteSchema,
+        snap.docs.map((d) => d.data()),
+        C.orgInvites,
+      ).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async listOrgInvitesForEmail(email) {
+      const norm = email.trim().toLowerCase();
+      if (!norm) return [];
+      const snap = await db.collection(C.orgInvites).where('email', '==', norm).get();
+      return parseDocList(
+        OrgInviteSchema,
+        snap.docs.map((d) => d.data()),
+        C.orgInvites,
+      ).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async updateOrgInvite(inviteId, patch) {
+      const ref = db.doc(docPath.orgInvite(inviteId));
+      const snap = await ref.get();
+      if (!snap.exists) return null;
+      const existing = parseDoc(OrgInviteSchema, snap.data(), docPath.orgInvite(inviteId));
+      if (!existing) return null;
+      const updated = OrgInviteSchema.parse({
+        ...existing,
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.respondedAt !== undefined ? { respondedAt: patch.respondedAt } : {}),
+      });
+      await ref.set(serializeDoc(OrgInviteSchema, updated), { merge: true });
+      return updated;
     },
     async anonymizeUserAuditLogs(uid, replacementUid) {
       const [byUid, byTarget] = await Promise.all([

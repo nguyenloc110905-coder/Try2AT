@@ -17,6 +17,15 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
 
   const getStore = (tenantId: string) =>
     vfsRegistry.get(ctx.spec.id, tenantId, ctx.secret, {
+      '/public/catalog.txt': [
+        '# PageTurn Books Public Catalog',
+        `lab=${ctx.spec.id}`,
+        `tenant=${tenantId}`,
+        'PT-ENG-101=Secure Web Architecture Handbook (2nd Edition, Hardcover),4200',
+        'PT-ARC-204=Modern HTTP & API Contracts (Paperback Edition),3850',
+        'PT-SYS-309=Virtual Filesystems & Sandboxing (Collector Edition),4600',
+        'PT-SEC-412=Frontend Defense in Depth (2026 Revised Edition),3500',
+      ].join('\n'),
       '/home/demo/secret.txt': [
         '# PageTurn Internal Archive Note',
         `lab=${ctx.spec.id}`,

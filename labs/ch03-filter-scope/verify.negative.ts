@@ -42,6 +42,8 @@ export default async function negative(ctx: Ctx) {
   assert(home.status === 200, 'tenant homepage loads');
   assert(!/FLAG\{/.test(home.text), 'homepage leaks no flag');
   assert(!home.text.includes('internal-editorial-briefing'), 'homepage hides draft slug');
+  const signInMatches = home.text.match(/>Sign In</g) ?? [];
+  assert(signInMatches.length === 1, 'PulseBlog header renders only ONE Sign In button');
 
   const archive = await a.get('/archive');
   assert(archive.status === 200, 'archive page loads');

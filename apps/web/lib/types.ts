@@ -946,8 +946,24 @@ export interface OrgMemberItem {
   role: OrgMemberRole;
   cohortId?: string;
   joinedAt: number;
-  provisionedBy?: 'manual' | 'scim' | 'sso';
+  consentedAt?: string;
+  provisionedBy?: 'manual' | 'scim' | 'sso' | 'invite';
   externalId?: string;
+}
+
+export interface OrgInviteItem {
+  id: string;
+  orgId: string;
+  orgName: string;
+  email: string;
+  displayName?: string;
+  role: 'manager' | 'member';
+  cohortId?: string;
+  invitedBy: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt: number;
+  expiresAt: number;
+  respondedAt?: number;
 }
 
 export interface OrgCohortItem {
@@ -1038,6 +1054,7 @@ export interface OrgDetailResponse {
   leaderboard: OrgLeaderboardItem[];
   owaspSkillMatrix: OrgOwaspSkillItem[];
   totalLiveLabs: number;
+  pendingInvites?: OrgInviteItem[];
 }
 
 export interface CreateOrgResponse {

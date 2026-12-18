@@ -1,9 +1,15 @@
 import type { Router } from 'express';
 import { flagFor } from '../../core/crypto.ts';
 import type { LabContext, LabReq } from '../../apps/lab-shop/context.ts';
+import { getWalletState } from '../../apps/lab-shop/modules/wallet.ts';
 import { escHtml, fmtPrice } from '../../apps/lab-shop/ui.ts';
 
 export default function registerRoutes(router: Router, ctx: LabContext) {
+  // Replace raw JSON `/api/wallet` nav link with rendered HTML `/wallet` page while keeping `GET /api/wallet` intact.
+  ctx.extraNav = ctx.extraNav.map((item) =>
+    item.key === 'wallet' ? { ...item, href: `${ctx.basePath}/wallet` } : item,
+  );
+
   const extraNav = [
     {
       href: `${ctx.basePath}/express-checkout`,
@@ -11,6 +17,97 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
       key: 'express-checkout',
     },
   ];
+
+  router.get('/wallet', ctx.needTenant, ctx.needActor, (req, res) => {
+    const { db, s } = req as LabReq;
+    const actor = ctx.loadActor(db, s.actor);
+    const wallet = getWalletState(db, s.actor!);
+    const recentOrders = db
+      .prepare(
+        'SELECT id, total, status, note, created_at FROM orders WHERE tenant_id = ? AND user_id = ? ORDER BY id DESC LIMIT 10',
+      )
+      .all(s.tenant, s.actor) as {
+      id: number;
+      total: number;
+      status: string;
+      note: string;
+      created_at: number;
+    }[];
+
+    const ledgerRows =
+      wallet.transactions.length > 0
+        ? wallet.transactions
+            .slice(0, 15)
+            .map(
+              (tx) => `
+                <tr>
+                  <td><span class="badge">${escHtml(tx.kind)}</span></td>
+                  <td><strong>${fmtPrice(tx.amount)}</strong></td>
+                  <td>${fmtPrice(tx.balance_after)}</td>
+                  <td>${escHtml(tx.note || 'Wallet transaction')}</td>
+                </tr>`,
+            )
+            .join('')
+        : recentOrders.length > 0
+          ? recentOrders
+              .map(
+                (o) => `
+                  <tr>
+                    <td><span class="badge">order #${o.id}</span></td>
+                    <td><strong>-${fmtPrice(o.total)}</strong></td>
+                    <td><span class="badge badge-ok">${escHtml(o.status)}</span></td>
+                    <td>${escHtml(o.note || 'Store credit purchase')}</td>
+                  </tr>`,
+              )
+              .join('')
+          : '<tr><td colspan="4" style="color:var(--muted)">No recent wallet ledger activity yet.</td></tr>';
+
+    const body = `
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap">
+          <div>
+            <h2 style="margin:0 0 0.35rem">MiniMart Store Wallet</h2>
+            <p style="margin:0;color:var(--muted)">Signed in as <strong>${escHtml(actor?.display ?? '')}</strong> (<code>${escHtml(actor?.username ?? '')}</code>)</p>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em">Available Store Credit</div>
+            <div class="price" style="font-size:1.55rem">${fmtPrice(actor?.balance ?? 0)}</div>
+          </div>
+        </div>
+        <div style="margin-top:1rem;display:flex;gap:0.65rem;flex-wrap:wrap">
+          <a class="btn" href="${escHtml(ctx.basePath)}/">Browse Shop</a>
+          <a class="btn btn-secondary" href="${escHtml(ctx.basePath)}/cart">View Cart</a>
+          <a class="btn btn-secondary" href="${escHtml(ctx.basePath)}/express-checkout">Express Checkout</a>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-top:0">Recent Wallet Ledger</h3>
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Amount</th>
+              <th>Balance / Status</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>${ledgerRows}</tbody>
+        </table>
+      </div>
+    `;
+
+    res.type('html').send(
+      ctx.renderLabPage(req, {
+        activeNav: 'wallet',
+        topicLabel: 'Business Logic',
+        actor,
+        db,
+        session: s,
+        body,
+      }),
+    );
+  });
 
   router.get('/express-checkout', ctx.needTenant, ctx.needActor, (req, res) => {
     const { db, s } = req as LabReq;

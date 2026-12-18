@@ -16,8 +16,8 @@ export default async function negative(ctx: Ctx) {
   const catalog = await a.get('/api/brochure?name=catalog.txt');
   assert(catalog.status === 200, 'normal catalog.txt lookup succeeds');
   assert(
-    catalog.text.includes('Artisan Coffee Roast'),
-    'catalog.txt returns expected catalog text',
+    catalog.text.includes('Secure Web Architecture Handbook'),
+    'catalog.txt returns expected PageTurn bookstore catalog text',
   );
   assert(!/FLAG\{/.test(catalog.text), 'catalog.txt contains no flag');
 

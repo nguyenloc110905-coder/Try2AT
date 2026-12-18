@@ -102,6 +102,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
 
   const noteLines = countValidNoteLines(scratchpad);
   const l3Ready = hasEnoughNoteLinesForL3(scratchpad);
+  const hintsDisabled = isCapstone || isExamMode;
 
   return (
     <>
@@ -233,7 +234,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
           <span>Scratchpad &amp; Investigation Notes (auto-saved)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="muted" style={{ fontSize: '0.73rem' }}>
-              {noteLines} lines {l3Ready ? '✓ L3 ready' : ''}
+              {noteLines} lines {!hintsDisabled && l3Ready ? '✓ L3 ready' : ''}
             </span>
             <button
               type="button"
@@ -251,7 +252,11 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
           style={{ minHeight: 140, fontFamily: 'var(--sans)' }}
           value={scratchpad}
           onChange={(e) => onChangeScratchpad(e.target.value)}
-          placeholder="Record endpoints, payloads, credentials, and hypotheses here. Drafts auto-save in your browser; save 3+ lines to unlock L3 hints."
+          placeholder={
+            hintsDisabled
+              ? 'Record endpoints, parameters, and findings here...'
+              : 'Record endpoints, payloads, credentials, and hypotheses here. Drafts auto-save in your browser; save 3+ lines to unlock L3 hints.'
+          }
         />
         {noteStatus && (
           <div

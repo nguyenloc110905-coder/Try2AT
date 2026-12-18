@@ -19,6 +19,7 @@ import type {
   FlagIndexEntry,
   InviteRecord,
   MissionClaimRecord,
+  OrgInviteRecord,
   OrganizationAssignment,
   OrganizationCohort,
   OrganizationMember,
@@ -355,6 +356,7 @@ export const EntitlementSchema: z.ZodType<EntitlementRecord> = z.object({
   customerId: z.string().max(128).optional(),
   subscriptionId: z.string().max(128).optional(),
   currentPeriodEnd: EpochMs.optional(),
+  seatLimit: z.number().int().min(1).max(100_000).optional(),
   vouchers: ExamVoucherInventorySchema,
   retakeCooldownUntil: EpochMs.optional(),
   receipts: z.array(BillingReceiptSchema).max(200).optional(),
@@ -374,8 +376,24 @@ export const OrganizationMemberSchema: z.ZodType<OrganizationMember> = z.object(
   role: z.enum(['owner', 'manager', 'member']),
   cohortId: z.string().max(128).optional(),
   joinedAt: EpochMs,
-  provisionedBy: z.enum(['manual', 'scim', 'sso']).optional(),
+  consentedAt: z.string().max(64).optional(),
+  provisionedBy: z.enum(['manual', 'scim', 'sso', 'invite']).optional(),
   externalId: z.string().max(200).optional(),
+});
+
+export const OrgInviteSchema: z.ZodType<OrgInviteRecord> = z.object({
+  id: z.string().min(1).max(128),
+  orgId: z.string().min(1).max(128),
+  orgName: z.string().min(1).max(140),
+  email: z.string().min(3).max(254),
+  displayName: z.string().max(120).optional(),
+  role: z.enum(['manager', 'member']),
+  cohortId: z.string().max(128).optional(),
+  invitedBy: z.string().min(1).max(128),
+  status: z.enum(['pending', 'accepted', 'declined']),
+  createdAt: EpochMs,
+  expiresAt: EpochMs,
+  respondedAt: EpochMs.optional(),
 });
 
 export const OrganizationCohortSchema: z.ZodType<OrganizationCohort> = z.object({

@@ -78,7 +78,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
         ${err ? `<div class="alert alert-err">${escHtml(err)}</div>` : ''}
         ${
           s.mfaPending
-            ? `<p style="color:var(--muted)">We sent a 6-digit verification code to your sandbox <a href="${escHtml(ctx.basePath)}/tools/email">Webmail Client</a>. Enter it below to finish signing in as <strong>${escHtml(actor?.username ?? 'user')}</strong>.</p>`
+            ? `<p style="color:var(--muted)">We sent a 6-digit verification code to your sandbox <a href="${escHtml(ctx.basePath)}/mail">Webmail Client</a>. Enter it below to finish signing in as <strong>${escHtml(actor?.username ?? 'user')}</strong>.</p>`
             : `<div class="alert alert-ok">Two-step verification is already complete for this session.</div>`
         }
         <form method="post" action="${escHtml(ctx.basePath)}/mfa-verify">

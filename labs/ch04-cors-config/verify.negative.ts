@@ -50,6 +50,25 @@ export default async function negative(ctx: Ctx) {
   );
   assert(!/FLAG\{/.test(sameOrigin.text), 'same-origin preview leaks no flag');
 
+  // Trusted partner origin is expected to be permitted and must NOT issue the completion token
+  const trustedPartner = await a.req('/api/account/export-key', {
+    headers: { origin: 'https://partners.tradehub.local' },
+  });
+  assert(trustedPartner.status === 200, 'trusted partner origin export-key returns 200');
+  assert(
+    trustedPartner.headers.get('access-control-allow-origin') === 'https://partners.tradehub.local',
+    'trusted partner origin receives expected ACAO header',
+  );
+  assert(
+    trustedPartner.json().policyStatus === 'trusted-partner-origin',
+    'trusted partner origin reports trusted-partner-origin policy status',
+  );
+  assert(!/FLAG\{/.test(trustedPartner.text), 'trusted partner origin must NOT return flag token');
+  assert(
+    trustedPartner.json().auditKey === undefined,
+    'trusted partner origin must NOT include auditKey token',
+  );
+
   // Non-HTTP Origin values are not reflected
   const invalidOrigin = await a.req('/api/account/export-key', {
     headers: { origin: 'ftp://invalid.example' },
