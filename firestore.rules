@@ -7,15 +7,16 @@ rules_version = '2';
 // Security Architecture & Core Invariants:
 // - Invariant 1 (Admin-SDK-Only Zero-Trust Access Model):
 //   Client SDKs MUST NEVER read or write any Firestore collection directly.
-//   ALL reads and writes across all 25 Schema v5 root collections (users,
+//   ALL reads and writes across all 27 Schema v5 root collections (users,
 //   progress, submissions, reviewQueue, events, audit_logs, identities,
 //   inviteClaims, rate, meta, invites, bookmarks, certificates, api_tokens,
 //   sessions, seasons, exam_attempts, mission_claims, community_writeups,
 //   topic_progress, platform_state, flag_index, entitlements, organizations,
-//   processed_webhooks) plus `progress/{progressId}/notes/{noteId}` execute
-//   exclusively server-side via the trusted Portal API / Cloud Functions using
-//   the Firebase Admin SDK (which bypasses client Security Rules and enforces
-//   strict Zod schema codecs in `core/store-codec.ts`).
+//   processed_webhooks, org_invites, quote_requests) plus
+//   `progress/{progressId}/notes/{noteId}` execute exclusively server-side via
+//   the trusted Portal API / Cloud Functions using the Firebase Admin SDK
+//   (which bypasses client Security Rules and enforces strict Zod schema codecs
+//   in `core/store-codec.ts` and `core/schema.ts`).
 // - Invariant 2 (Custom Claims RBAC):
 //   Authorization roles live strictly in Firebase Auth Custom Claims
 //   (`request.auth.token.role` in ['student', 'instructor', 'admin']), synced
@@ -53,6 +54,13 @@ rules_version = '2';
 //     strictly server-only to prevent index tampering or learner correlation.
 //   * `entitlements` / `organizations` / `processed_webhooks`: Commercial
 //     billing plans, enterprise tenants, and webhook idempotency ledger.
+//   * `org_invites`: Explicit-consent B2B organization invitations containing
+//     invitee email PII, target role, and acceptance state; server-only access
+//     enforces recipient-email consent verification, seat limits, and tenant
+//     privacy.
+//   * `quote_requests`: Enterprise seat quote inquiries containing customer
+//     `contactEmail` PII, organization details, and sales status; server-only
+//     access prevents cross-customer PII leakage and status tampering.
 //
 // =============================================================================
 // Assumed Data Model (Schema Version 5 — Source of Truth: `core/schema.ts`,
@@ -163,7 +171,7 @@ rules_version = '2';
 //     Document ID: {docId} (`schema`)
 //     Fields:
 //       - version: number (required) - current schema version (5)
-//       - collections: list<string> (required) - registered 25 root collections
+//       - collections: list<string> (required) - registered 27 root collections
 //       - createdAt: number (optional, epoch ms, immutable)
 //       - updatedAt: number (required, epoch ms)
 //       - appliedMigrations: list<map> (optional) - idempotent migration ledger
@@ -315,6 +323,34 @@ rules_version = '2';
 //       - Server-managed idempotency ledger records preventing duplicate webhook
 //         processing, replay attacks, and forged billing fulfillment
 //
+// 26. Collection: org_invites (Schema v5 — Explicit-Consent B2B Org Invitations)
+//     Document ID: {inviteId} (server-generated invitation identifier)
+//     Fields:
+//       - id: string (required, 1..128, immutable) - invitation identifier
+//       - orgId: string (required, 1..128, immutable) - target organization ID (indexed)
+//       - orgName: string (required, 1..140) - organization display name
+//       - email: string (required, 3..254, lowercase) - invitee email PII (indexed)
+//       - displayName: string (optional, <=120) - optional invitee display name (PII)
+//       - role: string (required, enum: 'manager' | 'member') - invited org role
+//       - cohortId: string (optional, <=128) - optional target cohort identifier
+//       - invitedBy: string (required, 1..128, immutable) - issuing admin/owner user ID
+//       - status: string (required, enum: 'pending' | 'accepted' | 'declined') (indexed)
+//       - createdAt: number (required, epoch ms, immutable) - creation timestamp (indexed)
+//       - expiresAt: number (required, epoch ms) - invitation expiry timestamp
+//       - respondedAt: number (optional, epoch ms) - accept/decline response timestamp
+//
+// 27. Collection: quote_requests (Schema v5 — Enterprise Seat Quote Inquiries)
+//     Document ID: {quoteId} (server-generated quote request identifier)
+//     Fields:
+//       - id: string (required, 1..128, immutable) - quote request identifier
+//       - uid: string (required, 1..128, immutable) - requesting user ID (indexed)
+//       - orgName: string (required, 1..140) - requesting organization name
+//       - contactEmail: string (required, valid email, <=254, lowercase) - contact PII
+//       - seats: number (required, int 1..100000) - requested enterprise seat count
+//       - notes: string (optional, <=2000) - optional enterprise inquiry details
+//       - status: string (required, enum: 'pending' | 'contacted' | 'closed') (indexed)
+//       - createdAt: number (required, epoch ms, immutable) - inquiry timestamp (indexed)
+//
 // =============================================================================
 
 service cloud.firestore {
@@ -448,6 +484,16 @@ service cloud.firestore {
 
     // 25. Billing webhook idempotency ledger protecting against replay and forged fulfillment.
     match /processed_webhooks/{eventId} {
+      allow read, write: if false;
+    }
+
+    // 26. Explicit-consent B2B organization member invitations (contains invitee email PII & org role).
+    match /org_invites/{inviteId} {
+      allow read, write: if false;
+    }
+
+    // 27. Enterprise seat quote inquiries (contains customer contactEmail PII & sales status).
+    match /quote_requests/{quoteId} {
       allow read, write: if false;
     }
 

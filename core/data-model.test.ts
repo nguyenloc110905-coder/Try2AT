@@ -7,6 +7,7 @@ import { emptyProgress } from './hints.ts';
 import { MIGRATIONS, pruneRetentionData, runStoreMigrations } from './migrations.ts';
 import {
   C,
+  QuoteRequestSchema,
   ROOT_COLLECTIONS,
   SCHEMA_VERSION,
   bookmarkDocId,
@@ -30,6 +31,7 @@ import {
   InviteRecordSchema,
   MissionClaimSchema,
   NoteRecordSchema,
+  OrgInviteSchema,
   PlatformStateSchema,
   ProgressSchema,
   ReviewSchema,
@@ -48,9 +50,9 @@ import {
 const REPO_ROOT = join(import.meta.dirname, '..');
 
 describe('DAT-002..015: Schema v5 constants, paths, composite IDs & timestamps', () => {
-  it('declares all 25 Schema v5 root collections and never declares a flags collection', () => {
+  it('declares all 27 Schema v5 root collections and never declares a flags collection', () => {
     assert.equal(SCHEMA_VERSION, 5);
-    assert.equal(ROOT_COLLECTIONS.length, 25);
+    assert.equal(ROOT_COLLECTIONS.length, 27);
     assert.equal((ROOT_COLLECTIONS as readonly string[]).includes('flags'), false);
     for (const col of ROOT_COLLECTIONS) {
       assert.ok(
@@ -91,6 +93,8 @@ describe('DAT-002..015: Schema v5 constants, paths, composite IDs & timestamps',
     assert.equal(docPath.flagIndex('a'.repeat(64)), `flag_index/${'a'.repeat(64)}`);
     assert.equal(docPath.entitlement('ent_1'), 'entitlements/ent_1');
     assert.equal(docPath.organization('org_1'), 'organizations/org_1');
+    assert.equal(docPath.orgInvite('oinv_1'), 'org_invites/oinv_1');
+    assert.equal(docPath.quoteRequest('qreq_1'), 'quote_requests/qreq_1');
     assert.equal(docPath.processedWebhook('evt_1'), 'processed_webhooks/evt_1');
   });
 
@@ -320,6 +324,30 @@ describe('DAT-011 / DAT-014 / DAT-027 / DAT-028: Strict Zod codecs & oversized/t
       false,
       'FlagIndexSchema must strictly reject plaintext flags',
     );
+    assert.ok(
+      OrgInviteSchema.safeParse({
+        id: 'oinv_1',
+        orgId: 'org_1',
+        orgName: 'Acme Sec',
+        email: 'member@acme.test',
+        role: 'member',
+        invitedBy: 'u_owner',
+        status: 'pending',
+        createdAt: now,
+        expiresAt: now + 7 * 86_400_000,
+      }).success,
+    );
+    assert.ok(
+      QuoteRequestSchema.safeParse({
+        id: 'qreq_1',
+        uid: 'u1',
+        orgName: 'Acme Sec',
+        contactEmail: 'security@acme.test',
+        seats: 50,
+        status: 'pending',
+        createdAt: now,
+      }).success,
+    );
 
     const serialized = serializeDoc(UserSchema, {
       id: 'u1',
@@ -393,7 +421,7 @@ describe('DAT-011 / DAT-014 / DAT-027 / DAT-028: Strict Zod codecs & oversized/t
 });
 
 describe('DAT-017..050: Static verification of firestore.rules & firestore.indexes.json', () => {
-  it('verifies firestore.rules explicitly denies client access on all 25 Schema v5 collections, notes, and deny-by-default catch-all', () => {
+  it('verifies firestore.rules explicitly denies client access on all 27 Schema v5 collections, notes, and deny-by-default catch-all', () => {
     const rules = readFileSync(join(REPO_ROOT, 'firestore.rules'), 'utf8');
     assert.match(rules, /rules_version\s*=\s*'2'/);
     for (const col of ROOT_COLLECTIONS) {
@@ -440,6 +468,10 @@ describe('DAT-017..050: Static verification of firestore.rules & firestore.index
     assert.ok(hasIndex('api_tokens', ['uid', 'revoked', 'createdAt']));
     assert.ok(hasIndex('sessions', ['uid', 'revoked', 'lastSeenAt']));
     assert.ok(hasIndex('users', ['leaderboardOptIn', 'xp']));
+    assert.ok(hasIndex('org_invites', ['email', 'status', 'createdAt']));
+    assert.ok(hasIndex('org_invites', ['orgId', 'createdAt']));
+    assert.ok(hasIndex('quote_requests', ['uid', 'createdAt']));
+    assert.ok(hasIndex('quote_requests', ['status', 'createdAt']));
 
     assert.ok(
       raw.fieldOverrides.some(

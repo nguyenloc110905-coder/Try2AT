@@ -213,5 +213,7 @@ export const ROOT_COLLECTIONS = [
   'flag_index',
   'entitlements',
   'organizations',
+  'org_invites',
+  'quote_requests',
   'processed_webhooks',
 ] as const;
