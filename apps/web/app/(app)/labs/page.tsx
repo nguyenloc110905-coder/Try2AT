@@ -25,6 +25,12 @@ const DIFF_CLASS: Record<Difficulty, string> = {
   expert: styles.diffExpert,
 };
 
+const DIFFICULTY_XP: Record<Difficulty, number> = {
+  apprentice: 100,
+  practitioner: 250,
+  expert: 500,
+};
+
 function LabsCatalogInner() {
   const router = useRouter();
   const pathname = usePathname();
@@ -309,7 +315,7 @@ function LabsCatalogInner() {
             setQuery(val);
             updateUrlParams({ q: val });
           }}
-          placeholder="Search labs or topics (press / — e.g. SQLi, IDOR, SSRF, JWT…)"
+          placeholder="Search labs or topics (press /, e.g. SQLi, IDOR, SSRF, JWT)"
           aria-label="Search topics or labs"
         />
 
@@ -364,15 +370,39 @@ function LabsCatalogInner() {
                 </h2>
                 <span className={styles.topicRef}>{sec.standardRef}</span>
               </div>
-              <span className="muted small">
-                {sec.liveCount > 0
-                  ? `${sec.solvedCount}/${sec.liveCount} solved`
-                  : `${sec.labs.length} planned`}
-              </span>
+              {sec.liveCount > 0 ? (
+                <div className={styles.topicProgressWrap}>
+                  <div
+                    className={styles.topicProgressTrack}
+                    role="progressbar"
+                    aria-label={`${sec.title} completion`}
+                    aria-valuemin={0}
+                    aria-valuemax={sec.liveCount}
+                    aria-valuenow={sec.solvedCount}
+                  >
+                    <span
+                      className={styles.topicProgressFill}
+                      style={{
+                        width: `${Math.round((sec.solvedCount / sec.liveCount) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <span
+                    className={`${styles.topicProgressLabel} ${
+                      sec.solvedCount === sec.liveCount ? styles.topicProgressDone : ''
+                    }`}
+                  >
+                    {sec.solvedCount}/{sec.liveCount} solved
+                  </span>
+                </div>
+              ) : (
+                <span className="muted small">{sec.labs.length} planned</span>
+              )}
             </div>
             <ul className={styles.labList}>
               {sec.labs.map((lab) => {
                 const diffClass = DIFF_CLASS[lab.difficulty];
+                const xpReward = DIFFICULTY_XP[lab.difficulty];
                 const liveMeta = liveLabById.get(lab.id);
                 const isLocked = Boolean(liveMeta?.locked);
                 const requiresPro = Boolean(liveMeta?.requiresPro);
@@ -398,13 +428,14 @@ function LabsCatalogInner() {
                         <div className={styles.labBody}>
                           <div className={styles.labTitleRow}>
                             <strong className={styles.labTitle}>{lab.title}</strong>
+                            <span className={styles.xpBadge}>+{xpReward} XP</span>
                             {requiresPro && (
                               <span className={styles.proBadge} aria-label="Pro plan lab">
                                 PRO
                               </span>
                             )}
                           </div>
-                          <p className={styles.labDesc}>Locked — {lockText}</p>
+                          <p className={styles.labDesc}>Locked: {lockText}</p>
                         </div>
                         <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
                           Locked
@@ -426,6 +457,7 @@ function LabsCatalogInner() {
                           <div className={styles.labBody}>
                             <div className={styles.labTitleRow}>
                               <strong className={styles.labTitle}>{lab.title}</strong>
+                              <span className={styles.xpBadge}>+{xpReward} XP</span>
                               {requiresPro && (
                                 <span className={styles.proBadge} aria-label="Pro plan lab">
                                   PRO

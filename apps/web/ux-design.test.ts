@@ -631,3 +631,90 @@ describe('V3-3A — Transparent Pro paywall, honest copy, /account consolidation
     assert.doesNotMatch(css, /@media\s*\(max-width:\s*1024px\)/);
   });
 });
+
+describe('UI-2 — Landing Page v2 & Labs Catalog Raycast Refresh', () => {
+  it('applies Design System v2 tokens, Geist display weight 500, CSS scroll-timeline, and frosted header on Landing', () => {
+    const landingCss = readWeb('app/landing.module.css');
+    const landingPage = readWeb('app/page.tsx');
+
+    // Zero legacy teal hardcoded highlights or transition: all
+    assert.doesNotMatch(landingCss, /#5eead4/i);
+    assert.doesNotMatch(landingCss, /transition:\s*all\b/);
+    assert.doesNotMatch(landingPage, /eyebrow/);
+    assert.doesNotMatch(landingPage, /—/);
+
+    // Display H1 weight 500 restraint & frosted scroll header
+    assert.match(landingCss, /\.heroTitle\s*\{[\s\S]*?font-weight:\s*500;/);
+    assert.match(
+      landingCss,
+      /\.heroTitle\s*\{[\s\S]*?font-size:\s*clamp\(3rem,\s*7vw,\s*5\.25rem\);/,
+    );
+    assert.match(
+      landingCss,
+      /\.headerScrolled\s*\{[\s\S]*?backdrop-filter:\s*saturate\(1\.4\)\s*blur\(12px\);/,
+    );
+    assert.match(landingCss, /\.workbench\s*\{[\s\S]*?var\(--inset-highlight\)/);
+    assert.match(landingCss, /\.workbench\s*\{[\s\S]*?var\(--shadow-elev\)/);
+
+    // Pure-CSS scroll-driven reveal with reduced-motion safeguard
+    assert.match(landingCss, /@supports\s*\(animation-timeline:\s*view\(\)\)/);
+    assert.match(landingCss, /animation-range:\s*entry 0% cover 26%/);
+    assert.match(landingCss, /var\(--ease-micro\)/);
+    assert.match(landingCss, /var\(--ease-state\)/);
+    assert.match(landingCss, /var\(--ease-panel\)/);
+    assert.match(landingCss, /var\(--ease-reward\)/);
+  });
+
+  it('runs a reduced-motion-safe 1-cycle workbench auto-demo with user takeover and Role-Based Paths', () => {
+    const interactive = readWeb('components/LandingInteractive.tsx');
+
+    // Auto-demo lifecycle + cancellation + reduced motion guard
+    assert.match(interactive, /prefers-reduced-motion:\s*reduce/);
+    assert.match(interactive, /cancelAutoDemo/);
+    assert.match(interactive, /1600/);
+    assert.match(interactive, /4200/);
+    assert.match(interactive, /onPointerDown=\{cancelAutoDemo\}/);
+    assert.match(interactive, /CSS\.supports\('animation-timeline',\s*'view\(\)'\)/);
+
+    // Role-based security paths
+    for (const label of [
+      'AppSec Engineer',
+      'API & GraphQL',
+      'AI & MCP Defender',
+      'Practical Certification',
+    ]) {
+      assert.ok(interactive.includes(label), `Missing role-based path label: ${label}`);
+    }
+  });
+
+  it('refreshes /labs catalog with Raycast depth, standardized geometry, semantic reward/difficulty tokens & progress bars', () => {
+    const labsCss = readWeb('app/(app)/labs/labs.module.css');
+    const labsPage = readWeb('app/(app)/labs/page.tsx');
+
+    for (const token of [
+      'var(--inset-highlight)',
+      'var(--shadow-sm)',
+      'var(--ease-micro)',
+      'var(--radius-md)',
+      'var(--radius-sm)',
+      'var(--radius-pill)',
+      'var(--accent)',
+      'var(--reward)',
+      'var(--success)',
+      'var(--diff-apprentice)',
+      'var(--diff-practitioner)',
+      'var(--diff-expert)',
+    ]) {
+      assert.ok(labsCss.includes(token), `Missing token ${token} in labs.module.css`);
+    }
+
+    // Zero layout-shifting transform on lab row hover
+    assert.doesNotMatch(labsCss, /\.labRowInteractive:hover\s*\{[^}]*transform:/);
+    assert.doesNotMatch(labsCss, /transition:\s*all\b/);
+
+    // Chapter completion progressbar & +XP badges
+    assert.match(labsPage, /role="progressbar"/);
+    assert.match(labsPage, /xpBadge/);
+    assert.match(labsPage, /\+\{xpReward\} XP/);
+  });
+});
