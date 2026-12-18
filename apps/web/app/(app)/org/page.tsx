@@ -494,7 +494,12 @@ export default function OrganizationsPage() {
                 <span className="muted small">
                   Slug: <code className="mono">{detail.organization.slug}</code> · Role:{' '}
                   <strong className="mono">{detail.myRole.toUpperCase()}</strong> · SCIM Endpoint:{' '}
-                  <code className="mono">/api/orgs/{detail.organization.id}/scim/v2/Users</code>
+                  <code
+                    className="mono"
+                    style={{ overflowWrap: 'anywhere', wordBreak: 'break-all' }}
+                  >
+                    /api/orgs/{detail.organization.id}/scim/v2/Users
+                  </code>
                 </span>
               </div>
               <strong className="mono">
@@ -733,10 +738,12 @@ export default function OrganizationsPage() {
               <div className={styles.skillGrid}>
                 {detail.owaspSkillMatrix.map((row) => (
                   <div key={row.topic} className={styles.skillCell}>
-                    <strong className="mono">{row.topic}</strong>
-                    <span className="muted small">
-                      {row.memberSolves}/{row.possibleSolves} solves ({row.coveragePct}%)
-                    </span>
+                    <div className={styles.skillCellHead}>
+                      <strong className={`mono ${styles.skillTopic}`}>{row.topic}</strong>
+                      <span className={`muted small ${styles.skillCount}`}>
+                        {row.memberSolves}/{row.possibleSolves} solves ({row.coveragePct}%)
+                      </span>
+                    </div>
                     <div className={styles.meterTrack}>
                       <div className={styles.meterFill} style={{ width: `${row.coveragePct}%` }} />
                     </div>
@@ -763,17 +770,7 @@ export default function OrganizationsPage() {
                 <code className="mono">{detail.organization.scimTokenPrefix ?? 'Not issued'}</code>
               </p>
 
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1px solid var(--line)',
-                  background: 'var(--bg2)',
-                }}
-              >
+              <div className={styles.ssoEndpointBox}>
                 <div className="muted small" style={{ fontWeight: 600 }}>
                   Service Provider &amp; Callback Endpoints
                 </div>
@@ -790,21 +787,10 @@ export default function OrganizationsPage() {
                     value: oidcCallbackUrl,
                   },
                 ].map((item) => (
-                  <div
-                    key={item.key}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div style={{ minWidth: 0, flex: 1 }}>
+                  <div key={item.key} className={styles.ssoEndpointRow}>
+                    <div className={styles.ssoEndpointMeta}>
                       <div className="muted small">{item.label}</div>
-                      <code className="mono small" style={{ wordBreak: 'break-all' }}>
-                        {item.value}
-                      </code>
+                      <code className={`mono small ${styles.ssoEndpointCode}`}>{item.value}</code>
                     </div>
                     <button
                       type="button"

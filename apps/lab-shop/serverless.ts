@@ -2,7 +2,7 @@ import express from 'express';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { LabSpec } from '@try2at/lab-contract';
-import { redactFlags } from '../../core/crypto.ts';
+import { examStageAlias, redactFlags } from '../../core/crypto.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import { createLabRouter } from './lab-router.ts';
 import type { Tenants, TenantsOptions } from './tenant.ts';
@@ -41,6 +41,7 @@ export interface MountedLabInfo {
   class: string;
   difficulty: string;
   path: string;
+  examOnly?: boolean;
 }
 
 export interface ServerlessLabHandler {
@@ -146,11 +147,15 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
               `Serverless Lab Hub requires derived LAB_SECRETS_JSON or explicit secrets['${spec.id}']`,
             );
           }
+          const isExamOnly = Boolean(spec.examOnly);
+          const mountPath = isExamOnly
+            ? `/stage/${examStageAlias(secret, spec.id)}`
+            : `/lab/${spec.id}`;
           const labDataDir = isMemory ? ':memory:' : join(dataDir, `lab-${spec.id}`);
           const { router, theme, tenants } = await createLabRouter({
             spec,
             secret,
-            basePath: `/lab/${spec.id}`,
+            basePath: mountPath,
             dataDir: labDataDir,
             portalOrigin,
             tenantOptions: {
@@ -158,7 +163,7 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
               memory: isMemory,
             },
           });
-          app.use(`/lab/${spec.id}`, router);
+          app.use(mountPath, router);
           tenantsList.push(tenants);
           mounted.push({
             id: spec.id,
@@ -168,9 +173,12 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
             template: spec.template,
             class: spec.class,
             difficulty: spec.difficulty ?? 'practitioner',
-            path: `/lab/${spec.id}`,
+            path: mountPath,
+            ...(isExamOnly ? { examOnly: true } : {}),
           });
         }
+
+        const publicMounted = mounted.filter((m) => !m.examOnly);
 
         app.get('/healthz', (_req, res) => {
           res.json({
@@ -186,13 +194,13 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
             req.query.format === 'json' ||
             String(req.headers.accept ?? '').includes('application/json');
           if (wantsJson) {
-            return void res.json({ ok: true, count: mounted.length, labs: mounted });
+            return void res.json({ ok: true, count: publicMounted.length, labs: publicMounted });
           }
-          res.type('html').send(renderIndexHtml(mounted, portalOrigin));
+          res.type('html').send(renderIndexHtml(publicMounted, portalOrigin));
         });
 
         app.get('/', (_req, res) => {
-          res.type('html').send(renderIndexHtml(mounted, portalOrigin));
+          res.type('html').send(renderIndexHtml(publicMounted, portalOrigin));
         });
 
         app.use((req, res) => {

@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import {
   detectCrossLabFlag,
   detectCrossUserFlag,
+  examStageAlias,
   flagFor,
   flagIndexHash,
   isValidFlagFormat,
@@ -1360,6 +1361,22 @@ export class LabsService {
   }
 
   private resolveLabBaseUrl(l: LabSpec): string {
+    if (l.examOnly) {
+      const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
+      const alias = examStageAlias(secret, l.id);
+      if (l.class === 'B' && this.cfg.orchestratorUrl) {
+        const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
+        return `${base}/stage/${encodeURIComponent(alias)}`;
+      }
+      const tpl = this.cfg.labUrlTemplate.replace(/\/+$/, '');
+      if (tpl.includes('/lab/{lab}')) {
+        return tpl.replace('/lab/{lab}', `/stage/${alias}`);
+      }
+      if (tpl.includes('{lab}')) {
+        return tpl.replace('{lab}', `stage/${alias}`);
+      }
+      return tpl;
+    }
     if (l.class === 'B' && this.cfg.orchestratorUrl) {
       const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
       return `${base}/lab/${encodeURIComponent(l.id)}`;

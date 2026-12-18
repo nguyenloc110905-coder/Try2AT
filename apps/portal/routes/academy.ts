@@ -10,6 +10,7 @@ import {
   normalizeActivityFilter,
 } from '../analytics.ts';
 import type { Config } from '../config.ts';
+import { maskCertificateLabId } from '../exams.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import { MissionsService } from '../missions.ts';
@@ -1067,7 +1068,7 @@ export function academyRoutes(
       pathTitle: found.pathTitle,
       issuedAt: found.issuedAt,
       solvedCount: found.solvedLabIds.length,
-      solvedLabIds: found.solvedLabIds,
+      solvedLabIds: found.solvedLabIds.map(maskCertificateLabId),
       issuer: 'Try2AT Web Security Academy',
       pdfUrl: revoked ? null : `/api/certificates/${encodeURIComponent(found.id)}/pdf`,
     });

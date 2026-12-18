@@ -35,6 +35,7 @@ export interface UseWorkspaceControllerOptions {
   resetLocalHistory: () => void;
   reloadLab: () => void;
   reloadHints: () => void;
+  onExamStageSolved?: (result: { passed: boolean }) => void;
   setActiveTab: (tab: LeftTab) => void;
   setMobilePane: (pane: MobilePane) => void;
 }
@@ -54,9 +55,11 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     resetLocalHistory,
     reloadLab,
     reloadHints,
+    onExamStageSolved,
     setActiveTab,
     setMobilePane,
   } = opts;
+  const isOpaqueExamStage = isExamMode || labId.startsWith('stg_');
 
   // Target iframe state (guard ensures background refreshes never reset active lab iframe session)
   const [launchUrl, setLaunchUrl] = useState<string | null>(null);
@@ -309,7 +312,12 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
                   },
             );
             setFlagInput('');
-            reloadLab();
+            onExamStageSolved?.({ passed: examRes.passed });
+            // Never reload /api/labs/stg_... after an exam stage completes (the final stage closes
+            // the active exam and invalidates the opaque stageToken, which would return 404).
+            if (!examRes.passed && !isOpaqueExamStage) {
+              reloadLab();
+            }
           } else {
             setFlagBanner({
               kind: 'err',
@@ -332,7 +340,9 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
                 : 'Correct! Lab solved — official Solution (L4) writeup is now unlocked.',
           });
           setFlagInput('');
-          reloadLab();
+          if (!isOpaqueExamStage) {
+            reloadLab();
+          }
           if (!isCapstone && !isExamMode) reloadHints();
         } else {
           setFlagBanner({ kind: 'err', text: formatWrongFlagMessage().what });
@@ -353,7 +363,17 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         setSubmittingFlag(false);
       }
     },
-    [labId, isCapstone, isExamMode, examAttemptId, examStageIndex, reloadLab, reloadHints],
+    [
+      labId,
+      isCapstone,
+      isExamMode,
+      isOpaqueExamStage,
+      examAttemptId,
+      examStageIndex,
+      onExamStageSolved,
+      reloadLab,
+      reloadHints,
+    ],
   );
 
   const handleConfirmReset = useCallback(async () => {
@@ -367,7 +387,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         kind: 'ok',
         text: 'Lab state, traffic history, and Repeater cookies reset cleanly.',
       });
-      reloadLab();
+      if (!isOpaqueExamStage) reloadLab();
       void initializeLabFrame({ fresh: true });
     } catch (e) {
       setResetOpen(false);
@@ -375,7 +395,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     } finally {
       setResetBusy(false);
     }
-  }, [labId, resetLocalHistory, reloadLab, initializeLabFrame]);
+  }, [labId, isOpaqueExamStage, resetLocalHistory, reloadLab, initializeLabFrame]);
 
   const loadHistoryIntoRepeater = useCallback(
     (entry: HistoryEntry) => {

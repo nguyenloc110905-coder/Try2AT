@@ -729,15 +729,15 @@ export function registerShopRoutes(router: Router, ctx: LabContext): void {
         <div class="panel" style="max-width:460px;margin:0 auto">
           <h2>Sign In to ${escHtml(theme.brand)}</h2>
           ${err ? `<div class="alert alert-err">${escHtml(err)}</div>` : ''}
-          <p style="color:var(--muted);font-size:0.9rem">Demo customer credentials: <code>alice</code> / <code>alice123</code></p>
+          <p style="color:var(--muted);font-size:0.9rem">${spec.examOnly ? 'Exam candidate credentials: <code>candidate</code> / <code>candidate123</code>' : 'Demo customer credentials: <code>alice</code> / <code>alice123</code>'}</p>
           <form method="post" action="${escHtml(basePath)}/login">
             <div class="form-row">
               <label for="u">Username</label>
-              <input id="u" name="username" value="alice" required />
+              <input id="u" name="username" value="${spec.examOnly ? 'candidate' : 'alice'}" placeholder="${spec.examOnly ? 'candidate' : 'alice'}" required />
             </div>
             <div class="form-row">
               <label for="p">Password</label>
-              <input id="p" name="password" type="password" value="alice123" required />
+              <input id="p" name="password" type="password" value="${spec.examOnly ? 'candidate123' : 'alice123'}" placeholder="${spec.examOnly ? 'candidate123' : 'alice123'}" required />
             </div>
             <button class="btn" type="submit" style="width:100%">Sign In</button>
           </form>

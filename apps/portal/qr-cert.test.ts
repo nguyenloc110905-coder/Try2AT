@@ -312,5 +312,36 @@ describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
       const pdfAfterJson = (await pdfAfter.json()) as Record<string, unknown>;
       assert.equal(pdfAfterJson.code, 'certificate_revoked');
     });
+
+    it('masks ch90-exam-* slugs into human-readable competency domains on public /verify & /public/certificates endpoints', async () => {
+      await store.putCertificate({
+        id: 'T2A-TCWA-EXAM9988',
+        uid: 'u_cert',
+        pathId: 'exam-tcwa',
+        pathTitle: 'Try2AT Certified Web Associate (TCWA)',
+        issuedAt: 1_750_500_000_000,
+        solvedLabIds: ['ch90-exam-graphql', 'ch90-exam-rag', 'ch90-exam-unmapped'],
+      });
+
+      for (const path of [
+        '/api/public/certificates/T2A-TCWA-EXAM9988',
+        '/api/verify/T2A-TCWA-EXAM9988',
+      ]) {
+        const res = await fetch(`${base}${path}`);
+        assert.equal(res.status, 200);
+        const rawText = await res.text();
+        assert.ok(
+          !rawText.includes('ch90-exam'),
+          `${path} must never expose raw ch90-exam-* slugs in public verification payloads`,
+        );
+        const body = JSON.parse(rawText) as { valid: boolean; solvedLabIds: string[] };
+        assert.equal(body.valid, true);
+        assert.deepEqual(body.solvedLabIds, [
+          'GraphQL Security',
+          'AI/RAG Clearance Control',
+          'Practical Assessment Stage',
+        ]);
+      }
+    });
   });
 });

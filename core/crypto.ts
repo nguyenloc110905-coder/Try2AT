@@ -92,6 +92,14 @@ export const deriveHiddenAdminEndpoint = (
 ): string => `/${namespace}-${derive(secret, 'admin-endpoint', namespace, userId).slice(0, 10)}`;
 
 /**
+ * Derive an opaque Multi-Lab Hub mount alias (`s_<12 lowercase hex>`) for `examOnly` targets
+ * strictly from the lab-scoped `labSecret` (NEVER requires `MASTER_SECRET` in lab runtimes).
+ * Prevents leaking `ch90-exam-*` slugs via `basePath`, iframe URLs, `<link>`, `<a>`, cookies, or JS.
+ */
+export const examStageAlias = (secret: string, labId: string): string =>
+  `s_${hmac(secret, `exam-stage-alias:${labId}`).slice(0, 12)}`;
+
+/**
  * FLG-019: Normalize learner-submitted flag input before comparison.
  * Trims surrounding whitespace and invisible copy/paste characters (BOM, zero-width spaces, NBSP)
  * without mutating valid flag payload characters.

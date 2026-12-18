@@ -50,7 +50,7 @@ Cookie: lab_sess=alice_tenant_91f2`,
   "orderId": 4625,
   "customer": "Bob Martinez",
   "total": "$215.00",
-  "note": "FLAG{39e0523ce10fb8454378}"
+  "note": "FLAG{demo_preview_order_token}"
 }`,
     probeExposedHighlight: 'Bob Martinez',
     patchedStatus: '403 Forbidden · 6 ms',
@@ -95,7 +95,7 @@ Content-Type: application/json
   "data": {
     "internalAuditRecord": {
       "service": "tradehub-graphql",
-      "verificationToken": "FLAG{49d3cb56bb5c178c0c10}"
+      "verificationToken": "FLAG{demo_preview_gql_token}"
     }
   }
 }`,
@@ -142,7 +142,7 @@ Content-Type: application/json
   "ok": true,
   "tool": "read_compliance_checkpoint",
   "scope": "internal-ops",
-  "result": { "checkpoint": "FLAG{67445b5cc15fd529a304}" }
+  "result": { "checkpoint": "FLAG{demo_preview_mcp_token}" }
 }`,
     probeExposedHighlight: 'internal-ops',
     patchedStatus: '403 Forbidden · 5 ms',

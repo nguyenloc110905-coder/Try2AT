@@ -578,10 +578,25 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       assert.equal(launchStage0.json.ok, true);
       assert.equal(launchStage0.json.labId, undefined);
       assert.equal(launchStage0.json.stageToken, token0);
+      assert.match(
+        launchStage0.json.url,
+        /^http:\/\/127\.0\.0\.1:4100\/stage\/s_[0-9a-f]{12}\/enter\?token=/,
+      );
+      assert.ok(
+        !launchStage0.json.url.includes('ch90-exam'),
+        'examOnly launch URL must never expose ch90-exam slug',
+      );
 
       const launchByToken = await dana.post(`/api/labs/${token0}/launch`, {});
       assert.equal(launchByToken.status, 200);
-      assert.match(launchByToken.json.url, /^http:\/\/127\.0\.0\.1:4100\/lab\/.+\/enter\?token=/);
+      assert.match(
+        launchByToken.json.url,
+        /^http:\/\/127\.0\.0\.1:4100\/stage\/s_[0-9a-f]{12}\/enter\?token=/,
+      );
+      assert.ok(
+        !launchByToken.json.url.includes('ch90-exam'),
+        'opaque stageToken launch URL must never expose ch90-exam slug',
+      );
 
       // 5. Submit HMAC flags for both isolated exam-only stages -> validates & passes TCWA
       nowMs += 4 * 60_000;
@@ -608,6 +623,18 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       assert.equal(sub1.json.newlyPassed, true);
       assert.equal(sub1.json.attempt.status, 'passed');
       assert.match(sub1.json.attempt.certificateId, /^T2A-TCWA-[A-F0-9]{8}$/);
+      for (const st of sub1.json.attempt.stages) {
+        assert.equal(st.examOnly, true, 'post-exam examOnly stage carries examOnly flag');
+        assert.ok(
+          typeof st.domainLabel === 'string' && st.domainLabel.length > 0,
+          'post-exam examOnly stage includes human-readable competency domain label',
+        );
+        assert.equal(
+          st.workspaceUrl,
+          '',
+          'post-exam examOnly stage does not expose broken /labs/ch90-exam-* workspace link',
+        );
+      }
 
       // After exam completion, direct launch of exam-only target is blocked again (403 exam_only_target)
       const postExamDirectLaunch = await dana.post('/api/labs/ch90-exam-catalog/launch', {});

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InlineError from '@/components/InlineError';
 import Skeleton from '@/components/Skeleton';
@@ -25,26 +25,34 @@ import styles from './workspace.module.css';
 export default function LabWorkspacePage() {
   const { id } = useParams<{ id: string }>();
   const lab = useApi<LabDetail>(`/labs/${id}`);
-  const ui = useWorkspaceLayout(id, Boolean(lab.data), Boolean(lab.data?.solved));
+  const [examSolvedOverride, setExamSolvedOverride] = useState(false);
+  const [examClosed, setExamClosed] = useState(false);
+  const effectiveSolved = Boolean(lab.data?.solved) || examSolvedOverride;
+  const ui = useWorkspaceLayout(id, Boolean(lab.data), effectiveSolved);
 
   const isCapstone = lab.data?.mode === 'capstone';
   const hasExamSubmitContext = Boolean(
     ui.examContext.attemptId && ui.examContext.stageIndex !== null,
   );
-  const isExamMode = Boolean(lab.data?.examMode) || hasExamSubmitContext;
+  const isExamMode = Boolean(lab.data?.examMode) || hasExamSubmitContext || id.startsWith('stg_');
   const hints = useApi<Hints>(lab.data && !isCapstone && !isExamMode ? `/labs/${id}/hints` : null);
 
   const setPathRef = useRef<(path: string) => void>(() => {});
   const traffic = useTrafficStream({
     labId: id,
-    launchable: Boolean(lab.data?.launchable),
+    launchable: Boolean(lab.data?.launchable) && !examClosed,
     isExamMode,
     onIframePathChange: useCallback((p: string) => setPathRef.current(p), []),
   });
 
+  const handleExamStageSolved = useCallback(({ passed }: { passed: boolean }) => {
+    setExamSolvedOverride(true);
+    if (passed) setExamClosed(true);
+  }, []);
+
   const ctrl = useWorkspaceController({
     labId: id,
-    launchable: Boolean(lab.data?.launchable),
+    launchable: Boolean(lab.data?.launchable) && !examClosed,
     isCapstone,
     isExamMode,
     examAttemptId: ui.examContext.attemptId,
@@ -56,6 +64,7 @@ export default function LabWorkspacePage() {
     resetLocalHistory: traffic.resetLocalHistory,
     reloadLab: lab.reload,
     reloadHints: hints.reload,
+    onExamStageSolved: handleExamStageSolved,
     setActiveTab: ui.setActiveTab,
     setMobilePane: ui.setMobilePane,
   });
@@ -150,7 +159,7 @@ export default function LabWorkspacePage() {
         labId={id}
         displayTitle={displayTitle}
         difficultyLabel={DIFFICULTY_LABEL[difficulty]}
-        solved={d.solved}
+        solved={effectiveSolved}
         isExamMode={isExamMode}
         examAttemptId={ui.examContext.attemptId}
         layoutMode={ui.layoutMode}
@@ -295,7 +304,7 @@ export default function LabWorkspacePage() {
                 <BriefHintsPanel
                   labId={d.id}
                   brief={d.brief}
-                  solved={d.solved}
+                  solved={effectiveSolved}
                   isCapstone={isCapstone}
                   isExamMode={isExamMode}
                   hintsData={hints.data}

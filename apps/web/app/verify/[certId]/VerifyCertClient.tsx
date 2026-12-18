@@ -6,6 +6,21 @@ import { fetchPublicCertificate } from '../../../lib/api';
 import type { PublicCertificateResponse } from '../../../lib/types';
 import styles from './verify.module.css';
 
+const EXAM_DOMAIN_LABELS: Readonly<Record<string, string>> = {
+  'ch90-exam-catalog': 'API Discovery & Schema Audit',
+  'ch90-exam-registry': 'MCP & Tool Authorization',
+  'ch90-exam-directory': 'Access Control & Directory Scope',
+  'ch90-exam-graphql': 'GraphQL Security',
+  'ch90-exam-router': 'Service Routing & Egress',
+  'ch90-exam-rag': 'AI/RAG Clearance Control',
+};
+
+function formatVerifiedLabChip(labId: string): string {
+  if (labId in EXAM_DOMAIN_LABELS) return EXAM_DOMAIN_LABELS[labId];
+  if (labId.startsWith('ch90-exam-')) return 'Practical Assessment Stage';
+  return labId;
+}
+
 interface VerifyCertClientProps {
   certId: string;
   initialCert: PublicCertificateResponse | null;
@@ -268,13 +283,20 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
 
             {cert.solvedLabIds.length > 0 && (
               <div style={{ marginTop: '1.35rem' }}>
-                <div className={styles.metaLabel}>Verified Practical Labs</div>
+                <div className={styles.metaLabel}>
+                  {cert.pathId.startsWith('exam-')
+                    ? 'Verified Competency Domains'
+                    : 'Verified Practical Labs'}
+                </div>
                 <div className={styles.labChips}>
-                  {cert.solvedLabIds.map((labId) => (
-                    <span key={labId} className={styles.labChip}>
-                      {labId}
-                    </span>
-                  ))}
+                  {cert.solvedLabIds.map((labId, idx) => {
+                    const label = formatVerifiedLabChip(labId);
+                    return (
+                      <span key={`${labId}-${idx}`} className={styles.labChip}>
+                        {label}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             )}

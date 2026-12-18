@@ -5,7 +5,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { deriveVictimRecordId, flagFor, labSecret, sign } from '../../core/crypto.ts';
+import {
+  deriveVictimRecordId,
+  examStageAlias,
+  flagFor,
+  labSecret,
+  sign,
+} from '../../core/crypto.ts';
 import { INTERNAL_KEY_HEADER } from '../../core/internal-contract.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import { createLabRouter } from './lab-router.ts';
@@ -566,29 +572,33 @@ describe('TEN Hard Multi-Tenant Isolation & Invariant 6 Regression Suite', () =>
     const srv = await startHandler(handler);
     try {
       for (const labId of classALabIds) {
+        const spec = loadLab(labId);
         const secret = labSecret(TEST_MASTER, labId);
+        const mountPath = spec.examOnly
+          ? `/stage/${examStageAlias(secret, labId)}`
+          : `/lab/${labId}`;
         const cA = makeClient(srv.baseUrl);
         const cB = makeClient(srv.baseUrl);
         const tokA = sign(secret, { uid: 'auto_ten_a', lab: labId }, 3600);
         const tokB = sign(secret, { uid: 'auto_ten_b', lab: labId }, 3600);
 
         assert.equal(
-          (await cA.get(`/lab/${labId}/enter?token=${encodeURIComponent(tokA)}`)).status,
+          (await cA.get(`${mountPath}/enter?token=${encodeURIComponent(tokA)}`)).status,
           302,
         );
         assert.equal(
-          (await cB.get(`/lab/${labId}/enter?token=${encodeURIComponent(tokB)}`)).status,
+          (await cB.get(`${mountPath}/enter?token=${encodeURIComponent(tokB)}`)).status,
           302,
         );
 
         // Solving Tenant A MUST NOT mark Tenant B as solved
-        const solveA = await cA.postJson(`/lab/${labId}/api/submit-flag`, {
+        const solveA = await cA.postJson(`${mountPath}/api/submit-flag`, {
           flag: flagFor(secret, 'auto_ten_a'),
         });
         assert.equal(solveA.status, 200, `Tenant A solve failed for ${labId}`);
         assert.equal(solveA.json().solved, true);
 
-        const statusB = (await cB.get(`/lab/${labId}/api/status`)).json();
+        const statusB = (await cB.get(`${mountPath}/api/status`)).json();
         assert.equal(
           statusB.solved,
           false,
@@ -596,7 +606,7 @@ describe('TEN Hard Multi-Tenant Isolation & Invariant 6 Regression Suite', () =>
         );
 
         // Submitting Tenant A's flag inside Tenant B MUST be rejected
-        const crossFlag = await cB.postJson(`/lab/${labId}/api/submit-flag`, {
+        const crossFlag = await cB.postJson(`${mountPath}/api/submit-flag`, {
           flag: flagFor(secret, 'auto_ten_a'),
         });
         assert.equal(crossFlag.status, 400, `Cross-tenant flag accepted in ${labId}`);

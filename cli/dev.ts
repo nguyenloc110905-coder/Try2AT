@@ -178,7 +178,7 @@ setTimeout(() => {
   console.log(`  Orchestrator: http://127.0.0.1:${orchPort}/healthz`);
   console.log('  Store:        ' + (env.STORE ?? 'memory') + (withEmulator ? ' (emulator)' : ''));
   console.log(
-    '  Mã mời:       ' +
+    '  Invite codes: ' +
       codes.map(([c, , n, r]) => `${c} (${n ?? ''}${r === 'staff' ? ', staff' : ''})`).join(' | ') +
       '\n',
   );

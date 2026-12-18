@@ -697,6 +697,8 @@ export interface ExamStageView {
   label: string;
   labId?: string;
   labTitle?: string;
+  examOnly?: boolean;
+  domainLabel?: string;
   launched: boolean;
   solved: boolean;
   solvedAt: number | null;

@@ -758,7 +758,7 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
           <form method="post" action="${escHtml(bp)}/leave">
             <div class="form-row">
               <label for="leave-emp">Employee Name</label>
-              <input id="leave-emp" name="employee_name" value="${escHtml(actor?.display ?? 'Alice Nguyen')}" required />
+              <input id="leave-emp" name="employee_name" value="${escHtml(actor?.display ?? (ctx.spec.examOnly ? 'Exam Candidate' : 'Alice Nguyen'))}" required />
             </div>
             <div class="form-row">
               <label for="leave-type">Leave Type</label>
@@ -996,7 +996,7 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
     const { db, s } = req as LabReq;
     const actor = ctx.loadActor(db, s.actor);
     ensureHrSeed(db, s.tenant);
-    const empName = actor?.display ?? 'Alice Nguyen';
+    const empName = actor?.display ?? (ctx.spec.examOnly ? 'Exam Candidate' : 'Alice Nguyen');
     const open = db
       .prepare(
         'SELECT id FROM hr_attendance WHERE tenant_id = ? AND employee_name = ? AND check_out_at IS NULL',
@@ -1029,7 +1029,7 @@ export function registerHrTemplate(router: Router, ctx: LabContext): void {
     const { db, s } = req as LabReq;
     const actor = ctx.loadActor(db, s.actor);
     ensureHrSeed(db, s.tenant);
-    const empName = actor?.display ?? 'Alice Nguyen';
+    const empName = actor?.display ?? (ctx.spec.examOnly ? 'Exam Candidate' : 'Alice Nguyen');
     const open = db
       .prepare(
         'SELECT id FROM hr_attendance WHERE tenant_id = ? AND employee_name = ? AND check_out_at IS NULL ORDER BY id DESC LIMIT 1',

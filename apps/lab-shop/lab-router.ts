@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { parseCookies } from '@try2at/shared';
 import type { LabSpec } from '@try2at/lab-contract';
 import {
+  examStageAlias,
   redactFlags,
   redactSecrets,
   safeEqual,
@@ -157,7 +158,12 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     tenantOptions,
   );
 
-  const cookieName = basePath ? `sess_${spec.id.replace(/[^a-z0-9]/gi, '_')}` : 'sess';
+  const publicLabId = spec.examOnly ? 'exam-target' : spec.id;
+  const cookieName = basePath
+    ? spec.examOnly
+      ? `sess_${examStageAlias(secret, spec.id)}`
+      : `sess_${spec.id.replace(/[^a-z0-9]/gi, '_')}`
+    : 'sess';
   const cookiePath = basePath || '/';
   const effectivePortalOrigin =
     portalOrigin ?? process.env.PORTAL_URL ?? process.env.WEB_ORIGIN ?? 'http://localhost:3001';
@@ -181,7 +187,9 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
 
   const rawDifficulty = spec.difficulty ?? (spec.mode === 'capstone' ? 'expert' : 'practitioner');
   const difficulty = rawDifficulty.charAt(0).toUpperCase() + rawDifficulty.slice(1);
-  const briefSummary = loadBriefSummary(spec.dir, spec.title);
+  const briefSummary = spec.examOnly
+    ? `Inspect the assigned assessment target (${theme.brand}), authenticate with your candidate account (\`candidate\` / \`candidate123\`), identify the security boundary weakness, and recover your tenant-isolated assessment flag.`
+    : loadBriefSummary(spec.dir, spec.title);
 
   /**
    * TEN-018 / TEN-046: Verify HMAC-signed session cookie AND enforce strict binding to BOTH
@@ -722,7 +730,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     const rawAfter = String(req.query.after ?? '0').trim();
     const afterId = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
     const result = trafficStore.list(authTenant.tenantId, afterId);
-    res.json({ ok: true, labId: spec.id, ...result });
+    res.json({ ok: true, labId: publicLabId, ...result });
   });
 
   router.get('/api/traffic/stream', (req, res) => {
@@ -748,7 +756,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     const initial = trafficStore.list(authTenant.tenantId, afterId);
     writeEvent('init', {
       ok: true,
-      labId: spec.id,
+      labId: publicLabId,
       entries: initial.entries,
       latestId: initial.latestId,
     });
@@ -756,7 +764,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     const unsubscribe = trafficStore.subscribe(authTenant.tenantId, (entry) => {
       writeEvent('traffic', {
         ok: true,
-        labId: spec.id,
+        labId: publicLabId,
         entry,
         latestId: entry.id,
       });
@@ -785,7 +793,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       return void res.status(401).json({ error: 'Authentication required to clear lab traffic.' });
     }
     const latestId = trafficStore.clear(authTenant.tenantId);
-    res.json({ ok: true, labId: spec.id, cleared: true, latestId });
+    res.json({ ok: true, labId: publicLabId, cleared: true, latestId });
   });
 
   router.post('/api/reset', (req, res) => {
@@ -797,7 +805,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     if (authTenant.fromCookie) {
       setSess(res, { tenant: authTenant.tenantId, lab: spec.id });
     }
-    res.json({ ok: true, labId: spec.id, reset: true });
+    res.json({ ok: true, labId: publicLabId, reset: true });
   });
 
   // Load optional lab-specific routes before defaults so a lab can define its own route behavior.
@@ -822,7 +830,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     const { solved, solvedAt } = getLabSolvedState(db);
     const webhookCount = countWebhookEvents(db, s.tenant);
     res.json({
-      labId: spec.id,
+      labId: publicLabId,
       solved,
       solvedAt,
       sessionExp: s.exp ?? null,

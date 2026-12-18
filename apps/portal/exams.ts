@@ -101,12 +101,37 @@ export function getExamTier(tierId: string): ExamTierDef | undefined {
   return EXAM_TIERS.find((t) => t.id === tierId);
 }
 
+export const EXAM_DOMAIN_LABELS: Readonly<Record<string, string>> = {
+  'ch90-exam-catalog': 'API Discovery & Schema Audit',
+  'ch90-exam-registry': 'MCP & Tool Authorization',
+  'ch90-exam-directory': 'Access Control & Directory Scope',
+  'ch90-exam-graphql': 'GraphQL Security',
+  'ch90-exam-router': 'Service Routing & Egress',
+  'ch90-exam-rag': 'AI/RAG Clearance Control',
+};
+
+/**
+ * Mask internal `ch90-exam-*` slugs into human-readable competency domain labels so raw exam
+ * target IDs never leak onto public `/verify/[certId]` pages or post-exam dead lab links.
+ */
+export function maskCertificateLabId(labId: string): string {
+  if (labId in EXAM_DOMAIN_LABELS) {
+    return EXAM_DOMAIN_LABELS[labId]!;
+  }
+  if (labId.startsWith('ch90-exam-')) {
+    return 'Practical Assessment Stage';
+  }
+  return labId;
+}
+
 export interface ExamStageView {
   stageIndex: number;
   stageToken: string;
   label: string;
   labId?: string;
   labTitle?: string;
+  examOnly?: boolean;
+  domainLabel?: string;
   launched: boolean;
   solved: boolean;
   solvedAt: number | null;
@@ -305,11 +330,21 @@ export class ExamService {
       .slice(0, 16)}`;
   }
 
-  private labTitleSafe(labId: string): string | undefined {
+  private labMetaSafe(labId: string): { title?: string; examOnly: boolean; domainLabel?: string } {
     try {
-      return this.labs.get(labId).title;
+      const spec = this.labs.get(labId);
+      const examOnly = Boolean(spec.examOnly) || labId.startsWith('ch90-exam-');
+      return {
+        title: spec.title,
+        examOnly,
+        ...(examOnly ? { domainLabel: maskCertificateLabId(labId) } : {}),
+      };
     } catch {
-      return undefined;
+      const examOnly = labId.startsWith('ch90-exam-');
+      return {
+        examOnly,
+        ...(examOnly ? { domainLabel: maskCertificateLabId(labId) } : {}),
+      };
     }
   }
 
@@ -357,18 +392,19 @@ export class ExamService {
             workspaceUrl: `/labs/${encodeURIComponent(stageToken)}/workspace?exam=1&examAttempt=${encodeURIComponent(attempt.id)}&stage=${s.stageIndex}`,
           };
         }
-        const labTitle = this.labTitleSafe(s.labId);
+        const meta = this.labMetaSafe(s.labId);
         return {
           stageIndex: s.stageIndex,
           stageToken,
           label: s.label,
           labId: s.labId,
-          ...(labTitle ? { labTitle } : {}),
+          ...(meta.title ? { labTitle: meta.title } : {}),
+          ...(meta.examOnly ? { examOnly: true, domainLabel: meta.domainLabel } : {}),
           launched: s.launched,
           solved: s.solved,
           solvedAt: s.solvedAt,
           attempts: s.attempts,
-          workspaceUrl: `/labs/${encodeURIComponent(s.labId)}/workspace`,
+          workspaceUrl: meta.examOnly ? '' : `/labs/${encodeURIComponent(s.labId)}/workspace`,
         };
       }),
     };
