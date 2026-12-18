@@ -129,8 +129,8 @@ export default function ExamHallPage() {
           Practical Web Security Certifications
         </h1>
         <p className={styles.heroSubtitle}>
-          Exploit randomized, tenant-isolated applications under proctored timed conditions with
-          zero hints to earn a verifiable PDF credential.
+          Exploit randomized, tenant-isolated applications in a timed zero-hint practical exam to
+          earn a verifiable PDF credential.
         </p>
         <div className={styles.specStrip} aria-label="Exam guarantees">
           <span className={styles.specChip}>Timed Live Targets</span>
@@ -303,8 +303,8 @@ export default function ExamHallPage() {
               Official Exam Transcript &amp; Credentials
             </h2>
             <p className={styles.sectionSub}>
-              Complete history of your proctored practical certification attempts and earned
-              verifiable credentials.
+              Complete history of your timed zero-hint practical exam attempts and earned verifiable
+              credentials.
             </p>
           </div>
         </div>

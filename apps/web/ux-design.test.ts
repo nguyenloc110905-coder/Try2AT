@@ -520,3 +520,66 @@ describe('VIS — Visual Brand Identity, SVG Asset System & Contrast Verificatio
     assert.match(convDoc, /VISUAL-IDENTITY\.md/);
   });
 });
+
+describe('V3-3A — Transparent Pro paywall, honest copy, /account consolidation & 860px breakpoint', () => {
+  it('renders transparent Pro badges and paywall without Retry Launch on 403 pro_required', () => {
+    const labsPage = readWeb('app/(app)/labs/page.tsx');
+    assert.match(labsPage, /requiresPro/);
+    assert.match(labsPage, /proLocked/);
+    assert.match(labsPage, /Pro plan required/);
+    assert.match(labsPage, /Upgrade to Pro/);
+
+    const detailPage = readWeb('app/(app)/labs/[id]/page.tsx');
+    assert.match(detailPage, /ProPaywallCard/);
+    assert.match(detailPage, /pro_required/);
+
+    const workspacePage = readWeb('app/(app)/labs/[id]/workspace/page.tsx');
+    assert.match(workspacePage, /ProPaywallCard/);
+    assert.match(workspacePage, /isProLocked/);
+    assert.match(workspacePage, /isFreePlan/);
+
+    const targetPane = readWeb('components/workspace/TargetFramePane.tsx');
+    assert.match(targetPane, /launchProRequired/);
+    assert.match(targetPane, /ProPaywallCard/);
+
+    const repeater = readWeb('components/workspace/RepeaterWorkbench.tsx');
+    assert.match(repeater, /isFreePlan/);
+    assert.match(repeater, /Upgrade to Pro/);
+    assert.match(repeater, /\/billing/);
+  });
+
+  it('uses honest billing & timed zero-hint exam copy (no Class B or proctored claims)', () => {
+    const billingBackend = fs.readFileSync(
+      path.join(REPO_ROOT, 'apps', 'portal', 'billing.ts'),
+      'utf8',
+    );
+    const planCatalogBlock = billingBackend.slice(
+      billingBackend.indexOf('export const BILLING_PLANS'),
+      billingBackend.indexOf('export const EXAM_VOUCHER_SKUS'),
+    );
+    assert.doesNotMatch(planCatalogBlock, /Class B/i);
+
+    const examPage = readWeb('app/(app)/exam/page.tsx');
+    const examAttemptPage = readWeb('app/(app)/exam/[attemptId]/page.tsx');
+    const examsBackend = fs.readFileSync(
+      path.join(REPO_ROOT, 'apps', 'portal', 'exams.ts'),
+      'utf8',
+    );
+    assert.doesNotMatch(examPage, /proctor/i);
+    assert.doesNotMatch(examAttemptPage, /Proctored|Proctoring/);
+    assert.doesNotMatch(examsBackend, /proctor/i);
+  });
+
+  it('consolidates /account to redirect(/profile), hides raw internal user IDs, and lowers nav breakpoint to 860px', () => {
+    const accountPage = readWeb('app/(app)/account/page.tsx');
+    assert.match(accountPage, /redirect\(['"]\/profile['"]\)/);
+
+    const profilePage = readWeb('app/(app)/profile/page.tsx');
+    assert.doesNotMatch(profilePage, /<code>\{me\.data\.id\}<\/code>/);
+
+    const css = readWeb('app/globals.css');
+    assert.match(css, /@media\s*\(max-width:\s*860px\)/);
+    assert.match(css, /@media\s*\(min-width:\s*861px\)\s*and\s*\(max-width:\s*1120px\)/);
+    assert.doesNotMatch(css, /@media\s*\(max-width:\s*1024px\)/);
+  });
+});

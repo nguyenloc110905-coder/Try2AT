@@ -163,6 +163,26 @@ export default function HomePage() {
                   </Link>
                 </div>
               </>
+            ) : (data.proLockedRemaining ?? 0) > 0 ? (
+              <>
+                <p className="eyebrow">All accessible Free labs completed</p>
+                <h2 id="next-lab" className="next-title">
+                  Ready for Practitioner &amp; Expert labs?
+                </h2>
+                <p className="muted next-d">
+                  You have solved all accessible Free Apprentice labs. Upgrade to Try2AT Pro to
+                  unlock Practitioner &amp; Expert interactive labs, Intruder-Lite Range Runner, and
+                  verifiable Learning Path certificates.
+                </p>
+                <div className="row" style={{ alignItems: 'center', gap: 14 }}>
+                  <Link href="/billing" className="btn btn-primary">
+                    Upgrade to Pro →
+                  </Link>
+                  <Link href="/labs" className="link-arrow">
+                    Browse all labs →
+                  </Link>
+                </div>
+              </>
             ) : (
               <>
                 <h2 id="next-lab" className="next-title">

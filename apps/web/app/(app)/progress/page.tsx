@@ -470,15 +470,37 @@ export default function ProgressPage() {
 
               <div className={styles.recList}>
                 {topRecommendations.length === 0 ? (
-                  <div className={styles.recCard}>
-                    <div>
-                      <strong>All live catalog labs completed</strong>
-                      <div className="muted small">
-                        Review your earned certificates or switch to Skills &amp; Paths to explore
-                        domain breakdowns.
+                  (data.studyPlan.proLockedRemaining ?? 0) > 0 &&
+                  data.solvedCount < data.totalLiveLabs ? (
+                    <div className={styles.recCard}>
+                      <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+                        <span className="pill-pro" style={{ marginBottom: 6 }}>
+                          PRO
+                        </span>
+                        <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
+                          All accessible Free labs completed
+                        </div>
+                        <div className="muted small" style={{ marginTop: '0.2rem' }}>
+                          Upgrade to Try2AT Pro to unlock Practitioner &amp; Expert interactive
+                          labs, Intruder-Lite Range Runner, and verifiable Learning Path
+                          certificates.
+                        </div>
+                      </div>
+                      <Link href="/billing" className="btn btn-primary btn-sm">
+                        Upgrade to Pro →
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className={styles.recCard}>
+                      <div>
+                        <strong>All live catalog labs completed</strong>
+                        <div className="muted small">
+                          Review your earned certificates or switch to Skills &amp; Paths to explore
+                          domain breakdowns.
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )
                 ) : (
                   topRecommendations.map((rec) => (
                     <article key={rec.labId} className={styles.recCard}>

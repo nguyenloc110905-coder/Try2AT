@@ -68,7 +68,7 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     summary:
       'Practical certification testing real-world vulnerability discovery and exploitation across 3 live targets drawn from Practitioner and Expert modules.',
     rules: [
-      '90-minute proctored countdown across 3 distinct randomized targets.',
+      '90-minute zero-hint timed exam across 3 distinct randomized targets.',
       'Practitioner–Expert difficulty mix — 100% pass threshold (3/3 flags).',
       'Hints, tags, and writeups are cryptographically gated until exam ends.',
       'Official Try2AT TCWP PDF credential issued automatically on completion.',

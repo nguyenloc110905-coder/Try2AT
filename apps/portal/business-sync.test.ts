@@ -470,4 +470,62 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
       await env.close();
     }
   });
+
+  it('V3-3A: Free learner /api/home and /api/me/analytics exclude proLocked labs and stay in sync', async () => {
+    const env = await startEnv();
+    try {
+      const login = await env.req('/api/login', { body: { code: 'alice-c' } });
+      assert.equal(login.status, 200);
+      const cookie = login.cookie;
+
+      const catalog = (await env.req('/api/labs', { cookie })).json as Array<{
+        id: string;
+        locked: boolean;
+        proLocked: boolean;
+      }>;
+      const unavailableIds = new Set(
+        catalog.filter((l) => l.locked || l.proLocked).map((l) => l.id),
+      );
+      const accessibleFree = catalog.filter((l) => !l.locked && !l.proLocked);
+      assert.ok(accessibleFree.length > 0, 'Free learner must have accessible Apprentice labs');
+
+      const home = (await env.req('/api/home', { cookie })).json;
+      const analytics = (await env.req('/api/me/analytics', { cookie })).json;
+
+      assert.ok(home.next, 'home() must recommend a next accessible Free lab');
+      assert.equal(unavailableIds.has(home.next.id), false);
+      assert.equal(analytics.studyPlan.recommendations[0]?.labId, home.next.id);
+      for (const rec of analytics.studyPlan.recommendations) {
+        assert.equal(
+          unavailableIds.has(rec.labId),
+          false,
+          `studyPlan recommendation ${rec.labId} must not be locked or proLocked`,
+        );
+      }
+      assert.equal(
+        unavailableIds.has(analytics.dailyFeaturedLab.id),
+        false,
+        'dailyFeaturedLab must not be locked or proLocked for Free learner',
+      );
+
+      // Solve all accessible Free labs -> home().next and studyPlan.recommendations fall back cleanly with proLockedRemaining > 0
+      for (const lab of accessibleFree) {
+        const sub = await env.req(`/api/labs/${lab.id}/submit`, {
+          cookie,
+          body: { flag: flagFor(labSecret(MASTER, lab.id), 'u_alice') },
+        });
+        assert.equal(sub.status, 200);
+        assert.equal(sub.json.correct, true);
+      }
+
+      const homeAfter = (await env.req('/api/home', { cookie })).json;
+      const analyticsAfter = (await env.req('/api/me/analytics', { cookie })).json;
+      assert.equal(homeAfter.next, null);
+      assert.ok(homeAfter.proLockedRemaining > 0);
+      assert.equal(analyticsAfter.studyPlan.recommendations.length, 0);
+      assert.ok(analyticsAfter.studyPlan.proLockedRemaining > 0);
+    } finally {
+      await env.close();
+    }
+  });
 });

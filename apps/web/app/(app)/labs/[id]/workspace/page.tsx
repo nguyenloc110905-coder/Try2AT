@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useRef, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InlineError from '@/components/InlineError';
+import ProPaywallCard from '@/components/ProPaywallCard';
 import Skeleton from '@/components/Skeleton';
 import BriefHintsPanel from '@/components/workspace/BriefHintsPanel';
 import DecoderJwtPanel from '@/components/workspace/DecoderJwtPanel';
@@ -18,13 +19,15 @@ import { useWorkspaceController } from '@/components/workspace/useWorkspaceContr
 import { useWorkspaceLayout } from '@/components/workspace/useWorkspaceLayout';
 import { formatActionableError } from '@/lib/error-messages';
 import { DIFFICULTY_LABEL, getTopicForLab } from '@/lib/topics';
-import type { Hints, LabDetail } from '@/lib/types';
+import type { BillingMeResponse, Hints, LabDetail, Me } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import styles from './workspace.module.css';
 
 export default function LabWorkspacePage() {
   const { id } = useParams<{ id: string }>();
   const lab = useApi<LabDetail>(`/labs/${id}`);
+  const me = useApi<Me>('/me');
+  const billing = useApi<BillingMeResponse>('/billing/me');
   const [examSolvedOverride, setExamSolvedOverride] = useState(false);
   const [examClosed, setExamClosed] = useState(false);
   const effectiveSolved = Boolean(lab.data?.solved) || examSolvedOverride;
@@ -35,12 +38,18 @@ export default function LabWorkspacePage() {
     ui.examContext.attemptId && ui.examContext.stageIndex !== null,
   );
   const isExamMode = Boolean(lab.data?.examMode) || hasExamSubmitContext || id.startsWith('stg_');
-  const hints = useApi<Hints>(lab.data && !isCapstone && !isExamMode ? `/labs/${id}/hints` : null);
+  const isProLocked = Boolean(lab.data?.proLocked && !effectiveSolved && !isExamMode);
+  const isFreePlan = Boolean(
+    me.data && me.data.role !== 'staff' && billing.data && billing.data.plan === 'free',
+  );
+  const hints = useApi<Hints>(
+    lab.data && !isCapstone && !isExamMode && !isProLocked ? `/labs/${id}/hints` : null,
+  );
 
   const setPathRef = useRef<(path: string) => void>(() => {});
   const traffic = useTrafficStream({
     labId: id,
-    launchable: Boolean(lab.data?.launchable) && !examClosed,
+    launchable: Boolean(lab.data?.launchable) && !examClosed && !isProLocked,
     isExamMode,
     onIframePathChange: useCallback((p: string) => setPathRef.current(p), []),
   });
@@ -52,7 +61,7 @@ export default function LabWorkspacePage() {
 
   const ctrl = useWorkspaceController({
     labId: id,
-    launchable: Boolean(lab.data?.launchable) && !examClosed,
+    launchable: Boolean(lab.data?.launchable) && !examClosed && !isProLocked,
     solved: effectiveSolved,
     activeTab: ui.activeTab,
     isCapstone,
@@ -85,6 +94,16 @@ export default function LabWorkspacePage() {
       <div className={styles.shell} aria-busy="true" aria-label="Loading lab workspace">
         <div style={{ padding: 24, maxWidth: 720 }}>
           <Skeleton lines={4} />
+        </div>
+      </div>
+    );
+  }
+
+  if (lab.error?.status === 403 && lab.error?.code === 'pro_required') {
+    return (
+      <div className={styles.shell}>
+        <div className={styles.paywallCenter}>
+          <ProPaywallCard />
         </div>
       </div>
     );
@@ -123,6 +142,16 @@ export default function LabWorkspacePage() {
     : isCapstone
       ? `Capstone: ${titleEn ?? d.title}`
       : (titleEn ?? d.title);
+
+  if (isProLocked) {
+    return (
+      <div className={styles.shell}>
+        <div className={styles.paywallCenter}>
+          <ProPaywallCard labTitle={displayTitle} />
+        </div>
+      </div>
+    );
+  }
 
   const showLeft = ui.isMobile ? ui.mobilePane !== 'target' : ui.layoutMode !== 'app';
   const showRight = ui.isMobile ? ui.mobilePane === 'target' : ui.layoutMode !== 'tools';
@@ -259,6 +288,7 @@ export default function LabWorkspacePage() {
                   launchUrl={ctrl.launchUrl}
                   solved={effectiveSolved}
                   isExamMode={isExamMode}
+                  isFreePlan={isFreePlan}
                   repeaterMode={ctrl.repeaterMode}
                   onSwitchRepeaterMode={ctrl.switchRepeaterMode}
                   method={ctrl.method}
@@ -359,6 +389,8 @@ export default function LabWorkspacePage() {
           iframePathLabel={ctrl.iframePathLabel}
           launching={ctrl.launching}
           launchError={ctrl.launchError}
+          launchErrorCode={ctrl.launchErrorCode}
+          launchProRequired={ctrl.launchProRequired}
           isDragging={ui.isDragging}
           onNavigateCompanion={ctrl.navigateIframe}
           onNavigatePath={ctrl.navigateToPath}

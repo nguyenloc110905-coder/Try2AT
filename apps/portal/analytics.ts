@@ -70,6 +70,7 @@ export interface AdaptiveStudyPlan {
   goalMet: boolean;
   weakestDomain: { key: SkillDomainKey; label: string; score: number } | null;
   recommendations: StudyRecommendation[];
+  proLockedRemaining: number;
 }
 
 export interface LabProgressPair {
@@ -85,6 +86,7 @@ export interface ProcessingAnalyticsInput {
   learningPaths: LearningPathCatalogItem[];
   firstBloodMap?: Map<string, FirstBloodAchievement>;
   lockedLabIds?: ReadonlySet<string>;
+  proLockedLabIds?: ReadonlySet<string>;
   nowMs?: number;
 }
 
@@ -478,6 +480,7 @@ export function computeAdaptiveStudyPlan(
   learningPaths: LearningPathCatalogItem[],
   nowMs = Date.now(),
   lockedLabIds?: ReadonlySet<string>,
+  proLockedLabIds?: ReadonlySet<string>,
 ): AdaptiveStudyPlan {
   const rawGoal = user?.preferences?.weeklyGoalLabs;
   const weeklyGoalLabs =
@@ -511,7 +514,14 @@ export function computeAdaptiveStudyPlan(
   const diffDistance = (d: Difficulty) =>
     Math.abs(DIFFICULTY_ORDER[d] - DIFFICULTY_ORDER[preferredDiff]);
 
-  const unsolved = pairs.filter((x) => !x.progress.solvedAt && !lockedLabIds?.has(x.lab.id));
+  const isUnavailable = (labId: string) =>
+    Boolean(lockedLabIds?.has(labId) || proLockedLabIds?.has(labId));
+
+  const proLockedRemaining = pairs.filter(
+    (x) => !x.progress.solvedAt && Boolean(proLockedLabIds?.has(x.lab.id)),
+  ).length;
+
+  const unsolved = pairs.filter((x) => !x.progress.solvedAt && !isUnavailable(x.lab.id));
   const picked = new Map<string, StudyRecommendation>();
 
   const toRec = (pair: LabProgressPair, reasonTag: string): StudyRecommendation => {
@@ -554,6 +564,8 @@ export function computeAdaptiveStudyPlan(
           diffDistance(da) - diffDistance(db) ||
           DIFFICULTY_ORDER[da] - DIFFICULTY_ORDER[db] ||
           a.lab.chapter - b.lab.chapter ||
+          (a.lab.mode === b.lab.mode ? 0 : a.lab.mode === 'guided' ? -1 : 1) ||
+          (a.lab.order ?? Number.MAX_SAFE_INTEGER) - (b.lab.order ?? Number.MAX_SAFE_INTEGER) ||
           a.lab.id.localeCompare(b.lab.id)
         );
       });
@@ -581,7 +593,7 @@ export function computeAdaptiveStudyPlan(
         if (
           candidate &&
           !candidate.progress.solvedAt &&
-          !lockedLabIds?.has(labId) &&
+          !isUnavailable(labId) &&
           !picked.has(labId)
         ) {
           picked.set(labId, toRec(candidate, `Next step in ${path.title}`));
@@ -599,6 +611,8 @@ export function computeAdaptiveStudyPlan(
         (a, b) =>
           DIFFICULTY_ORDER[difficultyForLab(a.lab)] - DIFFICULTY_ORDER[difficultyForLab(b.lab)] ||
           a.lab.chapter - b.lab.chapter ||
+          (a.lab.mode === b.lab.mode ? 0 : a.lab.mode === 'guided' ? -1 : 1) ||
+          (a.lab.order ?? Number.MAX_SAFE_INTEGER) - (b.lab.order ?? Number.MAX_SAFE_INTEGER) ||
           a.lab.id.localeCompare(b.lab.id),
       );
     for (const candidate of rest) {
@@ -621,6 +635,7 @@ export function computeAdaptiveStudyPlan(
         }
       : null,
     recommendations: [...picked.values()].slice(0, 3),
+    proLockedRemaining,
   };
 }
 
@@ -640,6 +655,7 @@ export function computeProcessingAnalytics(
     input.learningPaths,
     nowMs,
     input.lockedLabIds,
+    input.proLockedLabIds,
   );
 
   return {

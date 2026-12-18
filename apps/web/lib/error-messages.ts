@@ -61,6 +61,16 @@ export function formatActionableError(input: ErrorFormatInput): ActionableError 
     };
   }
 
+  if (status === 403 && code === 'pro_required') {
+    return {
+      what: 'Pro plan required.',
+      why:
+        input.message || 'Practitioner and Expert labs require an active Try2AT Pro subscription.',
+      nextStep: 'Upgrade to Pro on the Billing page (/billing) to unlock this lab and Pro tools.',
+      traceId,
+    };
+  }
+
   if (status === 403) {
     return {
       what: 'Access to this resource is not available yet.',

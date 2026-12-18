@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
 import { ApiError, sendLabProxyRequest } from '@/lib/api';
@@ -42,6 +43,7 @@ export interface RepeaterWorkbenchProps {
   launchUrl: string | null;
   solved?: boolean;
   isExamMode?: boolean;
+  isFreePlan?: boolean;
   repeaterMode: RepeaterEditorMode;
   onSwitchRepeaterMode: (mode: RepeaterEditorMode) => void;
   method: LabProxyMethod;
@@ -77,6 +79,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   launchUrl,
   solved = false,
   isExamMode = false,
+  isFreePlan = false,
   repeaterMode,
   onSwitchRepeaterMode,
   method,
@@ -136,6 +139,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   const [rangeRunning, setRangeRunning] = useState(false);
   const [rangeProgress, setRangeProgress] = useState({ done: 0, total: 0 });
   const [rangeError, setRangeError] = useState<string | null>(null);
+  const [rangeProRequired, setRangeProRequired] = useState(false);
   const [rangeResults, setRangeResults] = useState<RangeSweepResult[]>([]);
   const rangeAbortRef = useRef(false);
 
@@ -164,11 +168,15 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
 
   // Auto-clear Range Runner error banner when lab becomes solved or request template changes
   useEffect(() => {
-    if (solved) setRangeError(null);
+    if (solved) {
+      setRangeError(null);
+      setRangeProRequired(false);
+    }
   }, [solved]);
 
   useEffect(() => {
     setRangeError(null);
+    setRangeProRequired(false);
   }, [effectiveRawTemplate, repeaterMode]);
 
   const responseDiff = useMemo(() => {
@@ -251,6 +259,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
 
   async function runRangeSweep() {
     setRangeError(null);
+    setRangeProRequired(false);
     onClearProxyError?.();
     if (!parsedRange) {
       setRangeError(
@@ -328,7 +337,16 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
       }
     } catch (e) {
       const err = e as ApiError;
-      setRangeError(err.message || 'Range Runner sweep stopped due to a proxy error.');
+      const isProErr =
+        err.code === 'pro_required' ||
+        (err.status === 403 && /pro plan required|pro_required/i.test(err.message ?? ''));
+      setRangeProRequired(isProErr);
+      setRangeError(
+        err.message ||
+          (isProErr
+            ? 'Pro plan required to run Intruder-Lite Range Runner sweeps.'
+            : 'Range Runner sweep stopped due to a proxy error.'),
+      );
     } finally {
       setRangeRunning(false);
     }
@@ -402,9 +420,14 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           type="button"
           className={`${styles.toolBtn} ${rangeOpen ? styles.toolBtnActive : ''}`}
           onClick={() => setRangeOpen((v) => !v)}
-          title="Educational Intruder-Lite numeric range sweep (§1001-1010§, max 20 requests)"
+          title={
+            isFreePlan
+              ? 'Pro feature: Intruder-Lite numeric range sweep (§1001-1010§, max 20 requests)'
+              : 'Educational Intruder-Lite numeric range sweep (§1001-1010§, max 20 requests)'
+          }
         >
-          ⚡ Range Runner
+          <span>⚡ Range Runner</span>
+          {isFreePlan && <span className={styles.proTagInline}>PRO</span>}
         </button>
 
         <button
@@ -614,6 +637,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           <div className={styles.rangeControls}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <strong>⚡ Range Runner (Intruder-Lite)</strong>
+              {isFreePlan && <span className={styles.proTagInline}>PRO</span>}
               <span className="muted mono">
                 {parsedRange
                   ? parsedRange.error
@@ -662,6 +686,11 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
               role="alert"
             >
               <span>{rangeError ?? parsedRange?.error}</span>
+              {(rangeProRequired || /pro_required|pro plan required/i.test(rangeError ?? '')) && (
+                <Link href="/billing" className={styles.upgradeInlineLink}>
+                  Upgrade to Pro →
+                </Link>
+              )}
             </div>
           )}
 

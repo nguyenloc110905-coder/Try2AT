@@ -1458,22 +1458,70 @@
   font-family: inherit;
 }
 
+.paywallCenter {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.proTagInline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: var(--warn);
+  line-height: 1.2;
+}
+
+.upgradeInlineLink {
+  color: var(--accent);
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: underline;
+  flex-shrink: 0;
+}
+
 @media (max-width: 1180px) and (min-width: 768px) {
   .toolbar {
     gap: 6px;
     padding: 0 8px;
   }
+  .toolbarLeft {
+    gap: 6px;
+  }
+  .backLink {
+    padding: 0 6px;
+    font-size: 0.72rem;
+  }
+  .labTitle {
+    font-size: 0.8rem;
+  }
   .layoutBtn {
     padding: 0 6px;
-    font-size: 0.7rem;
+    font-size: 0.69rem;
+  }
+  .toolBtn {
+    padding: 0 6px;
+    font-size: 0.71rem;
   }
   .flagInput {
-    width: 130px;
-    min-width: 96px;
+    width: 112px;
+    min-width: 84px;
   }
   .toolbarRight {
-    min-width: 150px;
-    flex-basis: 195px;
+    min-width: 140px;
+    flex-basis: 176px;
   }
 }
 

@@ -1397,19 +1397,29 @@ export class LabsService {
   async home(uid: string) {
     await this.ensurePlatformStateLoaded();
     const labs = sortLabs(this.visible());
-    const progressEntries = await this.store.listUserProgress(uid);
+    const [caller, progressEntries, entitlement] = await Promise.all([
+      this.store.getUser(uid),
+      this.store.listUserProgress(uid),
+      this.store.getEntitlement(uid),
+    ]);
     const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
     const rows = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
     const solvedIds = new Set(rows.filter((r) => r.p.solvedAt).map((r) => r.l.id));
     const solved = solvedIds.size;
     const locks = await this.computeLocksForUser(uid, labs, solvedIds);
+    const hasProAccess = requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
     const chapters = [...new Set(labs.map((l) => l.chapter))].map((c) => ({
       chapter: c,
       total: rows.filter((r) => r.l.chapter === c).length,
       solved: rows.filter((r) => r.l.chapter === c && r.p.solvedAt).length,
     }));
-    // Ưu tiên bài đang làm dở gần nhất (đã mở khoá); không có thì bài chưa giải đầu tiên đã mở khoá theo sortLabs().
-    const open = rows.filter((r) => !r.p.solvedAt && !locks.get(r.l.id));
+    // Prioritize most recently active accessible lab (not chapter-locked and not Pro-locked).
+    const open = rows.filter(
+      (r) => !r.p.solvedAt && !locks.get(r.l.id) && !(labRequiresPro(r.l) && !hasProAccess),
+    );
+    const proLockedRemaining = rows.filter(
+      (r) => !r.p.solvedAt && labRequiresPro(r.l) && !hasProAccess,
+    ).length;
     const started = open
       .filter((r) => r.p.firstOpenAt)
       .sort((a, b) => (b.p.lastActivityAt ?? 0) - (a.p.lastActivityAt ?? 0));
@@ -1432,6 +1442,7 @@ export class LabsService {
           }
         : null,
       allSolved: labs.length > 0 && solved === labs.length,
+      proLockedRemaining,
     };
   }
 

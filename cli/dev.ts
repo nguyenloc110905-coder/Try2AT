@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { labSecret } from '../core/crypto.ts';
 import { listLabIds, loadLab } from '../core/spec.ts';
+import { resolveDevStoreAndEmulator } from './dev-helpers.ts';
 
 if (!existsSync('.env')) {
   console.error('Chưa có .env. Chạy: npm run setup');
@@ -24,8 +25,17 @@ const tsxCli = resolve('node_modules', 'tsx', 'dist', 'cli.mjs');
 const nextCli = resolve('node_modules', 'next', 'dist', 'bin', 'next');
 const firebaseCli = resolve('node_modules', 'firebase-tools', 'lib', 'bin', 'firebase.js');
 const orchPort = env.ORCHESTRATOR_PORT ?? '4010';
-const withEmulator =
-  process.argv.includes('--emulator') || env.WITH_EMULATOR === '1' || env.STORE === 'firestore';
+const runtime = resolveDevStoreAndEmulator({
+  argv: process.argv,
+  env,
+  firebaseCliPath: firebaseCli,
+});
+if (runtime.fellBackToMemory) {
+  console.warn(runtime.warning);
+  env.STORE = 'memory';
+  env.WITH_EMULATOR = '0';
+}
+const withEmulator = runtime.withEmulator;
 
 const labs = listLabIds()
   .map(loadLab)
@@ -94,7 +104,7 @@ const kids: KidSpec[] = [
   },
   ...(withEmulator
     ? [
-        existsSync(firebaseCli)
+        runtime.useLocalFirebaseCli
           ? {
               name: 'emul  ',
               command: process.execPath,
@@ -176,7 +186,7 @@ const codes = (env.INVITES ?? '')
 setTimeout(() => {
   console.log('\n  Web:          http://localhost:3001');
   console.log(`  Orchestrator: http://127.0.0.1:${orchPort}/healthz`);
-  console.log('  Store:        ' + (env.STORE ?? 'memory') + (withEmulator ? ' (emulator)' : ''));
+  console.log('  Store:        ' + runtime.store + (withEmulator ? ' (emulator)' : ''));
   console.log(
     '  Invite codes: ' +
       codes.map(([c, , n, r]) => `${c} (${n ?? ''}${r === 'staff' ? ', staff' : ''})`).join(' | ') +
