@@ -1784,6 +1784,9 @@ export class LabsService {
     const setCookies = extractSetCookies(upstream.headers)
       .map((sc) => redactSetCookieValue(sc))
       .filter((sc): sc is string => sc !== null);
+    for (const [cName, cVal] of callerCookies.entries()) {
+      jar.set(cName, cVal);
+    }
     applySetCookiesToJar(jar, setCookies);
     await this.cache.setJson(jarKey, Object.fromEntries(jar), 3600);
 

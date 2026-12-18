@@ -841,6 +841,8 @@ export interface MfaStatusResponse {
 export interface MfaSetupResponse {
   secret: string;
   otpauthUri: string;
+  qrSvg?: string;
+  qrDataUri?: string;
   issuer: string;
   digits: number;
   period: number;

@@ -3,12 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { formatActionableError, formatWrongFlagMessage } from './lib/error-messages.ts';
+import { parseInlineMarkdown, parseMarkdownBlocks } from './lib/markdown.ts';
 import {
   GO_SHORTCUT_ROUTES,
   KEYBOARD_SHORTCUTS,
   isEditableTarget,
   resolveShortcutAction,
 } from './lib/shortcuts.ts';
+import { getEffectiveCookieNames } from './components/workspace/types.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const WEB_ROOT = path.join(REPO_ROOT, 'apps', 'web');
@@ -111,6 +113,99 @@ describe('PAG — Required portal routes & global states', () => {
   it('markdown renderer never uses dangerouslySetInnerHTML (PAG-016)', () => {
     const md = readWeb('components/Markdown.tsx').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(md, /dangerouslySetInnerHTML/);
+  });
+
+  it('parses rich Markdown safely: bold, word-boundary italic, snake_case preservation, escaped $, lists, headings, code, and safe links', () => {
+    // Snake_case identifiers must NEVER be italicized
+    const snake = parseInlineMarkdown('Inspect internal_draft and ch01_orders_idor fields.');
+    assert.equal(snake.length, 1);
+    assert.deepEqual(snake[0], {
+      type: 'text',
+      value: 'Inspect internal_draft and ch01_orders_idor fields.',
+    });
+
+    // Word-boundary _italic_, *italic*, **bold**, `code`, and \$ currency escape
+    const rich = parseInlineMarkdown(
+      'Check **server-side** _strict_ rules for *price* \\$19.99 via `internal_draft`.',
+    );
+    assert.ok(rich.some((t) => t.type === 'strong'));
+    assert.equal(rich.filter((t) => t.type === 'em').length, 2);
+    assert.ok(rich.some((t) => t.type === 'text' && t.value.includes('$19.99')));
+    assert.ok(rich.some((t) => t.type === 'code' && t.value === 'internal_draft'));
+
+    // Safe links vs rejected javascript: links
+    const links = parseInlineMarkdown(
+      'Visit [OWASP](https://owasp.org), [Labs](/labs), or [Bad](javascript:alert(1)).',
+    );
+    const linkTokens = links.filter((t) => t.type === 'link');
+    assert.equal(linkTokens.length, 2);
+    assert.equal(linkTokens[0]!.href, 'https://owasp.org/');
+    assert.equal(linkTokens[0]!.external, true);
+    assert.equal(linkTokens[1]!.href, '/labs');
+    assert.equal(linkTokens[1]!.external, false);
+
+    // Block parsing: headings, fenced code blocks, bullet and ordered lists
+    const blocks = parseMarkdownBlocks(
+      [
+        '# Lab Brief',
+        '## Steps',
+        '- First item with _emphasis_',
+        '- Second item with ch01_orders',
+        '',
+        '1. Step one',
+        '2. Step two',
+        '',
+        '```http',
+        'GET /orders/1002 HTTP/1.1',
+        '```',
+      ].join('\n'),
+    );
+    assert.deepEqual(
+      blocks.map((b) => b.type),
+      ['heading', 'heading', 'ul', 'ol', 'codeblock'],
+    );
+  });
+
+  it('computes initial Repeater cookie count from captured target traffic before first send', () => {
+    const names = getEffectiveCookieNames({
+      activeCookies: [],
+      repeaterMode: 'raw',
+      rawRequestText: 'GET / HTTP/1.1\nAccept: text/html\n\n',
+      headerRows: [],
+      history: [
+        {
+          key: 'srv-1',
+          seq: 1,
+          ts: Date.now(),
+          source: 'target',
+          method: 'GET',
+          path: '/orders',
+          requestHeaders: { cookie: 'sess_ch01_orders_idor=abc; prefs=dark' },
+          requestBody: '',
+          rawRequest: '',
+          status: 200,
+          statusText: 'OK',
+          durationMs: 12,
+          sizeBytes: 120,
+          truncated: false,
+          contentType: 'text/html',
+          responseHeaders: {},
+          responseBody: '',
+          rawResponse: '',
+        },
+      ],
+    });
+    assert.deepEqual(names, ['sess_ch01_orders_idor', 'prefs']);
+  });
+
+  it('gates /design-system behind NODE_ENV production 404 and uses English accessibility labels', () => {
+    const dsPage = readWeb('app/(app)/design-system/page.tsx');
+    assert.match(dsPage, /process\.env\.NODE_ENV === 'production'/);
+    assert.match(dsPage, /notFound\(\)/);
+
+    const skeleton = readWeb('components/Skeleton.tsx');
+    assert.match(skeleton, /aria-label="Loading\.\.\."/);
+    assert.doesNotMatch(skeleton, /Đang tải/);
   });
 
   it('labs catalog persists filters in URL and lab detail supports draft auto-save & capstone isolation', () => {

@@ -144,13 +144,14 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
               autoComplete="off"
               spellCheck={false}
               maxLength={200}
+              disabled={solved}
             />
             <button
               type="submit"
               className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
-              disabled={submittingFlag}
+              disabled={submittingFlag || solved || !flagInput.trim()}
             >
-              {submittingFlag ? '…' : 'Submit'}
+              {submittingFlag ? '…' : solved ? 'Solved ✓' : 'Submit'}
             </button>
           </form>
         </div>
@@ -219,7 +220,8 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
                   </div>
                 ) : lv.condition ? (
                   <p className="muted small" style={{ margin: 0 }}>
-                    Requirement: {lv.condition.need} (Current: {lv.condition.have})
+                    Requirement: {lv.condition.need}
+                    {lv.condition.have?.trim() ? ` (Current: ${lv.condition.have})` : ''}
                   </p>
                 ) : null}
               </div>

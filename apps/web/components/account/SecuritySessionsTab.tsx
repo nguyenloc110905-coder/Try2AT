@@ -320,6 +320,28 @@ export default function SecuritySessionsTab() {
               </p>
             </div>
 
+            {mfaSetup.qrDataUri && (
+              <div className={styles.mfaQrRow}>
+                <div className={styles.mfaQrCard}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={mfaSetup.qrDataUri}
+                    alt="Authenticator QR code"
+                    width={184}
+                    height={184}
+                    className={styles.mfaQrImg}
+                  />
+                </div>
+                <div className={styles.mfaQrHelp}>
+                  <strong>Scan with your authenticator app</strong>
+                  <p className="muted small" style={{ margin: 0 }}>
+                    Open Google Authenticator, 1Password, Authy, or Bitwarden and scan this QR code.
+                    If you cannot scan, enter the Base32 key below manually.
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className={styles.field}>
               <span className={styles.label}>Manual Entry Secret (Base32)</span>
               <div className={styles.secretCode}>

@@ -15,6 +15,162 @@ export function escHtml(s: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+function hasControlOrSpace(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function isSafeDrawerHref(rawHref: string): boolean {
+  const href = rawHref.trim();
+  if (!href || hasControlOrSpace(href)) return false;
+  if (href.startsWith('/') && !href.startsWith('//')) return true;
+  if (/^https?:\/\//i.test(href)) {
+    try {
+      const parsed = new URL(href);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function formatDrawerInlineSegment(escapedSegment: string): string {
+  // Unescape markdown escaped currency / emphasis markers (e.g. `\$` -> `$`)
+  let out = escapedSegment.replace(/\\([$*_`\\])/g, '$1');
+
+  // Safe Markdown links [label](url)
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, label: string, rawUrl: string) => {
+    const decodedAmpUrl = rawUrl.replace(/&amp;/g, '&');
+    if (!isSafeDrawerHref(decodedAmpUrl)) return full;
+    const isExt = /^https?:\/\//i.test(decodedAmpUrl);
+    const attrs = isExt ? ' target="_blank" rel="noopener noreferrer"' : '';
+    return `<a href="${escHtml(decodedAmpUrl)}"${attrs}>${label}</a>`;
+  });
+
+  // Bold (**text**)
+  out = out.replace(/\*\*([^\s*](?:[^*]*?[^\s*])?)\*\*/g, '<strong>$1</strong>');
+
+  // Italic (*text*)
+  out = out.replace(/(^|[^*])\*([^\s*](?:[^*]*?[^\s*])?)\*(?!\*)/g, '$1<em>$2</em>');
+
+  // Word-boundary italic (_text_) — never italicizes snake_case identifiers like internal_draft
+  out = out.replace(
+    /(^|[^A-Za-z0-9_])_([^\s_](?:[^_\n]*?[^\s_])?)_(?![A-Za-z0-9_])/g,
+    '$1<em>$2</em>',
+  );
+
+  return out;
+}
+
+function formatDrawerInlineHtml(rawText: string): string {
+  // 1. Escape ALL raw HTML first so no tag/script/handler can ever be injected
+  const escaped = escHtml(rawText);
+
+  // 2. Split on inline `code` spans (odd indices are code spans, even indices are formatted text)
+  const parts = escaped.split(/(`[^`\n]+`)/g);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1 && part.startsWith('`') && part.endsWith('`')) {
+        return `<code>${part.slice(1, -1)}</code>`;
+      }
+      return formatDrawerInlineSegment(part);
+    })
+    .join('');
+}
+
+/**
+ * XSS-safe server-side Markdown-to-HTML converter for the Lab Guide drawer brief.
+ * HTML-escapes all raw text before emitting headings, paragraphs, lists, code blocks,
+ * bold, word-boundary italic, inline code, and safe links.
+ */
+export function renderBriefMarkdownHtml(markdown: string): string {
+  const lines = String(markdown ?? '')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
+  const htmlParts: string[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith('```')) {
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !lines[i]!.trim().startsWith('```')) {
+        codeLines.push(lines[i]!);
+        i += 1;
+      }
+      if (i < lines.length && lines[i]!.trim().startsWith('```')) i += 1;
+      htmlParts.push(`<pre class="drawer-pre"><code>${escHtml(codeLines.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    const heading = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+    if (heading) {
+      const level = heading[1]!.length;
+      const tag = level === 1 ? 'h3' : level === 2 ? 'h4' : 'h5';
+      htmlParts.push(`<${tag}>${formatDrawerInlineHtml(heading[2]!.trim())}</${tag}>`);
+      i += 1;
+      continue;
+    }
+
+    if (/^\s*[-*]\s+(.+)$/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length) {
+        const m = /^\s*[-*]\s+(.+)$/.exec(lines[i]!);
+        if (!m) break;
+        items.push(`<li>${formatDrawerInlineHtml(m[1]!.trim())}</li>`);
+        i += 1;
+      }
+      htmlParts.push(`<ul>${items.join('')}</ul>`);
+      continue;
+    }
+
+    if (/^\s*\d+\.\s+(.+)$/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length) {
+        const m = /^\s*\d+\.\s+(.+)$/.exec(lines[i]!);
+        if (!m) break;
+        items.push(`<li>${formatDrawerInlineHtml(m[1]!.trim())}</li>`);
+        i += 1;
+      }
+      htmlParts.push(`<ol>${items.join('')}</ol>`);
+      continue;
+    }
+
+    const paraLines: string[] = [];
+    while (i < lines.length) {
+      const cur = lines[i]!;
+      const curTrim = cur.trim();
+      if (
+        !curTrim ||
+        curTrim.startsWith('```') ||
+        /^(#{1,3})\s+/.test(curTrim) ||
+        /^\s*[-*]\s+/.test(cur) ||
+        /^\s*\d+\.\s+/.test(cur)
+      ) {
+        break;
+      }
+      paraLines.push(curTrim);
+      i += 1;
+    }
+    if (paraLines.length > 0) {
+      htmlParts.push(`<p>${formatDrawerInlineHtml(paraLines.join(' '))}</p>`);
+    }
+  }
+
+  return htmlParts.join('');
+}
+
 export function fmtPrice(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
@@ -420,8 +576,55 @@ html.try2at-embedded .container {
   padding: 0.9rem 1rem;
   font-size: 0.86rem;
   line-height: 1.6;
-  white-space: pre-wrap;
   color: #e2e8f0;
+}
+.drawer-brief h3, .drawer-brief h4, .drawer-brief h5 {
+  margin: 0.85rem 0 0.4rem;
+  color: #f8fafc;
+  line-height: 1.3;
+}
+.drawer-brief h3:first-child, .drawer-brief h4:first-child, .drawer-brief h5:first-child, .drawer-brief p:first-child {
+  margin-top: 0;
+}
+.drawer-brief p {
+  margin: 0 0 0.65rem;
+}
+.drawer-brief p:last-child, .drawer-brief ul:last-child, .drawer-brief ol:last-child {
+  margin-bottom: 0;
+}
+.drawer-brief ul, .drawer-brief ol {
+  margin: 0 0 0.65rem;
+  padding-left: 1.25rem;
+}
+.drawer-brief li {
+  margin-bottom: 0.25rem;
+}
+.drawer-brief code {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 4px;
+  padding: 0.08rem 0.35rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8em;
+  color: #93c5fd;
+}
+.drawer-brief .drawer-pre {
+  background: #020617;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+  overflow-x: auto;
+  margin: 0 0 0.7rem;
+}
+.drawer-brief .drawer-pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: #e2e8f0;
+}
+.drawer-brief a {
+  color: #93c5fd;
+  text-decoration: underline;
 }
 .drawer-input, .drawer-textarea {
   width: 100%;
@@ -1167,7 +1370,7 @@ export function renderPage(opts: LayoutOpts): string {
           <span class="drawer-chip">${escHtml(opts.topicLabel)}</span>
           <span class="drawer-chip">${escHtml(opts.labId)}</span>
         </div>
-        <div class="drawer-brief">${escHtml(briefSummary)}</div>
+        <div class="drawer-brief">${renderBriefMarkdownHtml(briefSummary)}</div>
         <div style="margin-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap">
           <button type="button" class="academy-btn academy-btn-primary" data-jump-tab="flag">Submit Flag Now</button>
           <a class="academy-btn" href="${escHtml(portalLabUrl)}" target="_blank" rel="noreferrer">Open Hints on Portal ↗</a>

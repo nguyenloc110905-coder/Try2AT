@@ -1,5 +1,9 @@
-import { formatRawHttpRequest, formatRawHttpResponse, parseRawHttpRequest } from '@/lib/decoder';
-import type { LabProxyMethod, LabTrafficEntry } from '@/lib/types';
+import {
+  formatRawHttpRequest,
+  formatRawHttpResponse,
+  parseRawHttpRequest,
+} from '../../lib/decoder';
+import type { LabProxyMethod, LabTrafficEntry } from '../../lib/types';
 
 export type LeftTab = 'history' | 'repeater' | 'decoder' | 'brief';
 export type LayoutMode = 'split' | 'bottom' | 'tools' | 'app';
@@ -237,15 +241,52 @@ export function extractCookieNamesFromHeader(rawCookieHeader: string): string[] 
 }
 
 /**
- * Compute accurate active cookie list by merging BOTH:
+ * Extract non-expired cookie names from a raw `Set-Cookie` header string
+ * (multiple `Set-Cookie` lines may be joined by `\n`).
+ */
+export function extractCookieNamesFromSetCookieHeader(rawSetCookie: string): string[] {
+  if (!rawSetCookie) return [];
+  const names: string[] = [];
+  for (const line of rawSetCookie.split(/\r?\n/)) {
+    const parts = line
+      .split(';')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length === 0) continue;
+    const pair = parts[0]!;
+    const eqIdx = pair.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = pair.slice(0, eqIdx).trim();
+    const val = pair.slice(eqIdx + 1).trim();
+    const expired = parts.slice(1).some((attr) => {
+      const low = attr.toLowerCase();
+      if (low.startsWith('max-age=')) {
+        const n = Number(low.slice('max-age='.length));
+        return Number.isFinite(n) && n <= 0;
+      }
+      return false;
+    });
+    if (name && !expired && val !== '') {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+/**
+ * Compute accurate active cookie list by merging:
  * 1) The server-side Repeater cookie jar (`activeCookies`)
- * 2) Any `Cookie:` header currently present in the active Repeater request (Raw or Form mode).
+ * 2) Any `Cookie:` header currently present in the active Repeater request (Raw or Form mode)
+ * 3) Live cookies observed on the latest captured `target` traffic entry (`Cookie` request header
+ *    and non-expired `Set-Cookie` response headers) so the badge shows live session cookies
+ *    immediately before the first Repeater send.
  */
 export function getEffectiveCookieNames(opts: {
   activeCookies: Array<{ name: string; value: string }>;
   repeaterMode: RepeaterEditorMode;
   rawRequestText: string;
   headerRows: HeaderRow[];
+  history?: HistoryEntry[];
 }): string[] {
   const names = new Set<string>();
   for (const c of opts.activeCookies) {
@@ -277,6 +318,32 @@ export function getEffectiveCookieNames(opts: {
 
   for (const name of extractCookieNamesFromHeader(cookieHeaderValue)) {
     names.add(name);
+  }
+
+  if (opts.history && opts.history.length > 0) {
+    let foundTargetCookieHeader = false;
+    for (let i = opts.history.length - 1; i >= 0; i--) {
+      const entry = opts.history[i]!;
+      if (entry.source !== 'target') continue;
+      for (const [k, v] of Object.entries(entry.responseHeaders)) {
+        if (k.toLowerCase() === 'set-cookie' && v) {
+          for (const name of extractCookieNamesFromSetCookieHeader(v)) {
+            names.add(name);
+          }
+        }
+      }
+      if (!foundTargetCookieHeader) {
+        for (const [k, v] of Object.entries(entry.requestHeaders)) {
+          if (k.toLowerCase() === 'cookie' && v) {
+            for (const name of extractCookieNamesFromHeader(v)) {
+              names.add(name);
+            }
+            foundTargetCookieHeader = true;
+          }
+        }
+      }
+      if (foundTargetCookieHeader) break;
+    }
   }
 
   return [...names];

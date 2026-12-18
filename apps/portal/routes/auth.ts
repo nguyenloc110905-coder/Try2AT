@@ -25,6 +25,7 @@ import {
 import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/store.ts';
 import type { Config, Invite } from '../config.ts';
 import { HttpError, SESSION_COOKIE, type Authed, checkRateLimit, parse, wrap } from '../http.ts';
+import { renderQrSvg } from '../qr.ts';
 
 const HANDLE_RE = /^[a-zA-Z0-9_-]{3,24}$/;
 const RELATIVE_AVATAR_RE = /^\/avatars\/[a-zA-Z0-9._/-]{1,200}$/;
@@ -716,15 +717,19 @@ export function authRoutes(
         ...existing,
         mfaPendingSecret: secret,
       });
-      const accountName = existing.email || existing.handle || existing.id;
+      const accountName = (existing.email || existing.handle || existing.id).slice(0, 80);
       const otpauthUri = buildOtpAuthUri({
         secret,
         accountName,
         issuer: 'Try2AT Academy',
       });
+      const qrSvg = renderQrSvg(otpauthUri, { moduleSize: 4, margin: 4 });
+      const qrDataUri = `data:image/svg+xml;base64,${Buffer.from(qrSvg, 'utf8').toString('base64')}`;
       res.json({
         secret,
         otpauthUri,
+        qrSvg,
+        qrDataUri,
         issuer: 'Try2AT Academy',
         digits: 6,
         period: 30,

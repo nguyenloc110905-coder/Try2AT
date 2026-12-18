@@ -5,7 +5,7 @@ import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { computeCertificateSignature, generateCertificatePdf } from './pdf-cert.ts';
-import { encodeQrMatrix } from './qr.ts';
+import { encodeQrMatrix, renderQrDataUri, renderQrSvg } from './qr.ts';
 
 describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
   it('encodes Versions 1-4 verification URLs into valid ISO/IEC 18004 QR matrices', () => {
@@ -56,6 +56,35 @@ describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
     assert.equal(m[26]![26], true);
     assert.equal(m[25]![26], false);
     assert.equal(m[24]![24], true);
+  });
+
+  it('renders crisp vector QR SVG and Base64 data URI with quiet zone for TOTP otpauth:// URIs (Versions 6-9)', () => {
+    const otpauthUri =
+      'otpauth://totp/Try2AT%20Academy:alice.nguyen@example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Try2AT%20Academy&algorithm=SHA1&digits=6&period=30';
+    const matrix = encodeQrMatrix(otpauthUri);
+    // ~155 bytes -> Version 7 (45x45) or Version 8 (49x49)
+    assert.ok(matrix.length >= 45 && matrix.length <= 53, `Unexpected size: ${matrix.length}`);
+    assert.ok(matrix.every((row) => row.length === matrix.length));
+
+    const margin = 4;
+    const svg = renderQrSvg(otpauthUri, { moduleSize: 4, margin });
+    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
+    assert.ok(svg.endsWith('</svg>'));
+    const totalModules = matrix.length + margin * 2;
+    assert.ok(svg.includes(`viewBox="0 0 ${totalModules} ${totalModules}"`));
+    assert.ok(
+      svg.includes(`<rect width="${totalModules}" height="${totalModules}" fill="#ffffff"/>`),
+    );
+    assert.ok(svg.includes('<path d="M'));
+    assert.ok(!svg.includes('<script'));
+
+    const dataUri = renderQrDataUri(otpauthUri, { moduleSize: 4, margin });
+    assert.ok(dataUri.startsWith('data:image/svg+xml;base64,'));
+    const decoded = Buffer.from(
+      dataUri.slice('data:image/svg+xml;base64,'.length),
+      'base64',
+    ).toString('utf8');
+    assert.equal(decoded, svg);
   });
 
   it('renders vector QR rectangles and HMAC-SHA256 attestation digest into PDF 1.4', () => {

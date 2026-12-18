@@ -1,23 +1,92 @@
 /**
- * Zero-dependency ISO/IEC 18004 QR Code encoder (Versions 1–5, Byte Mode, ECC Level L).
- * Produces a scannable `boolean[][]` module matrix (`true` = dark module, `false` = light module).
+ * Zero-dependency ISO/IEC 18004 QR Code encoder (Versions 1–9, Byte Mode, ECC Level L).
+ * Produces a scannable `boolean[][]` module matrix (`true` = dark module, `false` = light module)
+ * and a crisp, self-contained vector SVG renderer (`renderQrSvg` / `renderQrDataUri`).
  */
 
 interface QrVersionSpec {
   version: number;
   size: number;
   dataCodewords: number;
-  ecCodewords: number;
+  ecCodewordsPerBlock: number;
+  blocks: number;
   alignmentCenters: readonly number[];
 }
 
-/** ISO/IEC 18004 Table 9 — ECC Level L (single Reed-Solomon block for Versions 1–5). */
+/** ISO/IEC 18004 Table 9 — ECC Level L (Versions 1–9, Byte mode up to 230 UTF-8 bytes). */
 const QR_SPECS: readonly QrVersionSpec[] = [
-  { version: 1, size: 21, dataCodewords: 19, ecCodewords: 7, alignmentCenters: [] },
-  { version: 2, size: 25, dataCodewords: 34, ecCodewords: 10, alignmentCenters: [6, 18] },
-  { version: 3, size: 29, dataCodewords: 55, ecCodewords: 15, alignmentCenters: [6, 22] },
-  { version: 4, size: 33, dataCodewords: 80, ecCodewords: 20, alignmentCenters: [6, 26] },
-  { version: 5, size: 37, dataCodewords: 108, ecCodewords: 26, alignmentCenters: [6, 30] },
+  {
+    version: 1,
+    size: 21,
+    dataCodewords: 19,
+    ecCodewordsPerBlock: 7,
+    blocks: 1,
+    alignmentCenters: [],
+  },
+  {
+    version: 2,
+    size: 25,
+    dataCodewords: 34,
+    ecCodewordsPerBlock: 10,
+    blocks: 1,
+    alignmentCenters: [6, 18],
+  },
+  {
+    version: 3,
+    size: 29,
+    dataCodewords: 55,
+    ecCodewordsPerBlock: 15,
+    blocks: 1,
+    alignmentCenters: [6, 22],
+  },
+  {
+    version: 4,
+    size: 33,
+    dataCodewords: 80,
+    ecCodewordsPerBlock: 20,
+    blocks: 1,
+    alignmentCenters: [6, 26],
+  },
+  {
+    version: 5,
+    size: 37,
+    dataCodewords: 108,
+    ecCodewordsPerBlock: 26,
+    blocks: 1,
+    alignmentCenters: [6, 30],
+  },
+  {
+    version: 6,
+    size: 41,
+    dataCodewords: 136,
+    ecCodewordsPerBlock: 18,
+    blocks: 2,
+    alignmentCenters: [6, 34],
+  },
+  {
+    version: 7,
+    size: 45,
+    dataCodewords: 156,
+    ecCodewordsPerBlock: 20,
+    blocks: 2,
+    alignmentCenters: [6, 22, 38],
+  },
+  {
+    version: 8,
+    size: 49,
+    dataCodewords: 194,
+    ecCodewordsPerBlock: 24,
+    blocks: 2,
+    alignmentCenters: [6, 24, 42],
+  },
+  {
+    version: 9,
+    size: 53,
+    dataCodewords: 232,
+    ecCodewordsPerBlock: 30,
+    blocks: 2,
+    alignmentCenters: [6, 26, 46],
+  },
 ];
 
 // GF(256) lookup tables with primitive polynomial 0x11d (x^8 + x^4 + x^3 + x^2 + 1)
@@ -123,11 +192,48 @@ function buildCodewords(bytes: Uint8Array, spec: QrVersionSpec): Uint8Array {
     padToggle = !padToggle;
   }
 
-  const ec = rsEncode(data, spec.ecCodewords);
-  const all = new Uint8Array(data.length + ec.length);
-  all.set(data, 0);
-  all.set(ec, data.length);
+  if (spec.blocks === 1) {
+    const ec = rsEncode(data, spec.ecCodewordsPerBlock);
+    const all = new Uint8Array(data.length + ec.length);
+    all.set(data, 0);
+    all.set(ec, data.length);
+    return all;
+  }
+
+  // Multi-block Reed-Solomon interleaving (Versions 6–9 ECC-L have equal-sized blocks)
+  const dataPerBlock = spec.dataCodewords / spec.blocks;
+  const dataBlocks: Uint8Array[] = [];
+  const ecBlocks: Uint8Array[] = [];
+  for (let b = 0; b < spec.blocks; b++) {
+    const chunk = data.subarray(b * dataPerBlock, (b + 1) * dataPerBlock);
+    dataBlocks.push(chunk);
+    ecBlocks.push(rsEncode(chunk, spec.ecCodewordsPerBlock));
+  }
+
+  const all = new Uint8Array(spec.dataCodewords + spec.blocks * spec.ecCodewordsPerBlock);
+  let outIdx = 0;
+  for (let i = 0; i < dataPerBlock; i++) {
+    for (let b = 0; b < spec.blocks; b++) {
+      all[outIdx++] = dataBlocks[b]![i]!;
+    }
+  }
+  for (let i = 0; i < spec.ecCodewordsPerBlock; i++) {
+    for (let b = 0; b < spec.blocks; b++) {
+      all[outIdx++] = ecBlocks[b]![i]!;
+    }
+  }
   return all;
+}
+
+/** ISO/IEC 18004 §7.7.3 — 18-bit BCH(18, 6) version information for Versions >= 7. */
+function versionInfoBits(version: number): number {
+  let rem = version << 12;
+  for (let i = 17; i >= 12; i--) {
+    if ((rem >>> i) & 1) {
+      rem ^= 0x1f25 << (i - 12);
+    }
+  }
+  return (version << 12) | rem;
 }
 
 function formatBitsForMask(mask: number): number {
@@ -305,7 +411,7 @@ export function encodeQrMatrix(text: string): boolean[][] {
     if (!reserved[i]![6]) setFunc(i, 6, i % 2 === 0);
   }
 
-  // 4. Dark module & format info reservation
+  // 4. Dark module, format info reservation, and 18-bit version info (Version >= 7)
   setFunc(4 * spec.version + 9, 8, true);
   for (let i = 0; i <= 8; i++) {
     if (!reserved[8]![i]) reserved[8]![i] = true;
@@ -316,6 +422,16 @@ export function encodeQrMatrix(text: string): boolean[][] {
   }
   for (let i = 0; i < 7; i++) {
     reserved[size - 7 + i]![8] = true;
+  }
+  if (spec.version >= 7) {
+    const vBits = versionInfoBits(spec.version);
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 3; j++) {
+        const dark = ((vBits >>> (i * 3 + j)) & 1) === 1;
+        setFunc(i, size - 11 + j, dark);
+        setFunc(size - 11 + j, i, dark);
+      }
+    }
   }
 
   // 5. Place data + Reed-Solomon EC bits in standard zigzag order
@@ -360,4 +476,67 @@ export function encodeQrMatrix(text: string): boolean[][] {
   }
 
   return bestGrid!;
+}
+
+export interface QrSvgOptions {
+  /** Pixel size of each QR module (default: 4). */
+  moduleSize?: number;
+  /** Quiet-zone margin in modules around all 4 sides (ISO/IEC 18004 standard default: 4). */
+  margin?: number;
+  /** Fill color for dark QR modules (default: `#0f172a`). */
+  darkColor?: string;
+  /** Background / quiet-zone color (default: `#ffffff`). */
+  lightColor?: string;
+}
+
+const SAFE_COLOR_RE = /^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,24})$/;
+
+/**
+ * Render a UTF-8 string (such as an `otpauth://` TOTP URI or verification URL) into a crisp,
+ * self-contained vector `<svg>` with a white quiet zone and dark modules so authenticator apps
+ * scan reliably in both Dark and Light themes.
+ */
+export function renderQrSvg(text: string, opts: QrSvgOptions = {}): string {
+  const matrix = encodeQrMatrix(text);
+  const moduleSize =
+    typeof opts.moduleSize === 'number' && Number.isFinite(opts.moduleSize)
+      ? Math.max(1, Math.min(20, Math.round(opts.moduleSize)))
+      : 4;
+  const margin =
+    typeof opts.margin === 'number' && Number.isFinite(opts.margin)
+      ? Math.max(0, Math.min(16, Math.round(opts.margin)))
+      : 4;
+  const darkColor =
+    opts.darkColor && SAFE_COLOR_RE.test(opts.darkColor) ? opts.darkColor : '#0f172a';
+  const lightColor =
+    opts.lightColor && SAFE_COLOR_RE.test(opts.lightColor) ? opts.lightColor : '#ffffff';
+
+  const count = matrix.length;
+  const totalModules = count + margin * 2;
+  const pixelSize = totalModules * moduleSize;
+
+  // Merge horizontally contiguous dark modules into compact SVG path commands
+  const pathParts: string[] = [];
+  for (let r = 0; r < count; r++) {
+    const row = matrix[r]!;
+    let c = 0;
+    while (c < count) {
+      if (!row[c]) {
+        c += 1;
+        continue;
+      }
+      const startC = c;
+      while (c < count && row[c]) c += 1;
+      const runLen = c - startC;
+      pathParts.push(`M${startC + margin} ${r + margin}h${runLen}v1h-${runLen}z`);
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalModules} ${totalModules}" width="${pixelSize}" height="${pixelSize}" shape-rendering="crispEdges" role="img" aria-label="QR Code"><rect width="${totalModules}" height="${totalModules}" fill="${lightColor}"/><path d="${pathParts.join('')}" fill="${darkColor}"/></svg>`;
+}
+
+/** Encode a vector QR `<svg>` directly as a `data:image/svg+xml;base64,...` URI. */
+export function renderQrDataUri(text: string, opts: QrSvgOptions = {}): string {
+  const svg = renderQrSvg(text, opts);
+  return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
 }

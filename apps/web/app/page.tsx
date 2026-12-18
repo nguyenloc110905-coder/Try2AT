@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import Logo from '../components/Logo';
+import ThemeToggle from '../components/ThemeToggle';
 import { BRAND, TAGLINE } from '../lib';
 
 const loop = [
@@ -65,6 +66,7 @@ export default function LandingPage() {
             <a href="#approach">Approach</a>
             <a href="#topics">Topics</a>
             <a href="#safety">Scope</a>
+            <ThemeToggle />
             <Link href="/login" className="btn btn-primary btn-sm">
               Start practicing
             </Link>

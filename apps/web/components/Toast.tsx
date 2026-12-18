@@ -10,7 +10,7 @@ export interface ToastProps {
   durationMs?: number;
 }
 
-/** Component thông báo nổi (Toast): hỗ trợ info/success/error, tự ẩn và nút đóng. */
+/** Floating toast notification supporting info/success/error with auto-dismiss and close button. */
 export default function Toast({ message, kind = 'info', onClose, durationMs = 3500 }: ToastProps) {
   useEffect(() => {
     if (!message || !onClose || durationMs <= 0) return;
@@ -21,10 +21,19 @@ export default function Toast({ message, kind = 'info', onClose, durationMs = 35
   if (!message) return null;
 
   return (
-    <div className={`toast toast-${kind}`} role={kind === 'error' ? 'alert' : 'status'} aria-live="polite">
+    <div
+      className={`toast toast-${kind}`}
+      role={kind === 'error' ? 'alert' : 'status'}
+      aria-live="polite"
+    >
       <span>{message}</span>
       {onClose && (
-        <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Đóng thông báo">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={onClose}
+          aria-label="Close notification"
+        >
           ✕
         </button>
       )}

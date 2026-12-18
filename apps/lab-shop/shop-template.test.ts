@@ -6,6 +6,7 @@ import { labSecret, sign } from '../../core/crypto.ts';
 import { loadLab } from '../../core/spec.ts';
 import type { StructuredLabLog } from './context.ts';
 import { createLabRouter, type ActivityPingPayload } from './lab-router.ts';
+import { renderBriefMarkdownHtml } from './ui.ts';
 import {
   ROLE_PERMISSIONS,
   detectImageMagicMime,
@@ -410,9 +411,43 @@ describe('SHP Commercial Shop Template Hardening & E2E Flows', () => {
       assert.equal(pings.length, 1);
       assert.equal(pings[0].uid, 'shopper_one');
       assert.equal(pings[0].labId, spec.id);
+
+      // Re-entering /enter for the same tenant preserves logged-in actor unless fresh=1 is passed
+      const beforeReenter = (await c.get('/api/profile')).json();
+      assert.equal(beforeReenter.username, 'alice');
+      const reenterPreserve = await c.get(`/enter?token=${encodeURIComponent(tok)}`);
+      assert.equal(reenterPreserve.status, 302);
+      const afterPreserve = (await c.get('/api/profile')).json();
+      assert.equal(afterPreserve.username, 'alice');
+      const reenterFresh = await c.get(`/enter?token=${encodeURIComponent(tok)}&fresh=1`);
+      assert.equal(reenterFresh.status, 302);
+      assert.equal((await c.get('/api/profile')).status, 401);
     } finally {
       tenants.closeAll();
       await srv.close();
     }
+  });
+
+  it('renders Lab Guide drawer brief Markdown to XSS-safe HTML preserving snake_case and currency escapes', () => {
+    const html = renderBriefMarkdownHtml(
+      [
+        '# Order IDOR Brief',
+        'Inspect **owned** _private_ orders (`ch01_orders`) priced at \\$49.99 with internal_draft.',
+        '',
+        '- Check `/orders/1001`',
+        '- Reject <script>alert(1)</script> and [bad](javascript:alert(1))',
+      ].join('\n'),
+    );
+    assert.ok(html.includes('<h3>Order IDOR Brief</h3>'));
+    assert.ok(html.includes('<strong>owned</strong>'));
+    assert.ok(html.includes('<em>private</em>'));
+    assert.ok(html.includes('<code>ch01_orders</code>'));
+    assert.ok(html.includes('$49.99'));
+    assert.ok(html.includes('internal_draft'));
+    assert.ok(!html.includes('<em>draft</em>'));
+    assert.ok(html.includes('<ul><li>Check <code>/orders/1001</code></li>'));
+    assert.ok(!html.includes('<script>'));
+    assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+    assert.ok(!html.includes('href="javascript:'));
   });
 });

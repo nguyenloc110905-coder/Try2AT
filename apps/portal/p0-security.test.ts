@@ -413,6 +413,20 @@ describe('P0-1: Registration ATO Lockdown, Transactional Mailer, Password Reset 
       assert.equal(setup.status, 200);
       assert.ok(setup.json.secret);
       assert.ok(setup.json.otpauthUri.startsWith('otpauth://totp/'));
+      assert.ok(
+        typeof setup.json.qrSvg === 'string' &&
+          setup.json.qrSvg.startsWith('<svg ') &&
+          setup.json.qrSvg.endsWith('</svg>'),
+      );
+      assert.ok(
+        typeof setup.json.qrDataUri === 'string' &&
+          setup.json.qrDataUri.startsWith('data:image/svg+xml;base64,'),
+      );
+      const decodedSvg = Buffer.from(
+        setup.json.qrDataUri.slice('data:image/svg+xml;base64,'.length),
+        'base64',
+      ).toString('utf8');
+      assert.ok(decodedSvg.includes('fill="#ffffff"') && decodedSvg.includes('<path d="M'));
 
       // /api/me must NEVER expose mfaPendingSecret
       const meDuringSetup = await env.req('/api/me', { cookie: login.cookie });

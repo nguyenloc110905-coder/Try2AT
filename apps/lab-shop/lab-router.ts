@@ -76,7 +76,7 @@ function loadBriefSummary(specDir: string, fallback: string): string {
   if (!existsSync(briefPath)) return fallback;
   try {
     const raw = readFileSync(briefPath, 'utf8').trim();
-    return raw ? raw.slice(0, 1200) : fallback;
+    return raw ? raw.slice(0, 3000) : fallback;
   } catch {
     return fallback;
   }
@@ -618,7 +618,19 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       typeof t.ttlMinutes === 'number' && Number.isFinite(t.ttlMinutes)
         ? Math.max(15, Math.min(240, Math.round(t.ttlMinutes)))
         : 60;
-    setSess(res, { tenant: t.uid, lab: spec.id }, ttlMinutes * 60);
+    // Preserve existing logged-in actor for the same (tenant, lab) unless fresh=1 is explicitly requested (e.g. Reset Lab)
+    const existing = req.query.fresh === '1' ? null : getSess(req);
+    const preserveActor =
+      existing && existing.tenant === t.uid && existing.lab === spec.id
+        ? existing.actor
+        : undefined;
+    setSess(
+      res,
+      preserveActor !== undefined
+        ? { tenant: t.uid, lab: spec.id, actor: preserveActor }
+        : { tenant: t.uid, lab: spec.id },
+      ttlMinutes * 60,
+    );
     res.redirect(`${basePath}/`);
   });
 
