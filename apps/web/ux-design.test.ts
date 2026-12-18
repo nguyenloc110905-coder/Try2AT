@@ -266,8 +266,10 @@ describe('PAG — Required portal routes & global states', () => {
     assert.match(billingSrc, /e\.key !== 'Escape'/);
   });
 
-  it('gates /design-system behind NODE_ENV production 404 and uses English accessibility labels', () => {
+  it('gates /design-system behind NODE_ENV production 404, disables static pre-rendering, and uses English accessibility labels', () => {
     const dsPage = readWeb('app/(app)/design-system/page.tsx');
+    assert.match(dsPage, /export const dynamic = 'force-dynamic'/);
+    assert.match(dsPage, /export const revalidate = 0/);
     assert.match(dsPage, /process\.env\.NODE_ENV === 'production'/);
     assert.match(dsPage, /notFound\(\)/);
 

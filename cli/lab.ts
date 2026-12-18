@@ -18,8 +18,40 @@ import { assert, runCrossTenantIsolationCheck, withLab, type Ctx } from './harne
 import { appendVerifierHistory, toHealthJson, writeVerifierReport } from './verifier-report.ts';
 
 const DEFAULT_MASTER = process.env.MASTER_SECRET ?? 'verify-only-secret-not-used-in-prod';
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_BUDGET_MS = 120_000;
+const DEFAULT_CONCURRENCY = 4;
+const MIN_CONCURRENCY = 1;
+const MAX_CONCURRENCY = 8;
+
+let importSeq = 0;
+
+/** Clamp verifier worker pool concurrency to the safe `[1, 8]` range. */
+export function clampConcurrency(value: number): number {
+  return Math.min(MAX_CONCURRENCY, Math.max(MIN_CONCURRENCY, Math.trunc(value)));
+}
+
+/**
+ * Resolve verifier concurrency from CLI `--concurrency` flag, `VERIFY_CONCURRENCY` env var,
+ * or default `4`, clamped to `[1, 8]`. Returns `null` when an explicit CLI flag is non-numeric.
+ */
+export function resolveVerifyConcurrency(
+  cliRaw?: string,
+  envRaw: string | undefined = process.env.VERIFY_CONCURRENCY,
+): number | null {
+  if (cliRaw !== undefined) {
+    const trimmed = cliRaw.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return null;
+    return clampConcurrency(parsed);
+  }
+  if (envRaw !== undefined && envRaw.trim() !== '') {
+    const parsed = Number(envRaw.trim());
+    if (Number.isFinite(parsed)) return clampConcurrency(parsed);
+  }
+  return DEFAULT_CONCURRENCY;
+}
 
 export interface VerifyOptions {
   master?: string;
@@ -32,10 +64,19 @@ export interface VerifyOptions {
 }
 
 function getOption(args: string[], flag: string): string | undefined {
-  const idx = args.indexOf(flag);
-  if (idx < 0 || idx + 1 >= args.length) return undefined;
-  const next = args[idx + 1];
-  return next.startsWith('--') ? undefined : next;
+  const prefix = `${flag}=`;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith(prefix)) {
+      return a.slice(prefix.length);
+    }
+    if (a === flag) {
+      if (i + 1 >= args.length) return undefined;
+      const next = args[i + 1];
+      return next.startsWith('--') ? undefined : next;
+    }
+  }
+  return undefined;
 }
 
 function getPositionalArgs(args: string[], valueFlags: readonly string[]): string[] {
@@ -190,7 +231,7 @@ export async function verifyLab(id: string, opts: VerifyOptions = {}): Promise<V
   // Stage 3: verify.intended + deterministic tenant flag derivation check
   const stage3 = await runStageWithRetries('intended', retries, async () => {
     const mod = await import(
-      `${pathToFileURL(join(activeSpec.dir, activeSpec.verify.intended)).href}?t=${Date.now()}`
+      `${pathToFileURL(join(activeSpec.dir, activeSpec.verify.intended)).href}?t=${Date.now()}-${++importSeq}`
     );
     assert(
       typeof mod.default === 'function',
@@ -232,7 +273,7 @@ export async function verifyLab(id: string, opts: VerifyOptions = {}): Promise<V
   // Stage 4: verify.negative + universal cross-tenant isolation check
   const stage4 = await runStageWithRetries('negative-isolation', retries, async () => {
     const mod = await import(
-      `${pathToFileURL(join(activeSpec.dir, activeSpec.verify.negative)).href}?t=${Date.now()}`
+      `${pathToFileURL(join(activeSpec.dir, activeSpec.verify.negative)).href}?t=${Date.now()}-${++importSeq}`
     );
     assert(
       typeof mod.default === 'function',
@@ -281,7 +322,8 @@ export async function verifyLab(id: string, opts: VerifyOptions = {}): Promise<V
 }
 
 /**
- * Run the 4-stage verifier across a list of labs with optional bounded concurrency (`VER-007`).
+ * Run the 4-stage verifier across a list of labs with a bounded async worker pool (`VER-007`),
+ * preserving deterministic `spec.id` ordering in both console output and structured reports.
  */
 export async function verifyLabs(
   ids: readonly string[],
@@ -290,23 +332,38 @@ export async function verifyLabs(
   const t0 = Date.now();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const durationBudgetMs = opts.budgetMs ?? DEFAULT_BUDGET_MS;
-  const concurrency = Math.max(1, opts.concurrency ?? 1);
-  const reports: VerifierLabReport[] = new Array(ids.length);
+  const concurrency = clampConcurrency(opts.concurrency ?? DEFAULT_CONCURRENCY);
+  const orderedIds = [...ids].sort((a, b) => a.localeCompare(b));
+  const reports: VerifierLabReport[] = new Array(orderedIds.length);
+  const workerOpts: VerifyOptions = { ...opts, quiet: true };
 
   let nextIdx = 0;
   const worker = async () => {
     while (true) {
       const idx = nextIdx++;
-      if (idx >= ids.length) return;
-      const id = ids[idx];
-      if (!opts.quiet) console.log(`verify ${id}`);
-      reports[idx] = await verifyLab(id, opts);
+      if (idx >= orderedIds.length) return;
+      const id = orderedIds[idx];
+      reports[idx] = await verifyLab(id, workerOpts);
     }
   };
 
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, Math.max(1, ids.length)) }, () => worker()),
-  );
+  if (orderedIds.length > 0) {
+    const poolSize = Math.min(concurrency, orderedIds.length);
+    await Promise.all(Array.from({ length: poolSize }, () => worker()));
+  }
+
+  if (!opts.quiet) {
+    for (const lab of reports) {
+      console.log(`verify ${lab.id} (${lab.durationMs}ms)`);
+      for (const stage of lab.stages) {
+        if (stage.ok) {
+          console.log(`  ✓ ${lab.id} ${stage.stage}`);
+        } else {
+          console.log(`  ✗ ${lab.id} ${stage.stage}: ${stage.error}`);
+        }
+      }
+    }
+  }
 
   const durationMs = Date.now() - t0;
   const passed = reports.filter((r) => r.ok).length;
@@ -353,7 +410,7 @@ function printUsage(): void {
       '  lab validate [id|--all] [--json]',
       '  lab scaffold <id> --template <shop|blog|hr> --theme <theme> [--chapter N] [--class A|B|C|D] [--mode guided|capstone] [--dry-run] [--json]',
       '  lab create [<id>] [--yes]',
-      '  lab verify [id|--all] [--json] [--report <path>] [--timeout-ms <ms>] [--retries <n>] [--concurrency <n>] [--budget-ms <ms>] [--no-write-health]',
+      '  lab verify [id|--all] [--json] [--report <path>] [--timeout-ms <ms>] [--retries <n>] [--concurrency=<n>] [--budget-ms <ms>] [--no-write-health]',
       '  lab lint',
     ].join('\n'),
   );
@@ -488,7 +545,7 @@ export async function runLabCli(argv: string[]): Promise<0 | 1 | 2> {
 
     const timeoutMs = timeoutRaw !== undefined ? Number(timeoutRaw) : DEFAULT_TIMEOUT_MS;
     const retries = retriesRaw !== undefined ? Number(retriesRaw) : 0;
-    const concurrency = concurrencyRaw !== undefined ? Number(concurrencyRaw) : 1;
+    const concurrency = resolveVerifyConcurrency(concurrencyRaw, process.env.VERIFY_CONCURRENCY);
     const budgetMs = budgetRaw !== undefined ? Number(budgetRaw) : DEFAULT_BUDGET_MS;
 
     if (
@@ -496,8 +553,7 @@ export async function runLabCli(argv: string[]): Promise<0 | 1 | 2> {
       timeoutMs < 250 ||
       !Number.isFinite(retries) ||
       retries < 0 ||
-      !Number.isFinite(concurrency) ||
-      concurrency < 1 ||
+      concurrency === null ||
       !Number.isFinite(budgetMs) ||
       budgetMs < 1000
     ) {
@@ -552,8 +608,8 @@ export async function runLabCli(argv: string[]): Promise<0 | 1 | 2> {
         : '';
       console.log(
         report.failed
-          ? `\n${report.failed}/${report.totalLabs} lab fail (${report.durationMs}ms)${budgetNote}`
-          : `\n${report.passed}/${report.totalLabs} lab xanh (${report.durationMs}ms)${budgetNote}`,
+          ? `\n${report.failed}/${report.totalLabs} labs failed (${report.durationMs}ms, concurrency=${concurrency})${budgetNote}`
+          : `\n${report.passed}/${report.totalLabs} labs passed (${report.durationMs}ms, concurrency=${concurrency})${budgetNote}`,
       );
     }
     return report.exitCode;

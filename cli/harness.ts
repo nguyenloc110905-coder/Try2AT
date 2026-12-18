@@ -80,15 +80,25 @@ export function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`khẳng định sai: ${msg}`);
 }
 
-const freePort = () =>
-  new Promise<number>((ok, bad) => {
-    const s = createServer()
-      .listen(0, () => {
-        const p = (s.address() as { port: number }).port;
-        s.close(() => ok(p));
-      })
-      .on('error', bad);
-  });
+const activePorts = new Set<number>();
+
+const allocatePort = async (): Promise<number> => {
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const port = await new Promise<number>((ok, bad) => {
+      const s = createServer()
+        .listen(0, '127.0.0.1', () => {
+          const p = (s.address() as { port: number }).port;
+          s.close(() => ok(p));
+        })
+        .on('error', bad);
+    });
+    if (!activePorts.has(port)) {
+      activePorts.add(port);
+      return port;
+    }
+  }
+  throw new Error('Unable to allocate a unique ephemeral port');
+};
 
 /**
  * Spawn an isolated temporary lab server with clean temp DATA_DIR, enforce timeout via AbortSignal,
@@ -100,9 +110,9 @@ export async function withLab<T>(
   fn: (ctx: Ctx) => Promise<T>,
   opts: WithLabOptions = {},
 ): Promise<T> {
-  const timeoutMs = Math.max(250, opts.timeoutMs ?? 30_000);
-  const port = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), 'lab-'));
+  const timeoutMs = Math.max(250, opts.timeoutMs ?? 60_000);
+  const port = await allocatePort();
+  const dir = mkdtempSync(join(tmpdir(), `lab-${spec.id}-`));
   const secret = labSecret(master, spec.id);
   const ac = new AbortController();
 
@@ -140,14 +150,15 @@ export async function withLab<T>(
   });
 
   const run = async (): Promise<T> => {
-    const startDeadline = Date.now() + Math.min(timeoutMs, 15_000);
+    const startDeadline = Date.now() + Math.min(timeoutMs, 25_000);
     while (true) {
       if (ac.signal.aborted) {
         throw ac.signal.reason ?? new LabTimeoutError(spec.id, timeoutMs);
       }
       if (child.exitCode !== null) throw new Error(`lab thoát sớm:\n${log}`);
       try {
-        if ((await fetch(base + '/healthz', { signal: ac.signal })).ok) break;
+        const probeSignal = AbortSignal.any([ac.signal, AbortSignal.timeout(2_000)]);
+        if ((await fetch(base + '/healthz', { signal: probeSignal })).ok) break;
       } catch {
         // retry until deadline
       }
@@ -191,6 +202,7 @@ export async function withLab<T>(
       // ignore if already exited
     }
     await exited;
+    activePorts.delete(port);
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
