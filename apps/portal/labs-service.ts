@@ -197,6 +197,7 @@ export interface LabProxyRequestInput {
   headers?: Record<string, string>;
   body?: string;
   rawRequest?: string;
+  callerCookies?: Record<string, string>;
   resetCookies?: boolean;
   intruderLite?: boolean;
   batch?: boolean;
@@ -1720,16 +1721,33 @@ export class LabsService {
       outHeaders[key] = rawVal;
     }
 
-    const callerCookies = new Map<string, string>();
+    const syncedCallerCookies = new Map<string, string>();
+    if (!input.resetCookies && input.callerCookies) {
+      for (const [rawName, rawVal] of Object.entries(input.callerCookies)) {
+        const cName = rawName.trim();
+        const cVal = String(rawVal ?? '').trim();
+        if (!cName || !cVal || /[\r\n\0;]/.test(cName) || /[\r\n\0;]/.test(cVal)) continue;
+        if (isSensitivePlatformCookieName(cName) || cVal === '[REDACTED]') continue;
+        syncedCallerCookies.set(cName, cVal);
+      }
+    }
+
+    const explicitHeaderCookies = new Map<string, string>();
     if (callerCookieHeader.trim()) {
       for (const seg of callerCookieHeader.split(';')) {
         const idx = seg.indexOf('=');
         if (idx <= 0) continue;
         const cName = seg.slice(0, idx).trim();
         const cVal = seg.slice(idx + 1).trim();
-        if (!cName || isSensitivePlatformCookieName(cName)) continue;
-        callerCookies.set(cName, cVal);
+        if (!cName || isSensitivePlatformCookieName(cName) || cVal === '[REDACTED]') continue;
+        explicitHeaderCookies.set(cName, cVal);
       }
+    }
+
+    // Incoming client callerCookies override stale entries in the persisted jar; explicit Cookie header wins highest.
+    const callerCookies = new Map<string, string>(syncedCallerCookies);
+    for (const [cName, cVal] of explicitHeaderCookies.entries()) {
+      callerCookies.set(cName, cVal);
     }
 
     const outboundTrace = buildOutboundTraceHeaders({
@@ -1773,6 +1791,7 @@ export class LabsService {
       }
     }
 
+    // Merge `{ ...existingJar, ...callerCookies }` so fresh caller cookies override stale jar entries
     const mergedCookies = new Map<string, string>(jar);
     for (const [cName, cVal] of callerCookies.entries()) {
       mergedCookies.set(cName, cVal);

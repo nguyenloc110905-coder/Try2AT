@@ -269,6 +269,8 @@ export default function LabWorkspacePage() {
                   proxyError={ctrl.proxyError}
                   onSendProxy={(opts) => void ctrl.handleSendProxy(opts)}
                   effectiveCookieNames={ctrl.effectiveCookieNames}
+                  onGetSyncedCallerCookies={ctrl.getSyncedCallerCookies}
+                  onSyncTargetCookies={ctrl.syncTargetCookies}
                   currentEntry={ctrl.currentEntry}
                   diffBaseEntry={ctrl.diffBaseEntry}
                   onSelectEntry={(entry) => {

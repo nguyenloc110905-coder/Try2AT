@@ -10,6 +10,7 @@ import type {
   OrganizationAssignment,
   OrganizationMember,
   OrganizationRecord,
+  OrganizationSsoConfig,
   PortalStore,
   ProgressEntry,
   User,
@@ -60,6 +61,15 @@ export interface OrgAssignmentView extends OrganizationAssignment {
   memberProgress: OrgAssignmentMemberProgress[];
 }
 
+export const ORG_SSO_SECRET_CONTEXT = 'try2at-org-sso-secret-v1';
+
+export interface SanitizedOrganizationSsoConfig extends Omit<
+  OrganizationSsoConfig,
+  'oidcClientSecretEnc'
+> {
+  hasOidcClientSecret: boolean;
+}
+
 export interface SanitizedOrganization {
   id: string;
   name: string;
@@ -67,7 +77,7 @@ export interface SanitizedOrganization {
   ownerUid: string;
   seatLimit: number;
   ssoDomain: string | null;
-  ssoConfig: OrganizationRecord['ssoConfig'] | null;
+  ssoConfig: SanitizedOrganizationSsoConfig | null;
   scimEnabled: boolean;
   scimTokenPrefix: string | null;
   members: OrganizationMember[];
@@ -110,7 +120,19 @@ export function verifyScimBearerToken(
   return safeEqual(candidateHash, expectedHash);
 }
 
-/** Strip secret hashes before returning organization records to API clients. */
+/** Strip encrypted OIDC client secret ciphertext before returning SSO config to API clients. */
+export function sanitizeSsoConfig(
+  ssoConfig: OrganizationSsoConfig | undefined,
+): SanitizedOrganizationSsoConfig | null {
+  if (!ssoConfig) return null;
+  const { oidcClientSecretEnc, ...rest } = ssoConfig;
+  return {
+    ...rest,
+    hasOidcClientSecret: Boolean(oidcClientSecretEnc),
+  };
+}
+
+/** Strip secret hashes & encrypted SSO secrets before returning organization records to API clients. */
 export function sanitizeOrganization(org: OrganizationRecord): SanitizedOrganization {
   return {
     id: org.id,
@@ -119,7 +141,7 @@ export function sanitizeOrganization(org: OrganizationRecord): SanitizedOrganiza
     ownerUid: org.ownerUid,
     seatLimit: org.seatLimit,
     ssoDomain: org.ssoDomain ?? org.ssoConfig?.allowedDomain ?? null,
-    ssoConfig: org.ssoConfig ?? null,
+    ssoConfig: sanitizeSsoConfig(org.ssoConfig),
     scimEnabled: Boolean(org.scimTokenHash),
     scimTokenPrefix: org.scimTokenPrefix ?? null,
     members: org.members.map((m) => ({ ...m })),

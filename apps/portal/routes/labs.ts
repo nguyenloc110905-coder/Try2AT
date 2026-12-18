@@ -36,6 +36,12 @@ const LabProxyBody = z
       .optional(),
     body: z.string().max(65_536).optional(),
     rawRequest: z.string().min(1).max(73_728).optional(),
+    callerCookies: z
+      .record(z.string().min(1).max(128), z.string().max(4096))
+      .refine((c) => Object.keys(c).length <= 40, {
+        message: 'Maximum 40 caller cookies allowed.',
+      })
+      .optional(),
     resetCookies: z.boolean().optional(),
     intruderLite: z.boolean().optional(),
     batch: z.boolean().optional(),

@@ -20,7 +20,7 @@ import {
 import { DOMParser, onErrorStopParsing, type Document, type Element } from '@xmldom/xmldom';
 import { Router, type Request, type Response } from 'express';
 import { SignedXml } from 'xml-crypto';
-import { safeEqual, sign } from '@core/crypto.ts';
+import { decryptSecret, safeEqual, sign } from '@core/crypto.ts';
 import {
   createDistributedCache,
   type DistributedCache,
@@ -29,8 +29,10 @@ import {
 import type { OrganizationMember, OrganizationRecord, PortalStore, User } from '@core/store.ts';
 import type { Config } from '../config.ts';
 import { HttpError, SESSION_COOKIE, wrap } from '../http.ts';
+import { ORG_SSO_SECRET_CONTEXT } from '../orgs.ts';
 
 const OIDC_STATE_TTL_SEC = 600;
+const OIDC_DISCOVERY_TTL_SEC = 3600;
 const OIDC_JWKS_TTL_SEC = 3600;
 const SAML_REPLAY_MIN_TTL_SEC = 600;
 const SAML_REPLAY_MAX_TTL_SEC = 86_400;
@@ -104,6 +106,14 @@ interface CachedOidcJwks {
   fetchedAt: number;
 }
 
+export interface OidcDiscoveryDocument {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  jwks_uri: string;
+  fetchedAt: number;
+}
+
 export interface SsoRoutesOptions {
   cache?: DistributedCache;
   sessionCache?: SessionCache;
@@ -173,29 +183,154 @@ function findMatchingJwk(
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-async function fetchOidcJwks(
-  issuer: string,
-  fetchFn: typeof fetch,
-  now: number,
-): Promise<CachedOidcJwks> {
-  let jwksUri = `${issuer}/.well-known/jwks.json`;
+function isAllowedOidcEndpointUrl(rawUrl: string): boolean {
+  let parsed: URL;
   try {
-    const discRes = await fetchFn(`${issuer}/.well-known/openid-configuration`, {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) return false;
+  if (parsed.protocol === 'https:') return true;
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function matchesAnyFingerprint(actual: string, allowed: readonly string[]): boolean {
+  let matched = false;
+  for (const fp of allowed) {
+    if (safeEqual(actual, fp)) {
+      matched = true;
+    }
+  }
+  return matched;
+}
+
+/**
+ * Resolve & cache an OIDC provider's `/.well-known/openid-configuration` document
+ * (`authorization_endpoint`, `token_endpoint`, `jwks_uri`, `issuer`) in `DistributedCache`.
+ * Validates all discovered URLs and falls back to conventional endpoints only on 404
+ * (or when an individual optional field is omitted in a partial discovery response).
+ */
+export async function fetchOidcDiscovery(
+  issuer: string,
+  cache: DistributedCache,
+  fetchImpl: typeof fetch,
+  now = Date.now(),
+): Promise<OidcDiscoveryDocument> {
+  const normIssuer = stripTrailingSlash(issuer.trim());
+  if (!isAllowedOidcEndpointUrl(normIssuer)) {
+    throw new HttpError(
+      400,
+      'Organization OIDC configuration is missing a valid https:// issuerUrl.',
+      'bad_request',
+    );
+  }
+  const cacheKey = `sso:oidc:discovery:${sha256Hex(normIssuer)}`;
+  const cached = await cache.getJson<OidcDiscoveryDocument>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const fallback: OidcDiscoveryDocument = {
+    issuer: normIssuer,
+    authorization_endpoint: `${normIssuer}/authorize`,
+    token_endpoint: `${normIssuer}/token`,
+    jwks_uri: `${normIssuer}/.well-known/jwks.json`,
+    fetchedAt: now,
+  };
+
+  let discRes: globalThis.Response;
+  try {
+    discRes = await fetchImpl(`${normIssuer}/.well-known/openid-configuration`, {
       method: 'GET',
       headers: { accept: 'application/json' },
     });
-    if (discRes.ok) {
-      const discData = (await discRes.json().catch(() => null)) as {
-        jwks_uri?: unknown;
-      } | null;
-      if (typeof discData?.jwks_uri === 'string' && /^https:\/\//i.test(discData.jwks_uri.trim())) {
-        jwksUri = discData.jwks_uri.trim();
-      }
-    }
   } catch {
-    // Fall back to ${issuer}/.well-known/jwks.json when discovery is unavailable
+    throw new HttpError(
+      502,
+      'Unable to reach OIDC provider discovery endpoint.',
+      'oidc_discovery_failed',
+    );
   }
 
+  if (discRes.status === 404) {
+    await cache.setJson(cacheKey, fallback, OIDC_DISCOVERY_TTL_SEC);
+    return fallback;
+  }
+  if (!discRes.ok) {
+    throw new HttpError(
+      502,
+      `OIDC discovery endpoint returned HTTP ${discRes.status}.`,
+      'oidc_discovery_failed',
+    );
+  }
+
+  const discData = (await discRes.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!discData || typeof discData !== 'object' || Array.isArray(discData)) {
+    throw new HttpError(
+      502,
+      'OIDC discovery endpoint returned an invalid JSON document.',
+      'oidc_discovery_failed',
+    );
+  }
+
+  const resolveEndpoint = (field: string, defaultUrl: string): string => {
+    const raw = discData[field];
+    if (raw === undefined || raw === null || raw === '') {
+      return defaultUrl;
+    }
+    if (typeof raw !== 'string' || !isAllowedOidcEndpointUrl(raw.trim())) {
+      throw new HttpError(
+        400,
+        `OIDC discovery ${field} must be a valid https:// URL.`,
+        'invalid_oidc_discovery',
+      );
+    }
+    return raw.trim();
+  };
+
+  const resolvedIssuer =
+    typeof discData.issuer === 'string' && discData.issuer.trim()
+      ? stripTrailingSlash(discData.issuer.trim())
+      : normIssuer;
+  if (!isAllowedOidcEndpointUrl(resolvedIssuer)) {
+    throw new HttpError(
+      400,
+      'OIDC discovery issuer must be a valid https:// URL.',
+      'invalid_oidc_discovery',
+    );
+  }
+
+  const doc: OidcDiscoveryDocument = {
+    issuer: resolvedIssuer,
+    authorization_endpoint: resolveEndpoint(
+      'authorization_endpoint',
+      fallback.authorization_endpoint,
+    ),
+    token_endpoint: resolveEndpoint('token_endpoint', fallback.token_endpoint),
+    jwks_uri: resolveEndpoint('jwks_uri', fallback.jwks_uri),
+    fetchedAt: now,
+  };
+
+  await cache.setJson(cacheKey, doc, OIDC_DISCOVERY_TTL_SEC);
+  return doc;
+}
+
+async function fetchOidcJwks(
+  jwksUri: string,
+  fetchFn: typeof fetch,
+  now: number,
+): Promise<CachedOidcJwks> {
+  if (!isAllowedOidcEndpointUrl(jwksUri)) {
+    throw new HttpError(401, 'Signing key not found in IdP JWKS.', 'jwks_key_not_found');
+  }
   let jwksRes: globalThis.Response;
   try {
     jwksRes = await fetchFn(jwksUri, {
@@ -552,13 +687,16 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       }
       const issuer = org.ssoConfig.issuerUrl?.trim() ?? '';
       const clientId = org.ssoConfig.clientId?.trim() ?? '';
-      if (!/^https:\/\//i.test(issuer) || !clientId) {
+      if (!isAllowedOidcEndpointUrl(issuer) || !clientId) {
         throw new HttpError(
           400,
           'Organization OIDC configuration is missing a valid https:// issuerUrl or clientId.',
           'bad_request',
         );
       }
+
+      const now = clock();
+      const discovery = await fetchOidcDiscovery(issuer, cache, fetchFn, now);
 
       const state = randomBytes(24).toString('base64url');
       const nonce = randomBytes(24).toString('base64url');
@@ -572,12 +710,11 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         nonce,
         codeVerifier,
         redirectUri,
-        createdAt: clock(),
+        createdAt: now,
       };
       await cache.setJson(`sso:oidc:${state}`, pending, OIDC_STATE_TTL_SEC);
 
-      const authorizeBase = `${stripTrailingSlash(issuer)}/authorize`;
-      const authorizeUrl = new URL(authorizeBase);
+      const authorizeUrl = new URL(discovery.authorization_endpoint);
       authorizeUrl.searchParams.set('response_type', 'code');
       authorizeUrl.searchParams.set('scope', 'openid email profile');
       authorizeUrl.searchParams.set('client_id', clientId);
@@ -642,18 +779,38 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         throw new HttpError(400, 'Organization OIDC issuer or clientId is missing.', 'bad_request');
       }
 
+      const now = clock();
+      const discovery = await fetchOidcDiscovery(issuer, cache, fetchFn, now);
+
       const tokenBody = new URLSearchParams();
       tokenBody.set('grant_type', 'authorization_code');
       tokenBody.set('code', code);
       tokenBody.set('redirect_uri', pending.redirectUri);
       tokenBody.set('client_id', clientId);
       tokenBody.set('code_verifier', pending.codeVerifier);
-      const clientSecret = process.env.OIDC_CLIENT_SECRET?.trim();
+      let clientSecret: string | undefined;
+      if (org.ssoConfig.oidcClientSecretEnc) {
+        try {
+          clientSecret = decryptSecret(
+            cfg.master,
+            ORG_SSO_SECRET_CONTEXT,
+            org.ssoConfig.oidcClientSecretEnc,
+          ).trim();
+        } catch {
+          throw new HttpError(
+            500,
+            'Unable to decrypt organization OIDC client secret.',
+            'sso_config_error',
+          );
+        }
+      } else {
+        clientSecret = process.env.OIDC_CLIENT_SECRET?.trim() || undefined;
+      }
       if (clientSecret) {
         tokenBody.set('client_secret', clientSecret);
       }
 
-      const tokenRes = await fetchFn(`${issuer}/token`, {
+      const tokenRes = await fetchFn(discovery.token_endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: tokenBody.toString(),
@@ -699,14 +856,13 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       const kid =
         typeof header.kid === 'string' && header.kid.trim() ? header.kid.trim() : undefined;
 
-      const now = clock();
       const jwksCacheKey = `sso:oidc:jwks:${sha256Hex(issuer)}`;
       let cachedJwks = await cache.getJson<CachedOidcJwks>(jwksCacheKey);
       let jwk: OidcJwk | null = cachedJwks ? findMatchingJwk(cachedJwks.keys, kid, alg) : null;
 
       if (!jwk) {
         // Cache miss or IdP key rotation — fetch fresh JWKS once and update cache
-        cachedJwks = await fetchOidcJwks(issuer, fetchFn, now);
+        cachedJwks = await fetchOidcJwks(discovery.jwks_uri, fetchFn, now);
         await cache.setJson(jwksCacheKey, cachedJwks, OIDC_JWKS_TTL_SEC);
         jwk = findMatchingJwk(cachedJwks.keys, kid, alg);
       }
@@ -746,7 +902,7 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       }
 
       const tokenIss = typeof claims.iss === 'string' ? stripTrailingSlash(claims.iss.trim()) : '';
-      if (!tokenIss || tokenIss !== issuer) {
+      if (!tokenIss || (tokenIss !== issuer && tokenIss !== discovery.issuer)) {
         throw new HttpError(401, 'OIDC id_token issuer mismatch.', 'invalid_identity');
       }
 
@@ -846,8 +1002,11 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       }
 
       const expectedIssuer = org.ssoConfig.idpEntityId?.trim() ?? '';
-      const expectedFingerprint = normalizeFingerprint(org.ssoConfig.certificateFingerprint ?? '');
-      if (!expectedIssuer || !expectedFingerprint) {
+      const allowedFingerprints = [
+        normalizeFingerprint(org.ssoConfig.certificateFingerprint ?? ''),
+        normalizeFingerprint(org.ssoConfig.secondaryCertificateFingerprint ?? ''),
+      ].filter(Boolean);
+      if (!expectedIssuer || allowedFingerprints.length === 0) {
         throw new HttpError(
           400,
           'Organization SAML 2.0 configuration requires both idpEntityId and certificateFingerprint.',
@@ -930,7 +1089,7 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       }
       const signatureEl = assertionSigs[0] ?? responseSigs[0];
 
-      // 3) Extract embedded <X509Certificate> & pin DER SHA-256 fingerprint BEFORE trusting key
+      // 3) Resolve candidate X.509 certificates & pin DER SHA-256 fingerprint (primary or secondary rollover) BEFORE trusting key
       const keyInfoEls = directChildElements(signatureEl, 'KeyInfo', XMLDSIG_NS);
       const x509DataEls =
         keyInfoEls.length === 1 ? directChildElements(keyInfoEls[0], 'X509Data', XMLDSIG_NS) : [];
@@ -938,41 +1097,77 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         x509DataEls.length >= 1
           ? directChildElements(x509DataEls[0], 'X509Certificate', XMLDSIG_NS)
           : [];
-      if (x509CertEls.length !== 1) {
+      if (x509CertEls.length > 1) {
         throw new HttpError(
           401,
-          'SAML XML Signature is missing embedded X509Certificate.',
-          'invalid_saml_assertion',
-        );
-      }
-      const certB64 = getStrictLeafText(x509CertEls[0]);
-      if (!certB64) {
-        throw new HttpError(
-          401,
-          'SAML XML Signature is missing embedded X509Certificate.',
+          'SAML XML Signature contains ambiguous multiple X509Certificate elements.',
           'invalid_saml_assertion',
         );
       }
 
-      let x509: X509Certificate;
-      try {
-        const der = Buffer.from(certB64.replace(/\s+/g, ''), 'base64');
-        x509 = new X509Certificate(der);
-      } catch {
-        throw new HttpError(
-          401,
-          'Embedded SAML X509Certificate is invalid.',
-          'invalid_saml_assertion',
-        );
-      }
+      const candidateCerts: X509Certificate[] = [];
+      if (x509CertEls.length === 1) {
+        const certB64 = getStrictLeafText(x509CertEls[0]);
+        if (!certB64) {
+          throw new HttpError(
+            401,
+            'SAML XML Signature is missing embedded X509Certificate.',
+            'invalid_saml_assertion',
+          );
+        }
 
-      const actualFingerprint = createHash('sha256').update(x509.raw).digest('hex').toUpperCase();
-      if (!safeEqual(actualFingerprint, expectedFingerprint)) {
-        throw new HttpError(
-          401,
-          'SAML X.509 certificate fingerprint does not match configured IdP fingerprint.',
-          'invalid_saml_assertion',
-        );
+        let x509: X509Certificate;
+        try {
+          const der = Buffer.from(certB64.replace(/\s+/g, ''), 'base64');
+          x509 = new X509Certificate(der);
+        } catch {
+          throw new HttpError(
+            401,
+            'Embedded SAML X509Certificate is invalid.',
+            'invalid_saml_assertion',
+          );
+        }
+
+        const actualFingerprint = createHash('sha256').update(x509.raw).digest('hex').toUpperCase();
+        if (!matchesAnyFingerprint(actualFingerprint, allowedFingerprints)) {
+          throw new HttpError(
+            401,
+            'SAML X.509 certificate fingerprint does not match configured IdP fingerprint.',
+            'invalid_saml_assertion',
+          );
+        }
+        candidateCerts.push(x509);
+      } else {
+        // Support enterprise SAML IdPs that omit <KeyInfo><X509Certificate> when PEM(s) are configured on the org
+        const configuredPems = [
+          org.ssoConfig.idpCertificatePem?.trim() ?? '',
+          org.ssoConfig.secondaryIdpCertificatePem?.trim() ?? '',
+        ].filter(Boolean);
+        if (configuredPems.length === 0) {
+          throw new HttpError(
+            401,
+            'SAML XML Signature is missing embedded X509Certificate.',
+            'invalid_saml_assertion',
+          );
+        }
+        for (const pem of configuredPems) {
+          try {
+            const parsedCert = new X509Certificate(pem);
+            const fp = createHash('sha256').update(parsedCert.raw).digest('hex').toUpperCase();
+            if (matchesAnyFingerprint(fp, allowedFingerprints)) {
+              candidateCerts.push(parsedCert);
+            }
+          } catch {
+            // Skip malformed configured PEM and continue checking remaining rollover cert
+          }
+        }
+        if (candidateCerts.length === 0) {
+          throw new HttpError(
+            401,
+            'Configured IdP X.509 certificate fingerprint does not match allowed fingerprint.',
+            'invalid_saml_assertion',
+          );
+        }
       }
 
       // 4) Validate <SignedInfo> algorithms (Exclusive C14N + SHA-256+ asymmetric signature)
@@ -1002,15 +1197,22 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
       }
 
       // 5) Cryptographically verify Exclusive C14N XML Signature using xml-crypto SignedXml
-      const verifier = new SignedXml({ publicCert: x509.toString() });
-      let sigValid = false;
-      try {
-        verifier.loadSignature(signatureEl as unknown as Node);
-        sigValid = verifier.checkSignature(xml);
-      } catch {
-        sigValid = false;
+      let verifier: SignedXml | null = null;
+      for (const cert of candidateCerts) {
+        const candidateVerifier = new SignedXml({ publicCert: cert.toString() });
+        let sigValid = false;
+        try {
+          candidateVerifier.loadSignature(signatureEl as unknown as Node);
+          sigValid = candidateVerifier.checkSignature(xml);
+        } catch {
+          sigValid = false;
+        }
+        if (sigValid) {
+          verifier = candidateVerifier;
+          break;
+        }
       }
-      if (!sigValid) {
+      if (!verifier) {
         throw new HttpError(
           401,
           'SAML assertion cryptographic XML signature verification failed.',
@@ -1211,18 +1413,21 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
         );
       }
 
-      // 10) Assertion ID Replay Protection (DistributedCache)
+      // 10) Atomic Assertion ID Replay Protection (DistributedCache setIfAbsent / Redis SET NX EX)
       const replayKey = `sso:saml:assertion:${org.id}:${sha256Hex(assertionId)}`;
-      const existingReplay = await cache.getJson<{ usedAt: number }>(replayKey);
-      if (existingReplay !== null) {
-        throw new HttpError(401, 'SAML assertion has already been used.', 'assertion_replayed');
-      }
       const remainingSec = Math.ceil((notOnOrAfterMs + CLOCK_SKEW_MS - now) / 1000);
       const replayTtlSec = Math.min(
         SAML_REPLAY_MAX_TTL_SEC,
         Math.max(SAML_REPLAY_MIN_TTL_SEC, remainingSec),
       );
-      await cache.setJson(replayKey, { usedAt: now }, replayTtlSec);
+      const claimed = await cache.setIfAbsent(
+        replayKey,
+        { usedAt: new Date(now).toISOString() },
+        replayTtlSec,
+      );
+      if (!claimed) {
+        throw new HttpError(401, 'SAML assertion has already been used.', 'assertion_replayed');
+      }
 
       const displayName = extractDisplayNameFromAssertion(signedAssertionEl);
 

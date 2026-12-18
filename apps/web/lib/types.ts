@@ -195,6 +195,7 @@ export interface LabProxyRequest {
   headers?: Record<string, string>;
   body?: string;
   rawRequest?: string;
+  callerCookies?: Record<string, string>;
   resetCookies?: boolean;
   intruderLite?: boolean;
   batch?: boolean;
@@ -1030,7 +1031,11 @@ export interface OrgSsoConfig {
   ssoUrl?: string;
   issuerUrl?: string;
   clientId?: string;
+  hasOidcClientSecret?: boolean;
   certificateFingerprint?: string;
+  secondaryCertificateFingerprint?: string;
+  idpCertificatePem?: string;
+  secondaryIdpCertificatePem?: string;
   updatedAt: number;
 }
 

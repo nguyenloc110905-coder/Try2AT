@@ -1,5 +1,5 @@
 'use client';
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
 import { ApiError, sendLabProxyRequest } from '@/lib/api';
 import {
@@ -17,6 +17,7 @@ import {
   QUICK_REPEATER_PATHS,
   RANGE_PACING_MS,
   buildSandboxedHtmlPreview,
+  extractCookieHeaderFromMap,
   formatPrettyBody,
   headerMapToRows,
   parseRangePlaceholder,
@@ -55,6 +56,8 @@ export interface RepeaterWorkbenchProps {
   proxyError: string | null;
   onSendProxy: (opts?: { resetCookies?: boolean }) => void;
   effectiveCookieNames: string[];
+  onGetSyncedCallerCookies?: (explicitCookieHeader?: string) => Record<string, string>;
+  onSyncTargetCookies?: () => { count: number; names: string[] };
   currentEntry: HistoryEntry | null;
   diffBaseEntry: HistoryEntry | null;
   onSelectEntry: (entry: HistoryEntry) => void;
@@ -85,6 +88,8 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   proxyError,
   onSendProxy,
   effectiveCookieNames,
+  onGetSyncedCallerCookies,
+  onSyncTargetCookies,
   currentEntry,
   diffBaseEntry,
   onSelectEntry,
@@ -97,6 +102,28 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
 }: RepeaterWorkbenchProps) {
   const [reqSubTab, setReqSubTab] = useState<RequestSubTab>('headers');
   const [copiedRepeater, setCopiedRepeater] = useState(false);
+  const [cookieSyncNotice, setCookieSyncNotice] = useState<string | null>(null);
+  const cookieSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (cookieSyncTimerRef.current) clearTimeout(cookieSyncTimerRef.current);
+    };
+  }, []);
+
+  function handleSyncTargetCookies() {
+    if (!onSyncTargetCookies) return;
+    const res = onSyncTargetCookies();
+    if (cookieSyncTimerRef.current) clearTimeout(cookieSyncTimerRef.current);
+    setCookieSyncNotice(
+      res.count > 0
+        ? `Synced ${res.count} cookie${res.count === 1 ? '' : 's'}`
+        : 'No Target cookies yet',
+    );
+    cookieSyncTimerRef.current = setTimeout(() => {
+      setCookieSyncNotice(null);
+    }, 2400);
+  }
 
   // Intruder-Lite Range Runner state (strictly capped at 20 requests, 100ms pacing)
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -231,8 +258,14 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
         if (rangeAbortRef.current) break;
         const val = values[i];
         const expandedRaw = effectiveRawTemplate.replace(parsedRange.token, val);
+        const expandedParsed = parseRawHttpRequest(expandedRaw);
+        const explicitCookieHeader = expandedParsed.error
+          ? undefined
+          : extractCookieHeaderFromMap(expandedParsed.headers);
+        const callerCookies = onGetSyncedCallerCookies?.(explicitCookieHeader);
         const res: LabProxyResponse = await sendLabProxyRequest(labId, {
           rawRequest: expandedRaw,
+          ...(callerCookies && Object.keys(callerCookies).length > 0 ? { callerCookies } : {}),
           intruderLite: true,
         });
         onUpdateActiveCookies(res.cookies);
@@ -406,6 +439,26 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           >
             Cookies: {effectiveCookieNames.length}
           </span>
+          {onSyncTargetCookies && (
+            <button
+              type="button"
+              className={styles.quickPill}
+              onClick={handleSyncTargetCookies}
+              title="Refresh Cookie header in Repeater from the latest captured Target App traffic"
+            >
+              Sync Cookies
+            </button>
+          )}
+          {cookieSyncNotice && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="mono"
+              style={{ fontSize: '0.7rem', color: 'var(--success)', whiteSpace: 'nowrap' }}
+            >
+              {cookieSyncNotice}
+            </span>
+          )}
         </div>
 
         {repeaterMode === 'raw' ? (

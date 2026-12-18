@@ -11,6 +11,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { SignedXml } from 'xml-crypto';
+import { decryptSecret, encryptSecret } from '../../core/crypto.ts';
+import { MemoryDistributedCache } from '../../core/distributed-cache.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import type { Config } from './config.ts';
@@ -133,6 +135,7 @@ function buildSignedSamlResponse(params: {
   tamperEmailAfterSign?: string;
   tamperSignature?: boolean;
   omitSignature?: boolean;
+  stripKeyInfo?: boolean;
   wrapExtraUnsignedAssertionEmail?: string;
   moveSignedAssertionIntoExtensionsWithUnsignedEmail?: string;
 }): string {
@@ -225,6 +228,9 @@ function buildSignedSamlResponse(params: {
       });
     }
     finalXml = signer.getSignedXml();
+    if (params.stripKeyInfo) {
+      finalXml = finalXml.replace(/<KeyInfo>[\s\S]*?<\/KeyInfo>/, '');
+    }
   }
 
   if (params.tamperSignature) {
@@ -986,5 +992,394 @@ describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N AC
       certPem: primaryKeypair.certPem,
     });
     assert.equal((await postAcs(wrongIssuerSaml)).status, 401);
+  });
+
+  it('supports full OIDC discovery (Entra ID non-standard endpoints) + per-org AES-256-GCM encrypted client secret (never returned to browser)', async () => {
+    // 1) Unit check AES-256-GCM encryptSecret / decryptSecret primitives
+    const master = makeConfig().master;
+    const encA = encryptSecret(master, 'try2at-org-sso-secret-v1', 'secret-value-1');
+    const encB = encryptSecret(master, 'try2at-org-sso-secret-v1', 'secret-value-1');
+    assert.ok(encA.startsWith('v1:'));
+    assert.notEqual(encA, encB, 'AES-256-GCM must use a fresh random 12-byte IV per encryption');
+    assert.equal(decryptSecret(master, 'try2at-org-sso-secret-v1', encA), 'secret-value-1');
+    assert.throws(() => decryptSecret(master, 'wrong-context', encA));
+    assert.throws(() =>
+      decryptSecret('different-master-secret-at-least-32-chars', 'try2at-org-sso-secret-v1', encA),
+    );
+
+    // 2) Create a dedicated app with an Entra ID OIDC issuer (non-standard /oauth2/v2.0/* paths)
+    const entraStore = new MemoryStore();
+    await entraStore.putUser({
+      id: 'u_entra_owner',
+      name: 'Entra Owner',
+      email: 'owner@entracorp.com',
+      role: 'staff',
+      createdAt: nowMs,
+    });
+    await entraStore.saveOrganization({
+      id: 'org_entra_1',
+      name: 'Entra Corp',
+      slug: 'entra-corp',
+      ownerUid: 'u_entra_owner',
+      seatLimit: 25,
+      ssoDomain: 'entracorp.com',
+      members: [
+        {
+          uid: 'u_entra_owner',
+          email: 'owner@entracorp.com',
+          displayName: 'Entra Owner',
+          role: 'owner',
+          joinedAt: nowMs,
+          consentedAt: new Date(nowMs).toISOString(),
+          provisionedBy: 'manual',
+        },
+      ],
+      cohorts: [],
+      assignments: [],
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    });
+
+    const entraIssuer = 'https://login.microsoftonline.com/tenant-123/v2.0';
+    const entraAuthzEndpoint = 'https://login.microsoftonline.com/tenant-123/oauth2/v2.0/authorize';
+    const entraTokenEndpoint = 'https://login.microsoftonline.com/tenant-123/oauth2/v2.0/token';
+    const entraJwksUri = 'https://login.microsoftonline.com/tenant-123/discovery/v2.0/keys';
+    let entraTokenUrlCalled = '';
+    let entraTokenBody = '';
+    let entraDiscoveryFetches = 0;
+    let nextEntraIdToken = '';
+
+    const entraFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${entraIssuer}/.well-known/openid-configuration`) {
+        entraDiscoveryFetches += 1;
+        return new Response(
+          JSON.stringify({
+            issuer: entraIssuer,
+            authorization_endpoint: entraAuthzEndpoint,
+            token_endpoint: entraTokenEndpoint,
+            jwks_uri: entraJwksUri,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === entraTokenEndpoint) {
+        entraTokenUrlCalled = url;
+        entraTokenBody = typeof init?.body === 'string' ? init.body : '';
+        return new Response(
+          JSON.stringify({
+            access_token: 'entra_access_token',
+            token_type: 'Bearer',
+            id_token: nextEntraIdToken,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === entraJwksUri) {
+        return new Response(JSON.stringify({ keys: initialJwksKeys }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected Entra upstream fetch: ${url}`);
+    };
+
+    const entraCfg: Config = {
+      ...makeConfig(),
+      invites: new Map([
+        [
+          'entra-owner-code',
+          { code: 'entra-owner-code', id: 'u_entra_owner', name: 'Entra Owner', role: 'staff' },
+        ],
+      ]),
+    };
+    const entraApp = createApp(entraCfg, entraStore, undefined, {
+      fetchImpl: entraFetch,
+      ssoNow: () => nowMs,
+    });
+    const entraServer = http.createServer(entraApp);
+    await new Promise<void>((resolve) => entraServer.listen(0, '127.0.0.1', resolve));
+    const entraBase = `http://127.0.0.1:${(entraServer.address() as AddressInfo).port}`;
+
+    try {
+      // Login as org owner to call PUT /api/orgs/:orgId/sso
+      const loginRes = await fetch(`${entraBase}/api/login`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-requested-with': 'fetch',
+          origin: 'http://localhost:3001',
+        },
+        body: JSON.stringify({ code: 'entra-owner-code' }),
+      });
+      assert.equal(loginRes.status, 200);
+      const ownerCookie = /psess=[^;]+/.exec(loginRes.headers.get('set-cookie') ?? '')?.[0] ?? '';
+      assert.ok(ownerCookie);
+
+      const plaintextSecret = 'entra-client-secret-top-secret-987654';
+      const putRes = await fetch(`${entraBase}/api/orgs/org_entra_1/sso`, {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          'x-requested-with': 'fetch',
+          origin: 'http://localhost:3001',
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          protocol: 'oidc',
+          enabled: true,
+          allowedDomain: 'entracorp.com',
+          issuerUrl: entraIssuer,
+          clientId: 'entra-app-client-id',
+          oidcClientSecret: plaintextSecret,
+        }),
+      });
+      assert.equal(putRes.status, 200);
+      const putText = await putRes.text();
+      assert.ok(
+        !putText.includes(plaintextSecret),
+        'PUT response must NEVER leak plaintext secret',
+      );
+      assert.ok(
+        !putText.includes('oidcClientSecretEnc'),
+        'PUT response must NEVER expose oidcClientSecretEnc',
+      );
+      const putJson = JSON.parse(putText) as {
+        ssoConfig: { hasOidcClientSecret: boolean };
+        organization: { ssoConfig: { hasOidcClientSecret: boolean } };
+      };
+      assert.equal(putJson.ssoConfig.hasOidcClientSecret, true);
+      assert.equal(putJson.organization.ssoConfig.hasOidcClientSecret, true);
+
+      // Verify stored value in DB is encrypted with v1: AES-256-GCM, never plaintext
+      const storedOrg = await entraStore.getOrganization('org_entra_1');
+      assert.ok(storedOrg?.ssoConfig?.oidcClientSecretEnc?.startsWith('v1:'));
+      assert.notEqual(storedOrg?.ssoConfig?.oidcClientSecretEnc, plaintextSecret);
+
+      // Verify GET /api/orgs/:orgId and GET /api/orgs NEVER return oidcClientSecretEnc or plaintext
+      const getOrgRes = await fetch(`${entraBase}/api/orgs/org_entra_1`, {
+        headers: { cookie: ownerCookie },
+      });
+      assert.equal(getOrgRes.status, 200);
+      const getOrgText = await getOrgRes.text();
+      assert.ok(!getOrgText.includes(plaintextSecret));
+      assert.ok(!getOrgText.includes('oidcClientSecretEnc'));
+      assert.equal(
+        (
+          JSON.parse(getOrgText) as {
+            organization: { ssoConfig: { hasOidcClientSecret: boolean } };
+          }
+        ).organization.ssoConfig.hasOidcClientSecret,
+        true,
+      );
+
+      // Verify omitting oidcClientSecret on subsequent PUT preserves existing encrypted secret
+      const keepSecretPut = await fetch(`${entraBase}/api/orgs/org_entra_1/sso`, {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          'x-requested-with': 'fetch',
+          origin: 'http://localhost:3001',
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          protocol: 'oidc',
+          enabled: true,
+          allowedDomain: 'entracorp.com',
+          issuerUrl: entraIssuer,
+          clientId: 'entra-app-client-id',
+        }),
+      });
+      assert.equal(keepSecretPut.status, 200);
+      assert.equal(
+        ((await keepSecretPut.json()) as { ssoConfig: { hasOidcClientSecret: boolean } }).ssoConfig
+          .hasOidcClientSecret,
+        true,
+      );
+
+      // 3) OIDC /start resolves Entra ID non-standard authorization_endpoint via discovery
+      const startRes = await fetch(`${entraBase}/api/auth/oidc/entra-corp/start?format=json`);
+      assert.equal(startRes.status, 200);
+      const startJson = (await startRes.json()) as { authorizeUrl: string };
+      const authUrl = new URL(startJson.authorizeUrl);
+      assert.equal(`${authUrl.origin}${authUrl.pathname}`, entraAuthzEndpoint);
+      assert.equal(entraDiscoveryFetches, 1);
+
+      // 4) OIDC /callback posts to discovered token_endpoint with decrypted per-org client_secret
+      nextEntraIdToken = signOidcJwt({
+        header: { alg: 'RS256', typ: 'JWT', kid: 'rsa-key-1' },
+        payload: {
+          iss: entraIssuer,
+          aud: 'entra-app-client-id',
+          nonce: authUrl.searchParams.get('nonce'),
+          exp: Math.floor(nowMs / 1000) + 600,
+          email: 'ada.entra@entracorp.com',
+          name: 'Ada Entra',
+        },
+        privateKey: oidcRsaKeypair.privateKey,
+      });
+
+      const cbRes = await fetch(
+        `${entraBase}/api/auth/oidc/entra-corp/callback?code=entra_code_1&state=${encodeURIComponent(authUrl.searchParams.get('state')!)}`,
+        { redirect: 'manual' },
+      );
+      assert.equal(cbRes.status, 302);
+      assert.equal(cbRes.headers.get('location'), 'http://localhost:3001/org?sso=ok');
+      assert.equal(entraTokenUrlCalled, entraTokenEndpoint);
+      const exchangedParams = new URLSearchParams(entraTokenBody);
+      assert.equal(exchangedParams.get('client_secret'), plaintextSecret);
+      assert.equal(
+        entraDiscoveryFetches,
+        1,
+        'Discovery document must be served from DistributedCache on callback',
+      );
+
+      // 5) clearOidcClientSecret: true clears the stored secret cleanly
+      const clearRes = await fetch(`${entraBase}/api/orgs/org_entra_1/sso`, {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          'x-requested-with': 'fetch',
+          origin: 'http://localhost:3001',
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          protocol: 'oidc',
+          enabled: true,
+          allowedDomain: 'entracorp.com',
+          issuerUrl: entraIssuer,
+          clientId: 'entra-app-client-id',
+          clearOidcClientSecret: true,
+        }),
+      });
+      assert.equal(clearRes.status, 200);
+      assert.equal(
+        ((await clearRes.json()) as { ssoConfig: { hasOidcClientSecret: boolean } }).ssoConfig
+          .hasOidcClientSecret,
+        false,
+      );
+      assert.equal(
+        (await entraStore.getOrganization('org_entra_1'))?.ssoConfig?.oidcClientSecretEnc,
+        undefined,
+      );
+    } finally {
+      await new Promise<void>((resolve) => entraServer.close(() => resolve()));
+    }
+  });
+
+  it('enforces atomic parallel SAML replay via setIfAbsent, dual-cert rollover, and IdPs omitting <KeyInfo>', async () => {
+    // 1) Unit check MemoryDistributedCache.setIfAbsent atomicity & expiry
+    let fakeNow = 10_000;
+    const memCache = new MemoryDistributedCache({ now: () => fakeNow });
+    const [firstClaim, secondClaim] = await Promise.all([
+      memCache.setIfAbsent('replay:1', { ok: true }, 60),
+      memCache.setIfAbsent('replay:1', { ok: true }, 60),
+    ]);
+    assert.deepEqual([firstClaim, secondClaim].sort(), [false, true]);
+    fakeNow += 61_000;
+    assert.equal(await memCache.setIfAbsent('replay:1', { ok: true }, 60), true);
+
+    const spAudience = 'http://localhost:3001/api/auth/saml/acme-saml/metadata';
+    const validNotBefore = new Date(nowMs - 60_000).toISOString();
+    const validNotOnOrAfter = new Date(nowMs + 5 * 60_000).toISOString();
+    const postAcs = (samlResponseB64: string) =>
+      fetch(`${baseUrl}/api/auth/saml/acme-saml/acs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ SAMLResponse: samlResponseB64 }).toString(),
+        redirect: 'manual',
+      });
+
+    // 2) Concurrent parallel SAML replay: Promise.all([postAcs, postAcs]) -> strictly ONE 302 and ONE 401 assertion_replayed
+    const concurrentSaml = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'race.guard@samlcorp.com',
+      displayName: 'Race Guard',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
+      assertionId: '_assert_parallel_race_01',
+    });
+    const [resA, resB] = await Promise.all([postAcs(concurrentSaml), postAcs(concurrentSaml)]);
+    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+    assert.deepEqual(
+      statuses,
+      [302, 401],
+      'Exactly one concurrent replay must succeed and one fail',
+    );
+    const rejected = resA.status === 401 ? resA : resB;
+    assert.equal(((await rejected.json()) as { code: string }).code, 'assertion_replayed');
+
+    // 3) Dual-Cert Rollover: configure secondary certificate fingerprint + PEMs on org_saml_1
+    const secondaryKeypair = generateTestX509Keypair('idp-rollover.acme-sso.test');
+    const samlOrg = (await store.getOrganization('org_saml_1'))!;
+    samlOrg.ssoConfig = {
+      ...samlOrg.ssoConfig!,
+      secondaryCertificateFingerprint: secondaryKeypair.fingerprintSha256,
+      idpCertificatePem: primaryKeypair.certPem,
+      secondaryIdpCertificatePem: secondaryKeypair.certPem,
+    };
+    await store.saveOrganization(samlOrg);
+
+    const secondarySignedSaml = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'rollover.user@samlcorp.com',
+      displayName: 'Rollover User',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: secondaryKeypair.privateKeyPem,
+      certPem: secondaryKeypair.certPem,
+      assertionId: '_assert_secondary_cert_01',
+    });
+    const secondaryRes = await postAcs(secondarySignedSaml);
+    assert.equal(secondaryRes.status, 302);
+
+    // 4) SAML IdP omitting <KeyInfo><X509Certificate>: verified via configured idpCertificatePem
+    const noKeyInfoPrimary = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'nokeyinfo.primary@samlcorp.com',
+      displayName: 'NoKeyInfo Primary',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
+      assertionId: '_assert_no_keyinfo_primary_01',
+      stripKeyInfo: true,
+    });
+    assert.equal((await postAcs(noKeyInfoPrimary)).status, 302);
+
+    // Also works with secondary rollover PEM when <KeyInfo> is omitted
+    const noKeyInfoSecondary = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'nokeyinfo.secondary@samlcorp.com',
+      displayName: 'NoKeyInfo Secondary',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: secondaryKeypair.privateKeyPem,
+      certPem: secondaryKeypair.certPem,
+      assertionId: '_assert_no_keyinfo_secondary_01',
+      stripKeyInfo: true,
+    });
+    assert.equal((await postAcs(noKeyInfoSecondary)).status, 302);
+
+    // Omitted <KeyInfo> signed by rogue key must still be rejected with 401
+    const noKeyInfoRogue = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'rogue.nokeyinfo@samlcorp.com',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: rogueKeypair.privateKeyPem,
+      certPem: rogueKeypair.certPem,
+      assertionId: '_assert_no_keyinfo_rogue_01',
+      stripKeyInfo: true,
+    });
+    assert.equal((await postAcs(noKeyInfoRogue)).status, 401);
   });
 });

@@ -64,7 +64,9 @@ export default function OrganizationsPage() {
   const [ssoAllowedDomain, setSsoAllowedDomain] = useState('');
   const [ssoUrl, setSsoUrl] = useState('');
   const [ssoEntityId, setSsoEntityId] = useState('');
+  const [ssoOidcClientSecret, setSsoOidcClientSecret] = useState('');
   const [ssoCertFingerprint, setSsoCertFingerprint] = useState('');
+  const [ssoSecondaryCertFingerprint, setSsoSecondaryCertFingerprint] = useState('');
   const [ssoEnabled, setSsoEnabled] = useState(true);
   const [copiedSsoKey, setCopiedSsoKey] = useState<string | null>(null);
 
@@ -83,7 +85,11 @@ export default function OrganizationsPage() {
     setSsoEntityId(
       res.organization.ssoConfig?.idpEntityId ?? res.organization.ssoConfig?.clientId ?? '',
     );
+    setSsoOidcClientSecret('');
     setSsoCertFingerprint(res.organization.ssoConfig?.certificateFingerprint ?? '');
+    setSsoSecondaryCertFingerprint(
+      res.organization.ssoConfig?.secondaryCertificateFingerprint ?? '',
+    );
     setSsoEnabled(res.organization.ssoConfig?.enabled ?? true);
   }, []);
 
@@ -265,9 +271,17 @@ export default function OrganizationsPage() {
               idpEntityId: ssoEntityId.trim() || undefined,
               ssoUrl: ssoUrl.trim() || undefined,
               certificateFingerprint: ssoCertFingerprint.trim() || undefined,
+              secondaryCertificateFingerprint: ssoSecondaryCertFingerprint.trim() || undefined,
             }
-          : { clientId: ssoEntityId.trim() || undefined, issuerUrl: ssoUrl.trim() || undefined }),
+          : {
+              clientId: ssoEntityId.trim() || undefined,
+              issuerUrl: ssoUrl.trim() || undefined,
+              ...(ssoOidcClientSecret.trim()
+                ? { oidcClientSecret: ssoOidcClientSecret.trim() }
+                : {}),
+            }),
       });
+      setSsoOidcClientSecret('');
       setNotice('Enterprise SSO configuration updated.');
       await loadDetail(detail.organization.id);
     } catch (err) {
@@ -849,17 +863,47 @@ export default function OrganizationsPage() {
                     onChange={(e) => setSsoEntityId(e.target.value)}
                   />
                 </label>
-                {ssoProtocol === 'saml2' && (
+                {ssoProtocol === 'oidc' && (
                   <label className={styles.field}>
-                    IdP X.509 SHA-256 Fingerprint
+                    OIDC Client Secret
                     <input
                       className={styles.input}
+                      type="password"
+                      autoComplete="new-password"
                       disabled={!isOwner}
-                      placeholder="AA:BB:CC:... (64 hex chars)"
-                      value={ssoCertFingerprint}
-                      onChange={(e) => setSsoCertFingerprint(e.target.value)}
+                      placeholder={
+                        detail.organization.ssoConfig?.hasOidcClientSecret
+                          ? 'Configured (leave blank to keep)'
+                          : 'Optional client secret (AES-256-GCM encrypted)'
+                      }
+                      value={ssoOidcClientSecret}
+                      onChange={(e) => setSsoOidcClientSecret(e.target.value)}
                     />
                   </label>
+                )}
+                {ssoProtocol === 'saml2' && (
+                  <>
+                    <label className={styles.field}>
+                      IdP X.509 SHA-256 Fingerprint
+                      <input
+                        className={styles.input}
+                        disabled={!isOwner}
+                        placeholder="AA:BB:CC:... (64 hex chars)"
+                        value={ssoCertFingerprint}
+                        onChange={(e) => setSsoCertFingerprint(e.target.value)}
+                      />
+                    </label>
+                    <label className={styles.field}>
+                      Secondary SAML Certificate Fingerprint
+                      <input
+                        className={styles.input}
+                        disabled={!isOwner}
+                        placeholder="Optional rollover SHA-256 fingerprint"
+                        value={ssoSecondaryCertFingerprint}
+                        onChange={(e) => setSsoSecondaryCertFingerprint(e.target.value)}
+                      />
+                    </label>
+                  </>
                 )}
                 <label className={styles.field}>
                   Status

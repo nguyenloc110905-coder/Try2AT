@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
+import { encryptSecret } from '@core/crypto.ts';
 import { sendOrgInviteEmail } from '@core/mailer.ts';
 import type {
   OrgInviteRecord,
@@ -12,11 +13,13 @@ import { assertPlan } from '../entitlements.ts';
 import { type Authed, HttpError, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import {
+  ORG_SSO_SECRET_CONTEXT,
   buildOrgAnalytics,
   computeSeatUsage,
   generateOrgCisoReportCsv,
   generateScimToken,
   sanitizeOrganization,
+  sanitizeSsoConfig,
   verifyScimBearerToken,
 } from '../orgs.ts';
 
@@ -79,7 +82,12 @@ const UpdateSsoBody = z.object({
     .refine((v) => !v || /^https:\/\//i.test(v), 'Issuer URL must use https://')
     .optional(),
   clientId: z.string().trim().max(256).optional(),
+  oidcClientSecret: z.string().trim().max(1024).optional(),
+  clearOidcClientSecret: z.boolean().optional(),
   certificateFingerprint: z.string().trim().max(256).optional(),
+  secondaryCertificateFingerprint: z.string().trim().max(256).optional(),
+  idpCertificatePem: z.string().trim().max(16_384).optional(),
+  secondaryIdpCertificatePem: z.string().trim().max(16_384).optional(),
 });
 
 const ScimUserBody = z.object({
@@ -139,6 +147,7 @@ export function orgRoutes(
   labs: LabsService,
   auth: RequestHandler,
   webOrigin = 'http://localhost:3001',
+  masterSecret = '',
 ) {
   const r = Router();
 
@@ -823,6 +832,24 @@ export function orgRoutes(
       const org = requireOrgAccess(await store.getOrganization(req.params.orgId), uid, ['owner']);
       const body = parse(UpdateSsoBody, req.body);
       const now = Date.now();
+      let nextOidcClientSecretEnc: string | undefined = org.ssoConfig?.oidcClientSecretEnc;
+      if (body.clearOidcClientSecret) {
+        nextOidcClientSecretEnc = undefined;
+      } else if (body.oidcClientSecret && body.oidcClientSecret.length > 0) {
+        if (!masterSecret) {
+          throw new HttpError(
+            500,
+            'Server encryption key is not configured for OIDC client secret storage.',
+            'server_misconfigured',
+          );
+        }
+        nextOidcClientSecretEnc = encryptSecret(
+          masterSecret,
+          ORG_SSO_SECRET_CONTEXT,
+          body.oidcClientSecret,
+        );
+      }
+
       org.ssoDomain = body.allowedDomain;
       org.ssoConfig = {
         protocol: body.protocol,
@@ -832,8 +859,16 @@ export function orgRoutes(
         ...(body.ssoUrl ? { ssoUrl: body.ssoUrl } : {}),
         ...(body.issuerUrl ? { issuerUrl: body.issuerUrl } : {}),
         ...(body.clientId ? { clientId: body.clientId } : {}),
+        ...(nextOidcClientSecretEnc ? { oidcClientSecretEnc: nextOidcClientSecretEnc } : {}),
         ...(body.certificateFingerprint
           ? { certificateFingerprint: body.certificateFingerprint }
+          : {}),
+        ...(body.secondaryCertificateFingerprint
+          ? { secondaryCertificateFingerprint: body.secondaryCertificateFingerprint }
+          : {}),
+        ...(body.idpCertificatePem ? { idpCertificatePem: body.idpCertificatePem } : {}),
+        ...(body.secondaryIdpCertificatePem
+          ? { secondaryIdpCertificatePem: body.secondaryIdpCertificatePem }
           : {}),
         updatedAt: now,
       };
@@ -847,13 +882,15 @@ export function orgRoutes(
           protocol: body.protocol,
           allowedDomain: body.allowedDomain,
           enabled: body.enabled,
+          hasOidcClientSecret: Boolean(nextOidcClientSecretEnc),
+          hasSecondaryCert: Boolean(body.secondaryCertificateFingerprint),
         },
         createdAt: now,
       });
 
       res.json({
         ok: true,
-        ssoConfig: org.ssoConfig,
+        ssoConfig: sanitizeSsoConfig(org.ssoConfig),
         organization: sanitizeOrganization(org),
       });
     }),
