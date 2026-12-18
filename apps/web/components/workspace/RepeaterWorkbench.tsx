@@ -111,8 +111,14 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
 }: RepeaterWorkbenchProps) {
   const [reqSubTab, setReqSubTab] = useState<RequestSubTab>('headers');
   const [copiedRepeater, setCopiedRepeater] = useState(false);
+  const [sendPulseId, setSendPulseId] = useState(0);
   const [cookieSyncNotice, setCookieSyncNotice] = useState<string | null>(null);
   const cookieSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function triggerSendProxy(opts?: { resetCookies?: boolean }) {
+    setSendPulseId((n) => n + 1);
+    onSendProxy(opts);
+  }
 
   useEffect(() => {
     return () => {
@@ -353,7 +359,10 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   }
 
   return (
-    <>
+    <div className={styles.repeaterPanel}>
+      {sendPulseId > 0 && (
+        <div key={sendPulseId} className={styles.repeaterSweepBar} aria-hidden="true" />
+      )}
       <div className={styles.repeaterBar}>
         <div className={styles.modeSwitch} role="group" aria-label="Repeater editor mode">
           <button
@@ -394,7 +403,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !e.shiftKey)) {
                   e.preventDefault();
-                  onSendProxy();
+                  triggerSendProxy();
                 }
               }}
               placeholder="/orders/1002 or /api/posts?visibility=published"
@@ -435,7 +444,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
           onClick={() => {
             setRangeError(null);
-            onSendProxy();
+            triggerSendProxy();
           }}
           disabled={sending || rangeRunning}
           title="Send request (Ctrl+Enter)"
@@ -448,7 +457,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           title="Reset Repeater lab cookie jar and re-initialize tenant session"
           onClick={() => {
             setRangeError(null);
-            onSendProxy({ resetCookies: true });
+            triggerSendProxy({ resetCookies: true });
           }}
           disabled={sending || rangeRunning}
         >
@@ -515,7 +524,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                 e.preventDefault();
-                onSendProxy();
+                triggerSendProxy();
               }
             }}
             placeholder={'GET /orders/1002 HTTP/1.1\nAccept: application/json\n\n'}
@@ -620,7 +629,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
                 onKeyDown={(e) => {
                   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                     e.preventDefault();
-                    onSendProxy();
+                    triggerSendProxy();
                   }
                 }}
                 placeholder='{"username":"alice","password":"alice123"}'
@@ -926,7 +935,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 });
 

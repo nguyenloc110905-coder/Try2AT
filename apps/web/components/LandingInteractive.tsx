@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import Logo from './Logo';
 import ThemeToggle from './ThemeToggle';
 import styles from '../app/landing.module.css';
@@ -22,6 +22,7 @@ interface Scenario {
   patchedStatus: string;
   patchedResponse: string;
   patchCode: string;
+  baselineFinding: string;
   finding: string;
   patchedFinding: string;
 }
@@ -52,7 +53,7 @@ Cookie: lab_sess=alice_tenant_91f2`,
   "total": "$215.00",
   "note": "FLAG{demo_preview_order_token}"
 }`,
-    probeExposedHighlight: 'Bob Martinez',
+    probeExposedHighlight: 'FLAG{demo_preview_order_token}',
     patchedStatus: '403 Forbidden · 6 ms',
     patchedResponse: `{
   "error": "Forbidden",
@@ -62,6 +63,8 @@ Cookie: lab_sess=alice_tenant_91f2`,
   'SELECT * FROM orders WHERE id = ? AND user_id = ?'
 ).get(orderId, actor.id);
 if (!order) return res.status(403).json({ error: 'Forbidden' });`,
+    baselineFinding:
+      'Alice fetches her own order 4624. The server returns 200 OK with her personal receipt.',
     finding:
       'The handler verified that order 4625 exists, without confirming ownership against Alice.',
     patchedFinding:
@@ -99,7 +102,7 @@ Content-Type: application/json
     }
   }
 }`,
-    probeExposedHighlight: 'tradehub-graphql',
+    probeExposedHighlight: 'FLAG{demo_preview_gql_token}',
     patchedStatus: '403 Forbidden · 7 ms',
     patchedResponse: `{
   "errors": [
@@ -111,6 +114,8 @@ Content-Type: application/json
     errors: [{ message: 'Admin role required' }]
   });
 }`,
+    baselineFinding:
+      'Public storefront catalog query executes within standard guest schema permissions.',
     finding:
       'Schema introspection exposed an undocumented internal resolver lacking an admin role check.',
     patchedFinding:
@@ -144,7 +149,7 @@ Content-Type: application/json
   "scope": "internal-ops",
   "result": { "checkpoint": "FLAG{demo_preview_mcp_token}" }
 }`,
-    probeExposedHighlight: 'internal-ops',
+    probeExposedHighlight: 'FLAG{demo_preview_mcp_token}',
     patchedStatus: '403 Forbidden · 5 ms',
     patchedResponse: `{
   "ok": false,
@@ -156,6 +161,7 @@ Content-Type: application/json
     error: 'Tool requires internal-ops role authorization'
   });
 }`,
+    baselineFinding: 'Standard customer session invokes the permitted order-status lookup tool.',
     finding:
       'The support assistant registry advertised an internal tool callable by standard customer sessions.',
     patchedFinding:
@@ -197,13 +203,15 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
 interface CurriculumTrack {
   id: string;
   label: string;
+  focus: string;
   items: readonly { title: string; summary: string; meta: string }[];
 }
 
 const TRACKS: readonly CurriculumTrack[] = [
   {
-    id: 'access',
-    label: 'Access & Logic',
+    id: 'appsec',
+    label: 'AppSec Engineer',
+    focus: 'Access & business logic flaws',
     items: [
       {
         title: 'Customer order IDOR & tenant ownership',
@@ -233,7 +241,8 @@ const TRACKS: readonly CurriculumTrack[] = [
   },
   {
     id: 'apis',
-    label: 'APIs & GraphQL',
+    label: 'API & GraphQL',
+    focus: 'OpenAPI, GraphQL introspection & batching, CORS, cache',
     items: [
       {
         title: 'OpenAPI 3.1 route discovery',
@@ -262,8 +271,9 @@ const TRACKS: readonly CurriculumTrack[] = [
     ],
   },
   {
-    id: 'modern',
-    label: 'AI, MCP & Cloud',
+    id: 'ai-mcp',
+    label: 'AI & MCP Defender',
+    focus: 'MCP tool governance, RAG clearance, virtual routing',
     items: [
       {
         title: 'Unscoped MCP diagnostic tool registry',
@@ -292,8 +302,9 @@ const TRACKS: readonly CurriculumTrack[] = [
     ],
   },
   {
-    id: 'exams',
-    label: 'Practical Exams',
+    id: 'certification',
+    label: 'Practical Certification',
+    focus: 'TCWA / TCWP / TCAE isolated exam targets & QR PDF',
     items: [
       {
         title: 'TCWA Associate Practical Exam',
@@ -323,19 +334,19 @@ const TRACKS: readonly CurriculumTrack[] = [
   },
 ];
 
-function renderHighlighted(text: string, needle: string) {
+function renderHighlighted(text: string, needle: string, markClassName = styles.wbMark) {
   if (!needle || !text.includes(needle)) return text;
   const idx = text.indexOf(needle);
   return (
     <>
       {text.slice(0, idx)}
-      <mark className={styles.wbMark}>{needle}</mark>
+      <mark className={markClassName}>{needle}</mark>
       {text.slice(idx + needle.length)}
     </>
   );
 }
 
-/** Smooth scroll-linked reveal that stays safely visible without JS or under reduced motion. */
+/** Smooth scroll-linked reveal with CSS scroll-timeline primary path and IO fallback. */
 export function RevealBlock({
   children,
   className = '',
@@ -350,6 +361,9 @@ export function RevealBlock({
     const el = ref.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
+      if (CSS.supports('animation-timeline', 'view()')) return;
+    }
 
     const rect = el.getBoundingClientRect();
     if (rect.top < window.innerHeight * 0.92) {
@@ -426,9 +440,41 @@ export function LandingHeader() {
 
 export function LandingWorkbench() {
   const [scenarioId, setScenarioId] = useState<Scenario['id']>('idor');
-  const [useProbe, setUseProbe] = useState(true);
+  const [useProbe, setUseProbe] = useState(false);
   const [patchApplied, setPatchApplied] = useState(false);
   const [pulseId, setPulseId] = useState(1);
+  const demoTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const cancelAutoDemo = useCallback(() => {
+    for (const timer of demoTimersRef.current) {
+      clearTimeout(timer);
+    }
+    demoTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const probeTimer = setTimeout(() => {
+      setUseProbe(true);
+      setPatchApplied(false);
+      setPulseId((c) => c + 1);
+    }, 1600);
+
+    const patchTimer = setTimeout(() => {
+      setUseProbe(true);
+      setPatchApplied(true);
+      setPulseId((c) => c + 1);
+    }, 4200);
+
+    demoTimersRef.current = [probeTimer, patchTimer];
+    return () => {
+      clearTimeout(probeTimer);
+      clearTimeout(patchTimer);
+      demoTimersRef.current = [];
+    };
+  }, []);
 
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0]!;
   const requestText = useProbe ? scenario.probeRequest : scenario.normalRequest;
@@ -445,7 +491,32 @@ export function LandingWorkbench() {
       ? scenario.probeResponse
       : scenario.normalResponse;
 
-  const findingText = patchApplied ? scenario.patchedFinding : scenario.finding;
+  const findingText = patchApplied
+    ? scenario.patchedFinding
+    : useProbe
+      ? scenario.finding
+      : scenario.baselineFinding;
+
+  const isRewardState = useProbe && !patchApplied;
+
+  const dividerPulseClass = patchApplied
+    ? `${styles.wbDividerPulse} ${styles.wbDividerPulseSafe}`
+    : isRewardState
+      ? `${styles.wbDividerPulse} ${styles.wbDividerPulseReward}`
+      : styles.wbDividerPulse;
+
+  const sweepBarClass = patchApplied
+    ? `${styles.wbSweepBar} ${styles.wbSweepBarSafe}`
+    : isRewardState
+      ? `${styles.wbSweepBar} ${styles.wbSweepBarReward}`
+      : styles.wbSweepBar;
+
+  const statusClass = patchApplied
+    ? styles.wbStatusSafe
+    : isRewardState
+      ? styles.wbStatusReward
+      : styles.wbStatusBaseline;
+
   const triggerPulse = () => setPulseId((c) => c + 1);
 
   return (
@@ -466,7 +537,9 @@ export function LandingWorkbench() {
                   role="tab"
                   aria-selected={active}
                   className={`${styles.segOption} ${active ? styles.segOptionActive : ''}`}
+                  onPointerDown={cancelAutoDemo}
                   onClick={() => {
+                    cancelAutoDemo();
                     setScenarioId(item.id);
                     setUseProbe(true);
                     setPatchApplied(false);
@@ -485,7 +558,9 @@ export function LandingWorkbench() {
                 type="button"
                 aria-pressed={!useProbe}
                 className={`${styles.segOption} ${!useProbe ? styles.segOptionActive : ''}`}
+                onPointerDown={cancelAutoDemo}
                 onClick={() => {
+                  cancelAutoDemo();
                   setUseProbe(false);
                   setPatchApplied(false);
                   triggerPulse();
@@ -497,7 +572,9 @@ export function LandingWorkbench() {
                 type="button"
                 aria-pressed={useProbe}
                 className={`${styles.segOption} ${useProbe ? styles.segOptionActive : ''}`}
+                onPointerDown={cancelAutoDemo}
                 onClick={() => {
+                  cancelAutoDemo();
                   setUseProbe(true);
                   triggerPulse();
                 }}
@@ -512,8 +589,14 @@ export function LandingWorkbench() {
                 role="switch"
                 aria-checked={patchApplied}
                 className={`${styles.toggleSwitch} ${patchApplied ? styles.toggleSwitchOn : ''}`}
+                onPointerDown={cancelAutoDemo}
                 onClick={() => {
-                  setPatchApplied((prev) => !prev);
+                  cancelAutoDemo();
+                  setPatchApplied((prev) => {
+                    const next = !prev;
+                    if (next) setUseProbe(true);
+                    return next;
+                  });
                   triggerPulse();
                 }}
               >
@@ -522,7 +605,15 @@ export function LandingWorkbench() {
               <span>Apply server fix</span>
             </label>
 
-            <button type="button" className={styles.wbSendBtn} onClick={triggerPulse}>
+            <button
+              type="button"
+              className={styles.wbSendBtn}
+              onPointerDown={cancelAutoDemo}
+              onClick={() => {
+                cancelAutoDemo();
+                triggerPulse();
+              }}
+            >
               Send request
             </button>
           </div>
@@ -536,30 +627,21 @@ export function LandingWorkbench() {
             </div>
             <pre className={styles.wbCode}>
               <code>
-                {useProbe ? renderHighlighted(requestText, scenario.probeHighlight) : requestText}
+                {useProbe
+                  ? renderHighlighted(requestText, scenario.probeHighlight, styles.wbMark)
+                  : requestText}
               </code>
             </pre>
           </div>
 
           <div className={styles.wbPane}>
-            <span
-              key={`divider-${pulseId}`}
-              className={`${styles.wbDividerPulse} ${patchApplied ? styles.wbDividerPulseWarn : ''}`}
-              aria-hidden="true"
-            />
-            <span
-              key={`sweep-${pulseId}`}
-              className={`${styles.wbSweepBar} ${patchApplied ? styles.wbSweepBarWarn : ''}`}
-              aria-hidden="true"
-            />
+            <span key={`divider-${pulseId}`} className={dividerPulseClass} aria-hidden="true" />
+            <span key={`sweep-${pulseId}`} className={sweepBarClass} aria-hidden="true" />
             <div className={styles.wbPaneHead}>
               <span className={styles.wbPaneTitle}>
                 {patchApplied ? 'Patched Response & Fix' : 'Live Response'}
               </span>
-              <span
-                key={`status-${pulseId}`}
-                className={patchApplied ? styles.wbStatusWarn : styles.wbStatusOk}
-              >
+              <span key={`status-${pulseId}`} className={statusClass}>
                 {responseStatus}
               </span>
             </div>
@@ -569,11 +651,15 @@ export function LandingWorkbench() {
                   <>
                     {responseText}
                     {'\n\n'}
-                    <span className={styles.wbDim}>{'// Server-side remediation\n'}</span>
-                    {scenario.patchCode}
+                    <span className={styles.wbPatchComment}>{'// Server-side remediation\n'}</span>
+                    <span className={styles.wbPatchCode}>{scenario.patchCode}</span>
                   </>
                 ) : useProbe ? (
-                  renderHighlighted(responseText, scenario.probeExposedHighlight)
+                  renderHighlighted(
+                    responseText,
+                    scenario.probeExposedHighlight,
+                    styles.wbMarkReward,
+                  )
                 ) : (
                   responseText
                 )}
@@ -677,7 +763,7 @@ export function CurriculumExplorer({ liveCount }: { liveCount: number }) {
               </p>
             </div>
 
-            <div className={styles.trackTabs} role="tablist" aria-label="Curriculum tracks">
+            <div className={styles.trackTabs} role="tablist" aria-label="Role-based security paths">
               {TRACKS.map((track) => {
                 const active = track.id === activeTrack.id;
                 return (
@@ -695,6 +781,8 @@ export function CurriculumExplorer({ liveCount }: { liveCount: number }) {
               })}
             </div>
           </div>
+
+          <p className={styles.trackFocus}>{activeTrack.focus}</p>
 
           <ul className={styles.indexList}>
             {activeTrack.items.map((item, idx) => (

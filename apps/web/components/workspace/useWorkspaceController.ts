@@ -29,10 +29,16 @@ import {
   type ResponseViewMode,
 } from './types';
 
+export interface SolveCelebrationState {
+  flag: string;
+  xpEarned: number;
+}
+
 export interface UseWorkspaceControllerOptions {
   labId: string;
   launchable: boolean;
   solved: boolean;
+  defaultXp?: number;
   activeTab: LeftTab;
   isCapstone: boolean;
   isExamMode: boolean;
@@ -55,6 +61,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     labId,
     launchable,
     solved,
+    defaultXp = 100,
     activeTab,
     isCapstone,
     isExamMode,
@@ -90,13 +97,19 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const [flagInput, setFlagInput] = useState('');
   const [submittingFlag, setSubmittingFlag] = useState(false);
   const [flagBanner, setFlagBanner] = useState<FlagBannerState | null>(null);
+  const [celebration, setCelebration] = useState<SolveCelebrationState | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [replayMode, setReplayMode] = useState(false);
 
   useEffect(() => {
     setReplayMode(false);
+    setCelebration(null);
   }, [labId]);
+
+  const dismissCelebration = useCallback(() => {
+    setCelebration(null);
+  }, []);
 
   // Repeater state
   const [repeaterMode, setRepeaterMode] = useState<RepeaterEditorMode>('raw');
@@ -610,7 +623,12 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
           }
           return;
         }
-        const res = await api<{ correct: boolean }>(`/labs/${labId}/submit`, {
+        const res = await api<{
+          correct: boolean;
+          xpEarned?: number;
+          points?: number;
+          alreadySolved?: boolean;
+        }>(`/labs/${labId}/submit`, {
           method: 'POST',
           body: { flag: cleaned },
         });
@@ -623,6 +641,12 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
             });
             setFlagInput('');
             return;
+          }
+          if (!solved && !replayMode && !isExamMode && !res.alreadySolved) {
+            setCelebration({
+              flag: cleaned,
+              xpEarned: res.xpEarned ?? res.points ?? defaultXp,
+            });
           }
           setFlagBanner({
             kind: 'ok',
@@ -659,6 +683,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     [
       labId,
       solved,
+      defaultXp,
       replayMode,
       isCapstone,
       isExamMode,
@@ -788,6 +813,8 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     submittingFlag,
     flagBanner,
     setFlagBanner,
+    celebration,
+    dismissCelebration,
     submitFlagToken,
     resetOpen,
     setResetOpen,

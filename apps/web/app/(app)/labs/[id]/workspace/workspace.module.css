@@ -454,7 +454,48 @@
   gap: 8px;
 }
 
-/* Repeater Controls */
+/* Repeater Controls & Micro-Motion Sweep */
+.repeaterPanel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.repeaterSweepBar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--accent) 45%,
+    var(--accent-hover) 55%,
+    transparent 100%
+  );
+  transform-origin: left center;
+  animation: repeaterSweep 160ms var(--ease-micro) 1 forwards;
+}
+
+@keyframes repeaterSweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  75% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
 .repeaterBar {
   display: flex;
   align-items: center;
@@ -782,6 +823,16 @@
   .liveDot {
     animation: none;
   }
+  .repeaterSweepBar {
+    animation: none;
+    opacity: 0;
+  }
+  .historyRowEnter {
+    animation: none;
+  }
+  .taskProgressFill {
+    transition: none;
+  }
 }
 
 .pausedPill {
@@ -870,6 +921,21 @@
 
 .historyRow {
   cursor: pointer;
+}
+
+.historyRowEnter {
+  animation: historyRowSlideIn 160ms var(--ease-micro) 1 both;
+}
+
+@keyframes historyRowSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .historyRow:hover {
@@ -1344,6 +1410,90 @@
   border-top-right-radius: 8px;
 }
 
+/* Guided Lab Task Checklist */
+.taskCounter {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--success);
+  font-variant-numeric: tabular-nums;
+}
+
+.taskPanelBody {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.taskProgressTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--bg2);
+  overflow: hidden;
+}
+
+.taskProgressFill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--success);
+  transition: width var(--dur-fast) var(--ease-state);
+}
+
+.taskList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.taskItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  color: var(--fg);
+  font-size: 0.8rem;
+  line-height: 1.42;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-micro),
+    background-color var(--dur-fast) var(--ease-micro);
+}
+
+.taskItem:hover {
+  border-color: var(--line-hover);
+}
+
+.taskItemDone {
+  background: var(--success-bg);
+  border-color: rgba(61, 227, 208, 0.35);
+}
+
+.taskItemDone .taskLabel {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.taskCheckbox {
+  margin-top: 2px;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  accent-color: var(--success);
+  cursor: pointer;
+}
+
+.taskLabel {
+  flex: 1;
+}
+
 .hintCard {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1492,7 +1642,7 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 1180px) and (min-width: 768px) {
+@media (max-width: 1280px) and (min-width: 1100px) {
   .toolbar {
     gap: 6px;
     padding: 0 8px;
@@ -1525,7 +1675,8 @@
   }
 }
 
-@media (max-width: 767px) {
+/* Automatic 3-tab single-pane workspace below 1100px (zero cramping at 1024px) */
+@media (max-width: 1099px) {
   .shell {
     width: 100%;
     max-width: 100vw;
@@ -1535,8 +1686,8 @@
   .toolbar {
     height: 44px;
     min-height: 44px;
-    padding: 0 8px;
-    gap: 6px;
+    padding: 0 10px;
+    gap: 8px;
     overflow: hidden;
   }
   .toolbarLeft {
@@ -1551,8 +1702,8 @@
   .mobileNavBar {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-    padding: 5px 8px;
+    gap: 6px;
+    padding: 6px 10px;
     background: var(--bg2);
     border-bottom: 1px solid var(--line);
     flex-shrink: 0;
@@ -1563,21 +1714,25 @@
     justify-content: center;
     gap: 4px;
     height: 34px;
-    padding: 0 6px;
+    padding: 0 8px;
     border-radius: 7px;
     border: 1px solid var(--line);
     background: var(--bg);
     color: var(--muted);
-    font-size: 0.76rem;
+    font-size: 0.78rem;
     font-weight: 700;
     font-family: inherit;
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    transition:
+      background-color var(--dur-fast) var(--ease-micro),
+      border-color var(--dur-fast) var(--ease-micro),
+      color var(--dur-fast) var(--ease-micro);
   }
   .mobileNavBtnActive {
-    background: rgba(94, 234, 212, 0.16);
+    background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
   }
@@ -1586,7 +1741,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    padding: 5px 8px;
+    padding: 6px 10px;
     background: var(--bg2);
     border-bottom: 1px solid var(--line);
     flex-shrink: 0;
@@ -1620,6 +1775,9 @@
   .inspectorTopHead {
     flex-wrap: wrap;
   }
+}
+
+@media (max-width: 767px) {
   .browserBar {
     padding: 0 6px;
     gap: 4px;

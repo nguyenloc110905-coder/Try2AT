@@ -4,11 +4,12 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.75rem 1.25rem;
-  padding: 0.7rem 1rem;
+  padding: 0.75rem 1.05rem;
   margin: 0.9rem 0 1.25rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background: var(--card);
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
 }
 
 .utilityItem {
@@ -28,20 +29,22 @@
 .utilityBadge {
   display: inline-flex;
   align-items: center;
-  padding: 0.16rem 0.52rem;
-  border-radius: 6px;
+  padding: 0.18rem 0.6rem;
+  border-radius: var(--radius-pill);
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  background: var(--info-bg);
-  color: var(--info);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 .utilityBadgeDaily {
-  background: rgba(251, 191, 36, 0.14);
-  color: var(--warn);
+  background: var(--reward-soft);
+  color: var(--reward);
+  border-color: color-mix(in srgb, var(--reward) 36%, transparent);
 }
 
 .utilityText {
@@ -71,6 +74,7 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background: var(--bg2);
+  box-shadow: var(--inset-highlight);
 }
 
 .catalogTab {
@@ -78,15 +82,16 @@
   align-items: center;
   gap: 0.45rem;
   padding: 0.48rem 0.95rem;
-  border-radius: 7px;
-  border: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
   font: 600 0.88rem var(--sans);
   cursor: pointer;
   transition:
-    background var(--dur-fast) ease,
-    color var(--dur-fast) ease;
+    background-color var(--dur-fast) var(--ease-micro),
+    border-color var(--dur-fast) var(--ease-micro),
+    color var(--dur-fast) var(--ease-micro);
 }
 
 .catalogTab:hover {
@@ -95,23 +100,26 @@
 
 .catalogTabActive {
   background: var(--card);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
   color: var(--fg);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
 }
 
 .catalogCount {
   font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   font-size: 0.74rem;
-  padding: 0.08rem 0.42rem;
-  border-radius: 999px;
+  padding: 0.08rem 0.48rem;
+  border-radius: var(--radius-pill);
   background: var(--bg2);
   color: var(--muted);
   border: 1px solid var(--line);
 }
 
 .catalogTabActive .catalogCount {
+  background: var(--accent-soft);
   color: var(--accent);
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 .topicSelect {
@@ -122,6 +130,12 @@
   background: var(--card);
   color: var(--fg);
   font: 500 0.86rem var(--sans);
+  box-shadow: var(--inset-highlight);
+  transition: border-color var(--dur-fast) var(--ease-micro);
+}
+
+.topicSelect:hover {
+  border-color: var(--line-hover);
 }
 
 .toolbar {
@@ -141,6 +155,12 @@
   background: var(--card);
   color: var(--fg);
   font-size: 0.9rem;
+  box-shadow: var(--inset-highlight);
+  transition: border-color var(--dur-fast) var(--ease-micro);
+}
+
+.searchInput:hover {
+  border-color: var(--line-hover);
 }
 
 .searchInput::placeholder {
@@ -154,65 +174,107 @@
 }
 
 .filterBtn {
-  padding: 0.38rem 0.72rem;
-  border-radius: 999px;
+  padding: 0.38rem 0.78rem;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--muted);
   font: 500 0.8rem var(--sans);
   cursor: pointer;
   transition:
-    border-color var(--dur-fast) ease,
-    color var(--dur-fast) ease,
-    background var(--dur-fast) ease;
+    border-color var(--dur-fast) var(--ease-micro),
+    color var(--dur-fast) var(--ease-micro),
+    background-color var(--dur-fast) var(--ease-micro);
 }
 
 .filterBtn:hover {
-  border-color: var(--accent);
+  border-color: var(--line-hover);
   color: var(--fg);
 }
 
 .filterBtnActive {
-  background: var(--bg2);
+  background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
 }
 
 .topicSection {
-  margin-bottom: 1.75rem;
+  margin-bottom: 1.9rem;
   scroll-margin-top: 5rem;
 }
 
 .topicHead {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-  padding-bottom: 0.45rem;
+  gap: 0.65rem 1rem;
+  margin-bottom: 0.8rem;
+  padding-bottom: 0.55rem;
   border-bottom: 1px solid var(--line);
 }
 
 .topicTitleWrap {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.65rem;
 }
 
 .topicTitle {
   margin: 0;
-  font-size: 1.08rem;
-  font-weight: 700;
+  font-size: 1.06rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--fg);
+  padding-left: 0.65rem;
+  border-left: 3px solid var(--accent);
 }
 
 .topicRef {
-  font-size: 0.76rem;
-  color: var(--muted);
+  font-size: 0.74rem;
+  color: var(--accent);
   font-family: var(--mono);
+  padding: 0.12rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+}
+
+.topicProgressWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.topicProgressTrack {
+  width: 96px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.topicProgressFill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--success);
+  transition: width var(--dur-base) var(--ease-state);
+}
+
+.topicProgressLabel {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.topicProgressDone {
+  color: var(--success);
+  font-weight: 600;
 }
 
 .labList {
@@ -221,7 +283,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.6rem;
 }
 
 .labRow {
@@ -229,27 +291,28 @@
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 0.9rem;
-  padding: 0.9rem 1.05rem;
+  padding: 0.95rem 1.1rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background: var(--card);
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
   color: inherit;
   text-decoration: none;
   transition:
-    border-color var(--dur-fast) ease,
-    transform var(--dur-fast) ease;
+    border-color var(--dur-fast) var(--ease-micro),
+    background-color var(--dur-fast) var(--ease-micro);
 }
 
 .labRowInteractive {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.9rem 1.05rem;
+  padding: 0.95rem 1.1rem;
 }
 
 .labRowInteractive:hover {
-  border-color: var(--accent);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line-hover));
+  background: var(--surface-elevated);
 }
 
 .labRowLink {
@@ -267,6 +330,7 @@
   opacity: 0.68;
   border-style: dashed;
   background: var(--bg2);
+  box-shadow: none;
 }
 
 .diffPill {
@@ -274,8 +338,8 @@
   align-items: center;
   justify-content: center;
   min-width: 102px;
-  padding: 0.2rem 0.55rem;
-  border-radius: var(--radius-sm);
+  padding: 0.22rem 0.62rem;
+  border-radius: var(--radius-pill);
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -283,21 +347,21 @@
 }
 
 .diffApprentice {
-  background: var(--success-bg);
-  color: var(--success);
-  border: 1px solid var(--success);
+  background: color-mix(in srgb, var(--diff-apprentice) 12%, transparent);
+  color: var(--diff-apprentice);
+  border: 1px solid color-mix(in srgb, var(--diff-apprentice) 38%, transparent);
 }
 
 .diffPractitioner {
-  background: rgba(251, 191, 36, 0.12);
-  color: var(--warn);
-  border: 1px solid var(--warn);
+  background: color-mix(in srgb, var(--diff-practitioner) 12%, transparent);
+  color: var(--diff-practitioner);
+  border: 1px solid color-mix(in srgb, var(--diff-practitioner) 38%, transparent);
 }
 
 .diffExpert {
-  background: var(--danger-bg);
-  color: var(--danger);
-  border: 1px solid var(--danger);
+  background: color-mix(in srgb, var(--diff-expert) 12%, transparent);
+  color: var(--diff-expert);
+  border: 1px solid color-mix(in srgb, var(--diff-expert) 38%, transparent);
 }
 
 .labBody {
@@ -322,21 +386,37 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.1rem 0.44rem;
-  border-radius: 999px;
+  padding: 0.12rem 0.5rem;
+  border-radius: var(--radius-pill);
   font-family: var(--mono);
   font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  background: rgba(251, 191, 36, 0.16);
-  color: var(--warn);
-  border: 1px solid rgba(251, 191, 36, 0.48);
+  background: var(--reward-soft);
+  color: var(--reward);
+  border: 1px solid color-mix(in srgb, var(--reward) 44%, transparent);
+  white-space: nowrap;
+}
+
+.xpBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.12rem 0.48rem;
+  border-radius: var(--radius-pill);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: var(--reward-soft);
+  color: var(--reward);
+  border: 1px solid color-mix(in srgb, var(--reward) 34%, transparent);
   white-space: nowrap;
 }
 
 .labDesc {
-  margin: 0.2rem 0 0;
+  margin: 0.22rem 0 0;
   font-size: 0.84rem;
   color: var(--muted);
   display: -webkit-box;
@@ -346,23 +426,36 @@
 }
 
 .statusPill {
-  padding: 0.24rem 0.65rem;
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.28rem 0.75rem;
+  border-radius: var(--radius-pill);
   font-size: 0.76rem;
   font-weight: 600;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-micro),
+    border-color var(--dur-fast) var(--ease-micro),
+    color var(--dur-fast) var(--ease-micro);
 }
 
 .statusSolved {
   background: var(--success-bg);
   color: var(--success);
-  border: 1px solid var(--success);
+  border: 1px solid color-mix(in srgb, var(--success) 42%, transparent);
 }
 
 .statusReady {
-  background: var(--bg2);
+  background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+}
+
+.labRowInteractive:hover .statusReady {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 
 .statusUpcoming {
@@ -372,9 +465,9 @@
 }
 
 .statusPro {
-  background: rgba(251, 191, 36, 0.14);
-  color: var(--warn);
-  border: 1px solid rgba(251, 191, 36, 0.48);
+  background: var(--reward-soft);
+  color: var(--reward);
+  border: 1px solid color-mix(in srgb, var(--reward) 44%, transparent);
 }
 
 .statusStack {
@@ -406,21 +499,21 @@
   line-height: 1;
   cursor: pointer;
   transition:
-    color var(--dur-fast) ease,
-    border-color var(--dur-fast) ease,
-    background var(--dur-fast) ease;
+    color var(--dur-fast) var(--ease-micro),
+    border-color var(--dur-fast) var(--ease-micro),
+    background-color var(--dur-fast) var(--ease-micro);
 }
 
 .bookmarkBtn:hover {
-  color: var(--warn);
-  border-color: var(--warn);
+  color: var(--reward);
+  border-color: color-mix(in srgb, var(--reward) 52%, transparent);
   background: var(--card);
 }
 
 .bookmarkSaved {
-  color: var(--warn);
-  border-color: var(--warn);
-  background: rgba(251, 191, 36, 0.12);
+  color: var(--reward);
+  border-color: color-mix(in srgb, var(--reward) 52%, transparent);
+  background: var(--reward-soft);
 }
 
 @media (max-width: 760px) {
@@ -430,9 +523,12 @@
   .labRow,
   .labRowLink {
     grid-template-columns: 1fr;
-    gap: 0.5rem;
+    gap: 0.55rem;
   }
   .statusStack {
     align-items: flex-start;
+  }
+  .topicProgressTrack {
+    width: 72px;
   }
 }

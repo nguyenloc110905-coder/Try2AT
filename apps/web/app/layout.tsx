@@ -1,13 +1,13 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { Geist, JetBrains_Mono } from 'next/font/google';
 import type { ReactNode } from 'react';
 import ThemeSync from '../components/ThemeSync';
 import { BRAND, DESCRIPTION, TAGLINE } from '../lib';
 import './globals.css';
 
-const inter = Inter({
+const geist = Geist({
   subsets: ['latin'],
-  variable: '--font-inter',
+  variable: '--font-geist',
   display: 'swap',
 });
 
@@ -46,7 +46,7 @@ export const viewport: Viewport = { themeColor: '#0a0c10', colorScheme: 'dark li
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" className={`${inter.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" data-theme="dark" className={`${geist.variable} ${jetbrainsMono.variable}`}>
       <body>
         <ThemeSync />
         <a href="#main-content" className="skip">

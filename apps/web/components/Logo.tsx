@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { BRAND } from '../lib';
 
-/** Dấu hiệu thương hiệu: khiên (phòng thủ) mang dấu nhắc lệnh (tấn công / thực hành). */
+/** Brand mark: Signal Violet defense shield with crisp chevron and Exploit Amber terminal cursor. */
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden focusable="false">
@@ -17,12 +17,12 @@ export function LogoMark({ size = 28 }: { size?: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path d="M17.6 20.6h4.2" stroke="var(--accent-ink)" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M17.6 20.6h4.2" stroke="var(--reward)" strokeWidth="2.4" strokeLinecap="round" />
     </svg>
   );
 }
 
-/** Chữ thương hiệu: "Try" + "2" nhấn màu + "AT". */
+/** Brand wordmark: "Try" + accented "2" + "AT". */
 export function Wordmark() {
   const [a, b] = BRAND.split('2');
   return (
