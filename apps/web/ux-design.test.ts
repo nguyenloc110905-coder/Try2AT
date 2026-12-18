@@ -254,7 +254,7 @@ describe('PAG — Required portal routes & global states', () => {
 
   it('keeps Landing / live lab count dynamically synced with LAB_TOPIC_MAP and surfaces billing sandbox modal + Enterprise test path', () => {
     assert.equal(LIVE_PRACTICE_LAB_COUNT, Object.keys(LAB_TOPIC_MAP).length);
-    assert.ok(LIVE_PRACTICE_LAB_COUNT >= 15);
+    assert.ok(LIVE_PRACTICE_LAB_COUNT >= 17);
 
     const landingSrc = readWeb('app/page.tsx');
     assert.match(landingSrc, /LIVE_PRACTICE_LAB_COUNT/);

@@ -153,6 +153,20 @@ export const LAB_TOPIC_MAP: Record<
     summary:
       'Audit how outbound partner feed fetchers validate URL schemes and host allowlists before routing across internal service networks.',
   },
+  'ch05-cache-headers': {
+    topic: 'web-cache',
+    difficulty: 'practitioner',
+    titleEn: 'Unkeyed proxy host header reflected in cached CDN catalog response',
+    summary:
+      'Inspect how edge cache manifests process X-Forwarded-Host headers and prevent unkeyed header reflection in cached responses.',
+  },
+  'ch05-rag-scope': {
+    topic: 'llm-security',
+    difficulty: 'expert',
+    titleEn: 'Knowledge assistant RAG search omits document clearance filter',
+    summary:
+      'Audit retrieval-augmented generation (RAG) vector query handlers to enforce server-side document clearance and role authorization.',
+  },
 };
 
 export const LIVE_PRACTICE_LAB_COUNT = Object.keys(LAB_TOPIC_MAP).length;
@@ -1740,11 +1754,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Base cache eligibility on origin Cache-Control headers and Content-Type rather than URL extensions.',
       },
       {
-        id: 'ch04-cache-poison',
-        title: 'Web cache poisoning via an unkeyed forwarding header',
+        id: 'ch05-cache-headers',
+        title: 'Unkeyed proxy host header reflected in cached CDN catalog response',
         difficulty: 'practitioner',
         summary:
-          'Ensure every header influencing response output is either ignored or explicitly included in Vary/cache keys.',
+          'Ensure every forwarding header influencing cached CDN asset origins is ignored or keyed in Vary/cache keys.',
       },
       {
         id: 'ch04-cache-deception',
@@ -2093,11 +2107,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Sanitize Markdown image/link origins and apply strict CSP img-src rules on AI conversation UIs.',
       },
       {
-        id: 'ch06-llm-output',
-        title: 'Insecure LLM output handling leading to stored HTML injection',
+        id: 'ch05-rag-scope',
+        title: 'Knowledge assistant RAG search omits document clearance filter',
         difficulty: 'expert',
         summary:
-          'Encode or strictly sanitize all model-generated output before inserting it into browser DOM or SQL.',
+          'Derive RAG document clearance filters strictly from authenticated server-side role claims before retrieving chunks.',
       },
       {
         id: 'ch06-llm-budget-dos',

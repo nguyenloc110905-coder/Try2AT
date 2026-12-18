@@ -1,0 +1,20 @@
+version: 1
+id: ch05-cache-headers
+chapter: 5
+order: 6
+class: A
+template: shop
+theme: fashion
+mode: guided
+title: Unkeyed proxy host header reflected in cached CDN catalog response
+difficulty: practitioner
+topic: web-cache-poisoning
+tags: [web-cache-poisoning, api-testing]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts
