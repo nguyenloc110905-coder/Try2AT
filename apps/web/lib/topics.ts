@@ -146,6 +146,13 @@ export const LAB_TOPIC_MAP: Record<
     summary:
       'Inspect MCP tool discovery manifests and enforce server-side role authorization on every assistant tool invocation.',
   },
+  'ch05-service-routing': {
+    topic: 'ssrf',
+    difficulty: 'practitioner',
+    titleEn: 'Unvalidated partner feed URL reaches internal status endpoint',
+    summary:
+      'Audit how outbound partner feed fetchers validate URL schemes and host allowlists before routing across internal service networks.',
+  },
 };
 
 export const LIVE_PRACTICE_LAB_COUNT = Object.keys(LAB_TOPIC_MAP).length;
@@ -967,11 +974,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Disable automatic redirects or re-validate every redirect hop against the egress IP allowlist.',
       },
       {
-        id: 'ch03-ssrf-webhook-test',
-        title: 'Blind outbound probe in merchant webhook verification tool',
+        id: 'ch05-service-routing',
+        title: 'Unvalidated partner feed URL reaches internal status endpoint',
         difficulty: 'practitioner',
         summary:
-          'Design safe outbound webhook senders with strict timeouts, egress proxies, and response scrubbing.',
+          'Audit outbound feed fetchers and enforce strict HTTPS scheme and hostname allowlists before routing requests.',
       },
       {
         id: 'ch03-ssrf-cloud-metadata',
