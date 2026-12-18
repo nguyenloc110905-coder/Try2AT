@@ -79,6 +79,54 @@ describe('DSN — Design System tokens & CSS invariants', () => {
     assert.match(css, /:focus-visible\s*\{/);
     assert.match(css, /\.skip\s*\{/);
     assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+    assert.match(css, /transition-duration:\s*0\.01ms\s*!important/);
+  });
+
+  it('defines Design System v2 tokens: Geist font, 11-step ink scale, Signal Violet/Amber/Teal palette, Raycast depth & 4 easing tokens', () => {
+    const layout = readWeb('app/layout.tsx');
+    assert.match(layout, /Geist/);
+    assert.match(layout, /--font-geist/);
+    assert.match(layout, /--font-jetbrains/);
+
+    for (const token of [
+      '--font-sans:',
+      '--font-mono:',
+      '--text-3xl:',
+      '--text-4xl:',
+      '--text-5xl:',
+      '--ink-50:',
+      '--ink-500:',
+      '--ink-950:',
+      '--accent-hover:',
+      '--accent-soft:',
+      '--reward:',
+      '--reward-ink:',
+      '--reward-soft:',
+      '--paper-bg:',
+      '--diff-apprentice:',
+      '--diff-practitioner:',
+      '--diff-expert:',
+      '--radius-pill:',
+      '--inset-highlight:',
+      '--shadow-elev:',
+      '--ease-micro:',
+      '--ease-state:',
+      '--ease-panel:',
+      '--ease-reward:',
+      '--dur-reward:',
+    ]) {
+      assert.ok(css.includes(token), `Missing Design System v2 token ${token}`);
+    }
+
+    assert.match(css, /--accent:\s*#7c6cff;/);
+    assert.match(css, /--reward:\s*#ffb020;/);
+    assert.match(css, /--success:\s*#3de3d0;/);
+    assert.match(css, /backdrop-filter:\s*saturate\(1\.4\)\s*blur\(12px\)/);
+
+    const logo = readWeb('components/Logo.tsx');
+    assert.match(logo, /fill="var\(--accent\)"/);
+    assert.match(logo, /stroke="var\(--accent-ink\)"/);
+    assert.match(logo, /stroke="var\(--reward\)"/);
   });
 });
 

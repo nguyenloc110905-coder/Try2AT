@@ -1,45 +1,50 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Try2AT — Hands-on Web Security Academy">
   <defs>
     <radialGradient id="og-glow" cx="80%" cy="15%" r="65%">
-      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.18"/>
+      <stop offset="0%" stop-color="#7c6cff" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0a0c10" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-amber-glow" cx="15%" cy="90%" r="45%">
+      <stop offset="0%" stop-color="#ffb020" stop-opacity="0.1"/>
       <stop offset="100%" stop-color="#0a0c10" stop-opacity="0"/>
     </radialGradient>
     <pattern id="og-grid" width="48" height="48" patternUnits="userSpaceOnUse">
-      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#232a37" stroke-width="1"/>
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#1f293b" stroke-width="1"/>
     </pattern>
   </defs>
   <rect width="1200" height="630" fill="#0a0c10"/>
-  <rect width="1200" height="630" fill="url(#og-grid)" opacity="0.55"/>
+  <rect width="1200" height="630" fill="url(#og-grid)" opacity="0.6"/>
   <rect width="1200" height="630" fill="url(#og-glow)"/>
+  <rect width="1200" height="630" fill="url(#og-amber-glow)"/>
 
   <g transform="translate(88,88)">
-    <path d="M36 4 10 14v18.8c0 15.8 10.6 28.9 26 34.1 15.4-5.2 26-18.3 26-34.1V14L36 4Z" fill="#5eead4"/>
-    <path d="m25.5 27.5 10.5 8.5-10.5 8.5" fill="none" stroke="#04201b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M39.5 46.5h9.5" stroke="#04201b" stroke-width="5" stroke-linecap="round"/>
-    <text x="86" y="49" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="40" font-weight="800" letter-spacing="-0.03em">
-      <tspan fill="#e8eaf0">Try</tspan><tspan fill="#5eead4">2</tspan><tspan fill="#e8eaf0">AT</tspan>
+    <path d="M36 4 10 14v18.8c0 15.8 10.6 28.9 26 34.1 15.4-5.2 26-18.3 26-34.1V14L36 4Z" fill="#7c6cff"/>
+    <path d="m25.5 27.5 10.5 8.5-10.5 8.5" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M39.5 46.5h9.5" stroke="#ffb020" stroke-width="5" stroke-linecap="round"/>
+    <text x="86" y="49" font-family="Geist, Inter, system-ui, -apple-system, sans-serif" font-size="40" font-weight="700" letter-spacing="-0.035em">
+      <tspan fill="#eef2f8">Try</tspan><tspan fill="#7c6cff">2</tspan><tspan fill="#eef2f8">AT</tspan>
     </text>
   </g>
 
-  <text x="88" y="255" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" font-weight="600" letter-spacing="0.12em" fill="#5eead4">
+  <text x="88" y="255" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" font-weight="600" letter-spacing="0.12em" fill="#7c6cff">
     WEB SECURITY ACADEMY · HANDS-ON LABS
   </text>
-  <text x="88" y="330" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="56" font-weight="800" letter-spacing="-0.03em" fill="#e8eaf0">
+  <text x="88" y="330" font-family="Geist, Inter, system-ui, -apple-system, sans-serif" font-size="56" font-weight="600" letter-spacing="-0.04em" fill="#eef2f8">
     Break real apps safely.
   </text>
-  <text x="88" y="396" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="56" font-weight="800" letter-spacing="-0.03em" fill="#e8eaf0">
+  <text x="88" y="396" font-family="Geist, Inter, system-ui, -apple-system, sans-serif" font-size="56" font-weight="600" letter-spacing="-0.04em" fill="#eef2f8">
     Master web defense.
   </text>
-  <text x="88" y="458" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="24" fill="#a3acbd">
+  <text x="88" y="458" font-family="Geist, Inter, system-ui, -apple-system, sans-serif" font-size="24" fill="#93a0b4">
     Isolated multi-tenant sandboxes · Progressive L0–L4 hints · Verified per-user flags
   </text>
 
   <g transform="translate(88,505)">
-    <rect width="230" height="54" rx="12" fill="#131720" stroke="#232a37"/>
-    <text x="20" y="34" font-family="ui-monospace, Menlo, monospace" font-size="18" font-weight="700" fill="#5eead4">CALM · CREDIBLE · FOCUSED</text>
-    <rect x="250" width="215" height="54" rx="12" fill="#131720" stroke="#232a37"/>
-    <text x="272" y="34" font-family="ui-monospace, Menlo, monospace" font-size="18" font-weight="600" fill="#e8eaf0">WCAG 2.1 AA+ UI</text>
-    <rect x="485" width="245" height="54" rx="12" fill="#131720" stroke="#232a37"/>
-    <text x="507" y="34" font-family="ui-monospace, Menlo, monospace" font-size="18" font-weight="600" fill="#e8eaf0">ZERO SPOILER HINTS</text>
+    <rect width="262" height="54" rx="14" fill="#131822" stroke="#334057"/>
+    <text x="20" y="34" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="17" font-weight="700" fill="#7c6cff">CALM · CREDIBLE · FOCUSED</text>
+    <rect x="282" width="215" height="54" rx="14" fill="#131822" stroke="#334057"/>
+    <text x="304" y="34" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="17" font-weight="600" fill="#3de3d0">WCAG 2.1 AA+ UI</text>
+    <rect x="517" width="245" height="54" rx="14" fill="#131822" stroke="#334057"/>
+    <text x="539" y="34" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="17" font-weight="600" fill="#ffb020">ZERO SPOILER HINTS</text>
   </g>
 </svg>

@@ -1,11 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80" role="img" aria-label="Try2AT Verified Achievement Shield">
   <defs>
     <linearGradient id="shield-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#5eead4"/>
-      <stop offset="100%" stop-color="#0f766e"/>
+      <stop offset="0%" stop-color="#9184ff"/>
+      <stop offset="55%" stop-color="#7c6cff"/>
+      <stop offset="100%" stop-color="#5b4bff"/>
     </linearGradient>
   </defs>
-  <path d="M40 6 12 16.5v19.8c0 16.8 11.4 30.8 28 36.2 16.6-5.4 28-19.4 28-36.2V16.5L40 6Z" fill="#131720" stroke="url(#shield-grad)" stroke-width="3.5"/>
-  <path d="M40 13 18 21.3v15c0 13.1 8.8 24.1 22 28.4 13.2-4.3 22-15.3 22-28.4v-15L40 13Z" fill="url(#shield-grad)" fill-opacity="0.16"/>
-  <path d="m28.5 40.5 7.5 7.5 16-16.5" fill="none" stroke="#5eead4" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M40 6 12 16.5v19.8c0 16.8 11.4 30.8 28 36.2 16.6-5.4 28-19.4 28-36.2V16.5L40 6Z" fill="#131822" stroke="url(#shield-grad)" stroke-width="3.5"/>
+  <path d="M40 13 18 21.3v15c0 13.1 8.8 24.1 22 28.4 13.2-4.3 22-15.3 22-28.4v-15L40 13Z" fill="url(#shield-grad)" fill-opacity="0.18"/>
+  <path d="m28.5 38.5 7.5 7.5 16-16.5" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M34 54.5h12" stroke="#ffb020" stroke-width="3.5" stroke-linecap="round"/>
 </svg>
