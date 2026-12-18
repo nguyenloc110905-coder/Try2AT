@@ -2840,10 +2840,13 @@ export class LabsService {
   }
 
   private readOfficialWriteup(l: LabSpec): string {
+    const standalone = join(l.dir, 'writeup.md');
+    if (existsSync(standalone)) {
+      const text = readFileSync(standalone, 'utf8').trim();
+      if (text) return text;
+    }
     const fromHints = existsSync(join(l.dir, l.hints)) ? parseHints(join(l.dir, l.hints))[4] : '';
     if (fromHints && fromHints.trim()) return fromHints;
-    const standalone = join(l.dir, 'writeup.md');
-    if (existsSync(standalone)) return readFileSync(standalone, 'utf8').trim();
     return '';
   }
 

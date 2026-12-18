@@ -218,7 +218,9 @@ describe('HNT & CHT end-to-end portal workflows', () => {
     });
     const wu7d = await a.get(`/api/labs/${LAB}/writeup`);
     assert.equal(wu7d.status, 200);
-    assert.ok(typeof wu7d.json().writeup === 'string' && wu7d.json().writeup.length > 20);
+    const wuText = wu7d.json().writeup as string;
+    assert.ok(typeof wuText === 'string' && wuText.length > 200);
+    assert.ok(wuText.includes('CWE-639') && wuText.includes('Remediation Checklist'));
   });
 
   it('HNT-034..037: staff hint analytics computes avgHintLevel, l3Rate, and high-L3 alerts', async () => {
