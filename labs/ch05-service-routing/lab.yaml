@@ -1,0 +1,20 @@
+version: 1
+id: ch05-service-routing
+chapter: 5
+order: 5
+class: A
+template: shop
+theme: bookstore
+mode: guided
+title: Unvalidated partner feed URL reaches internal status endpoint
+difficulty: practitioner
+topic: ssrf
+tags: [ssrf, api-testing]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

@@ -12,7 +12,7 @@ import {
 } from './spec.ts';
 import { buildLabScaffold, scaffoldLab } from '../cli/lab-create.ts';
 import { LabTimeoutError, runCrossTenantIsolationCheck, withLab } from '../cli/harness.ts';
-import { runLabCli, verifyLab } from '../cli/lab.ts';
+import { clampConcurrency, resolveVerifyConcurrency, runLabCli, verifyLab } from '../cli/lab.ts';
 import {
   appendVerifierHistory,
   detectFlakiness,
@@ -423,5 +423,85 @@ test('VER-046: verifier meta-test confirms a patched/broken intended exploit fai
     assert.equal(report.stages.find((s) => s.stage === 'intended')?.ok, false);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('VER-007: cli/lab.ts verify --concurrency=2 runs bounded worker pool and preserves deterministic spec.id ordering', async () => {
+  // Unit assertions for concurrency resolution & clamping [1, 8]
+  assert.equal(clampConcurrency(0), 1);
+  assert.equal(clampConcurrency(12), 8);
+  assert.equal(clampConcurrency(4), 4);
+  assert.equal(resolveVerifyConcurrency(undefined, undefined), 4);
+  assert.equal(resolveVerifyConcurrency(undefined, '6'), 6);
+  assert.equal(resolveVerifyConcurrency(undefined, '99'), 8);
+  assert.equal(resolveVerifyConcurrency(undefined, '0'), 1);
+  assert.equal(resolveVerifyConcurrency('2', '6'), 2);
+  assert.equal(resolveVerifyConcurrency('16', undefined), 8);
+  assert.equal(resolveVerifyConcurrency('abc', undefined), null);
+  assert.equal(resolveVerifyConcurrency('', undefined), null);
+
+  const tmp = mkdtempSync(join(tmpdir(), 'try2at-ver-conc-'));
+  const reportFile = join(tmp, 'report.json');
+  const logs: string[] = [];
+  const origLog = console.log;
+  const origErr = console.error;
+  console.log = (...args: unknown[]) => logs.push(args.map(String).join(' '));
+  console.error = () => {};
+  try {
+    // Reject invalid --concurrency flag with exit code 2
+    const badCode = await runLabCli([
+      'verify',
+      'ch01-orders-idor',
+      '--concurrency=not-a-number',
+      '--no-write-health',
+    ]);
+    assert.equal(badCode, 2);
+
+    // Pass labs in reverse alphabetical order with --concurrency=2; output must stay sorted by spec.id
+    const code = await runLabCli([
+      'verify',
+      'ch01-orders-idor',
+      'ch01-admin-access',
+      '--concurrency=2',
+      `--report=${reportFile}`,
+      '--no-write-health',
+      '--json',
+    ]);
+    assert.equal(code, 0, logs.join('\n'));
+
+    const parsed = JSON.parse(logs.pop()!) as VerifierRunReport;
+    assert.equal(parsed.totalLabs, 2);
+    assert.equal(parsed.passed, 2);
+    assert.equal(parsed.failed, 0);
+    assert.deepEqual(
+      parsed.labs.map((l) => l.id),
+      ['ch01-admin-access', 'ch01-orders-idor'],
+    );
+
+    const diskReport = JSON.parse(readFileSync(reportFile, 'utf8')) as VerifierRunReport;
+    assert.deepEqual(
+      diskReport.labs.map((l) => l.id),
+      ['ch01-admin-access', 'ch01-orders-idor'],
+    );
+    assert.deepEqual(Object.keys(toHealthJson(diskReport)), [
+      'ch01-admin-access',
+      'ch01-orders-idor',
+    ]);
+
+    const md = formatMarkdownReport(diskReport);
+    assert.ok(
+      md.indexOf('`ch01-admin-access`') < md.indexOf('`ch01-orders-idor`'),
+      'Markdown report rows must preserve deterministic spec.id order',
+    );
+
+    const xml = formatJUnitXml(diskReport);
+    assert.ok(
+      xml.indexOf('name="ch01-admin-access"') < xml.indexOf('name="ch01-orders-idor"'),
+      'JUnit XML testcases must preserve deterministic spec.id order',
+    );
+  } finally {
+    console.log = origLog;
+    console.error = origErr;
+    rmSync(tmp, { recursive: true, force: true });
   }
 });

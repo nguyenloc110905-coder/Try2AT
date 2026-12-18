@@ -132,6 +132,13 @@ export const LAB_TOPIC_MAP: Record<
     summary:
       'Review schema visibility controls and resolver authorization when production introspection reveals internal query fields.',
   },
+  'ch05-graphql-batching': {
+    topic: 'graphql',
+    difficulty: 'practitioner',
+    titleEn: 'Unthrottled GraphQL query aliasing bypasses loyalty lookup limit',
+    summary:
+      'Bypass HTTP-level request limits with aliased GraphQL query batching and enforce operation-cost budgets and alias ceilings.',
+  },
   'ch05-hr-directory': {
     topic: 'access-control',
     difficulty: 'apprentice',
@@ -146,7 +153,30 @@ export const LAB_TOPIC_MAP: Record<
     summary:
       'Inspect MCP tool discovery manifests and enforce server-side role authorization on every assistant tool invocation.',
   },
+  'ch05-service-routing': {
+    topic: 'ssrf',
+    difficulty: 'practitioner',
+    titleEn: 'Unvalidated partner feed URL reaches internal status endpoint',
+    summary:
+      'Audit how outbound partner feed fetchers validate URL schemes and host allowlists before routing across internal service networks.',
+  },
+  'ch05-cache-headers': {
+    topic: 'web-cache',
+    difficulty: 'practitioner',
+    titleEn: 'Unkeyed proxy host header reflected in cached CDN catalog response',
+    summary:
+      'Inspect how edge cache manifests process X-Forwarded-Host headers and prevent unkeyed header reflection in cached responses.',
+  },
+  'ch05-rag-scope': {
+    topic: 'llm-security',
+    difficulty: 'expert',
+    titleEn: 'Knowledge assistant RAG search omits document clearance filter',
+    summary:
+      'Audit retrieval-augmented generation (RAG) vector query handlers to enforce server-side document clearance and role authorization.',
+  },
 };
+
+export const LIVE_PRACTICE_LAB_COUNT = Object.keys(LAB_TOPIC_MAP).length;
 
 export const SECURITY_TOPICS: SecurityTopic[] = [
   {
@@ -965,11 +995,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Disable automatic redirects or re-validate every redirect hop against the egress IP allowlist.',
       },
       {
-        id: 'ch03-ssrf-webhook-test',
-        title: 'Blind outbound probe in merchant webhook verification tool',
+        id: 'ch05-service-routing',
+        title: 'Unvalidated partner feed URL reaches internal status endpoint',
         difficulty: 'practitioner',
         summary:
-          'Design safe outbound webhook senders with strict timeouts, egress proxies, and response scrubbing.',
+          'Audit outbound feed fetchers and enforce strict HTTPS scheme and hostname allowlists before routing requests.',
       },
       {
         id: 'ch03-ssrf-cloud-metadata',
@@ -1478,8 +1508,8 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Audit error masking and disable field suggestion diagnostics on public production GraphQL gateways.',
       },
       {
-        id: 'ch05-graphql-rate',
-        title: 'Evading request-count limits through aliased query batching',
+        id: 'ch05-graphql-batching',
+        title: 'Unthrottled GraphQL query aliasing bypasses loyalty lookup limit',
         difficulty: 'practitioner',
         summary:
           'Replace HTTP request counting with operation-cost budgeting and alias count ceilings.',
@@ -1731,11 +1761,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Base cache eligibility on origin Cache-Control headers and Content-Type rather than URL extensions.',
       },
       {
-        id: 'ch04-cache-poison',
-        title: 'Web cache poisoning via an unkeyed forwarding header',
+        id: 'ch05-cache-headers',
+        title: 'Unkeyed proxy host header reflected in cached CDN catalog response',
         difficulty: 'practitioner',
         summary:
-          'Ensure every header influencing response output is either ignored or explicitly included in Vary/cache keys.',
+          'Ensure every forwarding header influencing cached CDN asset origins is ignored or keyed in Vary/cache keys.',
       },
       {
         id: 'ch04-cache-deception',
@@ -2084,11 +2114,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Sanitize Markdown image/link origins and apply strict CSP img-src rules on AI conversation UIs.',
       },
       {
-        id: 'ch06-llm-output',
-        title: 'Insecure LLM output handling leading to stored HTML injection',
+        id: 'ch05-rag-scope',
+        title: 'Knowledge assistant RAG search omits document clearance filter',
         difficulty: 'expert',
         summary:
-          'Encode or strictly sanitize all model-generated output before inserting it into browser DOM or SQL.',
+          'Derive RAG document clearance filters strictly from authenticated server-side role claims before retrieving chunks.',
       },
       {
         id: 'ch06-llm-budget-dos',

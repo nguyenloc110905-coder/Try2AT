@@ -1311,5 +1311,58 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         await new Promise<void>((resolve) => entSrv.close(() => resolve()));
       }
     });
+
+    it('exposes sandboxEnabled on GET /api/billing/catalog and grants Enterprise plan with seatLimit 25 via sandbox checkout', async () => {
+      const carolCookie = await loginCookie(baseUrl, 'CODE-CAROL');
+
+      const catalogRes = await fetch(`${baseUrl}/api/billing/catalog`);
+      assert.equal(catalogRes.status, 200);
+      const catalogJson = (await catalogRes.json()) as {
+        sandboxEnabled: boolean;
+        plans: Array<{ id: string }>;
+      };
+      assert.equal(catalogJson.sandboxEnabled, true);
+      assert.ok(catalogJson.plans.some((p) => p.id === 'enterprise'));
+
+      const checkoutRes = await fetch(`${baseUrl}/api/billing/checkout`, {
+        method: 'POST',
+        headers: authedHeaders(carolCookie),
+        body: JSON.stringify({ planId: 'enterprise', provider: 'stripe' }),
+      });
+      assert.equal(checkoutRes.status, 200);
+      const checkoutJson = (await checkoutRes.json()) as {
+        ok: boolean;
+        mode: string;
+        sessionId: string;
+        itemId: string;
+      };
+      assert.equal(checkoutJson.ok, true);
+      assert.equal(checkoutJson.mode, 'sandbox');
+      assert.equal(checkoutJson.itemId, 'enterprise');
+
+      const confirmRes = await fetch(`${baseUrl}/api/billing/sandbox/confirm`, {
+        method: 'POST',
+        headers: authedHeaders(carolCookie),
+        body: JSON.stringify({ sessionId: checkoutJson.sessionId }),
+      });
+      assert.equal(confirmRes.status, 200);
+      const confirmJson = (await confirmRes.json()) as {
+        ok: boolean;
+        activated: boolean;
+        entitlement: { plan: string; seatLimit?: number };
+      };
+      assert.equal(confirmJson.ok, true);
+      assert.equal(confirmJson.activated, true);
+      assert.equal(confirmJson.entitlement.plan, 'enterprise');
+      assert.equal(confirmJson.entitlement.seatLimit, 25);
+
+      const meRes = await fetch(`${baseUrl}/api/billing/me`, {
+        headers: { cookie: carolCookie },
+      });
+      assert.equal(meRes.status, 200);
+      const meJson = (await meRes.json()) as { plan: string; seatLimit: number };
+      assert.equal(meJson.plan, 'enterprise');
+      assert.equal(meJson.seatLimit, 25);
+    });
   });
 });

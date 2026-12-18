@@ -4,11 +4,13 @@ import {
   generateKeyPairSync,
   sign as cryptoSign,
   X509Certificate,
+  type JsonWebKey,
   type KeyObject,
 } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import { SignedXml } from 'xml-crypto';
 import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import type { Config } from './config.ts';
@@ -79,7 +81,9 @@ function derUtcTime(date: Date): Buffer {
 
 function generateTestX509Keypair(cn: string): {
   privateKey: KeyObject;
+  privateKeyPem: string;
   certDer: Buffer;
+  certPem: string;
   certBase64: string;
   fingerprintSha256: string;
 } {
@@ -102,11 +106,15 @@ function generateTestX509Keypair(cn: string): {
   const fingerprintSha256 = createHash('sha256').update(x509.raw).digest('hex').toUpperCase();
   return {
     privateKey,
+    privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
     certDer,
+    certPem: x509.toString(),
     certBase64: certDer.toString('base64'),
     fingerprintSha256,
   };
 }
+
+let samlAssertionCounter = 0;
 
 function buildSignedSamlResponse(params: {
   issuer: string;
@@ -115,87 +123,212 @@ function buildSignedSamlResponse(params: {
   displayName?: string;
   notBefore: string;
   notOnOrAfter: string;
-  privateKey: KeyObject;
-  certBase64: string;
+  privateKeyPem: string;
+  certPem: string;
+  assertionId?: string;
+  responseId?: string;
+  signTarget?: 'assertion' | 'response';
+  includeExtraNamespacesAndComments?: boolean;
+  injectCommentInNameId?: boolean;
   tamperEmailAfterSign?: string;
   tamperSignature?: boolean;
   omitSignature?: boolean;
+  wrapExtraUnsignedAssertionEmail?: string;
+  moveSignedAssertionIntoExtensionsWithUnsignedEmail?: string;
 }): string {
-  const assertionCore = [
-    '<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assert_01" Version="2.0">',
-    `  <saml:Issuer>${params.issuer}</saml:Issuer>`,
-    '__SIGNATURE_SLOT__',
-    '  <saml:Subject>',
-    `    <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">${params.email}</saml:NameID>`,
-    '  </saml:Subject>',
-    `  <saml:Conditions NotBefore="${params.notBefore}" NotOnOrAfter="${params.notOnOrAfter}">`,
-    '    <saml:AudienceRestriction>',
-    `      <saml:Audience>${params.audience}</saml:Audience>`,
-    '    </saml:AudienceRestriction>',
-    '  </saml:Conditions>',
+  samlAssertionCounter += 1;
+  const assertionId = params.assertionId ?? `_assert_${samlAssertionCounter}`;
+  const responseId = params.responseId ?? `_resp_${samlAssertionCounter}`;
+  const signTarget = params.signTarget ?? 'assertion';
+
+  const nameIdContent = params.injectCommentInNameId
+    ? `${params.email}<!--split-->.attacker.invalid`
+    : params.email;
+
+  // Unordered attributes + extra namespaces + XML comments to exercise Exclusive C14N
+  const assertionOpenTag = params.includeExtraNamespacesAndComments
+    ? `<saml:Assertion Version="2.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ID="${assertionId}" xmlns:xs="http://www.w3.org/2001/XMLSchema" IssueInstant="${params.notBefore}" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">`
+    : `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" Version="2.0">`;
+
+  const outerComment = params.includeExtraNamespacesAndComments
+    ? '  <!-- Enterprise IdP Exclusive C14N test comment -->'
+    : '';
+
+  const unsignedXml = [
+    `<samlp:Response Version="2.0" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="${responseId}" xmlns:extra="urn:example:unused">`,
+    `  <saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${params.issuer}</saml:Issuer>`,
+    outerComment,
+    assertionOpenTag,
+    `    <saml:Issuer>${params.issuer}</saml:Issuer>`,
+    outerComment,
+    '    <saml:Subject>',
+    `      <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">${nameIdContent}</saml:NameID>`,
+    '    </saml:Subject>',
+    `    <saml:Conditions NotOnOrAfter="${params.notOnOrAfter}" NotBefore="${params.notBefore}">`,
+    '      <saml:AudienceRestriction>',
+    `        <saml:Audience>${params.audience}</saml:Audience>`,
+    '      </saml:AudienceRestriction>',
+    '    </saml:Conditions>',
     ...(params.displayName
       ? [
-          '  <saml:AttributeStatement>',
-          '    <saml:Attribute Name="displayName">',
-          `      <saml:AttributeValue>${params.displayName}</saml:AttributeValue>`,
-          '    </saml:Attribute>',
-          '  </saml:AttributeStatement>',
+          '    <saml:AttributeStatement>',
+          '      <saml:Attribute Name="displayName">',
+          `        <saml:AttributeValue>${params.displayName}</saml:AttributeValue>`,
+          '      </saml:Attribute>',
+          '    </saml:AttributeStatement>',
         ]
       : []),
-    '</saml:Assertion>',
-  ].join('\n');
+    '  </saml:Assertion>',
+    '</samlp:Response>',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
-  const canonicalAssertion = assertionCore.replace('__SIGNATURE_SLOT__', '');
-  const digestB64 = createHash('sha256').update(canonicalAssertion, 'utf8').digest('base64');
+  let finalXml = unsignedXml;
 
-  const signedInfoXml = [
-    '<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">',
-    '  <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>',
-    '  <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>',
-    '  <ds:Reference URI="#_assert_01">',
-    '    <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>',
-    `    <ds:DigestValue>${digestB64}</ds:DigestValue>`,
-    '  </ds:Reference>',
-    '</ds:SignedInfo>',
-  ].join('\n');
+  if (!params.omitSignature) {
+    const signer = new SignedXml({
+      privateKey: params.privateKeyPem,
+      publicCert: params.certPem,
+      canonicalizationAlgorithm: 'http://www.w3.org/2001/10/xml-exc-c14n#',
+      signatureAlgorithm: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+    });
+    if (signTarget === 'response') {
+      signer.addReference({
+        xpath: "//*[local-name(.)='Response']",
+        transforms: [
+          'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
+          'http://www.w3.org/2001/10/xml-exc-c14n#',
+        ],
+        digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
+      });
+      signer.computeSignature(unsignedXml, {
+        location: {
+          reference: "//*[local-name(.)='Response']/*[local-name(.)='Issuer']",
+          action: 'after',
+        },
+      });
+    } else {
+      signer.addReference({
+        xpath: "//*[local-name(.)='Assertion']",
+        transforms: [
+          'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
+          'http://www.w3.org/2001/10/xml-exc-c14n#',
+        ],
+        digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
+      });
+      signer.computeSignature(unsignedXml, {
+        location: {
+          reference: "//*[local-name(.)='Assertion']/*[local-name(.)='Issuer']",
+          action: 'after',
+        },
+      });
+    }
+    finalXml = signer.getSignedXml();
+  }
 
-  const sigBuf = cryptoSign('RSA-SHA256', Buffer.from(signedInfoXml, 'utf8'), params.privateKey);
+  if (params.tamperSignature) {
+    finalXml = finalXml.replace(
+      /<SignatureValue>([^<]+)<\/SignatureValue>/,
+      (_m, sigB64: string) => {
+        const buf = Buffer.from(sigB64.trim(), 'base64');
+        buf[0] ^= 0xff;
+        return `<SignatureValue>${buf.toString('base64')}</SignatureValue>`;
+      },
+    );
+  }
+
+  if (params.tamperEmailAfterSign) {
+    finalXml = finalXml.replace(params.email, params.tamperEmailAfterSign);
+  }
+
+  if (params.wrapExtraUnsignedAssertionEmail) {
+    const rogueAssertion = [
+      `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_evil_wrap_${samlAssertionCounter}" Version="2.0">`,
+      `  <saml:Issuer>${params.issuer}</saml:Issuer>`,
+      '  <saml:Subject>',
+      `    <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">${params.wrapExtraUnsignedAssertionEmail}</saml:NameID>`,
+      '  </saml:Subject>',
+      `  <saml:Conditions NotBefore="${params.notBefore}" NotOnOrAfter="${params.notOnOrAfter}">`,
+      '    <saml:AudienceRestriction>',
+      `      <saml:Audience>${params.audience}</saml:Audience>`,
+      '    </saml:AudienceRestriction>',
+      '  </saml:Conditions>',
+      '</saml:Assertion>',
+    ].join('\n');
+    finalXml = finalXml.replace('</samlp:Response>', `${rogueAssertion}\n</samlp:Response>`);
+  }
+
+  if (params.moveSignedAssertionIntoExtensionsWithUnsignedEmail) {
+    const assertionMatch = /<saml:Assertion[\s\S]*<\/saml:Assertion>/.exec(finalXml);
+    if (assertionMatch) {
+      const signedAssertionBlock = assertionMatch[0];
+      const evilAssertion = [
+        `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_evil_top_${samlAssertionCounter}" Version="2.0">`,
+        `  <saml:Issuer>${params.issuer}</saml:Issuer>`,
+        '  <saml:Subject>',
+        `    <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">${params.moveSignedAssertionIntoExtensionsWithUnsignedEmail}</saml:NameID>`,
+        '  </saml:Subject>',
+        `  <saml:Conditions NotBefore="${params.notBefore}" NotOnOrAfter="${params.notOnOrAfter}">`,
+        '    <saml:AudienceRestriction>',
+        `      <saml:Audience>${params.audience}</saml:Audience>`,
+        '    </saml:AudienceRestriction>',
+        '  </saml:Conditions>',
+        '</saml:Assertion>',
+      ].join('\n');
+      finalXml = finalXml.replace(
+        signedAssertionBlock,
+        `<samlp:Extensions>${signedAssertionBlock}</samlp:Extensions>\n${evilAssertion}`,
+      );
+    }
+  }
+
+  return Buffer.from(finalXml, 'utf8').toString('base64');
+}
+
+function signOidcJwt(params: {
+  header: { alg: string; typ?: string; kid?: string };
+  payload: Record<string, unknown>;
+  privateKey?: KeyObject;
+  tamperSignature?: boolean;
+  tamperPayloadAfterSign?: Record<string, unknown>;
+}): string {
+  const headerB64 = Buffer.from(JSON.stringify(params.header)).toString('base64url');
+  const payloadB64 = Buffer.from(JSON.stringify(params.payload)).toString('base64url');
+  const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, 'ascii');
+
+  let sigBuf: Buffer;
+  if (params.header.alg === 'none' || !params.privateKey) {
+    sigBuf = Buffer.from('unsigned');
+  } else if (params.header.alg === 'ES256') {
+    sigBuf = cryptoSign('sha256', signingInput, {
+      key: params.privateKey,
+      dsaEncoding: 'ieee-p1363',
+    });
+  } else if (params.header.alg === 'ES384') {
+    sigBuf = cryptoSign('sha384', signingInput, {
+      key: params.privateKey,
+      dsaEncoding: 'ieee-p1363',
+    });
+  } else {
+    const digest =
+      params.header.alg === 'RS512'
+        ? 'sha512'
+        : params.header.alg === 'RS384'
+          ? 'sha384'
+          : 'sha256';
+    sigBuf = cryptoSign(digest, signingInput, params.privateKey);
+  }
+
   if (params.tamperSignature) {
     sigBuf[0] ^= 0xff;
   }
-  const sigB64 = sigBuf.toString('base64');
 
-  const signatureXml = params.omitSignature
-    ? ''
-    : [
-        '<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">',
-        signedInfoXml,
-        `  <ds:SignatureValue>${sigB64}</ds:SignatureValue>`,
-        '  <ds:KeyInfo><ds:X509Data>',
-        `    <ds:X509Certificate>${params.certBase64}</ds:X509Certificate>`,
-        '  </ds:X509Data></ds:KeyInfo>',
-        '</ds:Signature>',
-      ].join('\n');
+  const finalPayloadB64 = params.tamperPayloadAfterSign
+    ? Buffer.from(JSON.stringify(params.tamperPayloadAfterSign)).toString('base64url')
+    : payloadB64;
 
-  let finalAssertion = assertionCore.replace('__SIGNATURE_SLOT__', signatureXml);
-  if (params.tamperEmailAfterSign) {
-    finalAssertion = finalAssertion.replace(params.email, params.tamperEmailAfterSign);
-  }
-
-  const responseXml = [
-    '<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_resp_01" Version="2.0">',
-    `  <saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${params.issuer}</saml:Issuer>`,
-    finalAssertion,
-    '</samlp:Response>',
-  ].join('\n');
-
-  return Buffer.from(responseXml, 'utf8').toString('base64');
-}
-
-function makeFakeJwt(payload: Record<string, unknown>): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  return `${header}.${body}.mock_signature`;
+  return `${headerB64}.${finalPayloadB64}.${sigBuf.toString('base64url')}`;
 }
 
 function makeConfig(): Config {
@@ -214,16 +347,38 @@ function makeConfig(): Config {
   };
 }
 
-describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
+describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N ACS', () => {
   let store: MemoryStore;
   let server: http.Server;
   let baseUrl: string;
   const nowMs = Date.UTC(2026, 11, 18, 12, 0, 0);
   let lastTokenExchangeBody = '';
-  let nextOidcClaims: Record<string, unknown> = {};
+  let nextOidcIdToken = '';
+  let jwksFetchCount = 0;
 
   const primaryKeypair = generateTestX509Keypair('idp.acme-sso.test');
   const rogueKeypair = generateTestX509Keypair('rogue.attacker.test');
+
+  // Real OIDC signing keys (RS256 + ES256 + rotated RS256)
+  const oidcRsaKeypair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const oidcEcKeypair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const oidcRotatedRsaKeypair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+
+  const initialJwksKeys: Array<JsonWebKey & { kid: string; use: string; alg: string }> = [
+    {
+      ...(oidcRsaKeypair.publicKey.export({ format: 'jwk' }) as JsonWebKey),
+      kid: 'rsa-key-1',
+      use: 'sig',
+      alg: 'RS256',
+    },
+    {
+      ...(oidcEcKeypair.publicKey.export({ format: 'jwk' }) as JsonWebKey),
+      kid: 'ec-key-1',
+      use: 'sig',
+      alg: 'ES256',
+    },
+  ];
+  let activeJwksKeys = [...initialJwksKeys];
 
   before(async () => {
     store = new MemoryStore();
@@ -232,7 +387,7 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
       name: 'Acme OIDC Corp',
       slug: 'acme-oidc',
       ownerUid: 'u_owner_1',
-      seatLimit: 5,
+      seatLimit: 10,
       ssoDomain: 'acme.com',
       ssoConfig: {
         protocol: 'oidc',
@@ -264,7 +419,7 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
       name: 'Acme SAML Corp',
       slug: 'acme-saml',
       ownerUid: 'u_owner_2',
-      seatLimit: 5,
+      seatLimit: 10,
       ssoDomain: 'samlcorp.com',
       ssoConfig: {
         protocol: 'saml2',
@@ -301,10 +456,26 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
           JSON.stringify({
             access_token: 'mock_access_token',
             token_type: 'Bearer',
-            id_token: makeFakeJwt(nextOidcClaims),
+            id_token: nextOidcIdToken,
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
+      }
+      if (url === 'https://idp.acme.com/.well-known/openid-configuration') {
+        return new Response(
+          JSON.stringify({
+            issuer: 'https://idp.acme.com',
+            jwks_uri: 'https://idp.acme.com/jwks.json',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === 'https://idp.acme.com/jwks.json') {
+        jwksFetchCount += 1;
+        return new Response(JSON.stringify({ keys: activeJwksKeys }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       }
       throw new Error(`Unexpected SSO upstream fetch: ${url}`);
     };
@@ -322,15 +493,12 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  it('completes OIDC Authorization Code + PKCE S256 start -> callback -> psess session + org membership and blocks state replay', async () => {
-    // Public SSO lookup works for enabled org
-    const lookupRes = await fetch(`${baseUrl}/api/auth/sso/lookup/acme-oidc`);
-    assert.equal(lookupRes.status, 200);
-    const lookupJson = (await lookupRes.json()) as { protocol: string; oidcStartUrl: string };
-    assert.equal(lookupJson.protocol, 'oidc');
-    assert.equal(lookupJson.oidcStartUrl, '/api/auth/oidc/acme-oidc/start');
-
-    // 1) Start OIDC PKCE flow
+  async function startOidcFlow(): Promise<{
+    state: string;
+    nonce: string;
+    codeChallenge: string;
+    authUrl: URL;
+  }> {
     const startRes = await fetch(`${baseUrl}/api/auth/oidc/acme-oidc/start?format=json`);
     assert.equal(startRes.status, 200);
     const startJson = (await startRes.json()) as {
@@ -342,27 +510,43 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
     assert.equal(startJson.ok, true);
     assert.equal(startJson.codeChallengeMethod, 'S256');
     const authUrl = new URL(startJson.authorizeUrl);
-    assert.equal(authUrl.origin, 'https://idp.acme.com');
-    assert.equal(authUrl.pathname, '/authorize');
-    assert.equal(authUrl.searchParams.get('client_id'), 'try2at-oidc-prod');
-    assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
-    const state = authUrl.searchParams.get('state')!;
-    const nonce = authUrl.searchParams.get('nonce')!;
-    const codeChallenge = authUrl.searchParams.get('code_challenge')!;
-    assert.ok(state && nonce && codeChallenge);
-
-    // 2) Mock IdP returns valid ID token matching iss, aud, nonce, exp, and allowed email domain
-    nextOidcClaims = {
-      iss: 'https://idp.acme.com',
-      aud: 'try2at-oidc-prod',
-      nonce,
-      exp: Math.floor(nowMs / 1000) + 600,
-      email: 'sso.engineer@acme.com',
-      name: 'Elena Vance',
+    return {
+      state: authUrl.searchParams.get('state')!,
+      nonce: authUrl.searchParams.get('nonce')!,
+      codeChallenge: authUrl.searchParams.get('code_challenge')!,
+      authUrl,
     };
+  }
+
+  it('completes OIDC PKCE S256 with real RS256 + ES256 JWKS verification, key rotation, and rejects tampered/none/unknown-kid tokens', async () => {
+    // Public SSO lookup works for enabled org
+    const lookupRes = await fetch(`${baseUrl}/api/auth/sso/lookup/acme-oidc`);
+    assert.equal(lookupRes.status, 200);
+    const lookupJson = (await lookupRes.json()) as { protocol: string; oidcStartUrl: string };
+    assert.equal(lookupJson.protocol, 'oidc');
+    assert.equal(lookupJson.oidcStartUrl, '/api/auth/oidc/acme-oidc/start');
+
+    // 1) Real RS256 signed id_token verified via OIDC discovery + JWKS
+    const rsaFlow = await startOidcFlow();
+    assert.equal(rsaFlow.authUrl.origin, 'https://idp.acme.com');
+    assert.equal(rsaFlow.authUrl.pathname, '/authorize');
+    assert.equal(rsaFlow.authUrl.searchParams.get('client_id'), 'try2at-oidc-prod');
+
+    nextOidcIdToken = signOidcJwt({
+      header: { alg: 'RS256', typ: 'JWT', kid: 'rsa-key-1' },
+      payload: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: rsaFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'sso.engineer@acme.com',
+        name: 'Elena Vance',
+      },
+      privateKey: oidcRsaKeypair.privateKey,
+    });
 
     const cbRes = await fetch(
-      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=authcode_123&state=${encodeURIComponent(state)}`,
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=authcode_123&state=${encodeURIComponent(rsaFlow.state)}`,
       { redirect: 'manual' },
     );
     assert.equal(cbRes.status, 302);
@@ -373,7 +557,7 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
     const verifier = tokenParams.get('code_verifier') ?? '';
     assert.ok(verifier.length >= 32);
     const recomputedChallenge = createHash('sha256').update(verifier).digest('base64url');
-    assert.equal(recomputedChallenge, codeChallenge);
+    assert.equal(recomputedChallenge, rsaFlow.codeChallenge);
 
     // Verify psess cookie authenticates /api/me cleanly
     const setCookie = cbRes.headers.get('set-cookie') ?? '';
@@ -392,15 +576,182 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
     assert.equal(ssoMember.provisionedBy, 'sso');
     assert.ok(ssoMember.consentedAt);
 
-    // 3) Replay the same single-use state -> MUST fail with 401 invalid_sso_state
+    // Replay the same single-use state -> MUST fail with 401 invalid_sso_state
     const replayRes = await fetch(
-      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=authcode_123&state=${encodeURIComponent(state)}`,
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=authcode_123&state=${encodeURIComponent(rsaFlow.state)}`,
     );
     assert.equal(replayRes.status, 401);
     assert.equal(((await replayRes.json()) as { code: string }).code, 'invalid_sso_state');
+
+    // 2) Real ES256 (ECDSA P-256 IEEE-P1363) signed id_token -> PASS (uses cached JWKS!)
+    const fetchCountBeforeEc = jwksFetchCount;
+    const ecFlow = await startOidcFlow();
+    nextOidcIdToken = signOidcJwt({
+      header: { alg: 'ES256', typ: 'JWT', kid: 'ec-key-1' },
+      payload: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: ecFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'ecdsa.lead@acme.com',
+        name: 'Marcus Chen',
+      },
+      privateKey: oidcEcKeypair.privateKey,
+    });
+    const ecRes = await fetch(
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=authcode_ec&state=${encodeURIComponent(ecFlow.state)}`,
+      { redirect: 'manual' },
+    );
+    assert.equal(ecRes.status, 302);
+    assert.equal(jwksFetchCount, fetchCountBeforeEc, 'JWKS should be served from DistributedCache');
+
+    // 3) JWKS key rotation: add a new signing key after cache warm -> refetches JWKS and PASSES
+    activeJwksKeys = [
+      ...initialJwksKeys,
+      {
+        ...(oidcRotatedRsaKeypair.publicKey.export({ format: 'jwk' }) as JsonWebKey),
+        kid: 'rsa-key-rotated-2',
+        use: 'sig',
+        alg: 'RS256',
+      },
+    ];
+    const rotatedFlow = await startOidcFlow();
+    nextOidcIdToken = signOidcJwt({
+      header: { alg: 'RS256', typ: 'JWT', kid: 'rsa-key-rotated-2' },
+      payload: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: rotatedFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'rotated.user@acme.com',
+        name: 'Rotated User',
+      },
+      privateKey: oidcRotatedRsaKeypair.privateKey,
+    });
+    const rotatedRes = await fetch(
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=authcode_rot&state=${encodeURIComponent(rotatedFlow.state)}`,
+      { redirect: 'manual' },
+    );
+    assert.equal(rotatedRes.status, 302);
+    assert.ok(
+      jwksFetchCount > fetchCountBeforeEc,
+      'Unknown kid should trigger one fresh JWKS refetch',
+    );
+
+    // 3b) OIDC token without kid header resolves single matching EC key in JWKS -> PASS
+    const noKidEcFlow = await startOidcFlow();
+    nextOidcIdToken = signOidcJwt({
+      header: { alg: 'ES256', typ: 'JWT' },
+      payload: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: noKidEcFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'nokid.ecdsa@acme.com',
+        name: 'NoKid ECDSA',
+      },
+      privateKey: oidcEcKeypair.privateKey,
+    });
+    const noKidEcRes = await fetch(
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=authcode_nokid&state=${encodeURIComponent(noKidEcFlow.state)}`,
+      { redirect: 'manual' },
+    );
+    assert.equal(noKidEcRes.status, 302);
+
+    // 4) Tampered payload -> 401 invalid_id_token_signature
+    const tamperPayloadFlow = await startOidcFlow();
+    nextOidcIdToken = signOidcJwt({
+      header: { alg: 'RS256', typ: 'JWT', kid: 'rsa-key-1' },
+      payload: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: tamperPayloadFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'sso.engineer@acme.com',
+      },
+      tamperPayloadAfterSign: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: tamperPayloadFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'owner@acme.com',
+      },
+      privateKey: oidcRsaKeypair.privateKey,
+    });
+    const tamperPayloadRes = await fetch(
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=c1&state=${encodeURIComponent(tamperPayloadFlow.state)}`,
+    );
+    assert.equal(tamperPayloadRes.status, 401);
+    assert.equal(
+      ((await tamperPayloadRes.json()) as { code: string }).code,
+      'invalid_id_token_signature',
+    );
+
+    // 5) Tampered signature -> 401 invalid_id_token_signature
+    const tamperSigFlow = await startOidcFlow();
+    nextOidcIdToken = signOidcJwt({
+      header: { alg: 'RS256', typ: 'JWT', kid: 'rsa-key-1' },
+      payload: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: tamperSigFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'sso.engineer@acme.com',
+      },
+      privateKey: oidcRsaKeypair.privateKey,
+      tamperSignature: true,
+    });
+    const tamperSigRes = await fetch(
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=c2&state=${encodeURIComponent(tamperSigFlow.state)}`,
+    );
+    assert.equal(tamperSigRes.status, 401);
+    assert.equal(
+      ((await tamperSigRes.json()) as { code: string }).code,
+      'invalid_id_token_signature',
+    );
+
+    // 6) alg: "none" -> 401 invalid_id_token_signature
+    const algNoneFlow = await startOidcFlow();
+    nextOidcIdToken = signOidcJwt({
+      header: { alg: 'none', typ: 'JWT' },
+      payload: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: algNoneFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'owner@acme.com',
+      },
+    });
+    const algNoneRes = await fetch(
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=c3&state=${encodeURIComponent(algNoneFlow.state)}`,
+    );
+    assert.equal(algNoneRes.status, 401);
+    assert.equal(
+      ((await algNoneRes.json()) as { code: string }).code,
+      'invalid_id_token_signature',
+    );
+
+    // 7) Unknown kid (missing even after fresh JWKS refetch) -> 401 jwks_key_not_found
+    const unknownKidFlow = await startOidcFlow();
+    nextOidcIdToken = signOidcJwt({
+      header: { alg: 'RS256', typ: 'JWT', kid: 'non-existent-kid-999' },
+      payload: {
+        iss: 'https://idp.acme.com',
+        aud: 'try2at-oidc-prod',
+        nonce: unknownKidFlow.nonce,
+        exp: Math.floor(nowMs / 1000) + 600,
+        email: 'sso.engineer@acme.com',
+      },
+      privateKey: oidcRsaKeypair.privateKey,
+    });
+    const unknownKidRes = await fetch(
+      `${baseUrl}/api/auth/oidc/acme-oidc/callback?code=c4&state=${encodeURIComponent(unknownKidFlow.state)}`,
+    );
+    assert.equal(unknownKidRes.status, 401);
+    assert.equal(((await unknownKidRes.json()) as { code: string }).code, 'jwks_key_not_found');
   });
 
-  it('serves SAML 2.0 SP Metadata XML and strictly verifies cryptographic RSA-SHA256 signatures, fingerprints, and expiration on ACS', async () => {
+  it('verifies SAML 2.0 Exclusive C14N signatures and enforces Assertion replay, XSW, XXE/DOCTYPE, comment-splitting, fingerprint, and expiration guards', async () => {
     // 1) SP Metadata XML
     const metaRes = await fetch(`${baseUrl}/api/auth/saml/acme-saml/metadata`);
     assert.equal(metaRes.status, 200);
@@ -421,7 +772,7 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
         redirect: 'manual',
       });
 
-    // 2) Valid signed SAML 2.0 assertion -> 302 /org?sso=ok + psess cookie + org membership
+    // 2) Valid Exclusive C14N signed SAML 2.0 assertion with unordered attributes, extra namespaces & XML comments -> 302 /org?sso=ok + psess
     const validSaml = buildSignedSamlResponse({
       issuer: 'urn:samlcorp:idp',
       audience: spAudience,
@@ -429,8 +780,10 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
       displayName: 'Sam Analyst',
       notBefore: validNotBefore,
       notOnOrAfter: validNotOnOrAfter,
-      privateKey: primaryKeypair.privateKey,
-      certBase64: primaryKeypair.certBase64,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
+      assertionId: '_assert_exc_c14n_01',
+      includeExtraNamespacesAndComments: true,
     });
     const okRes = await postAcs(validSaml);
     assert.equal(okRes.status, 302);
@@ -448,81 +801,189 @@ describe('Enterprise SSO Runtime — OIDC PKCE & SAML 2.0 ACS', () => {
     assert.equal(samlMember.provisionedBy, 'sso');
     assert.ok(samlMember.consentedAt);
 
-    // 3) Tampered SignatureValue -> 401 invalid_saml_assertion
+    // 3) SAML Assertion Replay Guard: re-submitting exact same valid signed SAMLResponse -> 401 assertion_replayed
+    const replayRes = await postAcs(validSaml);
+    assert.equal(replayRes.status, 401);
+    assert.equal(((await replayRes.json()) as { code: string }).code, 'assertion_replayed');
+
+    // 4) Valid Response-level Exclusive C14N signature (Reference URI="#_resp_signed_01") -> 302 /org?sso=ok
+    const responseSignedSaml = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'resp.signed@samlcorp.com',
+      displayName: 'Response Signed',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
+      assertionId: '_assert_under_resp_01',
+      responseId: '_resp_signed_01',
+      signTarget: 'response',
+      includeExtraNamespacesAndComments: true,
+    });
+    const respSignedRes = await postAcs(responseSignedSaml);
+    assert.equal(respSignedRes.status, 302);
+
+    // 5) XSW Attack Guard #1: wrapping a second unsigned <Assertion> alongside a valid signed <Assertion> -> 401
+    const xswWrappedSaml = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'sam.analyst@samlcorp.com',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
+      wrapExtraUnsignedAssertionEmail: 'owner@samlcorp.com',
+    });
+    assert.equal((await postAcs(xswWrappedSaml)).status, 401);
+
+    // 6) XSW Attack Guard #2: hiding valid signed <Assertion> inside <samlp:Extensions> with unsigned top-level <Assertion> -> 401
+    const xswExtSaml = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'sam.analyst@samlcorp.com',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
+      moveSignedAssertionIntoExtensionsWithUnsignedEmail: 'owner@samlcorp.com',
+    });
+    assert.equal((await postAcs(xswExtSaml)).status, 401);
+
+    // 6b) XSW Attack Guard #3: valid signature only covers a decoy <samlp:Extensions ID="_decoy">, leaving the single <Assertion> unsigned -> 401
+    const decoyXml = [
+      '<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_resp_decoy" Version="2.0">',
+      '  <samlp:Extensions ID="_decoy_elem"><Note>benign</Note></samlp:Extensions>',
+      '  <saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_unsigned_assert" Version="2.0">',
+      '    <saml:Issuer>urn:samlcorp:idp</saml:Issuer>',
+      '    <saml:Subject><saml:NameID>owner@samlcorp.com</saml:NameID></saml:Subject>',
+      `    <saml:Conditions NotBefore="${validNotBefore}" NotOnOrAfter="${validNotOnOrAfter}">`,
+      `      <saml:AudienceRestriction><saml:Audience>${spAudience}</saml:Audience></saml:AudienceRestriction>`,
+      '    </saml:Conditions>',
+      '  </saml:Assertion>',
+      '</samlp:Response>',
+    ].join('\n');
+    const decoySigner = new SignedXml({
+      privateKey: primaryKeypair.privateKeyPem,
+      publicCert: primaryKeypair.certPem,
+      canonicalizationAlgorithm: 'http://www.w3.org/2001/10/xml-exc-c14n#',
+      signatureAlgorithm: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+    });
+    decoySigner.addReference({
+      xpath: "//*[local-name(.)='Extensions']",
+      transforms: [
+        'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
+        'http://www.w3.org/2001/10/xml-exc-c14n#',
+      ],
+      digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
+    });
+    decoySigner.computeSignature(decoyXml, {
+      location: {
+        reference: "//*[local-name(.)='Assertion']/*[local-name(.)='Issuer']",
+        action: 'after',
+      },
+    });
+    const decoySamlB64 = Buffer.from(decoySigner.getSignedXml(), 'utf8').toString('base64');
+    assert.equal((await postAcs(decoySamlB64)).status, 401);
+
+    // 7) XML Comment-Splitting Attack inside <NameID> -> 401
+    const commentSplitSaml = buildSignedSamlResponse({
+      issuer: 'urn:samlcorp:idp',
+      audience: spAudience,
+      email: 'owner@samlcorp.com',
+      notBefore: validNotBefore,
+      notOnOrAfter: validNotOnOrAfter,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
+      injectCommentInNameId: true,
+    });
+    assert.equal((await postAcs(commentSplitSaml)).status, 401);
+
+    // 8) XXE / DOCTYPE Guard -> 400
+    const xxePayload = Buffer.from(
+      '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">&xxe;</samlp:Response>',
+      'utf8',
+    ).toString('base64');
+    assert.equal((await postAcs(xxePayload)).status, 400);
+
+    // 9) Malformed XML -> 400
+    const malformedXml = Buffer.from('<samlp:Response><unclosed>', 'utf8').toString('base64');
+    assert.equal((await postAcs(malformedXml)).status, 400);
+
+    // 10) Tampered SignatureValue -> 401 invalid_saml_assertion
     const badSigSaml = buildSignedSamlResponse({
       issuer: 'urn:samlcorp:idp',
       audience: spAudience,
       email: 'sam.analyst@samlcorp.com',
       notBefore: validNotBefore,
       notOnOrAfter: validNotOnOrAfter,
-      privateKey: primaryKeypair.privateKey,
-      certBase64: primaryKeypair.certBase64,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
       tamperSignature: true,
     });
     const badSigRes = await postAcs(badSigSaml);
     assert.equal(badSigRes.status, 401);
     assert.equal(((await badSigRes.json()) as { code: string }).code, 'invalid_saml_assertion');
 
-    // 4) Tampered NameID payload after signing -> digest mismatch -> 401 invalid_saml_assertion
+    // 11) Tampered NameID payload after signing -> digest mismatch -> 401
     const tamperedPayloadSaml = buildSignedSamlResponse({
       issuer: 'urn:samlcorp:idp',
       audience: spAudience,
       email: 'sam.analyst@samlcorp.com',
       notBefore: validNotBefore,
       notOnOrAfter: validNotOnOrAfter,
-      privateKey: primaryKeypair.privateKey,
-      certBase64: primaryKeypair.certBase64,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
       tamperEmailAfterSign: 'admin@samlcorp.com',
     });
-    const tamperedRes = await postAcs(tamperedPayloadSaml);
-    assert.equal(tamperedRes.status, 401);
+    assert.equal((await postAcs(tamperedPayloadSaml)).status, 401);
 
-    // 5) Unsigned assertion -> 401 invalid_saml_assertion
+    // 12) Unsigned assertion -> 401
     const unsignedSaml = buildSignedSamlResponse({
       issuer: 'urn:samlcorp:idp',
       audience: spAudience,
       email: 'sam.analyst@samlcorp.com',
       notBefore: validNotBefore,
       notOnOrAfter: validNotOnOrAfter,
-      privateKey: primaryKeypair.privateKey,
-      certBase64: primaryKeypair.certBase64,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
       omitSignature: true,
     });
     assert.equal((await postAcs(unsignedSaml)).status, 401);
 
-    // 6) Signed by rogue certificate (wrong SHA-256 fingerprint) -> 401 invalid_saml_assertion
+    // 13) Signed by rogue certificate (wrong SHA-256 fingerprint) -> 401
     const wrongCertSaml = buildSignedSamlResponse({
       issuer: 'urn:samlcorp:idp',
       audience: spAudience,
       email: 'sam.analyst@samlcorp.com',
       notBefore: validNotBefore,
       notOnOrAfter: validNotOnOrAfter,
-      privateKey: rogueKeypair.privateKey,
-      certBase64: rogueKeypair.certBase64,
+      privateKeyPem: rogueKeypair.privateKeyPem,
+      certPem: rogueKeypair.certPem,
     });
     assert.equal((await postAcs(wrongCertSaml)).status, 401);
 
-    // 7) Expired NotOnOrAfter -> 401 invalid_saml_assertion
+    // 14) Expired NotOnOrAfter -> 401
     const expiredSaml = buildSignedSamlResponse({
       issuer: 'urn:samlcorp:idp',
       audience: spAudience,
       email: 'sam.analyst@samlcorp.com',
       notBefore: new Date(nowMs - 30 * 60_000).toISOString(),
       notOnOrAfter: new Date(nowMs - 5 * 60_000).toISOString(),
-      privateKey: primaryKeypair.privateKey,
-      certBase64: primaryKeypair.certBase64,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
     });
     assert.equal((await postAcs(expiredSaml)).status, 401);
 
-    // 8) Wrong Issuer -> 401 invalid_saml_assertion
+    // 15) Wrong Issuer -> 401
     const wrongIssuerSaml = buildSignedSamlResponse({
       issuer: 'urn:evil:idp',
       audience: spAudience,
       email: 'sam.analyst@samlcorp.com',
       notBefore: validNotBefore,
       notOnOrAfter: validNotOnOrAfter,
-      privateKey: primaryKeypair.privateKey,
-      certBase64: primaryKeypair.certBase64,
+      privateKeyPem: primaryKeypair.privateKeyPem,
+      certPem: primaryKeypair.certPem,
     });
     assert.equal((await postAcs(wrongIssuerSaml)).status, 401);
   });

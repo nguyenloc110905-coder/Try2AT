@@ -180,6 +180,7 @@ export interface LayoutOpts {
   labId: string;
   labTitle: string;
   topicLabel: string;
+  examOnly?: boolean;
   theme: ThemeTokens;
   actor: { id: number; username: string; display: string; role: string; balance?: number } | null;
   activeNav: string;
@@ -258,8 +259,8 @@ html.try2at-embedded .academy-bar {
 }
 html.try2at-embedded .store-header-inner {
   padding: 0.55rem 0.9rem;
-  gap: 0.55rem;
-  flex-wrap: nowrap;
+  gap: 0.45rem 0.75rem;
+  flex-wrap: wrap;
 }
 html.try2at-embedded .brand-lockup {
   font-size: 1.02rem;
@@ -268,17 +269,13 @@ html.try2at-embedded .brand-lockup {
 html.try2at-embedded .store-nav {
   flex: 1 1 auto;
   min-width: 0;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  gap: 0.15rem;
-  font-size: 0.82rem;
-}
-html.try2at-embedded .store-nav::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  font-size: 0.83rem;
 }
 html.try2at-embedded .store-nav a {
-  padding: 0.3rem 0.52rem;
+  flex-shrink: 0;
+  padding: 0.3rem 0.54rem;
 }
 html.try2at-embedded .store-auth .btn {
   padding: 0.36rem 0.72rem;
@@ -726,6 +723,8 @@ html.try2at-embedded .container {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+  flex: 1 1 auto;
+  min-width: 0;
   flex-wrap: wrap;
   font-family: Inter, system-ui, sans-serif;
   font-size: 0.9rem;
@@ -739,16 +738,18 @@ html.try2at-embedded .container {
   align-items: center;
   gap: 0.35rem;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .store-auth {
   flex-shrink: 0;
   white-space: nowrap;
+  max-width: 100%;
 }
 @media (max-width: 900px) {
   .store-header-inner {
     padding: 0.6rem 0.9rem;
-    gap: 0.55rem;
-    flex-wrap: nowrap;
+    gap: 0.5rem 0.7rem;
+    flex-wrap: wrap;
   }
   .brand-lockup {
     font-size: 1.02rem;
@@ -756,21 +757,63 @@ html.try2at-embedded .container {
   .store-nav {
     flex: 1 1 auto;
     min-width: 0;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 0.15rem;
-    font-size: 0.82rem;
-  }
-  .store-nav::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    gap: 0.2rem;
+    font-size: 0.83rem;
   }
   .store-nav a {
-    padding: 0.3rem 0.52rem;
+    flex-shrink: 0;
+    padding: 0.3rem 0.54rem;
   }
   .store-auth .btn {
     padding: 0.36rem 0.72rem;
     font-size: 0.8rem;
+  }
+}
+@media (max-width: 760px) {
+  .store-header-inner,
+  html.try2at-embedded .store-header-inner {
+    padding: 0.55rem 0.85rem;
+    gap: 0.45rem 0.65rem;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand-lockup,
+  html.try2at-embedded .brand-lockup {
+    order: 1;
+    font-size: 1rem;
+    gap: 0.45rem;
+  }
+  .store-auth,
+  html.try2at-embedded .store-auth {
+    order: 2;
+    margin-left: auto;
+    max-width: 100%;
+  }
+  .store-auth .user-chip,
+  html.try2at-embedded .store-auth .user-chip {
+    padding: 0.24rem 0.56rem;
+    font-size: 0.76rem;
+    max-width: 100%;
+  }
+  .store-nav,
+  html.try2at-embedded .store-nav {
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 0.2rem 0.3rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.82rem;
+  }
+  .store-nav a,
+  html.try2at-embedded .store-nav a {
+    flex-shrink: 0;
+    padding: 0.28rem 0.54rem;
   }
 }
 .nav-pill {
@@ -870,6 +913,10 @@ html.try2at-embedded .container {
   font-family: Inter, system-ui, sans-serif;
   font-size: 0.82rem;
   background: var(--surface-2);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .container {
   max-width: 1120px;
@@ -1231,19 +1278,25 @@ export function productSvg(id: number, accent: string, category: string): string
 
 export function renderPage(opts: LayoutOpts): string {
   const bp = opts.basePath;
+  const isExamOnly = Boolean(opts.examOnly);
   const portalUrl =
     opts.portalOrigin ??
     process.env.PORTAL_URL ??
     process.env.WEB_ORIGIN ??
     'http://localhost:3001';
-  const portalLabUrl = `${portalUrl.replace(/\/+$/, '')}/labs/${encodeURIComponent(opts.labId)}`;
+  const portalBackUrl = isExamOnly
+    ? `${portalUrl.replace(/\/+$/, '')}/exam`
+    : `${portalUrl.replace(/\/+$/, '')}/labs/${encodeURIComponent(opts.labId)}`;
+  const portalBackLabel = isExamOnly ? '← Back to Exam Room' : '← Back to lab description';
   const solved = Boolean(opts.solved);
   const unreadEmails = opts.unreadEmails ?? 0;
   const webhookCount = opts.webhookCount ?? opts.oobCount ?? 0;
   const difficulty = opts.difficulty ?? 'Practitioner';
   const briefSummary =
     opts.briefSummary?.trim() ||
-    `Inspect the target application (${opts.theme.brand}), locate the weakness in the ${opts.topicLabel} flow, and recover your unique per-user flag.`;
+    (isExamOnly
+      ? `Inspect the assigned assessment target (${opts.theme.brand}), identify the security boundary weakness, and recover your tenant-isolated assessment flag.`
+      : `Inspect the target application (${opts.theme.brand}), locate the weakness in the ${opts.topicLabel} flow, and recover your unique per-user flag.`);
   const sessionExp = typeof opts.sessionExp === 'number' ? opts.sessionExp : 0;
 
   const initials = opts.theme.brand
@@ -1288,7 +1341,7 @@ export function renderPage(opts: LayoutOpts): string {
       : `<span class="academy-count muted" id="try2at-webhook-badge" style="display:none">0</span>`;
 
   const safeBpJs = JSON.stringify(bp);
-  const safeLabIdJs = JSON.stringify(opts.labId);
+  const safeLabIdJs = JSON.stringify(isExamOnly ? 'exam-target' : opts.labId);
   const hasSafeLogoSvg =
     typeof opts.theme.logoSvg === 'string' &&
     opts.theme.logoSvg.trim().startsWith('<svg') &&
@@ -1297,16 +1350,27 @@ export function renderPage(opts: LayoutOpts): string {
   const brandMarkHtml = hasSafeLogoSvg
     ? `<span class="brand-mark has-svg">${opts.theme.logoSvg!.trim()}</span>`
     : `<span class="brand-mark">${escHtml(initials)}</span>`;
-  const footerNote =
-    opts.theme.copy?.footerNote ??
-    `${opts.theme.brand} · Interactive sandbox instance for Try2AT Web Security Academy (${opts.labId})`;
+  const pageTitle = isExamOnly
+    ? `${opts.theme.brand} — Practical Assessment`
+    : `${opts.theme.brand} — ${opts.labTitle}`;
+  const drawerTitle = isExamOnly ? `${opts.theme.brand} — Assessment Guide` : opts.labTitle;
+  const footerNote = isExamOnly
+    ? (opts.theme.copy?.footerNote ??
+      `${opts.theme.brand} · Isolated Practical Assessment Environment`)
+    : (opts.theme.copy?.footerNote ??
+      `${opts.theme.brand} · Interactive sandbox instance for Try2AT Web Security Academy (${opts.labId})`);
+  const footerDisplay = isExamOnly
+    ? footerNote
+    : footerNote.includes(opts.labId)
+      ? footerNote
+      : `${footerNote} (${opts.labId})`;
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escHtml(opts.theme.brand)} — ${escHtml(opts.labTitle)}</title>
+  <title>${escHtml(pageTitle)}</title>
   <link rel="stylesheet" href="${escHtml(bp)}/theme.css" />
   <script>
     (function(){
@@ -1321,11 +1385,11 @@ export function renderPage(opts: LayoutOpts): string {
   </script>
 </head>
 <body data-theme-id="${escHtml(opts.theme.id ?? 'custom')}" data-hero-layout="${escHtml(opts.theme.heroLayout ?? 'split')}">
-  <div class="academy-bar" data-lab-id="${escHtml(opts.labId)}" data-solved="${solved ? '1' : '0'}" data-session-exp="${sessionExp}">
+  <div class="academy-bar"${isExamOnly ? '' : ` data-lab-id="${escHtml(opts.labId)}"`} data-solved="${solved ? '1' : '0'}" data-session-exp="${sessionExp}">
     <div class="academy-bar-inner">
       <div class="academy-left">
         <span class="academy-brand"><span class="academy-emblem">T2</span>Try2AT Academy</span>
-        <a class="academy-back" href="${escHtml(portalLabUrl)}">← Back to lab description</a>
+        <a class="academy-back" href="${escHtml(portalBackUrl)}">${portalBackLabel}</a>
         <span class="academy-sep">|</span>
         <span id="try2at-status-pill" class="academy-status ${solved ? 'solved' : 'unsolved'}">${solved ? 'SOLVED ✓' : 'NOT SOLVED'}</span>
         <span id="try2at-ttl-pill" class="academy-ttl" title="Sandbox session time remaining">TTL --:--</span>
@@ -1347,7 +1411,7 @@ export function renderPage(opts: LayoutOpts): string {
         <span>Token verified in sandbox — submit it on Try2AT Portal to record XP &amp; official solve status!</span>
       </div>
       <div>
-        <a href="${escHtml(portalLabUrl)}" target="_blank" rel="noreferrer">Open Portal Submit ↗</a>
+        <a href="${escHtml(portalBackUrl)}" target="_blank" rel="noreferrer">${isExamOnly ? 'Return to Exam Room ↗' : 'Open Portal Submit ↗'}</a>
       </div>
     </div>
   </div>
@@ -1355,7 +1419,7 @@ export function renderPage(opts: LayoutOpts): string {
   <div id="try2at-drawer-backdrop" class="drawer-backdrop"></div>
   <aside id="try2at-drawer" class="academy-drawer" aria-label="Lab guide and tools" aria-hidden="true">
     <div class="drawer-head">
-      <h2>${escHtml(opts.labTitle)}</h2>
+      <h2>${escHtml(drawerTitle)}</h2>
       <button type="button" class="drawer-close" id="try2at-drawer-close" aria-label="Close drawer">✕</button>
     </div>
     <div class="drawer-tabs" role="tablist">
@@ -1367,13 +1431,13 @@ export function renderPage(opts: LayoutOpts): string {
       <section class="drawer-pane active" data-pane="brief">
         <div class="drawer-meta">
           <span class="drawer-chip">${escHtml(difficulty)}</span>
-          <span class="drawer-chip">${escHtml(opts.topicLabel)}</span>
-          <span class="drawer-chip">${escHtml(opts.labId)}</span>
+          <span class="drawer-chip">${escHtml(isExamOnly ? 'Assessment Target' : opts.topicLabel)}</span>
+          ${isExamOnly ? '<span class="drawer-chip">Exam Target</span>' : `<span class="drawer-chip">${escHtml(opts.labId)}</span>`}
         </div>
         <div class="drawer-brief">${renderBriefMarkdownHtml(briefSummary)}</div>
         <div style="margin-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap">
           <button type="button" class="academy-btn academy-btn-primary" data-jump-tab="flag">Submit Flag Now</button>
-          <a class="academy-btn" href="${escHtml(portalLabUrl)}" target="_blank" rel="noreferrer">Open Hints on Portal ↗</a>
+          <a class="academy-btn" href="${escHtml(portalBackUrl)}" target="_blank" rel="noreferrer">${isExamOnly ? 'Back to Exam Room ↗' : 'Open Hints on Portal ↗'}</a>
         </div>
       </section>
 
@@ -1384,7 +1448,7 @@ export function renderPage(opts: LayoutOpts): string {
           <input id="try2at-flag-input" class="drawer-input" name="flag" placeholder="Enter recovered token..." autocomplete="off" required />
           <div style="margin-top:0.75rem;display:flex;gap:0.5rem;flex-wrap:wrap">
             <button type="submit" class="academy-btn academy-btn-primary" id="try2at-flag-submit">Verify Locally</button>
-            <button type="button" class="academy-btn" id="try2at-copy-open-portal" data-portal-url="${escHtml(portalLabUrl)}">Copy Flag &amp; Open Portal Submit ↗</button>
+            <button type="button" class="academy-btn" id="try2at-copy-open-portal" data-portal-url="${escHtml(portalBackUrl)}">${isExamOnly ? 'Copy Flag &amp; Return to Exam Room ↗' : 'Copy Flag &amp; Open Portal Submit ↗'}</button>
           </div>
         </form>
         <div id="try2at-flag-feedback" class="drawer-feedback" role="alert"></div>
@@ -1443,7 +1507,7 @@ export function renderPage(opts: LayoutOpts): string {
         </div>
       </div>
       <div class="store-footer-note">
-        ${escHtml(footerNote)} (${escHtml(opts.labId)})
+        ${escHtml(footerDisplay)}
       </div>
     </div>
   </footer>
