@@ -14,6 +14,8 @@ export default tseslint.config(
       'data/**',
       '**/*.db',
       'apps/web/next-env.d.ts',
+      'playwright-report/**',
+      'test-results/**',
     ],
   },
   js.configs.recommended,

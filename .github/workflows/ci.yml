@@ -105,7 +105,9 @@ jobs:
 
   # CID-003 / CID-019..CID-025: Full unit, contract, hint L3, theme contrast & OpenAPI spec test suite
   unit-tests:
-    needs: changes
+    needs:
+      - changes
+      - web-build-and-e2e
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -116,6 +118,8 @@ jobs:
           node-version: 24
           cache: 'npm'
       - run: npm ci
+      - name: Build Next.js bundle before tests (prevents .next/static ENOENT race in flag-system.test.ts)
+        run: npm run web:build
       - run: npm test
 
   # CID-009 / CID-026..CID-028 / INF-065..INF-068: Ephemeral 4-stage lab verification with guaranteed cleanup
@@ -197,3 +201,46 @@ jobs:
       - run: npm i -g firebase-tools
       - run: npm run test:firestore
       - run: npm run e2e:firestore
+
+  # Golden Playwright browser E2E suite (Landing, Lab Workspace CSP, Billing/Org, Exam Isolation & /verify)
+  e2e-browser:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Prepare ephemeral E2E environment
+        shell: bash
+        run: |
+          node -e "
+            const crypto = require('node:crypto');
+            const fs = require('node:fs');
+            const secret = crypto.randomBytes(32).toString('hex');
+            const env = fs.readFileSync('.env.example', 'utf8')
+              .replace(/^MASTER_SECRET=.*$/m, 'MASTER_SECRET=' + secret)
+              .replace(/^INVITES=.*$/m, 'INVITES=\"DEMO-HOCVIEN:u_demo_hocvien:Demo Learner,DEMO-STAFF:u_demo_staff:Demo Staff:staff\"');
+            fs.writeFileSync('.env', env, { mode: 0o600 });
+          "
+      - name: Run Playwright Golden E2E suite
+        run: npm run test:e2e
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ github.run_id }}
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Clean ephemeral browser E2E state
+        if: always()
+        run: rm -rf .env data/portal.json data/lab-*
