@@ -414,9 +414,10 @@ export function normalizeWindowParam(raw: unknown): LeaderboardWindow {
 }
 
 export function isUserRanked(
-  user: Pick<User, 'disabled' | 'showOnLeaderboard' | 'leaderboardOptIn'>,
+  user: Pick<User, 'disabled' | 'showOnLeaderboard' | 'leaderboardOptIn'> & { role?: User['role'] },
 ): boolean {
   if (user.disabled) return false;
+  if (user.role === 'staff') return false;
   if (user.leaderboardOptIn === false) return false;
   if (user.showOnLeaderboard === false) return false;
   return true;

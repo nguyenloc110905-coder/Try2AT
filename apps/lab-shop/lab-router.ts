@@ -181,6 +181,23 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     opts.activityPingThrottleMs ?? INTERNAL_HTTP_POLICY.activityPingThrottleMs;
   const lastActivityPingByTenant = new Map<string, number>();
   const reportedCapstoneSteps = new Map<string, Set<number>>();
+  /** Bounded single-use `/enter` token JTI replay guard (jti -> expMs). */
+  const consumedEnterJtis = new Map<string, number>();
+  const MAX_CONSUMED_JTIS = 10_000;
+  const pruneConsumedJtis = (nowMs: number) => {
+    for (const [jti, expMs] of consumedEnterJtis.entries()) {
+      if (expMs <= nowMs) consumedEnterJtis.delete(jti);
+    }
+    while (consumedEnterJtis.size >= MAX_CONSUMED_JTIS) {
+      const oldestKey = consumedEnterJtis.keys().next().value;
+      if (oldestKey === undefined) break;
+      consumedEnterJtis.delete(oldestKey);
+    }
+  };
+  /** Per-tenant sliding-window failed local flag verification attempts (max 5 per 5m). */
+  const submitFlagFailuresByTenant = new Map<string, number[]>();
+  const SUBMIT_FLAG_MAX_FAILURES = 5;
+  const SUBMIT_FLAG_WINDOW_MS = 5 * 60_000;
   const trafficStore = new TrafficStore(MAX_TRAFFIC_ENTRIES, spec.id);
   tenants.onReset((tenantId) => {
     reportedCapstoneSteps.delete(tenantId);
@@ -623,9 +640,10 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   // SHP-008: Minimal health endpoint leaking zero internal details
   router.get('/healthz', (_req, res) => void res.status(200).type('text/plain').send('ok'));
 
-  // Launch entry: verify signed launch token and sanitize tenant ID
+  // Launch entry: verify signed launch token, enforce single-use JTI replay guard, and sanitize tenant ID
   router.get('/enter', (req, res) => {
-    const t = verify<{ uid: string; lab: string; ttlMinutes?: number }>(
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const t = verify<{ uid: string; lab: string; ttlMinutes?: number; jti?: string; exp?: number }>(
       secret,
       String(req.query.token ?? ''),
     );
@@ -636,6 +654,20 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       typeof t.ttlMinutes === 'number' && Number.isFinite(t.ttlMinutes)
         ? Math.max(15, Math.min(240, Math.round(t.ttlMinutes)))
         : 60;
+    if (typeof t.jti === 'string' && t.jti.length > 0) {
+      const nowMs = Date.now();
+      pruneConsumedJtis(nowMs);
+      if (consumedEnterJtis.has(t.jti)) {
+        return void res
+          .status(401)
+          .send('This lab launch link has already been used. Please launch again from the portal.');
+      }
+      const expMs =
+        typeof t.exp === 'number' && Number.isFinite(t.exp)
+          ? t.exp * 1000
+          : nowMs + ttlMinutes * 60_000;
+      consumedEnterJtis.set(t.jti, Math.max(expMs, nowMs + 60_000));
+    }
     // Preserve existing logged-in actor for the same (tenant, lab) unless fresh=1 is explicitly requested (e.g. Reset Lab)
     const existing = req.query.fresh === '1' ? null : getSess(req);
     const preserveActor =
@@ -844,6 +876,25 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
 
   router.post('/api/submit-flag', needTenant, (req, res) => {
     const { db, s } = req as LabReq;
+    const nowMs = Date.now();
+    const cutoff = nowMs - SUBMIT_FLAG_WINDOW_MS;
+    const recentFailures = (submitFlagFailuresByTenant.get(s.tenant) ?? []).filter(
+      (ts) => ts > cutoff,
+    );
+    if (recentFailures.length >= SUBMIT_FLAG_MAX_FAILURES) {
+      submitFlagFailuresByTenant.set(s.tenant, recentFailures);
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((recentFailures[0]! + SUBMIT_FLAG_WINDOW_MS - nowMs) / 1000),
+      );
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return void res.status(429).json({
+        correct: false,
+        solved: getLabSolvedState(db).solved,
+        error: 'Too many local verification attempts. Submit via the Try2AT Portal.',
+        message: 'Too many local verification attempts. Submit via the Try2AT Portal.',
+      });
+    }
     const submitted = typeof req.body?.flag === 'string' ? req.body.flag.trim() : '';
     if (!submitted) {
       return void res.status(400).json({
@@ -853,12 +904,19 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       });
     }
     if (!verifyFlagWithLabSecret(secret, s.tenant, submitted)) {
+      recentFailures.push(nowMs);
+      if (submitFlagFailuresByTenant.size >= 5_000 && !submitFlagFailuresByTenant.has(s.tenant)) {
+        const oldestTenant = submitFlagFailuresByTenant.keys().next().value;
+        if (oldestTenant !== undefined) submitFlagFailuresByTenant.delete(oldestTenant);
+      }
+      submitFlagFailuresByTenant.set(s.tenant, recentFailures);
       return void res.status(400).json({
         correct: false,
         solved: getLabSolvedState(db).solved,
         message: 'Incorrect flag token.',
       });
     }
+    if (recentFailures.length === 0) submitFlagFailuresByTenant.delete(s.tenant);
     const solvedAt = markLabSolved(db);
     res.json({ correct: true, solved: true, solvedAt });
   });
@@ -911,10 +969,19 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
           );
       }
 
+      const errMeta =
+        typeof err === 'object' && err !== null
+          ? (err as { status?: number; statusCode?: number; type?: string })
+          : null;
+      if (
+        errMeta?.type === 'entity.too.large' ||
+        errMeta?.status === 413 ||
+        errMeta?.statusCode === 413
+      ) {
+        return void res.status(413).json({ error: 'Request payload too large.' });
+      }
       const bodyParserStatus =
-        typeof err === 'object' && err !== null && 'status' in err
-          ? Number((err as { status?: number }).status)
-          : 500;
+        errMeta !== null ? Number(errMeta.status ?? errMeta.statusCode ?? 500) : 500;
       const status = bodyParserStatus >= 400 && bodyParserStatus < 500 ? bodyParserStatus : 500;
 
       if (status >= 500) {

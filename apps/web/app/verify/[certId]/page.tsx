@@ -25,13 +25,18 @@ export async function generateMetadata({ params }: VerifyPageProps): Promise<Met
     };
   }
 
-  const revoked = Boolean(cert.revoked || !cert.valid);
-  const title = revoked
-    ? `Revoked Credential: ${cert.pathTitle}`
-    : `${cert.recipientName} — ${cert.pathTitle}`;
-  const description = revoked
-    ? `Credential ${cert.certId} issued to ${cert.recipientName} has been revoked by ${cert.issuer}.`
-    : `Verified Try2AT Web Security Academy credential awarded to ${cert.recipientName} for completing ${cert.solvedCount} hands-on labs in ${cert.pathTitle} (ID: ${cert.certId}).`;
+  const isStaffPractice = Boolean(cert.isStaffPractice);
+  const revoked = Boolean(cert.revoked || (!cert.valid && !isStaffPractice));
+  const title = isStaffPractice
+    ? `Staff Practice Run: ${cert.pathTitle}`
+    : revoked
+      ? `Revoked Credential: ${cert.pathTitle}`
+      : `${cert.recipientName} — ${cert.pathTitle}`;
+  const description = isStaffPractice
+    ? `Staff practice run — not a public credential (${cert.certId}).`
+    : revoked
+      ? `Credential ${cert.certId} issued to ${cert.recipientName} has been revoked by ${cert.issuer}.`
+      : `Verified Try2AT Web Security Academy credential awarded to ${cert.recipientName} for completing ${cert.solvedCount} hands-on labs in ${cert.pathTitle} (ID: ${cert.certId}).`;
 
   return {
     title,

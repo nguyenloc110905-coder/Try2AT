@@ -103,6 +103,7 @@ export const CertificateSchema: z.ZodType<Certificate> = z.object({
   revoked: z.boolean().optional(),
   revokedAt: EpochMs.optional(),
   revokedReason: z.string().max(400).optional(),
+  isStaffPractice: z.boolean().optional(),
 });
 
 export const ProgressSchema: z.ZodType<Progress> = z.object({
@@ -273,6 +274,7 @@ export const ExamAttemptSchema: z.ZodType<ExamAttemptRecord> = z.object({
   durationSeconds: z.number().int().nonnegative().nullable(),
   scorePct: z.number().min(0).max(100),
   certificateId: z.string().min(1).max(128).nullable(),
+  isStaffPractice: z.boolean().optional(),
   stages: z.array(ExamStageSchema).max(20),
 });
 

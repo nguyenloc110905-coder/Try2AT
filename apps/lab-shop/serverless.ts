@@ -225,6 +225,24 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
             res: express.Response,
             _next: express.NextFunction,
           ) => {
+            const errMeta =
+              typeof err === 'object' && err !== null
+                ? (err as { status?: number; statusCode?: number; type?: string })
+                : null;
+            if (
+              errMeta?.type === 'entity.too.large' ||
+              errMeta?.status === 413 ||
+              errMeta?.statusCode === 413
+            ) {
+              return void res.status(413).json({ error: 'Request payload too large.' });
+            }
+            if (
+              errMeta?.type === 'entity.parse.failed' ||
+              errMeta?.status === 400 ||
+              errMeta?.statusCode === 400
+            ) {
+              return void res.status(400).json({ error: 'Malformed request payload.' });
+            }
             console.error(
               '[lab-serverless] unhandled error:',
               redactFlags(err instanceof Error ? err.message : String(err)),

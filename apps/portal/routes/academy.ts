@@ -839,7 +839,8 @@ export function academyRoutes(
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       const labId = String(req.params.id);
-      labs.get(labId);
+      const spec = labs.get(labId);
+      await labs.assertExamOnlyVisible(uid, spec);
       const item = await store.addBookmark(uid, labId);
       res.status(201).json(item);
     }),
@@ -1048,16 +1049,27 @@ export function academyRoutes(
     if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
     const user = await store.getUser(found.uid);
     const revoked = Boolean(found.revoked || found.revokedAt);
-    const signatureDigest = computeCertificateSignature({
-      secret: certSigningSecret,
-      certId: found.id,
-      uid: found.uid,
-      pathId: found.pathId,
-      issuedAt: found.issuedAt,
-    });
+    const isStaffPractice = Boolean(
+      found.isStaffPractice || (user?.role === 'staff' && found.pathId.startsWith('exam-')),
+    );
+    const signatureDigest = isStaffPractice
+      ? null
+      : computeCertificateSignature({
+          secret: certSigningSecret,
+          certId: found.id,
+          uid: found.uid,
+          pathId: found.pathId,
+          issuedAt: found.issuedAt,
+        });
     res.json({
-      valid: !revoked,
+      valid: !revoked && !isStaffPractice,
       revoked,
+      isStaffPractice,
+      status: isStaffPractice
+        ? 'Staff practice run — not a public credential'
+        : revoked
+          ? 'revoked'
+          : 'verified',
       revokedAt: found.revokedAt ?? null,
       revokedReason: found.revokedReason ?? null,
       signatureDigest,
@@ -1070,7 +1082,8 @@ export function academyRoutes(
       solvedCount: found.solvedLabIds.length,
       solvedLabIds: found.solvedLabIds.map(maskCertificateLabId),
       issuer: 'Try2AT Web Security Academy',
-      pdfUrl: revoked ? null : `/api/certificates/${encodeURIComponent(found.id)}/pdf`,
+      pdfUrl:
+        revoked || isStaffPractice ? null : `/api/certificates/${encodeURIComponent(found.id)}/pdf`,
     });
   });
 
@@ -1099,6 +1112,17 @@ export function academyRoutes(
         );
       }
       const user = await store.getUser(found.uid);
+      if (found.isStaffPractice || (user?.role === 'staff' && found.pathId.startsWith('exam-'))) {
+        throw new HttpError(
+          403,
+          'Staff practice run — not a public credential',
+          'staff_practice_certificate',
+          {
+            certId: found.id,
+            isStaffPractice: true,
+          },
+        );
+      }
       const safeFileCertId = found.id.replace(/[^a-zA-Z0-9_-]/g, '');
       const signatureDigest = computeCertificateSignature({
         secret: certSigningSecret,

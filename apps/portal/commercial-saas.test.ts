@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import { flagFor, labSecret } from '../../core/crypto.ts';
+import { validatePasswordPolicy } from '../../core/identity.ts';
 import { clearDevMailOutbox, getDevMailOutbox } from '../../core/mailer.ts';
 import { MemoryStore } from '../../core/store.ts';
 import {
@@ -22,7 +24,7 @@ import {
   signPayosWebhook,
   signStripeWebhook,
 } from './billing.ts';
-import type { Config } from './config.ts';
+import { loadConfig, type Config } from './config.ts';
 import { escapeCsvCell } from './orgs.ts';
 
 function makeConfig(overrides: Partial<Config> = {}): Config {
@@ -1363,6 +1365,373 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       const meJson = (await meRes.json()) as { plan: string; seatLimit: number };
       assert.equal(meJson.plan, 'enterprise');
       assert.equal(meJson.seatLimit, 25);
+    });
+  });
+
+  describe('5. Batch V3-1 — Route×Tier Entitlement Matrix, Anti-Enumeration, OPEN_SIGNUP & Platform Hardening', () => {
+    it('enforces unified assertLabAccess across EVERY /api/labs/:id/* route for Free (403 pro_required) vs Pro (allowed) vs Staff (allowed), exposes requiresPro/proLocked, and hides examOnly as 404', async () => {
+      const prevBypass = process.env.DEV_BYPASS_ENTITLEMENTS;
+      process.env.DEV_BYPASS_ENTITLEMENTS = '0';
+
+      const matrixStore = new MemoryStore();
+      const matrixCfg = makeConfig({
+        labUrlTemplate: mockLabHubUrl,
+        invites: new Map([
+          ['CODE-FREE', { code: 'CODE-FREE', id: 'u_free', name: 'Free Learner', role: 'student' }],
+          ['CODE-PRO', { code: 'CODE-PRO', id: 'u_pro', name: 'Pro Learner', role: 'student' }],
+          ['CODE-STAFF', { code: 'CODE-STAFF', id: 'u_staff', name: 'QA Staff', role: 'staff' }],
+        ]),
+      });
+      const matrixApp = createApp(matrixCfg, matrixStore);
+      const matrixSrv = http.createServer(matrixApp);
+      await new Promise<void>((resolve) => matrixSrv.listen(0, '127.0.0.1', resolve));
+      const mBase = `http://127.0.0.1:${(matrixSrv.address() as AddressInfo).port}`;
+
+      try {
+        const freeCookie = await loginCookie(mBase, 'CODE-FREE');
+        const proCookie = await loginCookie(mBase, 'CODE-PRO');
+        const staffCookie = await loginCookie(mBase, 'CODE-STAFF');
+
+        await matrixStore.saveEntitlement({
+          uid: 'u_pro',
+          plan: 'pro',
+          status: 'active',
+          vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+          updatedAt: Date.now(),
+        });
+
+        const PRO_LAB = 'ch01-admin-access'; // Practitioner lab (no prerequisites)
+        const APPRENTICE_LAB = 'ch01-orders-idor';
+
+        // 1. Catalog list includes requiresPro & proLocked accurately per caller tier
+        const freeCatalog = (await (
+          await fetch(`${mBase}/api/labs`, { headers: { cookie: freeCookie } })
+        ).json()) as Array<{ id: string; requiresPro: boolean; proLocked: boolean }>;
+        const freeApprenticeItem = freeCatalog.find((l) => l.id === APPRENTICE_LAB);
+        const freeProItem = freeCatalog.find((l) => l.id === PRO_LAB);
+        assert.equal(freeApprenticeItem?.requiresPro, false);
+        assert.equal(freeApprenticeItem?.proLocked, false);
+        assert.equal(freeProItem?.requiresPro, true);
+        assert.equal(freeProItem?.proLocked, true);
+
+        const proCatalog = (await (
+          await fetch(`${mBase}/api/labs`, { headers: { cookie: proCookie } })
+        ).json()) as Array<{ id: string; requiresPro: boolean; proLocked: boolean }>;
+        assert.equal(proCatalog.find((l) => l.id === PRO_LAB)?.requiresPro, true);
+        assert.equal(proCatalog.find((l) => l.id === PRO_LAB)?.proLocked, false);
+
+        const staffCatalog = (await (
+          await fetch(`${mBase}/api/labs`, { headers: { cookie: staffCookie } })
+        ).json()) as Array<{ id: string; requiresPro: boolean; proLocked: boolean }>;
+        assert.equal(staffCatalog.find((l) => l.id === PRO_LAB)?.proLocked, false);
+
+        // 2. Detail page GET /api/labs/:id returns 200 with requiresPro & proLocked (no crash) for public Pro labs
+        const freeDetailRes = await fetch(`${mBase}/api/labs/${PRO_LAB}`, {
+          headers: { cookie: freeCookie },
+        });
+        assert.equal(freeDetailRes.status, 200);
+        const freeDetail = (await freeDetailRes.json()) as {
+          requiresPro: boolean;
+          proLocked: boolean;
+        };
+        assert.equal(freeDetail.requiresPro, true);
+        assert.equal(freeDetail.proLocked, true);
+
+        // 3. Anti-enumeration: non-staff GET/POST on ch90-exam-catalog MUST return 404 (not 403)
+        for (const cookie of [freeCookie, proCookie]) {
+          const examDetail = await fetch(`${mBase}/api/labs/ch90-exam-catalog`, {
+            headers: { cookie },
+          });
+          assert.equal(
+            examDetail.status,
+            404,
+            'non-staff GET /api/labs/ch90-exam-catalog must be 404',
+          );
+          assert.equal(((await examDetail.json()) as { code: string }).code, 'not_found');
+
+          const examProxy = await fetch(`${mBase}/api/labs/ch90-exam-catalog/proxy`, {
+            method: 'POST',
+            headers: authedHeaders(cookie),
+            body: JSON.stringify({ method: 'GET', path: '/' }),
+          });
+          assert.equal(examProxy.status, 404, 'non-staff /proxy on examOnly must be 404');
+        }
+
+        // 4. Route × Tier Matrix across EVERY lab route on Practitioner lab (ch01-admin-access)
+        const routes: Array<{
+          name: string;
+          method: 'GET' | 'POST';
+          path: string;
+          body?: (uid: string) => unknown;
+        }> = [
+          {
+            name: 'POST /launch',
+            method: 'POST',
+            path: `/api/labs/${PRO_LAB}/launch`,
+            body: () => ({}),
+          },
+          {
+            name: 'POST /proxy',
+            method: 'POST',
+            path: `/api/labs/${PRO_LAB}/proxy`,
+            body: () => ({ method: 'GET', path: '/' }),
+          },
+          { name: 'GET /traffic', method: 'GET', path: `/api/labs/${PRO_LAB}/traffic` },
+          {
+            name: 'POST /traffic/clear',
+            method: 'POST',
+            path: `/api/labs/${PRO_LAB}/traffic/clear`,
+            body: () => ({}),
+          },
+          {
+            name: 'POST /reset',
+            method: 'POST',
+            path: `/api/labs/${PRO_LAB}/reset`,
+            body: () => ({}),
+          },
+          {
+            name: 'POST /submit',
+            method: 'POST',
+            path: `/api/labs/${PRO_LAB}/submit`,
+            body: (uid) => ({ flag: flagFor(labSecret(matrixCfg.master, PRO_LAB), uid) }),
+          },
+          { name: 'GET /hints', method: 'GET', path: `/api/labs/${PRO_LAB}/hints` },
+          {
+            name: 'POST /hints/0',
+            method: 'POST',
+            path: `/api/labs/${PRO_LAB}/hints/0`,
+            body: () => ({}),
+          },
+          { name: 'GET /writeup', method: 'GET', path: `/api/labs/${PRO_LAB}/writeup` },
+        ];
+
+        // 4a. FREE tier -> ALL routes strictly blocked with 403 pro_required + upgradeUrl: '/billing'
+        for (const rt of routes) {
+          const res = await fetch(`${mBase}${rt.path}`, {
+            method: rt.method,
+            headers: rt.method === 'POST' ? authedHeaders(freeCookie) : { cookie: freeCookie },
+            body:
+              rt.method === 'POST' ? JSON.stringify(rt.body ? rt.body('u_free') : {}) : undefined,
+          });
+          assert.equal(res.status, 403, `Free user on ${rt.name} must receive 403`);
+          const json = (await res.json()) as { code: string; upgradeUrl?: string; error: string };
+          assert.equal(
+            json.code,
+            'pro_required',
+            `Free user on ${rt.name} must have code pro_required`,
+          );
+          assert.equal(
+            json.upgradeUrl,
+            '/billing',
+            `Free user on ${rt.name} must include upgradeUrl`,
+          );
+        }
+
+        // Also verify Free user blocked on /traffic/stream with 403 pro_required
+        const freeStream = await fetch(`${mBase}/api/labs/${PRO_LAB}/traffic/stream`, {
+          headers: { cookie: freeCookie },
+        });
+        assert.equal(freeStream.status, 403);
+        assert.equal(((await freeStream.json()) as { code: string }).code, 'pro_required');
+
+        // 4b. PRO tier -> ALL routes allowed (note: /submit solves the lab first so /writeup also returns 200!)
+        for (const rt of routes) {
+          const res = await fetch(`${mBase}${rt.path}`, {
+            method: rt.method,
+            headers: rt.method === 'POST' ? authedHeaders(proCookie) : { cookie: proCookie },
+            body:
+              rt.method === 'POST' ? JSON.stringify(rt.body ? rt.body('u_pro') : {}) : undefined,
+          });
+          assert.equal(res.status, 200, `Pro user on ${rt.name} must succeed with 200`);
+        }
+
+        // 4c. STAFF tier -> ALL routes allowed
+        for (const rt of routes) {
+          const res = await fetch(`${mBase}${rt.path}`, {
+            method: rt.method,
+            headers: rt.method === 'POST' ? authedHeaders(staffCookie) : { cookie: staffCookie },
+            body:
+              rt.method === 'POST' ? JSON.stringify(rt.body ? rt.body('u_staff') : {}) : undefined,
+          });
+          assert.equal(res.status, 200, `Staff user on ${rt.name} must succeed with 200`);
+        }
+      } finally {
+        if (prevBypass === undefined) delete process.env.DEV_BYPASS_ENTITLEMENTS;
+        else process.env.DEV_BYPASS_ENTITLEMENTS = prevBypass;
+        await new Promise<void>((resolve) => matrixSrv.close(() => resolve()));
+      }
+    });
+
+    it('defaults OPEN_SIGNUP to ON, enforces 10-char password policy, hides commit/env on /api/version, uses failed-only login RL, and excludes staff from public leaderboard & public exam credentials', async () => {
+      // 1. OPEN_SIGNUP defaults to true unless explicitly set to '0'
+      const defaultCfg = loadConfig({ MASTER_SECRET: cfg.master });
+      assert.equal(defaultCfg.openSignup, true);
+      const closedCfg = loadConfig({ MASTER_SECRET: cfg.master, OPEN_SIGNUP: '0' });
+      assert.equal(closedCfg.openSignup, false);
+
+      // 2. Stronger >= 10 char password policy (upper + lower + digit)
+      assert.equal(validatePasswordPolicy('Short1A').valid, false);
+      assert.equal(validatePasswordPolicy('lowercase123').valid, false);
+      assert.equal(validatePasswordPolicy('UPPERCASE123').valid, false);
+      assert.equal(validatePasswordPolicy('NoNumbersHere').valid, false);
+      assert.equal(validatePasswordPolicy('StrongPass2026').valid, true);
+
+      const secStore = new MemoryStore();
+      const secCfg = makeConfig({
+        labUrlTemplate: mockLabHubUrl,
+        invites: new Map([
+          ['STU-1', { code: 'STU-1', id: 'u_stu_rank', name: 'Student Ranked', role: 'student' }],
+          ['STF-1', { code: 'STF-1', id: 'u_staff_qa', name: 'Staff QA', role: 'staff' }],
+        ]),
+      });
+      const secApp = createApp(secCfg, secStore);
+      const secSrv = http.createServer(secApp);
+      await new Promise<void>((resolve) => secSrv.listen(0, '127.0.0.1', resolve));
+      const sBase = `http://127.0.0.1:${(secSrv.address() as AddressInfo).port}`;
+
+      try {
+        // 3. Failed-Only Login Rate Limit: 15 valid logins from same IP NEVER get 429
+        let stuCookie = '';
+        for (let i = 0; i < 15; i++) {
+          stuCookie = await loginCookie(sBase, 'STU-1');
+        }
+        const staffCookie = await loginCookie(sBase, 'STF-1');
+
+        // 4. GET /api/version hides commit & env from anon & student, shows only to staff
+        const anonVer = (await (await fetch(`${sBase}/api/version`)).json()) as Record<
+          string,
+          unknown
+        >;
+        assert.equal(anonVer.ok, true);
+        assert.ok(typeof anonVer.version === 'string');
+        assert.equal('commit' in anonVer, false, 'anon /api/version must omit commit');
+        assert.equal('env' in anonVer, false, 'anon /api/version must omit env');
+
+        const stuVer = (await (
+          await fetch(`${sBase}/api/version`, { headers: { cookie: stuCookie } })
+        ).json()) as Record<string, unknown>;
+        assert.equal(stuVer.ok, true);
+        assert.equal('commit' in stuVer, false, 'student /api/version must omit commit');
+        assert.equal('env' in stuVer, false, 'student /api/version must omit env');
+
+        const staffVer = (await (
+          await fetch(`${sBase}/api/version`, { headers: { cookie: staffCookie } })
+        ).json()) as Record<string, unknown>;
+        assert.equal(staffVer.ok, true);
+        assert.ok(typeof staffVer.commit === 'string');
+        assert.ok(typeof staffVer.env === 'string');
+
+        // 5. Staff excluded from public Leaderboard even with more solves than student
+        const now = Date.now();
+        await secStore.putProgress('u_staff_qa', 'ch01-orders-idor', {
+          activeMinutes: 5,
+          wrongSubmits: 0,
+          solvedAt: now - 5000,
+        });
+        await secStore.putProgress('u_staff_qa', 'ch01-admin-access', {
+          activeMinutes: 5,
+          wrongSubmits: 0,
+          solvedAt: now - 4000,
+        });
+        await secStore.putProgress('u_stu_rank', 'ch01-orders-idor', {
+          activeMinutes: 10,
+          wrongSubmits: 0,
+          solvedAt: now - 3000,
+        });
+
+        const lbRes = await fetch(`${sBase}/api/leaderboard`, {
+          headers: { cookie: stuCookie },
+        });
+        assert.equal(lbRes.status, 200);
+        const lbJson = (await lbRes.json()) as {
+          entries: Array<{ uid: string; rank: number }>;
+          top3: Array<{ uid: string }>;
+        };
+        assert.ok(
+          !lbJson.entries.some((e) => e.uid === 'u_staff_qa'),
+          'staff account must never appear on public leaderboard',
+        );
+        assert.equal(lbJson.entries[0]?.uid, 'u_stu_rank');
+        assert.equal(lbJson.entries[0]?.rank, 1);
+
+        // 6. Staff practice exam run is marked isStaffPractice and does NOT issue a public Gold Seal credential
+        const startStaffExam = await fetch(`${sBase}/api/exams/start`, {
+          method: 'POST',
+          headers: authedHeaders(staffCookie),
+          body: JSON.stringify({ tierId: 'tcwa' }),
+        });
+        assert.equal(startStaffExam.status, 201);
+        const staffAttempt = (await startStaffExam.json()) as {
+          id: string;
+          isStaffPractice?: boolean;
+          stages: Array<{ stageIndex: number }>;
+        };
+        assert.equal(staffAttempt.isStaffPractice, true);
+
+        const storedAttempt = (await secStore.getExamAttempt(staffAttempt.id))!;
+        for (const st of storedAttempt.stages) {
+          const flag = flagFor(labSecret(secCfg.master, st.labId), 'u_staff_qa');
+          const subRes = await fetch(`${sBase}/api/exams/${staffAttempt.id}/submit`, {
+            method: 'POST',
+            headers: authedHeaders(staffCookie),
+            body: JSON.stringify({ stageIndex: st.stageIndex, flag }),
+          });
+          assert.equal(subRes.status, 200);
+        }
+        const finalAttempt = (await (
+          await fetch(`${sBase}/api/exams/${staffAttempt.id}`, {
+            headers: { cookie: staffCookie },
+          })
+        ).json()) as { certificateId: string; pdfUrl: string | null; isStaffPractice?: boolean };
+        assert.equal(finalAttempt.isStaffPractice, true);
+        assert.equal(finalAttempt.pdfUrl, null);
+        assert.ok(finalAttempt.certificateId);
+
+        const verifyRes = await fetch(`${sBase}/api/verify/${finalAttempt.certificateId}`);
+        assert.equal(verifyRes.status, 200);
+        const verifyJson = (await verifyRes.json()) as {
+          valid: boolean;
+          isStaffPractice: boolean;
+          status: string;
+          pdfUrl: string | null;
+          signatureDigest: string | null;
+        };
+        assert.equal(verifyJson.valid, false);
+        assert.equal(verifyJson.isStaffPractice, true);
+        assert.equal(verifyJson.status, 'Staff practice run — not a public credential');
+        assert.equal(verifyJson.pdfUrl, null);
+        assert.equal(verifyJson.signatureDigest, null);
+
+        const pdfRes = await fetch(`${sBase}/api/certificates/${finalAttempt.certificateId}/pdf`);
+        assert.equal(pdfRes.status, 403);
+
+        // 7. Failed logins DO trigger 429 after 10 failures
+        for (let i = 0; i < 10; i++) {
+          const bad = await fetch(`${sBase}/api/login`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-requested-with': 'fetch',
+              origin: 'http://localhost:3001',
+            },
+            body: JSON.stringify({ code: `BAD-CODE-${i}` }),
+          });
+          assert.equal(bad.status, 401);
+        }
+        const lockedOut = await fetch(`${sBase}/api/login`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-requested-with': 'fetch',
+            origin: 'http://localhost:3001',
+          },
+          body: JSON.stringify({ code: 'BAD-CODE-11' }),
+        });
+        assert.equal(lockedOut.status, 429);
+        assert.equal(((await lockedOut.json()) as { code: string }).code, 'rate_limited');
+      } finally {
+        await new Promise<void>((resolve) => secSrv.close(() => resolve()));
+      }
     });
   });
 });

@@ -155,6 +155,7 @@ export interface ExamAttemptView {
   totalStages: number;
   scorePct: number;
   certificateId: string | null;
+  isStaffPractice?: boolean;
   pdfUrl: string | null;
   verifyUrl: string | null;
   stages: ExamStageView[];
@@ -182,6 +183,7 @@ export interface ExamHistoryItem {
   totalStages: number;
   scorePct: number;
   certificateId: string | null;
+  isStaffPractice?: boolean;
   pdfUrl: string | null;
   verifyUrl: string | null;
 }
@@ -358,6 +360,7 @@ export class ExamService {
       ? Math.max(0, Math.ceil((attempt.expiresAt - now) / 1000))
       : 0;
     const certId = attempt.certificateId;
+    const isStaffPractice = Boolean(attempt.isStaffPractice);
     return {
       id: attempt.id,
       tierId: attempt.tierId,
@@ -374,7 +377,9 @@ export class ExamService {
       totalStages,
       scorePct,
       certificateId: certId,
-      pdfUrl: certId ? `/api/certificates/${encodeURIComponent(certId)}/pdf` : null,
+      ...(isStaffPractice ? { isStaffPractice: true } : {}),
+      pdfUrl:
+        certId && !isStaffPractice ? `/api/certificates/${encodeURIComponent(certId)}/pdf` : null,
       verifyUrl: certId ? `/verify/${encodeURIComponent(certId)}` : null,
       // Strictly anonymized while active: OMIT labId & titles, expose only opaque stageToken (`stg_<16-hex>`).
       // Reveal labId & solved lab titles only after the exam finishes/passes/expires.
@@ -415,6 +420,7 @@ export class ExamService {
     const totalStages = attempt.stages.length;
     const scorePct = totalStages ? Math.round((solvedCount / totalStages) * 100) : 0;
     const certId = attempt.certificateId;
+    const isStaffPractice = Boolean(attempt.isStaffPractice);
     return {
       id: attempt.id,
       tierId: attempt.tierId,
@@ -430,7 +436,9 @@ export class ExamService {
       totalStages,
       scorePct,
       certificateId: certId,
-      pdfUrl: certId ? `/api/certificates/${encodeURIComponent(certId)}/pdf` : null,
+      ...(isStaffPractice ? { isStaffPractice: true } : {}),
+      pdfUrl:
+        certId && !isStaffPractice ? `/api/certificates/${encodeURIComponent(certId)}/pdf` : null,
       verifyUrl: certId ? `/verify/${encodeURIComponent(certId)}` : null,
     };
   }
@@ -496,6 +504,8 @@ export class ExamService {
   ): Promise<Certificate> {
     const pathId = `exam-${tier.id}`;
     const existing = (await this.store.listCertificates(uid)).find((c) => c.pathId === pathId);
+    const caller = await this.store.getUser(uid);
+    const isStaffPractice = Boolean(attempt.isStaffPractice || caller?.role === 'staff');
     const cert: Certificate = {
       id: existing?.id ?? examCertCode(uid, tier),
       uid,
@@ -503,6 +513,7 @@ export class ExamService {
       pathTitle: tier.title,
       issuedAt: existing?.issuedAt ?? issuedAt,
       solvedLabIds: attempt.stages.map((s) => s.labId),
+      ...(isStaffPractice ? { isStaffPractice: true } : {}),
     };
     await this.store.putCertificate(cert);
     return cert;
@@ -521,7 +532,10 @@ export class ExamService {
         ...tier,
         earnedCertificateId: cert?.id ?? null,
         earnedAt: cert?.issuedAt ?? null,
-        pdfUrl: cert ? `/api/certificates/${encodeURIComponent(cert.id)}/pdf` : null,
+        pdfUrl:
+          cert && !cert.isStaffPractice
+            ? `/api/certificates/${encodeURIComponent(cert.id)}/pdf`
+            : null,
         verifyUrl: cert ? `/verify/${encodeURIComponent(cert.id)}` : null,
       };
     });
@@ -608,6 +622,7 @@ export class ExamService {
     }
     const attemptId = `exam_${tier.id}_${randomBytes(8).toString('hex')}`;
     const attemptSeed = randomBytes(16).toString('hex');
+    const isStaffPractice = user?.role === 'staff';
     const record: ExamAttemptRecord = {
       id: attemptId,
       uid,
@@ -623,6 +638,7 @@ export class ExamService {
       durationSeconds: null,
       scorePct: 0,
       certificateId: null,
+      ...(isStaffPractice ? { isStaffPractice: true } : {}),
       stages: pickedLabs.map((lab, idx) => ({
         stageIndex: idx,
         stageToken: `stg_${createHash('sha256')

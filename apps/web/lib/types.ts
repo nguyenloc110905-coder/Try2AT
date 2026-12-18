@@ -151,6 +151,8 @@ export interface LabSummary {
   started: boolean;
   locked?: boolean;
   lockReason?: string | null;
+  requiresPro?: boolean;
+  proLocked?: boolean;
 }
 
 export interface LabDetail extends LabSummary {
@@ -611,9 +613,11 @@ export interface LearningPathsResponse {
 export interface PublicCertificateResponse {
   valid: boolean;
   revoked?: boolean;
+  isStaffPractice?: boolean;
+  status?: string;
   revokedAt?: number | null;
   revokedReason?: string | null;
-  signatureDigest?: string;
+  signatureDigest?: string | null;
   certId: string;
   recipientName: string;
   recipientHandle: string | null;

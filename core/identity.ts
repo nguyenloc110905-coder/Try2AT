@@ -68,17 +68,21 @@ export function validateRedirectPath(raw: string | null | undefined, fallback = 
 
 /**
  * AUT-005: Minimum password policy enforcement.
- * Requires 8..128 characters with at least one letter and one digit.
+ * Requires 10..128 characters with at least one uppercase letter, one lowercase letter, and one digit.
  */
 export function validatePasswordPolicy(password: string): { valid: boolean; reason?: string } {
-  if (typeof password !== 'string' || password.length < 8) {
-    return { valid: false, reason: 'Mật khẩu phải có ít nhất 8 ký tự.' };
+  if (typeof password !== 'string' || password.length < 10) {
+    return { valid: false, reason: 'Password must be at least 10 characters long.' };
   }
   if (password.length > 128) {
-    return { valid: false, reason: 'Mật khẩu tối đa 128 ký tự.' };
+    return { valid: false, reason: 'Password must be at most 128 characters long.' };
   }
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-    return { valid: false, reason: 'Mật khẩu phải chứa ít nhất một chữ cái và một chữ số.' };
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+    return {
+      valid: false,
+      reason:
+        'Password must include at least one uppercase letter, one lowercase letter, and one number.',
+    };
   }
   return { valid: true };
 }

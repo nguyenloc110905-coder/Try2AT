@@ -104,7 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     codeLogin: env.CODE_LOGIN !== '0',
     socialLogin:
       env.SOCIAL_LOGIN !== '0' && !!(env.FIREBASE_PROJECT_ID || env.FIREBASE_AUTH_EMULATOR_HOST),
-    openSignup: env.OPEN_SIGNUP === '1',
+    openSignup: env.OPEN_SIGNUP !== '0',
     requireRulesAcceptance: env.REQUIRE_RULES_ACCEPTANCE === '1',
     ...(env.STRIPE_SECRET_KEY?.trim() ? { stripeSecretKey: env.STRIPE_SECRET_KEY.trim() } : {}),
     ...(env.STRIPE_WEBHOOK_SECRET?.trim()

@@ -328,6 +328,13 @@ describe('HNT & CHT end-to-end portal workflows', () => {
     }
 
     // 4. Velocity / impossible-speed anomaly (CHT-016 / CHT-017): u_d opens OTHER_LAB and solves in <10s with 0 activeMinutes
+    await store.saveEntitlement({
+      uid: 'u_d',
+      plan: 'pro',
+      status: 'active',
+      vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+      updatedAt: Date.now(),
+    });
     await d.post(`/api/labs/${OTHER_LAB}/open`, {});
     const flagDOther = flagFor(labSecret(MASTER, OTHER_LAB), 'u_d');
     const fastSolveRes = await d.post(`/api/labs/${OTHER_LAB}/submit`, { flag: flagDOther });
@@ -407,6 +414,15 @@ describe('HNT & CHT end-to-end portal workflows', () => {
     store.d.rate = {};
     const a = await loginAs(base, 'a');
     const b = await loginAs(base, 'b');
+    for (const uid of ['u_a', 'u_b']) {
+      await store.saveEntitlement({
+        uid,
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+        updatedAt: Date.now(),
+      });
+    }
 
     for (let i = 0; i < 10; i++) {
       const r = await a.post(`/api/labs/${OTHER_LAB}/submit`, { flag: `guess_${i}` });

@@ -284,6 +284,13 @@ describe('Processing, Paths, Activity, PDF & Public Certificate APIs', () => {
     const login = await req('/api/login', { body: { code: 'alice-c' }, headers: CSRF });
     assert.equal(login.status, 200);
     const cookie = login.cookie;
+    await store.saveEntitlement({
+      uid: 'u_alice',
+      plan: 'pro',
+      status: 'active',
+      vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+      updatedAt: Date.now(),
+    });
 
     // Update handle & weeklyGoalLabs via PATCH /api/me
     const patched = await req('/api/me', {

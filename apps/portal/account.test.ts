@@ -101,7 +101,7 @@ describe('Commercial Account Center APIs (ACC-01..ACC-05)', () => {
     });
     assert.equal(badHandle.status, 400);
 
-    // Invalid avatar URL protocol rejected
+    // Invalid avatar URL protocol, arbitrary third-party tracker host, and scripted SVG rejected
     const badAvatar = await req('/api/me', {
       method: 'PATCH',
       cookie: alice.cookie,
@@ -109,6 +109,51 @@ describe('Commercial Account Center APIs (ACC-01..ACC-05)', () => {
       body: { avatarUrl: 'javascript:alert(1)' },
     });
     assert.equal(badAvatar.status, 400);
+
+    const trackerAvatar = await req('/api/me', {
+      method: 'PATCH',
+      cookie: alice.cookie,
+      headers: CSRF,
+      body: { avatarUrl: 'https://evil-tracker.example/pixel.png' },
+    });
+    assert.equal(trackerAvatar.status, 400);
+
+    const unallowlistedHostAvatar = await req('/api/me', {
+      method: 'PATCH',
+      cookie: alice.cookie,
+      headers: CSRF,
+      body: { avatarUrl: 'https://avatars.githubusercontent.com/u/1001' },
+    });
+    assert.equal(unallowlistedHostAvatar.status, 400);
+
+    const xssSvgAvatar = `data:image/svg+xml;base64,${Buffer.from('<svg><script>alert(1)</script></svg>').toString('base64')}`;
+    const badSvgRes = await req('/api/me', {
+      method: 'PATCH',
+      cookie: alice.cookie,
+      headers: CSRF,
+      body: { avatarUrl: xssSvgAvatar },
+    });
+    assert.equal(badSvgRes.status, 400);
+
+    // Safe local /brand/ path and safe base64 PNG data URI are accepted
+    const brandAvatar = await req('/api/me', {
+      method: 'PATCH',
+      cookie: alice.cookie,
+      headers: CSRF,
+      body: { avatarUrl: '/brand/avatar-default.png' },
+    });
+    assert.equal(brandAvatar.status, 200);
+
+    const safeDataAvatar = await req('/api/me', {
+      method: 'PATCH',
+      cookie: alice.cookie,
+      headers: CSRF,
+      body: {
+        avatarUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      },
+    });
+    assert.equal(safeDataAvatar.status, 200);
 
     // Invalid non-HTTPS social link rejected
     const badSocial = await req('/api/me', {
@@ -119,7 +164,7 @@ describe('Commercial Account Center APIs (ACC-01..ACC-05)', () => {
     });
     assert.equal(badSocial.status, 400);
 
-    // Valid full profile + preferences update succeeds
+    // Valid full profile + preferences update succeeds (allowlisted Google avatar host)
     const updated = await req('/api/me', {
       method: 'PATCH',
       cookie: alice.cookie,
@@ -127,7 +172,7 @@ describe('Commercial Account Center APIs (ACC-01..ACC-05)', () => {
       body: {
         name: 'Alice Researcher',
         handle: 'Alice_Sec',
-        avatarUrl: 'https://avatars.githubusercontent.com/u/1001',
+        avatarUrl: 'https://lh3.googleusercontent.com/a/alice-1001',
         bio: 'Breaking auth flows and SQLi',
         country: 'VN',
         organization: 'Try2AT Red Team',
@@ -149,7 +194,7 @@ describe('Commercial Account Center APIs (ACC-01..ACC-05)', () => {
     });
     assert.equal(updated.status, 200);
     assert.equal(updated.json.handle, 'Alice_Sec');
-    assert.equal(updated.json.avatarUrl, 'https://avatars.githubusercontent.com/u/1001');
+    assert.equal(updated.json.avatarUrl, 'https://lh3.googleusercontent.com/a/alice-1001');
     assert.equal(updated.json.country, 'VN');
     assert.equal(updated.json.organization, 'Try2AT Red Team');
     assert.equal(updated.json.socialLinks.github, 'https://github.com/alicesec');

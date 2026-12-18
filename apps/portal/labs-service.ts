@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Response } from 'express';
@@ -58,7 +59,7 @@ import {
   sanitizeTrafficHeaders,
 } from '../lab-shop/traffic.ts';
 import type { Config } from './config.ts';
-import { assertPlan } from './entitlements.ts';
+import { assertPlan, requirePlan } from './entitlements.ts';
 import { HttpError, checkRateLimit } from './http.ts';
 import { difficultyForLab } from './ranking.ts';
 import { scrubFlagTokens } from './routes/community.ts';
@@ -70,6 +71,14 @@ const LEVEL_TITLES = [
   'Technique & reference',
   'Solution',
 ];
+
+/** Determine whether a lab requires a Pro (or higher) subscription plan. */
+export function labRequiresPro(
+  l: Pick<LabSpec, 'id' | 'mode' | 'tags' | 'class'> & { difficulty?: LabSpec['difficulty'] },
+): boolean {
+  const diff = difficultyForLab(l);
+  return diff === 'practitioner' || diff === 'expert' || l.class === 'B';
+}
 
 /** Sắp xếp lab theo chương tăng dần, guided trước capstone, rồi theo order và id. */
 export function sortLabs<T extends Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { order?: number }>(
@@ -1075,18 +1084,71 @@ export class LabsService {
     return { uid, labId, unlocked };
   }
 
-  /** API-026 / CAP-045: Returns 403 `lab_locked` or `exam_only_target` when gated (staff/override/active-exam bypasses). */
+  /**
+   * Anti-enumeration check for `examOnly` targets: returns 404 (not 403) so non-staff
+   * learners cannot enumerate `ch90-exam-*` slugs outside an active exam.
+   */
+  async assertExamOnlyVisible(uid: string, target: LabSpec): Promise<void> {
+    if (!target.examOnly) return;
+    if (await this.isLabInActiveExam(uid, target.id)) return;
+    const caller = await this.store.getUser(uid);
+    if (caller?.role === 'staff') return;
+    throw new HttpError(404, 'Lab not found.', 'not_found');
+  }
+
+  /**
+   * Unified centralized lab access gate enforced across EVERY `/api/labs/:id/*` route.
+   * Enforces in exact order:
+   *  1. Anti-enumeration for `examOnly` targets (`404 not_found` for non-staff outside active exam).
+   *  2. Chapter / Capstone prerequisite lock (`403 lab_locked`).
+   *  3. Pro Plan entitlement gate (`403 pro_required` with `upgradeUrl: '/billing'`) for Practitioner,
+   *     Expert, and Class B labs (bypassed for staff, active exams, or already-solved reads when `allowSolvedRead`).
+   */
+  async assertLabAccess(
+    uid: string,
+    lab: LabSpec,
+    opts?: { allowSolvedRead?: boolean },
+  ): Promise<void> {
+    await this.ensurePlatformStateLoaded();
+    const [caller, inActiveExam] = await Promise.all([
+      this.store.getUser(uid),
+      this.isLabInActiveExam(uid, lab.id),
+    ]);
+    const isStaff = caller?.role === 'staff';
+
+    // 1. Anti-enumeration for examOnly targets (404, never 403)
+    if (lab.examOnly && !isStaff && !inActiveExam) {
+      throw new HttpError(404, 'Lab not found.', 'not_found');
+    }
+
+    // 2. Chapter / Capstone prerequisite lock (403 lab_locked)
+    await this.assertLabUnlocked(uid, lab);
+
+    // 3. Pro Plan entitlement gate (403 pro_required)
+    if (labRequiresPro(lab) && !isStaff && !inActiveExam) {
+      let allowDueToSolved = false;
+      if (opts?.allowSolvedRead) {
+        const prog = await this.store.getProgress(uid, lab.id);
+        allowDueToSolved = Boolean(prog.solvedAt);
+      }
+      if (!allowDueToSolved) {
+        const entitlement = await this.store.getEntitlement(uid);
+        assertPlan(entitlement, 'pro', {
+          userRole: caller?.role,
+          errorMessage: 'Pro plan required for Practitioner and Expert labs.',
+        });
+      }
+    }
+  }
+
+  /** API-026 / CAP-045: Returns 404 for hidden examOnly targets or 403 `lab_locked` when gated (staff/override/active-exam bypasses). */
   async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
     await this.ensurePlatformStateLoaded();
     if (target.examOnly) {
       if (await this.isLabInActiveExam(uid, target.id)) return;
       const caller = await this.store.getUser(uid);
       if (caller?.role === 'staff') return;
-      throw new HttpError(
-        403,
-        'This target is reserved exclusively for active certification exams.',
-        'exam_only_target',
-      );
+      throw new HttpError(404, 'Lab not found.', 'not_found');
     }
     if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
     if (await this.isLabInActiveExam(uid, target.id)) return;
@@ -1165,7 +1227,15 @@ export class LabsService {
     }
   }
 
-  private summary(l: LabSpec, p: Progress, locked = false, lockReason: string | null = null) {
+  private summary(
+    l: LabSpec,
+    p: Progress,
+    locked = false,
+    lockReason: string | null = null,
+    proMeta?: { requiresPro: boolean; proLocked: boolean },
+  ) {
+    const requiresPro = proMeta?.requiresPro ?? labRequiresPro(l);
+    const proLocked = proMeta?.proLocked ?? false;
     return {
       id: l.id,
       chapter: l.chapter,
@@ -1179,19 +1249,23 @@ export class LabsService {
       started: !!p.firstOpenAt,
       locked,
       lockReason: locked ? lockReason : null,
+      requiresPro,
+      proLocked,
     };
   }
 
   async list(uid: string) {
     await this.ensurePlatformStateLoaded();
     const labs = sortLabs(this.visible());
-    const [caller, progressEntries] = await Promise.all([
+    const [caller, progressEntries, entitlement] = await Promise.all([
       this.store.getUser(uid),
       this.store.listUserProgress(uid),
+      this.store.getEntitlement(uid),
     ]);
     const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
     const pairs = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
     const isStaff = caller?.role === 'staff';
+    const hasProAccess = requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
     const locks = computeLabLocks(labs, solvedIds);
     return pairs.map(({ l, p }) => {
@@ -1200,7 +1274,9 @@ export class LabsService {
           ? false
           : (locks.get(l.id) ?? false);
       const lockReason = locked ? computeLabLockReason(l, labs, solvedIds) : null;
-      return this.summary(l, p, locked, lockReason);
+      const requiresPro = labRequiresPro(l);
+      const proLocked = requiresPro && !hasProAccess;
+      return this.summary(l, p, locked, lockReason, { requiresPro, proLocked });
     });
   }
 
@@ -1208,13 +1284,15 @@ export class LabsService {
   async myProgress(uid: string) {
     await this.ensurePlatformStateLoaded();
     const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
-    const [caller, progressEntries] = await Promise.all([
+    const [caller, progressEntries, entitlement] = await Promise.all([
       this.store.getUser(uid),
       this.store.listUserProgress(uid),
+      this.store.getEntitlement(uid),
     ]);
     const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
     const pairs = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
     const isStaff = caller?.role === 'staff';
+    const hasProAccess = requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
     const locks = computeLabLocks(labs, solvedIds);
     const items = pairs.map(({ l, p }) => {
@@ -1223,8 +1301,10 @@ export class LabsService {
           ? false
           : (locks.get(l.id) ?? false);
       const lockReason = locked ? computeLabLockReason(l, labs, solvedIds) : null;
+      const requiresPro = labRequiresPro(l);
+      const proLocked = requiresPro && !hasProAccess;
       return {
-        ...this.summary(l, p, locked, lockReason),
+        ...this.summary(l, p, locked, lockReason, { requiresPro, proLocked }),
         activeMinutes: p.activeMinutes,
         wrongSubmits: p.wrongSubmits,
         solvedAt: p.solvedAt ?? null,
@@ -1399,10 +1479,11 @@ export class LabsService {
     const secret = labSecret(this.cfg.master, l.id, this.cfg.labKeyVersions?.[l.id]);
     const tokenLab = l.examOnly ? examStageAlias(secret, l.id) : l.id;
     const base = this.resolveLabBaseUrl(l);
+    const jti = randomBytes(12).toString('hex');
     if (l.class === 'B' && this.cfg.orchestratorUrl) {
       const token = sign(
         secret,
-        { uid, lab: tokenLab, sandbox: true, ttlMinutes: safeTtlMinutes },
+        { uid, lab: tokenLab, jti, sandbox: true, ttlMinutes: safeTtlMinutes },
         ttlSec,
       );
       return {
@@ -1414,7 +1495,7 @@ export class LabsService {
     if (l.class === 'B') {
       const token = sign(
         secret,
-        { uid, lab: tokenLab, sandbox: true, ttlMinutes: safeTtlMinutes },
+        { uid, lab: tokenLab, jti, sandbox: true, ttlMinutes: safeTtlMinutes },
         ttlSec,
       );
       return {
@@ -1423,7 +1504,7 @@ export class LabsService {
         ttlMinutes: safeTtlMinutes,
       };
     }
-    const token = sign(secret, { uid, lab: tokenLab, ttlMinutes: safeTtlMinutes }, ttlSec);
+    const token = sign(secret, { uid, lab: tokenLab, jti, ttlMinutes: safeTtlMinutes }, ttlSec);
     return {
       url: `${base}/enter?token=${token}`,
       runtime: 'hub',
@@ -1475,7 +1556,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken && !opts?.bypassUnlock) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
@@ -1505,7 +1586,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken && !opts?.bypassUnlock) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
@@ -1575,7 +1656,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken && !opts?.bypassUnlock) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');
@@ -1636,6 +1717,9 @@ export class LabsService {
   ): Promise<LabProxyResponseResult> {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
+    if (!opaqueToken && !opts?.bypassUnlock) {
+      await this.assertLabAccess(uid, l);
+    }
     const user =
       this.cfg.requireRulesAcceptance || input.intruderLite || input.batch
         ? await this.store.getUser(uid)
@@ -1655,9 +1739,6 @@ export class LabsService {
         userRole: user?.role,
         featureLabel: 'Intruder-Lite Range Runner',
       });
-    }
-    if (!opaqueToken && !opts?.bypassUnlock) {
-      await this.assertLabUnlocked(uid, l);
     }
     await checkRateLimit(
       this.store,
@@ -1929,20 +2010,24 @@ export class LabsService {
       await this.assertLabUnlocked(uid, l);
     }
     const inExam = Boolean(opaqueToken) || (await this.isLabInActiveExam(uid, id));
-    const [caller, p, notesList] = await Promise.all([
+    const [caller, p, notesList, entitlement] = await Promise.all([
       this.store.getUser(uid),
       this.store.getProgress(uid, id),
       this.store.listNotes(uid, id),
+      this.store.getEntitlement(uid),
     ]);
     const valid = notesList.filter(noteIsValid).length;
     const mysteryActive = Boolean(caller?.preferences?.mysteryMode && !p.solvedAt && !inExam);
+    const requiresPro = labRequiresPro(l);
+    const hasProAccess = inExam || requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
+    const proLocked = requiresPro && !hasProAccess;
     const brief =
       !inExam && l.brief && existsSync(join(l.dir, l.brief))
         ? readFileSync(join(l.dir, l.brief), 'utf8')
         : inExam
           ? 'Active Practical Certification Exam Target. Exploit the live target application to retrieve your unique tenant flag and submit it in the Exam Command Room. Hints, vulnerability tags, and writeups are disabled during exam mode.'
           : '';
-    const baseSummary = this.summary(l, p);
+    const baseSummary = this.summary(l, p, false, null, { requiresPro, proLocked });
     if (inExam) {
       return {
         ...baseSummary,
@@ -2013,15 +2098,8 @@ export class LabsService {
       return this.launchForExam(uid, id, res);
     }
     const l = this.get(id);
+    await this.assertLabAccess(uid, l);
     const user = await this.store.getUser(uid);
-    const inActiveExam = await this.isLabInActiveExam(uid, l.id);
-    if (l.examOnly && user?.role !== 'staff' && !inActiveExam) {
-      throw new HttpError(
-        403,
-        'This target is reserved exclusively for active certification exams.',
-        'exam_only_target',
-      );
-    }
     if (this.cfg.requireRulesAcceptance) {
       if (!user?.rulesAcceptedAt) {
         throw new HttpError(
@@ -2031,19 +2109,6 @@ export class LabsService {
         );
       }
     }
-    const difficulty = difficultyForLab(l);
-    if (
-      !inActiveExam &&
-      (l.class === 'B' || difficulty === 'practitioner' || difficulty === 'expert')
-    ) {
-      const entitlement = await this.store.getEntitlement(uid);
-      assertPlan(entitlement, 'pro', {
-        userRole: user?.role,
-        featureLabel:
-          l.class === 'B' ? `Class B container lab "${l.title}"` : `${difficulty} lab "${l.title}"`,
-      });
-    }
-    await this.assertLabUnlocked(uid, l);
     // CHT-010: Rate limit lab launches per user+lab to prevent instance thrashing.
     await checkRateLimit(
       this.store,
@@ -2073,7 +2138,7 @@ export class LabsService {
   /** API-027 / API-028 / API-029: Idempotent open endpoint preserving firstOpenAt. */
   async open(uid: string, id: string, res?: Response) {
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    await this.assertLabAccess(uid, l);
     await checkRateLimit(
       this.store,
       res,
@@ -2116,7 +2181,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     this.trackActiveLabUid(id, uid);
     await this.indexUserLabFlag(uid, id);
@@ -2270,7 +2335,7 @@ export class LabsService {
   /** API-030 / API-031 / API-032: Tra trạng thái instance của lab (kèm trạng thái từ orchestrator nếu có). */
   async instanceStatus(uid: string, id: string) {
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    await this.assertLabAccess(uid, l);
     const launchable = this.isLaunchable(l);
     const live = this.instanceStates.get(`${uid}_${id}`);
     if (live) {
@@ -2446,7 +2511,7 @@ export class LabsService {
   async getCapstoneSteps(uid: string, labId: string) {
     await this.ensurePlatformStateLoaded();
     const l = this.get(labId);
-    await this.assertLabUnlocked(uid, l);
+    await this.assertLabAccess(uid, l);
     const entry = this.capstoneSteps.get(`${uid}_${labId}`);
     return {
       labId,
@@ -2460,7 +2525,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     await checkRateLimit(
       this.store,
@@ -2537,7 +2602,7 @@ export class LabsService {
   ) {
     const l = this.get(id);
     if (!bypassUnlock) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     const value = normalizeFlag(typeof raw === 'string' ? raw : '');
     if (!value) {
@@ -2725,7 +2790,7 @@ export class LabsService {
     const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Hints');
-    await this.assertLabUnlocked(uid, l);
+    await this.assertLabAccess(uid, l);
     if (l.mode === 'capstone') return { capstone: true, level: -1, levels: [] }; // HNT-023: capstone strictly zero hints
     const thresholds = this.hintThresholds();
     const now = Date.now();
@@ -2763,7 +2828,7 @@ export class LabsService {
     const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Hints');
-    await this.assertLabUnlocked(uid, l);
+    await this.assertLabAccess(uid, l);
     if (!Number.isInteger(level) || level < 0 || level > 4) {
       throw new HttpError(400, 'Hint level must be an integer between 0 and 4.', 'bad_request');
     }
@@ -2842,7 +2907,7 @@ export class LabsService {
     const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Official writeups');
-    await this.assertLabUnlocked(uid, l);
+    await this.assertLabAccess(uid, l, { allowSolvedRead: true });
     const thresholds = this.hintThresholds();
     const p = await this.store.getProgress(uid, id);
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
@@ -2872,7 +2937,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     await checkRateLimit(
       this.store,
@@ -2912,7 +2977,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     await checkRateLimit(
       this.store,
@@ -2952,7 +3017,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l, { allowSolvedRead: true });
     }
     if (this.store.listNoteEntries) {
       return (await this.store.listNoteEntries(uid, id)).map((entry) => {
@@ -2977,7 +3042,7 @@ export class LabsService {
   /** HNT-042: Learners who have solved a lab can submit their own writeup for instructor moderation (unified store + flag redaction). */
   async submitCommunityWriteup(uid: string, id: string, title: string, content: string) {
     const l = this.get(id);
-    await this.assertLabUnlocked(uid, l);
+    await this.assertLabAccess(uid, l, { allowSolvedRead: true });
     const p = await this.store.getProgress(uid, id);
     if (!p.solvedAt) {
       throw new HttpError(
@@ -3013,7 +3078,7 @@ export class LabsService {
   async listCommunityWriteups(uid: string, role: 'student' | 'staff', id: string) {
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Community writeups');
-    await this.assertLabUnlocked(uid, l);
+    await this.assertLabAccess(uid, l, { allowSolvedRead: true });
     const p = await this.store.getProgress(uid, id);
     if (l.mode === 'capstone' && role !== 'staff' && !p.solvedAt) {
       throw new HttpError(
@@ -3444,7 +3509,8 @@ export class LabsService {
     input: { category?: LabFeedbackItem['category']; rating?: number; message: string },
   ): Promise<LabFeedbackItem> {
     await this.ensurePlatformStateLoaded();
-    this.get(labId);
+    const l = this.get(labId);
+    await this.assertExamOnlyVisible(uid, l);
     const now = Date.now();
     const item: LabFeedbackItem = {
       id: `fb_${now}_${Math.random().toString(36).slice(2, 8)}`,
