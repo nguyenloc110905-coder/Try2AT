@@ -158,7 +158,7 @@ test('getAcademyTopic and getAdjacentTopics return accurate navigation links', (
   assert.equal(midAdj.next?.slug, ACADEMY_TOPICS[11]!.slug);
 });
 
-test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all 17 live labs', () => {
+test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all 18 live labs', () => {
   const seenIds = new Set<string>();
   let total = 0;
 
@@ -196,6 +196,7 @@ test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all
     'ch04-cors-config',
     'ch05-api-docs',
     'ch05-graphql-introspection',
+    'ch05-graphql-batching',
     'ch05-hr-directory',
     'ch05-mcp-tool-scope',
     'ch05-service-routing',
@@ -219,7 +220,7 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
     .filter((name) => fs.existsSync(path.join(labsRoot, name, 'lab.yaml')))
     .sort();
 
-  assert.ok(labDirs.length >= 17, `Expected at least 17 live labs on disk, got ${labDirs.length}`);
+  assert.ok(labDirs.length >= 18, `Expected at least 18 live labs on disk, got ${labDirs.length}`);
 
   const roadmapById = new Map<string, { topicSlug: string; item: RoadmapLabItem }>();
   for (const topic of SECURITY_TOPICS) {

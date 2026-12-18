@@ -132,6 +132,13 @@ export const LAB_TOPIC_MAP: Record<
     summary:
       'Review schema visibility controls and resolver authorization when production introspection reveals internal query fields.',
   },
+  'ch05-graphql-batching': {
+    topic: 'graphql',
+    difficulty: 'practitioner',
+    titleEn: 'Unthrottled GraphQL query aliasing bypasses loyalty lookup limit',
+    summary:
+      'Bypass HTTP-level request limits with aliased GraphQL query batching and enforce operation-cost budgets and alias ceilings.',
+  },
   'ch05-hr-directory': {
     topic: 'access-control',
     difficulty: 'apprentice',
@@ -1501,8 +1508,8 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Audit error masking and disable field suggestion diagnostics on public production GraphQL gateways.',
       },
       {
-        id: 'ch05-graphql-rate',
-        title: 'Evading request-count limits through aliased query batching',
+        id: 'ch05-graphql-batching',
+        title: 'Unthrottled GraphQL query aliasing bypasses loyalty lookup limit',
         difficulty: 'practitioner',
         summary:
           'Replace HTTP request counting with operation-cost budgeting and alias count ceilings.',
