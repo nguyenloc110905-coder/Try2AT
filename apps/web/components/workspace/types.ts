@@ -193,6 +193,63 @@ export function extractLabBaseFromLaunchUrl(launchUrl: string): string | null {
   }
 }
 
+/**
+ * Strictly sanitize a user-entered Target App address bar path to a safe relative path starting with "/".
+ * Rejects absolute schemes (`http:`, `https:`, `javascript:`, `data:`), protocol-relative (`//`),
+ * control characters, backslashes, and pathname directory traversal (`..`).
+ */
+export function sanitizeTargetNavigationPath(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '/';
+  if (/[\r\n\0\\]/.test(trimmed)) return null;
+  if (/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/.test(trimmed)) return null;
+  const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  if (normalized.startsWith('//')) return null;
+  if (/^\/[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(normalized)) return null;
+  const hashIdx = normalized.indexOf('#');
+  const withoutHash = hashIdx >= 0 ? normalized.slice(0, hashIdx) : normalized;
+  const qIdx = withoutHash.indexOf('?');
+  const pathnamePart = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  if (/\s/.test(pathnamePart)) return null;
+  let decodedPath = pathnamePart;
+  try {
+    decodedPath = decodeURIComponent(pathnamePart);
+  } catch {
+    // keep raw pathnamePart if malformed percent-encoding
+  }
+  if (
+    pathnamePart.split('/').some((seg) => seg === '..') ||
+    decodedPath.split('/').some((seg) => seg === '..') ||
+    decodedPath.includes('\\')
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+export function deduplicateCookieList(
+  cookies: ReadonlyArray<{ name: string; value: string }>,
+): Array<{ name: string; value: string }> {
+  const map = new Map<string, string>();
+  for (const c of cookies) {
+    const name = c.name.trim();
+    const val = c.value.trim();
+    if (!name || !val || val === '[REDACTED]') continue;
+    map.set(name, val);
+  }
+  return [...map.entries()].map(([name, value]) => ({ name, value }));
+}
+
+export function cookieListToRecord(
+  cookies: ReadonlyArray<{ name: string; value: string }>,
+): Record<string, string> {
+  const record: Record<string, string> = {};
+  for (const c of deduplicateCookieList(cookies)) {
+    record[c.name] = c.value;
+  }
+  return record;
+}
+
 const SKIP_PREVIEW_URL_RE = /^(?:https?:|data:|mailto:|javascript:|tel:|blob:|#|\/\/)/i;
 
 function resolvePreviewUrl(rawUrl: string, normalizedBase: string): string | null {

@@ -95,13 +95,15 @@ export function assertPlan(
     userRole?: 'student' | 'staff';
     env?: NodeJS.ProcessEnv;
     featureLabel?: string;
+    errorMessage?: string;
   } = {},
 ): void {
   const res = requirePlan(entitlement, minPlan, ctx);
   if (!res.ok) {
-    throw new HttpError(res.status, res.error, res.code, {
+    throw new HttpError(res.status, ctx.errorMessage ?? res.error, res.code, {
       requiredPlan: minPlan,
       currentPlan: effectivePlanFor(entitlement),
+      upgradeUrl: '/billing',
     });
   }
 }

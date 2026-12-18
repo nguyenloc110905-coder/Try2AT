@@ -30,6 +30,7 @@ function methodToneClass(method: string): string {
 
 export interface HttpHistoryPanelProps {
   history: HistoryEntry[];
+  isExamMode?: boolean;
   selectedHistoryKey: string | null;
   onSelectHistoryKey: (key: string) => void;
   capturePaused: boolean;
@@ -47,6 +48,7 @@ export interface HttpHistoryPanelProps {
 
 const HttpHistoryPanel = memo(function HttpHistoryPanel({
   history,
+  isExamMode = false,
   selectedHistoryKey,
   onSelectHistoryKey,
   capturePaused,
@@ -90,8 +92,11 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
   );
 
   const detectedHistoryFlag = useMemo(
-    () => (selectedHistoryEntry ? detectFlagInText(selectedHistoryEntry.responseBody) : null),
-    [selectedHistoryEntry],
+    () =>
+      isExamMode || !selectedHistoryEntry
+        ? null
+        : detectFlagInText(selectedHistoryEntry.responseBody),
+    [isExamMode, selectedHistoryEntry],
   );
 
   return (
@@ -307,7 +312,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
             </div>
           </div>
 
-          {detectedHistoryFlag && (
+          {!isExamMode && detectedHistoryFlag && (
             <div style={{ padding: '8px 8px 0' }}>
               <div className={styles.flagDetectBanner} role="status">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

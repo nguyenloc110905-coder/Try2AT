@@ -1,6 +1,6 @@
 import type { Request, Response, Router } from 'express';
 import { flagFor } from '../../core/crypto.ts';
-import type { LabContext, LabReq } from './context.ts';
+import { getDemoUserCredentials, type LabContext, type LabReq } from './context.ts';
 import {
   MAX_UPLOAD_BYTES,
   ORDER_TRANSITIONS,
@@ -677,11 +677,12 @@ export function registerShopRoutes(router: Router, ctx: LabContext): void {
   });
 
   router.get('/account', needTenant, (req, res) => {
-    const { repo, s } = req as LabReq;
+    const { db, repo, s } = req as LabReq;
     const actor = s.actor ? repo.getUserById(s.actor) : null;
     const msg = typeof req.query.msg === 'string' ? req.query.msg : '';
     const err = typeof req.query.err === 'string' ? req.query.err : '';
     const csrf = ctx.csrfTokenFor(s);
+    const demoCreds = getDemoUserCredentials(db);
 
     const body = actor
       ? `
@@ -729,15 +730,15 @@ export function registerShopRoutes(router: Router, ctx: LabContext): void {
         <div class="panel" style="max-width:460px;margin:0 auto">
           <h2>Sign In to ${escHtml(theme.brand)}</h2>
           ${err ? `<div class="alert alert-err">${escHtml(err)}</div>` : ''}
-          <p style="color:var(--muted);font-size:0.9rem">${spec.examOnly ? 'Exam candidate credentials: <code>candidate</code> / <code>candidate123</code>' : 'Demo customer credentials: <code>alice</code> / <code>alice123</code>'}</p>
+          <p style="color:var(--muted);font-size:0.9rem">${spec.examOnly ? 'Exam candidate credentials:' : 'Demo credentials:'} <code>${escHtml(demoCreds.username)}</code> / <code>${escHtml(demoCreds.password)}</code></p>
           <form method="post" action="${escHtml(basePath)}/login">
             <div class="form-row">
               <label for="u">Username</label>
-              <input id="u" name="username" value="${spec.examOnly ? 'candidate' : 'alice'}" placeholder="${spec.examOnly ? 'candidate' : 'alice'}" required />
+              <input id="u" name="username" value="${escHtml(demoCreds.username)}" placeholder="${escHtml(demoCreds.username)}" required />
             </div>
             <div class="form-row">
               <label for="p">Password</label>
-              <input id="p" name="password" type="password" value="${spec.examOnly ? 'candidate123' : 'alice123'}" placeholder="${spec.examOnly ? 'candidate123' : 'alice123'}" required />
+              <input id="p" name="password" type="password" value="${escHtml(demoCreds.password)}" placeholder="${escHtml(demoCreds.password)}" required />
             </div>
             <button class="btn" type="submit" style="width:100%">Sign In</button>
           </form>

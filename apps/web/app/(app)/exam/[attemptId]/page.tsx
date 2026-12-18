@@ -262,7 +262,7 @@ export default function ExamCommandRoomPage() {
   return (
     <div className={styles.room}>
       {/* Sticky Exam Command Bar */}
-      <header className={styles.commandBar} aria-label="Proctored Exam Command Bar">
+      <header className={styles.commandBar} aria-label="Timed Zero-Hint Exam Command Bar">
         <div className={styles.cmdLeft}>
           <div className={styles.cmdTopRow}>
             <span className={styles.tierPill}>{attempt.tierCode}</span>
@@ -397,7 +397,7 @@ export default function ExamCommandRoomPage() {
         </section>
       )}
 
-      {/* Proctoring Rules Strip */}
+      {/* Zero-Hint Exam Rules Strip */}
       {isActive && (
         <div className={styles.proctorNote}>
           <span>

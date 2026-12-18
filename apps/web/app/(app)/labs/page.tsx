@@ -150,8 +150,11 @@ function LabsCatalogInner() {
 
   function launchMysteryLab() {
     if (liveLabs.length === 0) return;
-    const pool = liveLabs.filter((l) => !l.solved && !l.locked);
-    const candidates = pool.length > 0 ? pool : liveLabs.filter((l) => !l.locked);
+    const freePool = liveLabs.filter((l) => !l.solved && !l.locked && !l.proLocked);
+    const accessiblePool =
+      freePool.length > 0 ? freePool : liveLabs.filter((l) => !l.locked && !l.proLocked);
+    const candidates =
+      accessiblePool.length > 0 ? accessiblePool : liveLabs.filter((l) => !l.locked);
     if (candidates.length === 0) return;
     const pick = candidates[Math.floor(Math.random() * candidates.length)]!;
     router.push(`/labs/${pick.id}?mystery=1`);
@@ -372,6 +375,8 @@ function LabsCatalogInner() {
                 const diffClass = DIFF_CLASS[lab.difficulty];
                 const liveMeta = liveLabById.get(lab.id);
                 const isLocked = Boolean(liveMeta?.locked);
+                const requiresPro = Boolean(liveMeta?.requiresPro);
+                const isProLocked = Boolean(liveMeta?.proLocked);
 
                 if (lab.live && isLocked) {
                   const lockText =
@@ -391,7 +396,14 @@ function LabsCatalogInner() {
                           {DIFFICULTY_LABEL[lab.difficulty]}
                         </span>
                         <div className={styles.labBody}>
-                          <strong className={styles.labTitle}>{lab.title}</strong>
+                          <div className={styles.labTitleRow}>
+                            <strong className={styles.labTitle}>{lab.title}</strong>
+                            {requiresPro && (
+                              <span className={styles.proBadge} aria-label="Pro plan lab">
+                                PRO
+                              </span>
+                            )}
+                          </div>
                           <p className={styles.labDesc}>Locked — {lockText}</p>
                         </div>
                         <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
@@ -412,16 +424,32 @@ function LabsCatalogInner() {
                             {DIFFICULTY_LABEL[lab.difficulty]}
                           </span>
                           <div className={styles.labBody}>
-                            <strong className={styles.labTitle}>{lab.title}</strong>
+                            <div className={styles.labTitleRow}>
+                              <strong className={styles.labTitle}>{lab.title}</strong>
+                              {requiresPro && (
+                                <span className={styles.proBadge} aria-label="Pro plan lab">
+                                  PRO
+                                </span>
+                              )}
+                            </div>
                             <p className={styles.labDesc}>{lab.summary}</p>
                           </div>
-                          <span
-                            className={`${styles.statusPill} ${
-                              lab.solved ? styles.statusSolved : styles.statusReady
-                            }`}
-                          >
-                            {lab.solved ? 'Solved' : lab.started ? 'In progress' : 'Open lab'}
-                          </span>
+                          {isProLocked && !lab.solved ? (
+                            <div className={styles.statusStack}>
+                              <span className={`${styles.statusPill} ${styles.statusPro}`}>
+                                Pro plan required
+                              </span>
+                              <span className={styles.upgradeHint}>Upgrade to Pro →</span>
+                            </div>
+                          ) : (
+                            <span
+                              className={`${styles.statusPill} ${
+                                lab.solved ? styles.statusSolved : styles.statusReady
+                              }`}
+                            >
+                              {lab.solved ? 'Solved' : lab.started ? 'In progress' : 'Open lab'}
+                            </span>
+                          )}
                         </Link>
                         <button
                           type="button"

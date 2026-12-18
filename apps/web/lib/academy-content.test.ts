@@ -302,3 +302,65 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
     );
   }
 });
+
+test('all 18 public live practice labs ship writeup.md with code diffs, Remediation Checklist, and CWE reference', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const labsRoot = path.resolve(here, '../../../labs');
+
+  const publicLabDirs = fs
+    .readdirSync(labsRoot, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .filter((name) => {
+      const yamlPath = path.join(labsRoot, name, 'lab.yaml');
+      if (!fs.existsSync(yamlPath)) return false;
+      const parsed = parseYaml(fs.readFileSync(yamlPath, 'utf8')) as { examOnly?: boolean };
+      return !parsed.examOnly;
+    })
+    .sort();
+
+  assert.equal(
+    publicLabDirs.length,
+    18,
+    `Expected exactly 18 public live practice labs, found ${publicLabDirs.length}`,
+  );
+
+  for (const labId of publicLabDirs) {
+    const writeupPath = path.join(labsRoot, labId, 'writeup.md');
+    assert.ok(fs.existsSync(writeupPath), `${labId}: missing writeup.md`);
+
+    const content = fs.readFileSync(writeupPath, 'utf8');
+    assert.ok(content.includes('```'), `${labId}/writeup.md: missing fenced code block (\`\`\`)`);
+    assert.ok(
+      /##\s+Root Cause & Classification\b/.test(content),
+      `${labId}/writeup.md: missing "## Root Cause & Classification" section`,
+    );
+    assert.ok(
+      /##\s+Verification Walkthrough\b/.test(content),
+      `${labId}/writeup.md: missing "## Verification Walkthrough" section`,
+    );
+    assert.ok(
+      /##\s+Vulnerable Pattern\b/.test(content),
+      `${labId}/writeup.md: missing "## Vulnerable Pattern" section`,
+    );
+    assert.ok(
+      /##\s+Fixed Implementation\b/.test(content),
+      `${labId}/writeup.md: missing "## Fixed Implementation" section`,
+    );
+    assert.ok(
+      /##\s+Remediation Checklist\b/.test(content),
+      `${labId}/writeup.md: missing "## Remediation Checklist" section`,
+    );
+    assert.match(content, /\bCWE-\d+\b/, `${labId}/writeup.md: missing CWE- reference`);
+    assert.equal(
+      /FLAG\{[0-9a-fA-F]{6,64}\}/.test(content),
+      false,
+      `${labId}/writeup.md: must not contain hardcoded FLAG{...} hex literals`,
+    );
+    assert.equal(
+      /\\\$/.test(content),
+      false,
+      `${labId}/writeup.md: must not contain stray \\$ escapes`,
+    );
+  }
+});

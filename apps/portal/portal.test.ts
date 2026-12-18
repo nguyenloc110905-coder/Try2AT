@@ -17,6 +17,7 @@ const env = {
   LAB_URL_TEMPLATE: 'http://lab.test',
   INVITES: 'a:u_a:An,b:u_b:Bình,t:u_t:Thầy:staff,c:u_c:Chi,d:u_d:Dũng',
   FIREBASE_PROJECT_ID: 'test',
+  OPEN_SIGNUP: '0',
 } as NodeJS.ProcessEnv;
 
 // Token giả: "<provider>|<uid>|<đệm cho đủ dài>"; thứ khác thì không xác minh được.
@@ -315,6 +316,13 @@ describe('trang chủ (/api/home)', () => {
   });
   it('mở bài thì thành "đang làm"; giải hết thì allSolved', async () => {
     const c = await login('c');
+    await store.saveEntitlement({
+      uid: 'u_c',
+      plan: 'pro',
+      status: 'active',
+      vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+      updatedAt: Date.now(),
+    });
     const labs = (await c.get('/api/labs')).json() as { id: string }[];
     await c.post(`/api/labs/${LAB}/launch`, {});
     const afterLaunch = (await c.get('/api/home')).json();

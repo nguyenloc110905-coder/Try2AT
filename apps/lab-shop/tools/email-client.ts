@@ -23,9 +23,48 @@ export interface SendTenantEmailInput {
   bodyText?: string;
 }
 
+const INTERNAL_UID_PREFIX_RE = /^(?:u|uid|usr)_/i;
+const OPAQUE_UID_RE = /^[a-z0-9]{24,}$/i;
+
 export function tenantEmailAddress(tenantId: string): string {
-  const slug = tenantId.replace(/[^a-z0-9._-]/gi, '').slice(0, 32) || 'learner';
+  const raw = tenantId.trim();
+  if (!raw || INTERNAL_UID_PREFIX_RE.test(raw) || OPAQUE_UID_RE.test(raw)) {
+    return 'learner@mail.try2at.local';
+  }
+  const slug = raw.replace(/[^a-z0-9._-]/gi, '').slice(0, 32);
+  if (!slug || INTERNAL_UID_PREFIX_RE.test(slug) || OPAQUE_UID_RE.test(slug)) {
+    return 'learner@mail.try2at.local';
+  }
   return `${slug}@mail.try2at.local`;
+}
+
+export function sanitizeDisplayEmail(rawAddress: string | undefined, fallback: string): string {
+  const trimmed = rawAddress?.trim();
+  if (!trimmed) return fallback;
+  const atIdx = trimmed.indexOf('@');
+  if (atIdx <= 0) return fallback;
+  const local = trimmed.slice(0, atIdx);
+  if (INTERNAL_UID_PREFIX_RE.test(local) || OPAQUE_UID_RE.test(local)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+function resolveMailboxAddress(req: LabReq, ctx: LabContext): string {
+  const actor = req.s.actor !== undefined ? ctx.loadActor(req.db, req.s.actor) : null;
+  if (actor?.email?.trim()) {
+    return sanitizeDisplayEmail(actor.email.trim(), 'learner@mail.try2at.local');
+  }
+  if (actor?.username?.trim()) {
+    const cleanActor = actor.username
+      .trim()
+      .replace(/[^a-z0-9._-]/gi, '')
+      .slice(0, 32);
+    if (cleanActor && !INTERNAL_UID_PREFIX_RE.test(cleanActor)) {
+      return `${cleanActor}@mail.try2at.local`;
+    }
+  }
+  return tenantEmailAddress(req.s.tenant);
 }
 
 export function sendTenantEmail(db: Db, tenantId: string, msg: SendTenantEmailInput): number {
@@ -76,8 +115,9 @@ function sanitizeEmailHtml(html: string): string {
 
 export function registerEmailClientRoutes(router: Router, ctx: LabContext): void {
   router.get('/mail', ctx.needTenant, (req, res) => {
-    const { db, s } = req as LabReq;
-    const address = tenantEmailAddress(s.tenant);
+    const labReq = req as LabReq;
+    const { db, s } = labReq;
+    const address = resolveMailboxAddress(labReq, ctx);
     const selectedId = Number(req.query.id ?? 0);
 
     if (selectedId > 0) {
@@ -119,7 +159,7 @@ export function registerEmailClientRoutes(router: Router, ctx: LabContext): void
             <div>
               <h2 style="margin:0 0 0.35rem">${escHtml(selected.subject)}</h2>
               <div style="font-size:0.85rem;color:var(--muted)">
-                <strong>From:</strong> ${escHtml(selected.sender)} · <strong>To:</strong> ${escHtml(selected.recipient)}
+                <strong>From:</strong> ${escHtml(selected.sender)} · <strong>To:</strong> ${escHtml(sanitizeDisplayEmail(selected.recipient, address))}
               </div>
             </div>
             <span class="badge">${escHtml(new Date(selected.created_at).toISOString().replace('T', ' ').slice(0, 19))}</span>
@@ -176,14 +216,21 @@ export function registerEmailClientRoutes(router: Router, ctx: LabContext): void
   });
 
   router.get('/api/mail', ctx.needTenant, (req, res) => {
-    const { db, s } = req as LabReq;
-    const emails = db
-      .prepare(
-        'SELECT id, tenant_id, recipient, sender, subject, body_html, body_text, is_read, created_at FROM emails WHERE tenant_id = ? ORDER BY id DESC',
-      )
-      .all(s.tenant) as EmailRecord[];
+    const labReq = req as LabReq;
+    const { db, s } = labReq;
+    const address = resolveMailboxAddress(labReq, ctx);
+    const emails = (
+      db
+        .prepare(
+          'SELECT id, tenant_id, recipient, sender, subject, body_html, body_text, is_read, created_at FROM emails WHERE tenant_id = ? ORDER BY id DESC',
+        )
+        .all(s.tenant) as EmailRecord[]
+    ).map((e) => ({
+      ...e,
+      recipient: sanitizeDisplayEmail(e.recipient, address),
+    }));
     res.json({
-      address: tenantEmailAddress(s.tenant),
+      address,
       unread: emails.filter((e) => e.is_read === 0).length,
       emails,
     });

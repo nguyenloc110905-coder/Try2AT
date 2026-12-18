@@ -131,6 +131,13 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
         vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
         updatedAt: nowMs,
       });
+      await store.saveEntitlement({
+        uid: 'u_exam_bob',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+        updatedAt: nowMs,
+      });
 
       // 1. List tiers
       const overview0 = await alice.get('/api/exams');
@@ -521,18 +528,18 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       );
       assert.equal(visibleIds.length, 4);
 
-      // 2. Direct launch & detail of examOnly targets without an active exam returns 403 exam_only_target
+      // 2. Direct launch & detail of examOnly targets without an active exam returns 404 not_found (anti-enumeration)
       const directLaunchCatalog = await dana.post('/api/labs/ch90-exam-catalog/launch', {});
-      assert.equal(directLaunchCatalog.status, 403);
-      assert.equal(directLaunchCatalog.json.code, 'exam_only_target');
+      assert.equal(directLaunchCatalog.status, 404);
+      assert.equal(directLaunchCatalog.json.code, 'not_found');
 
       const directLaunchRegistry = await dana.post('/api/labs/ch90-exam-registry/launch', {});
-      assert.equal(directLaunchRegistry.status, 403);
-      assert.equal(directLaunchRegistry.json.code, 'exam_only_target');
+      assert.equal(directLaunchRegistry.status, 404);
+      assert.equal(directLaunchRegistry.json.code, 'not_found');
 
       const directDetailCatalog = await dana.get('/api/labs/ch90-exam-catalog');
-      assert.equal(directDetailCatalog.status, 403);
-      assert.equal(directDetailCatalog.json.code, 'exam_only_target');
+      assert.equal(directDetailCatalog.status, 404);
+      assert.equal(directDetailCatalog.json.code, 'not_found');
 
       // 3. Start TCWA exam -> selects isolated exam-only targets with opaque stageToken & zero labId leak
       const started = await dana.post('/api/exams/start', { tierId: 'tcwa' });
@@ -653,10 +660,10 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
         );
       }
 
-      // After exam completion, direct launch of exam-only target is blocked again (403 exam_only_target)
+      // After exam completion, direct launch of exam-only target is hidden again (404 not_found anti-enumeration)
       const postExamDirectLaunch = await dana.post('/api/labs/ch90-exam-catalog/launch', {});
-      assert.equal(postExamDirectLaunch.status, 403);
-      assert.equal(postExamDirectLaunch.json.code, 'exam_only_target');
+      assert.equal(postExamDirectLaunch.status, 404);
+      assert.equal(postExamDirectLaunch.json.code, 'not_found');
     } finally {
       await srv.close();
     }

@@ -10,9 +10,10 @@ import {
   normalizeActivityFilter,
 } from '../analytics.ts';
 import type { Config } from '../config.ts';
+import { requirePlan } from '../entitlements.ts';
 import { maskCertificateLabId } from '../exams.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
-import type { LabsService } from '../labs-service.ts';
+import { labRequiresPro, type LabsService } from '../labs-service.ts';
 import { MissionsService } from '../missions.ts';
 import { computeCertificateSignature, generateCertificatePdf } from '../pdf-cert.ts';
 import {
@@ -69,7 +70,7 @@ export const LEARNING_PATHS: LearningPathDef[] = [
     id: 'owasp-core',
     title: 'OWASP Web Security Core',
     subtitle:
-      'Master object-level authorization, diagnostic exposure, and administrative access control.',
+      'Master broken access control, IDOR, diagnostic error disclosure, and administrative authorization flaws.',
     difficulty: 'apprentice',
     labIds: ['ch01-orders-idor', 'ch01-info-errors', 'ch01-admin-access'],
   },
@@ -85,7 +86,7 @@ export const LEARNING_PATHS: LearningPathDef[] = [
     id: 'api-injection',
     title: 'Data, File & API Security',
     subtitle:
-      'Audit query visibility scopes, HR directory filters, virtual file containment, OpenAPI routes, GraphQL introspection & alias batching, MCP tool authorization, SSRF routing, unkeyed cache headers, and RAG document clearance.',
+      'Audit query visibility filters, path traversal file containment, OpenAPI endpoints, HR directory authorization, GraphQL introspection & alias batching, SSRF virtual routing, edge cache poisoning, MCP tool authorization, and RAG document clearance.',
     difficulty: 'practitioner',
     labIds: [
       'ch03-filter-scope',
@@ -447,6 +448,7 @@ export function academyRoutes(
         allUsers,
         allProgress,
         missionBonusXpByUser,
+        entitlement,
       ] = await Promise.all([
         store.listBookmarks(uid),
         store.listCertificates(uid),
@@ -456,6 +458,7 @@ export function academyRoutes(
         store.listUsers(),
         store.listAllProgress(),
         missions.getAllBonusXp(),
+        store.getEntitlement(uid),
       ]);
 
       const myProgressByLab = new Map(
@@ -631,15 +634,29 @@ export function academyRoutes(
       });
       const rankPosition = lb.myEntry?.rank ?? null;
 
-      // Filter locked labs before choosing Daily Featured Lab and Adaptive Study Plan recommendations
+      const meUser = allUsers.find((u) => u.id === uid) ?? (req as Authed).user;
+      const hasProAccess = requirePlan(entitlement, 'pro', { userRole: meUser?.role }).ok;
+
+      // Filter chapter-locked & Pro-locked labs before choosing Daily Featured Lab and Adaptive Study Plan recommendations
       const locks = await labs.computeLocksForUser(uid, visible, solvedSet);
       const lockedLabIds = new Set(
         [...locks.entries()].filter(([, isLocked]) => isLocked).map(([id]) => id),
       );
+      const proLockedLabIds = new Set(
+        visible.filter((l) => labRequiresPro(l) && !hasProAccess).map((l) => l.id),
+      );
+      const accessibleVisible = visible.filter(
+        (l) => !lockedLabIds.has(l.id) && !proLockedLabIds.has(l.id),
+      );
       const unlockedVisible = visible.filter((l) => !lockedLabIds.has(l.id));
-      const featuredPool = unlockedVisible.length > 0 ? unlockedVisible : visible;
+      const featuredPool =
+        accessibleVisible.length > 0
+          ? accessibleVisible
+          : unlockedVisible.length > 0
+            ? unlockedVisible
+            : visible;
 
-      // Deterministic Daily Featured Lab (rotates daily across unlocked live labs)
+      // Deterministic Daily Featured Lab (rotates daily across accessible unlocked live labs)
       const dayNum = Math.floor(now / 86_400_000);
       const dailyFeaturedLab =
         featuredPool.length > 0 ? featuredPool[dayNum % featuredPool.length] : null;
@@ -650,7 +667,6 @@ export function academyRoutes(
       const { current: rankTier, next: nextTier, pointsToNext } = tierForPoints(totalPoints);
       const leagueInfo = leagueForPoints(totalPoints);
 
-      const meUser = allUsers.find((u) => u.id === uid) ?? (req as Authed).user;
       const processing = computeProcessingAnalytics({
         user: meUser,
         pairs: pairs.map(({ l, p }) => ({ lab: l, progress: p })),
@@ -659,6 +675,7 @@ export function academyRoutes(
         learningPaths: LEARNING_PATHS,
         firstBloodMap,
         lockedLabIds,
+        proLockedLabIds,
         nowMs: now,
       });
 
@@ -839,7 +856,8 @@ export function academyRoutes(
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       const labId = String(req.params.id);
-      labs.get(labId);
+      const spec = labs.get(labId);
+      await labs.assertExamOnlyVisible(uid, spec);
       const item = await store.addBookmark(uid, labId);
       res.status(201).json(item);
     }),
@@ -1048,16 +1066,27 @@ export function academyRoutes(
     if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
     const user = await store.getUser(found.uid);
     const revoked = Boolean(found.revoked || found.revokedAt);
-    const signatureDigest = computeCertificateSignature({
-      secret: certSigningSecret,
-      certId: found.id,
-      uid: found.uid,
-      pathId: found.pathId,
-      issuedAt: found.issuedAt,
-    });
+    const isStaffPractice = Boolean(
+      found.isStaffPractice || (user?.role === 'staff' && found.pathId.startsWith('exam-')),
+    );
+    const signatureDigest = isStaffPractice
+      ? null
+      : computeCertificateSignature({
+          secret: certSigningSecret,
+          certId: found.id,
+          uid: found.uid,
+          pathId: found.pathId,
+          issuedAt: found.issuedAt,
+        });
     res.json({
-      valid: !revoked,
+      valid: !revoked && !isStaffPractice,
       revoked,
+      isStaffPractice,
+      status: isStaffPractice
+        ? 'Staff practice run — not a public credential'
+        : revoked
+          ? 'revoked'
+          : 'verified',
       revokedAt: found.revokedAt ?? null,
       revokedReason: found.revokedReason ?? null,
       signatureDigest,
@@ -1070,7 +1099,8 @@ export function academyRoutes(
       solvedCount: found.solvedLabIds.length,
       solvedLabIds: found.solvedLabIds.map(maskCertificateLabId),
       issuer: 'Try2AT Web Security Academy',
-      pdfUrl: revoked ? null : `/api/certificates/${encodeURIComponent(found.id)}/pdf`,
+      pdfUrl:
+        revoked || isStaffPractice ? null : `/api/certificates/${encodeURIComponent(found.id)}/pdf`,
     });
   });
 
@@ -1099,6 +1129,17 @@ export function academyRoutes(
         );
       }
       const user = await store.getUser(found.uid);
+      if (found.isStaffPractice || (user?.role === 'staff' && found.pathId.startsWith('exam-'))) {
+        throw new HttpError(
+          403,
+          'Staff practice run — not a public credential',
+          'staff_practice_certificate',
+          {
+            certId: found.id,
+            isStaffPractice: true,
+          },
+        );
+      }
       const safeFileCertId = found.id.replace(/[^a-zA-Z0-9_-]/g, '');
       const signatureDigest = computeCertificateSignature({
         secret: certSigningSecret,

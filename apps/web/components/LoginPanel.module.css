@@ -203,3 +203,86 @@
 .passwordToggle:hover {
   color: var(--fg);
 }
+
+.strengthBox {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+}
+
+.strengthHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.strengthCaption {
+  color: var(--muted);
+}
+
+.strengthWeak {
+  color: #f87171;
+}
+
+.strengthFair {
+  color: #fbbf24;
+}
+
+.strengthStrong {
+  color: #4ade80;
+}
+
+.strengthBars {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+}
+
+.strengthBar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background-color 0.15s ease;
+}
+
+.barWeak {
+  background: #f87171;
+}
+
+.barFair {
+  background: #fbbf24;
+}
+
+.barStrong {
+  background: #4ade80;
+}
+
+.reqList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem 0.65rem;
+  font-size: 0.74rem;
+}
+
+.reqMet {
+  color: #4ade80;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.reqUnmet {
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}

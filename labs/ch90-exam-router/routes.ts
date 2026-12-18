@@ -101,8 +101,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
         body: {
           status: 'healthy',
           region: 'eu-west-1',
-          notes:
-            'Internal vault attestation service is segregated at http://internal.vault.local/attestation',
+          notes: 'Public webhook relay operational.',
         },
       });
       return;

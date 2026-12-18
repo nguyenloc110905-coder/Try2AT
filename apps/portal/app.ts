@@ -230,15 +230,27 @@ export function createApp(
     }),
   );
 
-  /** INF-017 / CID-038: Hiển thị phiên bản & mã commit đang chạy trên portal. */
+  /** INF-017 / CID-038: Return version publicly; expose commit & env strictly to authenticated staff. */
   app.get(
     '/api/version',
-    (_q, r) =>
-      void r.json({
+    (req, res, next) => {
+      auth(req, res, () => next());
+    },
+    (req, res) => {
+      const caller = (req as Partial<Authed>).user;
+      if (caller?.role === 'staff') {
+        return void res.json({
+          ok: true,
+          version: pkgVersion,
+          commit: buildCommit,
+          env: process.env.NODE_ENV || 'development',
+        });
+      }
+      res.json({
+        ok: true,
         version: pkgVersion,
-        commit: buildCommit,
-        env: process.env.NODE_ENV || 'development',
-      }),
+      });
+    },
   );
 
   /** Live maintenance banner state (non-sensitive public status, durably hydrated from platform_state). */

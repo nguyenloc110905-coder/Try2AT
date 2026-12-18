@@ -107,6 +107,7 @@ export interface Certificate {
   revoked?: boolean;
   revokedAt?: number;
   revokedReason?: string;
+  isStaffPractice?: boolean;
 }
 
 export interface ProgressEntry {
@@ -249,6 +250,7 @@ export interface ExamAttemptRecord {
   durationSeconds: number | null;
   scorePct: number;
   certificateId: string | null;
+  isStaffPractice?: boolean;
   stages: ExamStageRecord[];
 }
 
@@ -470,6 +472,7 @@ function stripProgressMeta(p: StoredProgress): Progress {
   if (p.firstOpenAt !== undefined) out.firstOpenAt = p.firstOpenAt;
   if (p.lastActivityAt !== undefined) out.lastActivityAt = p.lastActivityAt;
   if (p.solvedAt !== undefined) out.solvedAt = p.solvedAt;
+  if (p.earlyL2Unlocked !== undefined) out.earlyL2Unlocked = p.earlyL2Unlocked;
   return out;
 }
 
@@ -633,6 +636,8 @@ export interface PortalStore {
   rateHit(key: string, limit: number, windowMs: number): Promise<boolean>;
   /** API-012 / API-013: Phiên bản đầy đủ trả về remaining/resetAt/retryAfterSeconds để gắn header X-RateLimit-*. */
   rateHitInfo?(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;
+  /** Read current rate-limit bucket state without incrementing (used for failed-only login rate limits). */
+  ratePeek?(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;
   /** Xuất toàn bộ dữ liệu thuộc về một người dùng (LEG-008). */
   exportUserData(uid: string): Promise<UserExport>;
   /** Xoá sạch mọi bản ghi liên quan đến một người dùng (LEG-007). */
@@ -1554,6 +1559,36 @@ export class MemoryStore implements PortalStore {
   async rateHit(key: string, limit: number, windowMs: number) {
     return (await this.rateHitInfo(key, limit, windowMs)).allowed;
   }
+  async ratePeek(key: string, limit: number, windowMs: number): Promise<RateLimitResult> {
+    const now = Date.now();
+    const r = this.d.rate[key];
+    if (!r || now - r.start >= windowMs) {
+      return {
+        allowed: true,
+        limit,
+        remaining: limit,
+        resetAt: now + windowMs,
+        retryAfterSeconds: 0,
+      };
+    }
+    const resetAt = r.start + windowMs;
+    if (r.n >= limit) {
+      return {
+        allowed: false,
+        limit,
+        remaining: 0,
+        resetAt,
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+      };
+    }
+    return {
+      allowed: true,
+      limit,
+      remaining: Math.max(0, limit - r.n),
+      resetAt,
+      retryAfterSeconds: 0,
+    };
+  }
   async exportUserData(uid: string): Promise<UserExport> {
     const prefix = `${uid}_`;
     const progress: Record<string, Progress> = {};
@@ -2142,6 +2177,38 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async rateHit(key, limit, windowMs) {
       return (await runFirestoreRateHit(key, limit, windowMs)).allowed;
+    },
+    async ratePeek(key, limit, windowMs) {
+      const ref = db.doc(docPath.rate(key));
+      const s = await ref.get();
+      const now = Date.now();
+      const r = s.exists ? (s.data() as { start: number; n: number } | undefined) : null;
+      if (!r || now - r.start >= windowMs) {
+        return {
+          allowed: true,
+          limit,
+          remaining: limit,
+          resetAt: now + windowMs,
+          retryAfterSeconds: 0,
+        };
+      }
+      const resetAt = r.start + windowMs;
+      if (r.n >= limit) {
+        return {
+          allowed: false,
+          limit,
+          remaining: 0,
+          resetAt,
+          retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+        };
+      }
+      return {
+        allowed: true,
+        limit,
+        remaining: Math.max(0, limit - r.n),
+        resetAt,
+        retryAfterSeconds: 0,
+      };
     },
     async exportUserData(uid) {
       const prefix = `${uid}_`;

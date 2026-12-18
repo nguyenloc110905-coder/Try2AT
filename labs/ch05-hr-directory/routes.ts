@@ -78,7 +78,8 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
             </p>
           </div>
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
-            <button type="button" class="btn" id="hr-feed-refresh">Reload Public Feed</button>
+            ${!actor ? `<a class="btn" href="${escHtml(bp)}/account">Sign In</a>` : ''}
+            <button type="button" class="btn${actor ? '' : ' btn-secondary'}" id="hr-feed-refresh">Reload Public Feed</button>
             <a class="btn btn-secondary" href="${escHtml(bp)}/api/directory?department=public">Inspect Public JSON Feed</a>
           </div>
         </div>
@@ -183,6 +184,10 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
                 credentials: 'same-origin',
                 headers: { Accept: 'application/json' }
               });
+              if (resp.status === 401) {
+                if (statusEl) statusEl.textContent = 'Sign in required for live API feed';
+                return;
+              }
               if (!resp.ok) throw new Error('HTTP ' + resp.status);
               var data = await resp.json();
               var records = Array.isArray(data.records) ? data.records : [];
@@ -220,8 +225,8 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     );
   });
 
-  // VULN(ch05-hr-directory): GET /api/directory accepts department=executive_compliance from any tenant caller without checking HR compliance admin role.
-  router.get('/api/directory', ctx.needTenant, (req, res) => {
+  // VULN(ch05-hr-directory): GET /api/directory requires an authenticated employee actor (ctx.needActor) but accepts department=executive_compliance without checking HR compliance admin role.
+  router.get('/api/directory', ctx.needTenant, ctx.needActor, (req, res) => {
     const { db, s } = req as LabReq;
     ensureHrSeed(db, s.tenant);
     db.exec(COMPLIANCE_SCHEMA);

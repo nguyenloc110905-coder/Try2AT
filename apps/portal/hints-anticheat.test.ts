@@ -26,6 +26,7 @@ import {
 } from './anti-cheat.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
+import { scoreSolve } from './ranking.ts';
 
 const MASTER = 'test-master-secret-hints-anticheat-0000';
 const LAB = 'ch01-orders-idor';
@@ -217,7 +218,9 @@ describe('HNT & CHT end-to-end portal workflows', () => {
     });
     const wu7d = await a.get(`/api/labs/${LAB}/writeup`);
     assert.equal(wu7d.status, 200);
-    assert.ok(typeof wu7d.json().writeup === 'string' && wu7d.json().writeup.length > 20);
+    const wuText = wu7d.json().writeup as string;
+    assert.ok(typeof wuText === 'string' && wuText.length > 200);
+    assert.ok(wuText.includes('CWE-639') && wuText.includes('Remediation Checklist'));
   });
 
   it('HNT-034..037: staff hint analytics computes avgHintLevel, l3Rate, and high-L3 alerts', async () => {
@@ -328,6 +331,13 @@ describe('HNT & CHT end-to-end portal workflows', () => {
     }
 
     // 4. Velocity / impossible-speed anomaly (CHT-016 / CHT-017): u_d opens OTHER_LAB and solves in <10s with 0 activeMinutes
+    await store.saveEntitlement({
+      uid: 'u_d',
+      plan: 'pro',
+      status: 'active',
+      vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+      updatedAt: Date.now(),
+    });
     await d.post(`/api/labs/${OTHER_LAB}/open`, {});
     const flagDOther = flagFor(labSecret(MASTER, OTHER_LAB), 'u_d');
     const fastSolveRes = await d.post(`/api/labs/${OTHER_LAB}/submit`, { flag: flagDOther });
@@ -407,6 +417,15 @@ describe('HNT & CHT end-to-end portal workflows', () => {
     store.d.rate = {};
     const a = await loginAs(base, 'a');
     const b = await loginAs(base, 'b');
+    for (const uid of ['u_a', 'u_b']) {
+      await store.saveEntitlement({
+        uid,
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+        updatedAt: Date.now(),
+      });
+    }
 
     for (let i = 0; i < 10; i++) {
       const r = await a.post(`/api/labs/${OTHER_LAB}/submit`, { flag: `guess_${i}` });
@@ -428,6 +447,54 @@ describe('HNT & CHT end-to-end portal workflows', () => {
       );
     }
     assert.equal((await b.post(`/api/labs/${OTHER_LAB}/notes`, { text: 'Note 21' })).status, 429);
+  });
+
+  it('supports early L2 hint unlock with transparent XP trade-off on guided labs only (rejects L3/L4)', async () => {
+    store.d.rate = {};
+    const d = await loginAs(base, 'd');
+
+    // Initially u_d has level 1 on LAB (0 activeMinutes, 0 wrongSubmits)
+    const before = (await d.get(`/api/labs/${LAB}/hints`)).json();
+    assert.equal(before.level, 1);
+    assert.equal(before.levels[2].unlocked, false);
+
+    // Early unlock on L3 must still be rejected with 403 hint_locked
+    const earlyL3 = await d.post(`/api/labs/${LAB}/hints`, { level: 3, earlyUnlock: true });
+    assert.equal(earlyL3.status, 403);
+    assert.equal(earlyL3.json().code, 'hint_locked');
+
+    // Early unlock on L2 via POST /api/labs/:id/hints { earlyUnlock: true } unlocks L2 immediately
+    const earlyL2 = await d.post(`/api/labs/${LAB}/hints`, { earlyUnlock: true });
+    assert.equal(earlyL2.status, 200);
+    assert.equal(earlyL2.json().level, 2);
+    assert.equal(earlyL2.json().unlocked, true);
+    assert.equal(earlyL2.json().earlyUnlock, true);
+    assert.ok(typeof earlyL2.json().text === 'string' && earlyL2.json().text.length > 5);
+
+    // Persisted progress reflects earlyL2Unlocked and subsequent GET /hints shows L2 unlocked
+    const prog = await store.getProgress('u_d', LAB);
+    assert.equal(prog.earlyL2Unlocked, true);
+    const after = (await d.get(`/api/labs/${LAB}/hints`)).json();
+    assert.equal(after.level, 2);
+    assert.equal(after.levels[2].unlocked, true);
+
+    // XP trade-off reduces basePoints cleanly when earlyL2Unlocked is true
+    const normalScore = scoreSolve({
+      difficulty: 'apprentice',
+      wrongSubmits: 0,
+      activeMinutes: 5,
+      isFirstBlood: false,
+      earlyL2Unlocked: false,
+    });
+    const earlyScore = scoreSolve({
+      difficulty: 'apprentice',
+      wrongSubmits: 0,
+      activeMinutes: 5,
+      isFirstBlood: false,
+      earlyL2Unlocked: true,
+    });
+    assert.ok(earlyScore.basePoints < normalScore.basePoints);
+    assert.equal(earlyScore.basePoints, 80);
   });
 });
 
@@ -477,12 +544,19 @@ describe('HNT-023 / HNT-040 / HNT-044 / CHT-028 / CHT-030: Capstone zero-hints &
     const hints = (await a.get('/api/labs/ch01-capstone-zero-hints/hints')).json();
     assert.deepEqual(hints, { capstone: true, level: -1, levels: [] });
 
-    // Direct L0..L3 requests return 403 capstone_no_hints
+    // Direct L0..L3 requests return 403 capstone_no_hints (even with earlyUnlock: true)
     for (const lv of [0, 1, 2, 3]) {
-      const r = await a.post(`/api/labs/ch01-capstone-zero-hints/hints/${lv}`, {});
+      const r = await a.post(`/api/labs/ch01-capstone-zero-hints/hints/${lv}`, {
+        earlyUnlock: true,
+      });
       assert.equal(r.status, 403);
       assert.equal(r.json().code, 'capstone_no_hints');
     }
+    const earlyCap = await a.post('/api/labs/ch01-capstone-zero-hints/hints', {
+      earlyUnlock: true,
+    });
+    assert.equal(earlyCap.status, 403);
+    assert.equal(earlyCap.json().code, 'capstone_no_hints');
 
     // Even after 14 days elapsed, unsolved capstone writeup stays locked (403 writeup_locked)!
     await capStore.putProgress('u_a', 'ch01-capstone-zero-hints', {

@@ -24,11 +24,26 @@ import {
 } from '@core/mfa.ts';
 import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/store.ts';
 import type { Config, Invite } from '../config.ts';
-import { HttpError, SESSION_COOKIE, type Authed, checkRateLimit, parse, wrap } from '../http.ts';
+import {
+  HttpError,
+  SESSION_COOKIE,
+  type Authed,
+  assertNotRateLimited,
+  checkRateLimit,
+  parse,
+  recordRateLimitFailure,
+  wrap,
+} from '../http.ts';
 import { renderQrSvg } from '../qr.ts';
 
 const HANDLE_RE = /^[a-zA-Z0-9_-]{3,24}$/;
-const RELATIVE_AVATAR_RE = /^\/avatars\/[a-zA-Z0-9._/-]{1,200}$/;
+const RELATIVE_AVATAR_RE = /^\/(?:avatars|brand|api)\/[a-zA-Z0-9._/@%-]{1,200}$/;
+const ALLOWED_AVATAR_HOSTS = new Set([
+  'lh3.googleusercontent.com',
+  'firebasestorage.googleapis.com',
+]);
+const DATA_AVATAR_RE = /^data:image\/(png|jpeg|webp|svg\+xml);base64,([A-Za-z0-9+/=]+)$/;
+const MAX_DATA_AVATAR_LEN = 16_384;
 
 function isValidHttpsUrl(raw: string): boolean {
   try {
@@ -39,11 +54,44 @@ function isValidHttpsUrl(raw: string): boolean {
   }
 }
 
-function isValidAvatarUrl(raw: string): boolean {
+export function isValidAvatarUrl(raw: string): boolean {
   if (!raw) return true;
-  if (raw.includes('..')) return false;
-  if (RELATIVE_AVATAR_RE.test(raw)) return true;
-  return isValidHttpsUrl(raw);
+  if (raw.includes('..') || raw.includes('\\')) return false;
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
+  if (RELATIVE_AVATAR_RE.test(raw)) return !raw.startsWith('//');
+  const dataMatch = DATA_AVATAR_RE.exec(raw);
+  if (dataMatch) {
+    if (raw.length > MAX_DATA_AVATAR_LEN) return false;
+    const [, mime, b64] = dataMatch;
+    if (mime === 'svg+xml') {
+      try {
+        const decoded = Buffer.from(b64!, 'base64').toString('utf8');
+        if (
+          /<script\b/i.test(decoded) ||
+          /javascript:/i.test(decoded) ||
+          /\bon[a-z]+\s*=/i.test(decoded) ||
+          /<(?:foreignObject|iframe|object|embed)\b/i.test(decoded) ||
+          /(?:xlink:href|href)\s*=\s*["']?\s*https?:/i.test(decoded)
+        ) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (raw.length > 512) return false;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+    return ALLOWED_AVATAR_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 const optionalHttpsUrl = z
@@ -81,8 +129,11 @@ const UpdateProfile = z.object({
   avatarUrl: z
     .string()
     .trim()
-    .max(512, 'Avatar URL must be at most 512 characters.')
-    .refine(isValidAvatarUrl, 'Avatar URL must be an https:// URL or /avatars/... path.')
+    .max(MAX_DATA_AVATAR_LEN, 'Avatar URL exceeds maximum allowed size.')
+    .refine(
+      isValidAvatarUrl,
+      'Avatar URL must be a local /avatars, /brand, or /api path, a safe base64 image data URI, or an allowlisted Google/Firebase Storage avatar URL.',
+    )
     .optional(),
   country: z.string().trim().max(40, 'Country must be at most 40 characters.').optional(),
   organization: z
@@ -377,24 +428,54 @@ export function authRoutes(
           'Access code sign-in is disabled. Please sign in with a connected identity provider.',
           'code_login_disabled',
         );
-      // Anti-bruteforce rate limit per IP.
+      const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+      // Generous IP ceiling so classrooms behind NAT never lock out valid logins.
       await checkRateLimit(
         store,
-        res,
-        `login_${req.ip}`,
-        10,
+        undefined,
+        `login_ceiling_${ip}`,
+        120,
         5 * 60_000,
-        'Too many sign-in attempts. Please wait a few minutes and try again.',
+        'Too many sign-in requests from this network. Please wait a few minutes and try again.',
       );
       const { code } = parse(Login, req.body);
       const rawCode = code.trim();
+      const normIdKey = `login_fail_id_${ip}_${hash(rawCode.toLowerCase()).slice(0, 16)}`;
+      const failIpKey = `login_fail_ip_${ip}`;
+      // Failed-only brute-force buckets: peek BEFORE auth so valid logins never consume quota.
+      await assertNotRateLimited(
+        store,
+        res,
+        failIpKey,
+        10,
+        5 * 60_000,
+        'Too many failed sign-in attempts. Please wait a few minutes and try again.',
+      );
+      await assertNotRateLimited(
+        store,
+        res,
+        normIdKey,
+        10,
+        5 * 60_000,
+        'Too many failed sign-in attempts. Please wait a few minutes and try again.',
+      );
+      const recordLoginFailure = async () => {
+        await recordRateLimitFailure(store, res, failIpKey, 10, 5 * 60_000);
+        await recordRateLimitFailure(store, undefined, normIdKey, 10, 5 * 60_000);
+      };
       const inv = await resolveInvite(cfg, store, rawCode);
       // Constant non-leaking 401 response for missing, expired, revoked, or consumed codes (AUT-011).
-      if (!inv) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
+      if (!inv) {
+        await recordLoginFailure();
+        throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
+      }
       if (inv.dynamic?.singleUse) {
         const claimToken = `single_${randomBytes(8).toString('hex')}`;
         const claimed = await store.claimInvite(hash(rawCode), claimToken);
-        if (!claimed) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
+        if (!claimed) {
+          await recordLoginFailure();
+          throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
+        }
         await store.createInvite({
           ...inv.dynamic,
           usedAt: Date.now(),
@@ -549,22 +630,47 @@ export function authRoutes(
     wrap(async (req, res) => {
       if (!verifier || !cfg.socialLogin)
         throw new HttpError(404, 'Social sign-in is not enabled.', 'not_enabled');
+      const ip = req.ip || req.socket?.remoteAddress || 'unknown';
       await checkRateLimit(
         store,
-        res,
-        `social_${req.ip}`,
-        20,
+        undefined,
+        `social_ceiling_${ip}`,
+        120,
         5 * 60_000,
-        'Too many sign-in attempts. Please wait a few minutes and try again.',
+        'Too many sign-in requests from this network. Please wait a few minutes and try again.',
       );
       const { idToken, code } = parse(Social, req.body);
+      const socialFailIpKey = `social_fail_ip_${ip}`;
+      const socialCodeKey = code?.trim()
+        ? `social_fail_id_${ip}_${hash(code.trim().toLowerCase()).slice(0, 16)}`
+        : null;
+      await assertNotRateLimited(
+        store,
+        res,
+        socialFailIpKey,
+        20,
+        5 * 60_000,
+        'Too many failed sign-in attempts. Please wait a few minutes and try again.',
+      );
+      if (socialCodeKey) {
+        await assertNotRateLimited(
+          store,
+          res,
+          socialCodeKey,
+          10,
+          5 * 60_000,
+          'Too many failed sign-in attempts. Please wait a few minutes and try again.',
+        );
+      }
       const ident = await verifier.verify(idToken);
-      if (!ident)
+      if (!ident) {
+        await recordRateLimitFailure(store, res, socialFailIpKey, 20, 5 * 60_000);
         throw new HttpError(
           401,
           'Unable to verify your identity token. Please sign in again.',
           'invalid_identity',
         );
+      }
 
       const linked = await store.getIdentity(ident.key);
       if (linked) {
@@ -610,7 +716,13 @@ export function authRoutes(
       }
       const rawCode = code.trim();
       const inv = await resolveInvite(cfg, store, rawCode);
-      if (!inv) throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
+      if (!inv) {
+        await recordRateLimitFailure(store, res, socialFailIpKey, 20, 5 * 60_000);
+        if (socialCodeKey) {
+          await recordRateLimitFailure(store, undefined, socialCodeKey, 10, 5 * 60_000);
+        }
+        throw new HttpError(401, 'Invalid invite code.', 'invalid_invite');
+      }
       if (!(await store.claimInvite(hash(inv.code), ident.key)))
         throw new HttpError(
           409,

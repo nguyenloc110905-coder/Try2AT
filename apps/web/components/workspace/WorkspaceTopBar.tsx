@@ -9,6 +9,7 @@ export interface WorkspaceTopBarProps {
   displayTitle: string;
   difficultyLabel: string;
   solved: boolean;
+  replayMode?: boolean;
   isExamMode: boolean;
   examAttemptId: string | null;
   layoutMode: LayoutMode;
@@ -35,6 +36,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
   displayTitle,
   difficultyLabel,
   solved,
+  replayMode = false,
   isExamMode,
   examAttemptId,
   layoutMode,
@@ -54,6 +56,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
       ? '/exam'
       : `/labs/${labId}`;
   const backLabel = examAttemptId ? '← Exam Room' : isExamMode ? '← Exam' : '← Lab';
+  const flagLocked = solved && !replayMode;
 
   return (
     <header className={styles.toolbar}>
@@ -144,18 +147,24 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
                 onChangeFlagInput(pasted.trim());
               }
             }}
-            placeholder={solved ? 'Lab solved ✓' : 'Paste FLAG{...}'}
+            placeholder={
+              replayMode
+                ? 'Replay mode: paste FLAG{...} to verify'
+                : solved
+                  ? 'Lab solved ✓'
+                  : 'Paste FLAG{...}'
+            }
             autoComplete="off"
             spellCheck={false}
             maxLength={200}
-            disabled={solved}
+            disabled={flagLocked}
           />
           <button
             type="submit"
             className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
-            disabled={submittingFlag || solved || !flagInput.trim()}
+            disabled={submittingFlag || flagLocked || !flagInput.trim()}
           >
-            {submittingFlag ? '…' : solved ? 'Solved ✓' : 'Submit'}
+            {submittingFlag ? '…' : flagLocked ? 'Solved ✓' : replayMode ? 'Verify' : 'Submit'}
           </button>
         </form>
       </div>

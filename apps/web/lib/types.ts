@@ -151,6 +151,8 @@ export interface LabSummary {
   started: boolean;
   locked?: boolean;
   lockReason?: string | null;
+  requiresPro?: boolean;
+  proLocked?: boolean;
 }
 
 export interface LabDetail extends LabSummary {
@@ -312,6 +314,7 @@ export interface Home {
   chapters: { chapter: number; solved: number; total: number }[];
   next: { id: string; title: string; chapter: number; tags: string[]; inProgress: boolean } | null;
   allSolved: boolean;
+  proLockedRemaining?: number;
   pendingReviews: number | null;
 }
 
@@ -543,6 +546,7 @@ export interface AdaptiveStudyPlan {
   goalMet: boolean;
   weakestDomain: { key: string; label: string; score: number } | null;
   recommendations: StudyRecommendation[];
+  proLockedRemaining?: number;
 }
 
 export type ActivityFilterType = 'all' | 'solve' | 'launch' | 'login';
@@ -611,9 +615,11 @@ export interface LearningPathsResponse {
 export interface PublicCertificateResponse {
   valid: boolean;
   revoked?: boolean;
+  isStaffPractice?: boolean;
+  status?: string;
   revokedAt?: number | null;
   revokedReason?: string | null;
-  signatureDigest?: string;
+  signatureDigest?: string | null;
   certId: string;
   recipientName: string;
   recipientHandle: string | null;

@@ -1,16 +1,23 @@
 const portal = process.env.PORTAL_API_URL ?? process.env.PORTAL_URL ?? 'http://localhost:3000';
-const isDev = process.env.NODE_ENV === 'development';
+const isProd = process.env.NODE_ENV === 'production';
 
-// SEC-005 / SEC-006 / SEC-007: Production CSP compatible with Next.js App Router and Firebase Auth popups.
-// Only Next.js `next dev` webpack HMR requires 'unsafe-eval' in local development; production stays strict.
-const scriptSrc = isDev
-  ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com"
-  : "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com";
+// SEC-005 / SEC-006 / SEC-007: Environment-aware CSP compatible with Next.js App Router and Firebase Auth popups.
+// Only non-production dev environments include 'unsafe-eval' (webpack HMR) and localhost/127.0.0.1 lab origins.
+const scriptSrc = isProd
+  ? "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com"
+  : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com";
+
+const devLabOrigins = isProd ? [] : ['http://127.0.0.1:4100', 'http://localhost:4100'];
+
 const extraFrameOrigins = [process.env.LAB_ORIGIN, process.env.LAB_ORCHESTRATOR_URL]
   .filter(Boolean)
   .map((raw) => {
     try {
-      return new URL(raw).origin;
+      const parsed = new URL(raw);
+      if (isProd && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+        return '';
+      }
+      return parsed.origin;
     } catch {
       return '';
     }
@@ -20,8 +27,7 @@ const extraFrameOrigins = [process.env.LAB_ORIGIN, process.env.LAB_ORCHESTRATOR_
 const frameSrcDirective = `frame-src ${Array.from(
   new Set([
     "'self'",
-    'http://127.0.0.1:4100',
-    'http://localhost:4100',
+    ...devLabOrigins,
     ...extraFrameOrigins,
     'https://*.firebaseapp.com',
     'https://accounts.google.com',
@@ -33,8 +39,7 @@ const styleSrcDirective = `style-src ${Array.from(
     "'self'",
     "'unsafe-inline'",
     'https://fonts.googleapis.com',
-    'http://127.0.0.1:4100',
-    'http://localhost:4100',
+    ...devLabOrigins,
     ...extraFrameOrigins,
     'https://*.labs-try2at.net',
   ]),

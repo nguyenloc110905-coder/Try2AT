@@ -9,7 +9,7 @@ import { flagFor, labSecret, sign } from '../../../core/crypto.ts';
 import { loadLab } from '../../../core/spec.ts';
 import { createLabRouter } from '../lab-router.ts';
 import type { Tenants } from '../tenant.ts';
-import { sendTenantEmail } from './email-client.ts';
+import { sendTenantEmail, tenantEmailAddress } from './email-client.ts';
 
 const MASTER = 'test-master-secret-for-lab-tools-000000';
 const LAB_ID = 'ch01-orders-idor';
@@ -135,6 +135,36 @@ describe('lab-shop Academy tools & flag verification (single-lab mode)', () => {
     };
     assert.equal(mailAAfter.emails.length, 0);
     assert.equal(mailBAfter.emails.length, 1);
+  });
+
+  it('never exposes raw internal portal UIDs (u_admin, u_demo_sv) in sandbox mailbox addresses', async () => {
+    assert.equal(tenantEmailAddress('u_admin'), 'learner@mail.try2at.local');
+    assert.equal(tenantEmailAddress('u_demo_sv'), 'learner@mail.try2at.local');
+    assert.equal(tenantEmailAddress('u_hocvien'), 'learner@mail.try2at.local');
+    assert.equal(tenantEmailAddress('AbCdEf1234567890GhIjKlMnOpQr'), 'learner@mail.try2at.local');
+
+    const internalCookie = await enterSession(baseUrl, 'u_demo_sv');
+    sendTenantEmail(tenants.open('u_demo_sv'), 'u_demo_sv', {
+      sender: 'security@shop.local',
+      subject: 'MFA Verification Code',
+      bodyText: 'Code: 482910',
+    });
+
+    const mailJson = (await (
+      await fetch(`${baseUrl}/api/mail`, { headers: { Cookie: internalCookie } })
+    ).json()) as {
+      address: string;
+      emails: { recipient: string; subject: string }[];
+    };
+    assert.equal(mailJson.address, 'learner@mail.try2at.local');
+    assert.ok(!mailJson.address.includes('u_demo_sv'));
+    assert.equal(mailJson.emails[0]?.recipient, 'learner@mail.try2at.local');
+
+    const mailHtml = await (
+      await fetch(`${baseUrl}/mail`, { headers: { Cookie: internalCookie } })
+    ).text();
+    assert.ok(mailHtml.includes('learner@mail.try2at.local'));
+    assert.ok(!mailHtml.includes('u_demo_sv@mail.try2at.local'));
   });
 
   it('isolates Response Sandbox configs and logs per tenant and enforces safe Content-Type allowlist', async () => {

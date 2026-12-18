@@ -103,7 +103,8 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
   {
     id: 'pro',
     name: 'Pro',
-    tagline: 'Full offensive engineering toolkit with Class B sandboxes and certificates.',
+    tagline:
+      'Full offensive engineering toolkit with Practitioner & Expert labs, Intruder-Lite, and certificates.',
     priceUsdMonthly: 29,
     priceVndMonthly: 729_000,
     priceLabel: '$29 / mo',
@@ -112,11 +113,11 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     highlighted: true,
     features: PRO_FEATURES,
     highlights: [
-      'All Practitioner & Expert Labs',
-      'Dedicated Class B Container Runtimes',
-      'Intruder-Lite & Persistent Repeater History',
-      'Learning Path Verifiable PDF Certificates',
-      'Priority Lab Queue & Faster Resets',
+      'All Practitioner & Expert interactive labs',
+      'Intruder-Lite Range Runner & batch testing',
+      'Persistent Repeater history & traffic inspection',
+      'Verifiable Learning Path Certificates',
+      'Priority lab queue & instant state resets',
     ],
   },
   {

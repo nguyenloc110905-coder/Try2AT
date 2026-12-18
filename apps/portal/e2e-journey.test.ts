@@ -316,6 +316,13 @@ test('QAT E2E Journey 2: Hints & Reflection Notes -> Anti-Cheat Cross-User Flag 
     // Seed Alice and Bob sessions.
     const alice = new Client(env.portalBase);
     assert.equal((await alice.post('/api/login', { code: 'alice_code' })).status, 200);
+    await env.store.saveEntitlement({
+      uid: 'u_e2e_alice',
+      plan: 'pro',
+      status: 'active',
+      vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+      updatedAt: Date.now(),
+    });
     assert.equal((await alice.post('/api/labs/ch01-orders-idor/open', {})).status, 200);
 
     const bob = new Client(env.portalBase);
@@ -523,6 +530,13 @@ test('QAT E2E Journey 4: Capstone Step Telemetry, Zero Hints & Expired Token Han
   try {
     const alice = new Client(env.portalBase);
     assert.equal((await alice.post('/api/login', { code: 'alice_code' })).status, 200);
+    await env.store.saveEntitlement({
+      uid: 'u_e2e_alice',
+      plan: 'pro',
+      status: 'active',
+      vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+      updatedAt: Date.now(),
+    });
 
     // Before prerequisites are solved, capstone is locked (403 lab_locked).
     const lockedRes = await alice.get('/api/labs/ch01-capstone/hints');

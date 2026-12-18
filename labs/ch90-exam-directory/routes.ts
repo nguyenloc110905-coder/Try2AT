@@ -52,11 +52,10 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
           <div>
             <h2 style="margin:0 0 0.25rem">Meridian People Staff Roster</h2>
             <p style="margin:0;color:var(--muted);font-size:0.9rem">
-              Directory feed served from
-              <a href="${escHtml(bp)}/api/roster?scope=general" target="_blank" rel="noreferrer"><code>/api/roster?scope=general</code></a>.
+              Browse active team members across Meridian People corporate departments.
             </p>
             <div style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.5rem">
-              <span class="badge badge-ok">Scope: general</span>
+              <span class="badge badge-ok">Directory Online</span>
               <span class="badge">${
                 actor
                   ? `Signed in: ${escHtml(actor.username)} (${escHtml(actor.role)})`
@@ -148,6 +147,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
           }
 
           if (btn) btn.addEventListener('click', load);
+          load();
         })();
       </script>
     `;

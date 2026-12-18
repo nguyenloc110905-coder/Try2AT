@@ -178,6 +178,13 @@ describe('CAPSTONE prerequisite gating, staff override & cross-chapter unlock', 
 describe('CAPSTONE zero-tags, zero-class, zero-hints & numeric step counter (0/3 -> 3/3)', () => {
   it('omits class/tags/hints, enforces numeric-only steps with anti-spoofing, and unlocks writeup & next chapter on solve', async () => {
     const s1 = await login('s1');
+    await store.saveEntitlement({
+      uid: 'u_s1',
+      plan: 'pro',
+      status: 'active',
+      vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+      updatedAt: Date.now(),
+    });
 
     // Solve all 5 Chapter 1 guided prerequisites for s1.
     for (const labId of CH01_GUIDED_IDS) {

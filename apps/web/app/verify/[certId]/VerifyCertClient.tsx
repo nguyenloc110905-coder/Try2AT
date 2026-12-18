@@ -76,7 +76,8 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
     }
   };
 
-  const isRevoked = Boolean(cert && (cert.revoked || !cert.valid));
+  const isStaffPractice = Boolean(cert?.isStaffPractice);
+  const isRevoked = Boolean(cert && !isStaffPractice && (cert.revoked || !cert.valid));
 
   return (
     <div className={styles.page}>
@@ -135,7 +136,16 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
           >
             <div className={styles.cardTop}>
               <div>
-                {isRevoked ? (
+                {isStaffPractice ? (
+                  <div
+                    role="status"
+                    className={styles.revokedPill}
+                    data-testid="staff-practice-badge"
+                  >
+                    <span aria-hidden="true">ℹ</span>
+                    <span>STAFF PRACTICE</span>
+                  </div>
+                ) : isRevoked ? (
                   <div role="status" className={styles.revokedPill} data-testid="revoked-badge">
                     <span aria-hidden="true">✕</span>
                     <span>REVOKED</span>
@@ -156,32 +166,52 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
 
               <div
                 className={styles.sealWrap}
-                aria-label={isRevoked ? 'Revoked seal' : 'Gold verification seal'}
+                aria-label={
+                  isStaffPractice
+                    ? 'Staff practice run'
+                    : isRevoked
+                      ? 'Revoked seal'
+                      : 'Gold verification seal'
+                }
               >
                 <svg
                   width="86"
                   height="86"
                   viewBox="0 0 86 86"
                   role="img"
-                  aria-label={isRevoked ? 'Revoked Seal' : 'Gold Seal'}
+                  aria-label={
+                    isStaffPractice ? 'Staff Practice' : isRevoked ? 'Revoked Seal' : 'Gold Seal'
+                  }
                 >
                   <polygon
                     points="43,4 76,23 76,63 43,82 10,63 10,23"
-                    fill={isRevoked ? 'rgba(248,113,113,0.14)' : 'rgba(251,191,36,0.14)'}
-                    stroke={isRevoked ? '#f87171' : '#fbbf24'}
+                    fill={
+                      isStaffPractice
+                        ? 'rgba(148,163,184,0.14)'
+                        : isRevoked
+                          ? 'rgba(248,113,113,0.14)'
+                          : 'rgba(251,191,36,0.14)'
+                    }
+                    stroke={isStaffPractice ? '#94a3b8' : isRevoked ? '#f87171' : '#fbbf24'}
                     strokeWidth="2.5"
                   />
                   <polygon
                     points="43,12 69,27 69,59 43,74 17,59 17,27"
                     fill="none"
-                    stroke={isRevoked ? 'rgba(248,113,113,0.55)' : 'rgba(251,191,36,0.55)'}
+                    stroke={
+                      isStaffPractice
+                        ? 'rgba(148,163,184,0.55)'
+                        : isRevoked
+                          ? 'rgba(248,113,113,0.55)'
+                          : 'rgba(251,191,36,0.55)'
+                    }
                     strokeWidth="1.2"
                   />
-                  {isRevoked ? (
+                  {isStaffPractice || isRevoked ? (
                     <path
                       d="M32 32 L54 54 M54 32 L32 54"
                       fill="none"
-                      stroke="#f87171"
+                      stroke={isStaffPractice ? '#94a3b8' : '#f87171'}
                       strokeWidth="3.2"
                       strokeLinecap="round"
                     />
@@ -201,13 +231,27 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
                     fontSize: '0.7rem',
                     fontWeight: 700,
                     letterSpacing: '0.09em',
-                    color: isRevoked ? 'var(--danger)' : '#fbbf24',
+                    color: isStaffPractice
+                      ? 'var(--muted)'
+                      : isRevoked
+                        ? 'var(--danger)'
+                        : '#fbbf24',
                   }}
                 >
-                  {isRevoked ? 'REVOKED' : 'GOLD SEAL'}
+                  {isStaffPractice ? 'PRACTICE RUN' : isRevoked ? 'REVOKED' : 'GOLD SEAL'}
                 </span>
               </div>
             </div>
+
+            {isStaffPractice && (
+              <div
+                role="status"
+                className={styles.revokedBanner}
+                data-testid="staff-practice-banner"
+              >
+                <strong>Staff practice run — not a public credential.</strong>
+              </div>
+            )}
 
             {isRevoked && (
               <div role="alert" className={styles.revokedBanner} data-testid="revoked-banner">
@@ -266,9 +310,19 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
                 <div className={styles.metaLabel}>Status</div>
                 <div
                   className={styles.metaValue}
-                  style={{ color: isRevoked ? 'var(--danger)' : 'var(--success)' }}
+                  style={{
+                    color: isStaffPractice
+                      ? 'var(--muted)'
+                      : isRevoked
+                        ? 'var(--danger)'
+                        : 'var(--success)',
+                  }}
                 >
-                  {isRevoked ? 'Revoked' : 'Active & Authentic'}
+                  {isStaffPractice
+                    ? 'Staff practice run — not a public credential'
+                    : isRevoked
+                      ? 'Revoked'
+                      : 'Active & Authentic'}
                 </div>
               </div>
               {cert.signatureDigest && (
@@ -302,13 +356,15 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
             )}
 
             <div className={styles.actions}>
-              {!isRevoked && cert.pdfUrl ? (
+              {!isRevoked && !isStaffPractice && cert.pdfUrl ? (
                 <a href={cert.pdfUrl} className="btn btn-primary" download>
                   Download Official PDF
                 </a>
               ) : (
                 <span className={styles.revokedNotice}>
-                  PDF download disabled for revoked credentials
+                  {isStaffPractice
+                    ? 'Staff practice run — not a public credential'
+                    : 'PDF download disabled for revoked credentials'}
                 </span>
               )}
               <button type="button" className="btn btn-ghost" onClick={handleCopy}>

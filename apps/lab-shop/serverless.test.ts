@@ -777,3 +777,66 @@ describe('LAB-RT-03: Portal LabsService VPS-less launch for Classes A, B, C, D',
     }
   });
 });
+
+describe('Batch V3-1: Single-Use /enter JTI Guard, Local Flag Oracle RL & Oversized Body 413', () => {
+  it('enforces single-use /enter?token= JTI replay protection with Referrer-Policy: no-referrer, rate-limits /api/submit-flag (429), and converts >1MB payloads to HTTP 413', async () => {
+    const labId = 'ch01-orders-idor';
+    const secret = labSecret(TEST_MASTER, labId);
+    const handler = createServerlessLabHandler({
+      secrets: { [labId]: secret },
+      labIds: [labId],
+      dataDir: ':memory:',
+    });
+    const srv = await startHandlerServer(handler);
+    try {
+      // 1. Single-use /enter?token= JTI replay guard + Referrer-Policy: no-referrer
+      const client = makeClient(srv.baseUrl);
+      const jtiToken = sign(
+        secret,
+        { uid: 'u_jti_user', lab: labId, jti: 'jti_single_use_abc123' },
+        300,
+      );
+      const firstEnter = await client.get(`/lab/${labId}/enter?token=${jtiToken}`);
+      assert.equal(firstEnter.status, 302);
+      assert.equal(firstEnter.headers.get('referrer-policy'), 'no-referrer');
+
+      const replayEnter = await fetch(`${srv.baseUrl}/lab/${labId}/enter?token=${jtiToken}`, {
+        redirect: 'manual',
+      });
+      assert.equal(replayEnter.status, 401);
+      assert.equal(replayEnter.headers.get('referrer-policy'), 'no-referrer');
+      const replayText = await replayEnter.text();
+      assert.match(replayText, /already been used/i);
+
+      // 2. Rate-limit local flag oracle POST /api/submit-flag (max 5 failed attempts per 5m -> 429)
+      for (let i = 0; i < 5; i++) {
+        const badSubmit = await client.postJson(`/lab/${labId}/api/submit-flag`, {
+          flag: `FLAG{wrong_attempt_${i}}`,
+        });
+        assert.equal(badSubmit.status, 400);
+      }
+      const rateLimited = await client.postJson(`/lab/${labId}/api/submit-flag`, {
+        flag: 'FLAG{wrong_attempt_6}',
+      });
+      assert.equal(rateLimited.status, 429);
+      assert.match(
+        rateLimited.json().error,
+        /Too many local verification attempts\. Submit via the Try2AT Portal\./,
+      );
+      assert.ok(Number(rateLimited.headers.get('retry-after')) >= 1);
+
+      // 3. Oversized >1MB JSON payload returns HTTP 413 (never 500!)
+      const oversizedBody = JSON.stringify({ data: 'A'.repeat(1_200_000) });
+      const tooLargeRes = await fetch(`${srv.baseUrl}/lab/${labId}/api/submit-flag`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: oversizedBody,
+      });
+      assert.equal(tooLargeRes.status, 413);
+      const tooLargeJson = (await tooLargeRes.json()) as { error: string };
+      assert.equal(tooLargeJson.error, 'Request payload too large.');
+    } finally {
+      await srv.close();
+    }
+  });
+});

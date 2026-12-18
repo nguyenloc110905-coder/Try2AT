@@ -97,6 +97,10 @@ export const API_ERROR_CODES = {
     status: 410,
     message: 'This certificate has been revoked and cannot be downloaded.',
   },
+  staff_practice_certificate: {
+    status: 403,
+    message: 'Staff practice run — not a public credential.',
+  },
   code_login_disabled: { status: 403, message: 'Access code sign-in is disabled.' },
   invite_required: { status: 403, message: 'Account is not linked to an invite code.' },
   lab_locked: {
@@ -304,6 +308,66 @@ export async function checkRateLimit(
       res.setHeader('Retry-After', String(retryAfter));
     }
     throw new HttpError(429, message, 'rate_limited', { retryAfterSeconds: retryAfter });
+  }
+  return info;
+}
+
+/**
+ * Peek a rate-limit bucket without consuming a token.
+ * Used before authentication checks so successful logins never consume brute-force buckets.
+ */
+export async function assertNotRateLimited(
+  store: PortalStore,
+  res: Response | undefined,
+  key: string,
+  limit: number,
+  windowMs: number,
+  message = 'Too many failed sign-in attempts. Please wait a few minutes and try again.',
+): Promise<RateLimitResult | null> {
+  if (!store.ratePeek) return null;
+  const info = await store.ratePeek(key, limit, windowMs);
+  if (!info.allowed) {
+    const retryAfter = Math.max(1, info.retryAfterSeconds);
+    if (res) {
+      res.setHeader('X-RateLimit-Limit', String(info.limit));
+      res.setHeader('X-RateLimit-Remaining', '0');
+      res.setHeader('X-RateLimit-Reset', String(Math.ceil(info.resetAt / 1000)));
+      res.setHeader('Retry-After', String(retryAfter));
+    }
+    throw new HttpError(429, message, 'rate_limited', { retryAfterSeconds: retryAfter });
+  }
+  return info;
+}
+
+/**
+ * Record a failed authentication attempt in the rate-limit bucket without throwing 429 on the failing attempt itself.
+ * Attaches updated `X-RateLimit-*` headers so clients know remaining failed-attempt budget.
+ */
+export async function recordRateLimitFailure(
+  store: PortalStore,
+  res: Response | undefined,
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  let info: RateLimitResult;
+  if (store.rateHitInfo) {
+    info = await store.rateHitInfo(key, limit, windowMs);
+  } else {
+    const allowed = await store.rateHit(key, limit, windowMs);
+    const resetAt = Date.now() + windowMs;
+    info = {
+      allowed,
+      limit,
+      remaining: allowed ? Math.max(0, limit - 1) : 0,
+      resetAt,
+      retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil(windowMs / 1000)),
+    };
+  }
+  if (res) {
+    res.setHeader('X-RateLimit-Limit', String(info.limit));
+    res.setHeader('X-RateLimit-Remaining', String(info.remaining));
+    res.setHeader('X-RateLimit-Reset', String(Math.ceil(info.resetAt / 1000)));
   }
   return info;
 }

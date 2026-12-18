@@ -57,6 +57,74 @@ const PROVIDER_LABEL: Record<Provider, string> = {
   facebook: 'Facebook',
 };
 
+interface PasswordEvaluation {
+  minLength: boolean;
+  hasUpper: boolean;
+  hasLower: boolean;
+  hasDigit: boolean;
+  hasSymbol: boolean;
+  valid: boolean;
+  strength: 'Weak' | 'Fair' | 'Strong';
+  level: 0 | 1 | 2 | 3;
+}
+
+function evaluatePassword(pw: string): PasswordEvaluation {
+  const minLength = pw.length >= 10;
+  const hasUpper = /[A-Z]/.test(pw);
+  const hasLower = /[a-z]/.test(pw);
+  const hasDigit = /\d/.test(pw);
+  const hasSymbol = /[^A-Za-z0-9]/.test(pw);
+  const valid = minLength && hasUpper && hasLower && hasDigit;
+
+  if (!pw) {
+    return {
+      minLength,
+      hasUpper,
+      hasLower,
+      hasDigit,
+      hasSymbol,
+      valid,
+      strength: 'Weak',
+      level: 0,
+    };
+  }
+  if (valid && (pw.length >= 12 || hasSymbol)) {
+    return {
+      minLength,
+      hasUpper,
+      hasLower,
+      hasDigit,
+      hasSymbol,
+      valid,
+      strength: 'Strong',
+      level: 3,
+    };
+  }
+  const metCount = [minLength, hasUpper, hasLower, hasDigit].filter(Boolean).length;
+  if (valid || (pw.length >= 8 && metCount >= 3)) {
+    return {
+      minLength,
+      hasUpper,
+      hasLower,
+      hasDigit,
+      hasSymbol,
+      valid,
+      strength: 'Fair',
+      level: 2,
+    };
+  }
+  return {
+    minLength,
+    hasUpper,
+    hasLower,
+    hasDigit,
+    hasSymbol,
+    valid,
+    strength: 'Weak',
+    level: 1,
+  };
+}
+
 function defaultAuthConfig(raw?: Partial<AuthConfig>): AuthConfig {
   const social = Boolean(raw?.social);
   const codeLogin = raw?.codeLogin ?? true;
@@ -186,6 +254,13 @@ export default function LoginPanel() {
 
   async function handleEmailSignUp(e: React.FormEvent) {
     e.preventDefault();
+    const check = evaluatePassword(password);
+    if (!check.valid) {
+      setErr(
+        'Password must be at least 10 characters and include uppercase, lowercase, and a number.',
+      );
+      return;
+    }
     setBusy('signup');
     setErr('');
     setInfo('');
@@ -307,6 +382,7 @@ export default function LoginPanel() {
   const showAnyOAuth = showGoogle || showGitHub || showFacebook;
   const showFirebaseEmail = cfg.providers.emailPassword && firebaseConfigured;
   const showInviteCode = cfg.providers.inviteCode;
+  const pwEval = evaluatePassword(password);
 
   return (
     <div className={styles.card}>
@@ -559,7 +635,7 @@ export default function LoginPanel() {
                   </div>
                   <div className={styles.field}>
                     <label htmlFor="signup-password" className={styles.label}>
-                      Password (min. 6 characters)
+                      Password (min. 10 characters)
                     </label>
                     <div className={styles.passwordWrap}>
                       <input
@@ -569,10 +645,12 @@ export default function LoginPanel() {
                         className={`input ${styles.passwordInput}`}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Create a strong password"
+                        placeholder="At least 10 chars, upper, lower & number"
                         autoComplete="new-password"
+                        aria-describedby="signup-pw-strength"
                         required
-                        minLength={6}
+                        minLength={10}
+                        maxLength={128}
                       />
                       <button
                         type="button"
@@ -584,8 +662,77 @@ export default function LoginPanel() {
                         {showPassword ? 'Hide' : 'Show'}
                       </button>
                     </div>
+                    <div
+                      id="signup-pw-strength"
+                      className={styles.strengthBox}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <div className={styles.strengthHeader}>
+                        <span className={styles.strengthCaption}>Password strength</span>
+                        <span
+                          className={
+                            pwEval.level === 3
+                              ? styles.strengthStrong
+                              : pwEval.level === 2
+                                ? styles.strengthFair
+                                : styles.strengthWeak
+                          }
+                        >
+                          {password ? pwEval.strength : 'Weak'}
+                        </span>
+                      </div>
+                      <div className={styles.strengthBars} aria-hidden="true">
+                        <span
+                          className={`${styles.strengthBar} ${
+                            pwEval.level >= 1
+                              ? pwEval.level === 3
+                                ? styles.barStrong
+                                : pwEval.level === 2
+                                  ? styles.barFair
+                                  : styles.barWeak
+                              : ''
+                          }`}
+                        />
+                        <span
+                          className={`${styles.strengthBar} ${
+                            pwEval.level >= 2
+                              ? pwEval.level === 3
+                                ? styles.barStrong
+                                : styles.barFair
+                              : ''
+                          }`}
+                        />
+                        <span
+                          className={`${styles.strengthBar} ${
+                            pwEval.level >= 3 ? styles.barStrong : ''
+                          }`}
+                        />
+                      </div>
+                      <ul className={styles.reqList}>
+                        <li className={pwEval.minLength ? styles.reqMet : styles.reqUnmet}>
+                          <span aria-hidden="true">{pwEval.minLength ? '✓' : '○'}</span> 10+
+                          characters
+                        </li>
+                        <li className={pwEval.hasUpper ? styles.reqMet : styles.reqUnmet}>
+                          <span aria-hidden="true">{pwEval.hasUpper ? '✓' : '○'}</span> Uppercase
+                          (A–Z)
+                        </li>
+                        <li className={pwEval.hasLower ? styles.reqMet : styles.reqUnmet}>
+                          <span aria-hidden="true">{pwEval.hasLower ? '✓' : '○'}</span> Lowercase
+                          (a–z)
+                        </li>
+                        <li className={pwEval.hasDigit ? styles.reqMet : styles.reqUnmet}>
+                          <span aria-hidden="true">{pwEval.hasDigit ? '✓' : '○'}</span> Number (0–9)
+                        </li>
+                      </ul>
+                    </div>
                   </div>
-                  <button type="submit" className="btn btn-primary" disabled={!!busy}>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!!busy || (password.length > 0 && !pwEval.valid)}
+                  >
                     {busy === 'signup' ? 'Creating account…' : 'Create Free Account'}
                   </button>
                 </form>

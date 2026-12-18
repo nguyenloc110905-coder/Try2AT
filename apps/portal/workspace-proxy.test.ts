@@ -553,4 +553,122 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       await labSrv.close();
     }
   });
+
+  it('deduplicates cookies on Repeater POST /login when a prior unauthenticated cookie existed and serves GET /orders as 200 logged in', async () => {
+    const spec = loadLab('ch01-orders-idor');
+    const secret = labSecret(MASTER, spec.id);
+
+    const { router: labRouter, tenants } = await createLabRouter({
+      spec,
+      secret,
+      basePath: `/lab/${spec.id}`,
+      dataDir: ':memory:',
+      portalOrigin: 'http://localhost:3001',
+      tenantOptions: { memory: true },
+    });
+
+    const labApp = express();
+    labApp.disable('x-powered-by');
+    labApp.use(`/lab/${spec.id}`, labRouter);
+    const labSrv = await startServer(labApp);
+
+    const store = new MemoryStore();
+    const cfg: Config = {
+      master: MASTER,
+      port: 0,
+      labUrlTemplate: `${labSrv.baseUrl}/lab/{lab}`,
+      webOrigin: 'http://localhost:3001',
+      allowUnverified: true,
+      secureCookies: false,
+      trustProxy: false,
+      healthFile: 'data/nonexistent-health-dedup-test.json',
+      codeLogin: true,
+      socialLogin: false,
+      invites: new Map([
+        ['code-dedup', { code: 'code-dedup', id: 'u_dedup_user', name: 'Dedup', role: 'student' }],
+      ]),
+    };
+
+    const portalApp = createApp(cfg, store, undefined, {
+      catalogOverride: () => [spec],
+    });
+    const portalSrv = await startServer(portalApp);
+
+    try {
+      const client = makePortalClient(portalSrv.baseUrl);
+      assert.equal((await client.loginWithCode('code-dedup')).status, 200);
+
+      // 1. Seed a prior unauthenticated lab session cookie in the proxy jar
+      const initRes = await client.post(`/api/labs/${spec.id}/proxy`, {
+        method: 'GET',
+        path: '/account',
+      });
+      assert.equal(initRes.status, 200);
+      assert.equal(initRes.json.response.status, 200);
+      const unauthCookie = initRes.json.cookies.find((c: { name: string }) =>
+        c.name.startsWith('sess_'),
+      ) as { name: string; value: string } | undefined;
+      assert.ok(unauthCookie, 'Expected initial unauthenticated sess_* cookie');
+
+      // Confirm /orders redirects to /account (302) before login
+      const preOrders = await client.post(`/api/labs/${spec.id}/proxy`, {
+        method: 'GET',
+        path: '/orders',
+      });
+      assert.equal(preOrders.status, 200);
+      assert.equal(preOrders.json.response.status, 302);
+
+      // 2. Send POST /login with duplicate Cookie entries + callerCookies -> proxy must deduplicate
+      const dupRawLogin = [
+        'POST /login HTTP/1.1',
+        'Content-Type: application/x-www-form-urlencoded',
+        `Cookie: ${unauthCookie.name}=${unauthCookie.value}; ${unauthCookie.name}=${unauthCookie.value}`,
+        '',
+        'username=alice&password=alice123',
+      ].join('\r\n');
+
+      const loginRes = await client.post(`/api/labs/${spec.id}/proxy`, {
+        rawRequest: dupRawLogin,
+        callerCookies: { [unauthCookie.name]: unauthCookie.value },
+      });
+      assert.equal(loginRes.status, 200);
+      assert.equal(loginRes.json.response.status, 302);
+
+      // Outbound Cookie header MUST contain only ONE occurrence of the session cookie name
+      const sentCookieHeader: string = loginRes.json.requestHeaders.Cookie ?? '';
+      const occurrences = sentCookieHeader
+        .split(';')
+        .map((s) => s.trim().split('=')[0])
+        .filter((n) => n === unauthCookie.name);
+      assert.equal(
+        occurrences.length,
+        1,
+        `Expected deduplicated single ${unauthCookie.name} cookie, got: ${sentCookieHeader}`,
+      );
+
+      // Returned cookie jar list must also be deduplicated with the newly authenticated session value
+      const matchingJarEntries = (
+        loginRes.json.cookies as Array<{ name: string; value: string }>
+      ).filter((c) => c.name === unauthCookie.name);
+      assert.equal(matchingJarEntries.length, 1);
+      assert.notEqual(matchingJarEntries[0]!.value, unauthCookie.value);
+
+      // 3. Follow-up GET /orders via /proxy MUST return 200 logged in (NOT 302 redirect to /account)
+      const ordersRes = await client.post(`/api/labs/${spec.id}/proxy`, {
+        method: 'GET',
+        path: '/orders',
+      });
+      assert.equal(ordersRes.status, 200);
+      assert.equal(
+        ordersRes.json.response.status,
+        200,
+        'Follow-up GET /orders after Repeater login must return 200 logged in',
+      );
+      assert.ok(ordersRes.json.response.body.includes('Order'));
+    } finally {
+      tenants.closeAll();
+      await portalSrv.close();
+      await labSrv.close();
+    }
+  });
 });

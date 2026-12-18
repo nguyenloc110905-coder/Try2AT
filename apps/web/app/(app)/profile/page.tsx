@@ -105,8 +105,12 @@ export default function ProfilePage() {
               ) : (
                 <span className="small">No handle set</span>
               )}
-              <span aria-hidden="true">·</span>
-              <code>{me.data.id}</code>
+              {me.data.role === 'staff' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <Badge label="Staff" tone="neutral" />
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <Badge label={analytics.data?.league ?? 'Bronze'} tone="success" />
             </div>
