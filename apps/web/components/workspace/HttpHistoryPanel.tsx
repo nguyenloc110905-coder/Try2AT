@@ -198,7 +198,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                   return (
                     <tr
                       key={h.key}
-                      className={`${styles.historyRow} ${
+                      className={`${styles.historyRow} ${styles.historyRowEnter} ${
                         isSelected ? styles.historyRowSelected : ''
                       }`}
                       onClick={() => onSelectHistoryKey(h.key)}

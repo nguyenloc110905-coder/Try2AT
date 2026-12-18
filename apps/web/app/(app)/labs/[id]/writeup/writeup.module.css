@@ -1,0 +1,115 @@
+.layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.layoutSingle {
+  display: block;
+}
+
+.tocCard {
+  position: sticky;
+  top: 82px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tocLabel {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tocList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tocItem {
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--muted);
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
+
+.readingSheet {
+  background: var(--paper-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
+  padding: 36px 40px;
+  min-width: 0;
+}
+
+.readingProse {
+  max-width: 68ch;
+  font-size: 1.0625rem;
+  line-height: 1.72;
+  color: var(--fg);
+}
+
+.readingProse :global(.md) p,
+.readingProse :global(.md) li {
+  font-size: 1.0625rem;
+  line-height: 1.72;
+}
+
+.readingProse :global(.md) h2 {
+  font-size: 1.42rem;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  margin: 1.75rem 0 0.75rem;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.readingProse :global(.md) h3 {
+  font-size: 1.15rem;
+  line-height: 1.3;
+  margin: 1.35rem 0 0.5rem;
+}
+
+.readingProse :global(.md) code {
+  font-size: 14px;
+}
+
+.readingProse :global(.md) :global(.md-pre) {
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 960px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .tocCard {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .readingSheet {
+    padding: 22px 18px;
+  }
+}

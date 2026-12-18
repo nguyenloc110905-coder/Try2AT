@@ -718,3 +718,103 @@ describe('UI-2 — Landing Page v2 & Labs Catalog Raycast Refresh', () => {
     assert.match(labsPage, /\+\{xpReward\} XP/);
   });
 });
+
+describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Editorial Paper Reading Theme & Dynamic OG Cert Image', () => {
+  it('implements SolveCelebration with Exploit Amber flag, animated tabular +XP counter, 18 single-shot CSS confetti pieces & Escape dismiss', () => {
+    const celebSrc = readWeb('components/workspace/SolveCelebration.tsx');
+    const celebCss = readWeb('components/workspace/SolveCelebration.module.css');
+    const ctrlSrc = readWeb('components/workspace/useWorkspaceController.ts');
+    const wsPageSrc = readWeb('app/(app)/labs/[id]/workspace/page.tsx');
+
+    assert.match(celebSrc, /length:\s*18/);
+    assert.match(celebSrc, /requestAnimationFrame/);
+    assert.match(celebSrc, /prefers-reduced-motion:\s*reduce/);
+    assert.match(celebSrc, /Read Engineering Writeup →/);
+    assert.match(celebSrc, /e\.key === 'Escape'/);
+    assert.match(celebSrc, /#7c6cff/);
+    assert.match(celebSrc, /#ffb020/);
+    assert.match(celebSrc, /#3de3d0/);
+
+    assert.match(celebCss, /var\(--dur-reward\)/);
+    assert.match(celebCss, /var\(--ease-reward\)/);
+    assert.match(celebCss, /var\(--reward\)/);
+    assert.match(celebCss, /font-variant-numeric:\s*tabular-nums/);
+    assert.match(celebCss, /animation-iteration-count:\s*1/);
+    assert.match(celebCss, /pointer-events:\s*none/);
+    assert.match(celebCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+
+    assert.match(ctrlSrc, /setCelebration/);
+    assert.match(ctrlSrc, /!solved && !replayMode && !isExamMode/);
+    assert.match(wsPageSrc, /SolveCelebration/);
+    assert.match(wsPageSrc, /ctrl\.celebration/);
+  });
+
+  it('wires 160ms workspace micro-motion, Guided Task Checklist & <1100px automatic 3-tab mode', () => {
+    const repeaterSrc = readWeb('components/workspace/RepeaterWorkbench.tsx');
+    const historySrc = readWeb('components/workspace/HttpHistoryPanel.tsx');
+    const briefSrc = readWeb('components/workspace/BriefHintsPanel.tsx');
+    const layoutHookSrc = readWeb('components/workspace/useWorkspaceLayout.ts');
+    const wsCss = readWeb('app/(app)/labs/[id]/workspace/workspace.module.css');
+
+    // Repeater 1px sweep bar & HTTP History row slide-in
+    assert.match(repeaterSrc, /sendPulseId/);
+    assert.match(repeaterSrc, /repeaterSweepBar/);
+    assert.match(historySrc, /historyRowEnter/);
+    assert.match(wsCss, /repeaterSweep\s+160ms\s+var\(--ease-micro\)/);
+    assert.match(wsCss, /historyRowSlideIn\s+160ms\s+var\(--ease-micro\)/);
+    assert.match(wsCss, /translateY\(-4px\)/);
+
+    // Guided Task Checklist (4 persisted tasks, non-exam mode, auto-check on solved)
+    assert.match(briefSrc, /try2at\.tasks\.\$\{labId\}/);
+    assert.match(briefSrc, /Lab Task Checklist/);
+    assert.match(briefSrc, /role="progressbar"/);
+    assert.match(briefSrc, /!isExamMode && \(/);
+    assert.match(briefSrc, /Explore the target application and inspect captured HTTP requests/);
+    assert.match(briefSrc, /Submit your flag and review the engineering remediation writeup/);
+    assert.match(wsCss, /font-variant-numeric:\s*tabular-nums/);
+
+    // <1100px automatic 3-tab single-pane workspace
+    assert.match(layoutHookSrc, /max-width:\s*1099px/);
+    assert.match(wsCss, /@media\s*\(max-width:\s*1099px\)/);
+  });
+
+  it('applies Editorial Paper Reading Theme (--paper-bg, 68ch, 17px/1.72) on /topics/[slug] & /labs/[id]/writeup with Launch Lab CTA & PRO badges', () => {
+    const topicCss = readWeb('app/(app)/topics/[slug]/topic-detail.module.css');
+    const topicClient = readWeb('app/(app)/topics/[slug]/TopicDetailClient.tsx');
+    const writeupCss = readWeb('app/(app)/labs/[id]/writeup/writeup.module.css');
+    const writeupPage = readWeb('app/(app)/labs/[id]/writeup/page.tsx');
+
+    for (const css of [topicCss, writeupCss]) {
+      assert.match(css, /background:\s*var\(--paper-bg\)/);
+      assert.match(css, /var\(--inset-highlight\)/);
+      assert.match(css, /max-width:\s*68ch/);
+      assert.match(css, /font-size:\s*1\.0625rem/);
+      assert.match(css, /line-height:\s*1\.72/);
+      assert.match(css, /font-size:\s*14px/);
+      assert.match(css, /inset 0 1px 0 rgba\(255,\s*255,\s*255,\s*0\.06\)/);
+    }
+
+    assert.match(topicCss, /var\(--diff-apprentice\)/);
+    assert.match(topicCss, /var\(--diff-practitioner\)/);
+    assert.match(topicCss, /var\(--diff-expert\)/);
+    assert.match(topicClient, /Launch Lab →/);
+    assert.match(topicClient, /styles\.proBadge/);
+    assert.match(writeupPage, /styles\.readingSheet/);
+  });
+
+  it('provides dynamic 1200x630 OpenGraph certificate image at /verify/[certId]/opengraph-image.tsx with zero server-only imports', () => {
+    const ogSrc = readWeb('app/verify/[certId]/opengraph-image.tsx');
+    assert.match(ogSrc, /import\s*\{\s*ImageResponse\s*\}\s*from\s*'next\/og'/);
+    assert.match(ogSrc, /export const alt = 'Try2AT Verified Security Credential'/);
+    assert.match(ogSrc, /width:\s*1200/);
+    assert.match(ogSrc, /height:\s*630/);
+    assert.match(ogSrc, /contentType = 'image\/png'/);
+    assert.match(ogSrc, /#0a0c10/);
+    assert.match(ogSrc, /#7c6cff/);
+    assert.match(ogSrc, /#ffb020/);
+    assert.match(ogSrc, /REVOKED/);
+    assert.match(ogSrc, /Try2AT Web Security Academy/);
+    assert.match(ogSrc, /Verify at academy\.try2at\.dev\/verify\//);
+    assert.doesNotMatch(ogSrc, /from\s+['"](?:\.\.\/)*(?:core|apps\/portal)\//);
+  });
+});

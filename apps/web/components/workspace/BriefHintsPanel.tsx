@@ -6,6 +6,28 @@ import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
 import { ApiError, api } from '@/lib/api';
 import type { Hints, LabNoteItem } from '@/lib/types';
 
+const LAB_TASKS: readonly string[] = [
+  'Explore the target application and inspect captured HTTP requests',
+  'Identify the broken authorization, scope, or validation boundary',
+  'Reproduce the finding in Repeater and locate your tenant flag',
+  'Submit your flag and review the engineering remediation writeup',
+];
+
+function readSavedTasks(labId: string): boolean[] {
+  if (typeof window === 'undefined') return [false, false, false, false];
+  try {
+    const raw = window.localStorage.getItem(`try2at.tasks.${labId}`);
+    if (!raw) return [false, false, false, false];
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return LAB_TASKS.map((_, idx) => Boolean(parsed[idx]));
+    }
+  } catch {
+    // Ignore malformed localStorage entries
+  }
+  return [false, false, false, false];
+}
+
 export interface BriefHintsPanelProps {
   labId: string;
   brief: string;
@@ -55,6 +77,47 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
   const [hintFeedback, setHintFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
     null,
   );
+  const [taskState, setTaskState] = useState<boolean[]>(() => readSavedTasks(labId));
+
+  useEffect(() => {
+    setTaskState(readSavedTasks(labId));
+  }, [labId]);
+
+  useEffect(() => {
+    if (!solved || isExamMode || typeof window === 'undefined') return;
+    setTaskState((prev) => {
+      if (prev[3]) return prev;
+      const next = [...prev];
+      next[3] = true;
+      try {
+        window.localStorage.setItem(`try2at.tasks.${labId}`, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, [labId, solved, isExamMode]);
+
+  function toggleTask(index: number) {
+    setTaskState((prev) => {
+      const next = [...prev];
+      next[index] = index === 3 && solved ? true : !next[index];
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(`try2at.tasks.${labId}`, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+      return next;
+    });
+  }
+
+  const effectiveTasks = LAB_TASKS.map((_, idx) =>
+    idx === 3 && solved ? true : Boolean(taskState[idx]),
+  );
+  const completedTaskCount = effectiveTasks.filter(Boolean).length;
+  const taskProgressPct = Math.round((completedTaskCount / LAB_TASKS.length) * 100);
 
   // Automatically clear any stale hint unlock error/feedback banner as soon as the lab becomes solved
   useEffect(() => {
@@ -199,6 +262,48 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
           )}
         </div>
       </div>
+
+      {/* Guided Lab Task Checklist (omitted in timed exam mode) */}
+      {!isExamMode && (
+        <div className={styles.briefSectionBox} aria-label="Lab task checklist">
+          <div className={styles.sectionHead}>
+            <span>Lab Task Checklist</span>
+            <span className={styles.taskCounter}>
+              {completedTaskCount}/{LAB_TASKS.length} tasks
+            </span>
+          </div>
+          <div className={styles.taskPanelBody}>
+            <div
+              className={styles.taskProgressTrack}
+              role="progressbar"
+              aria-label="Lab task completion"
+              aria-valuenow={completedTaskCount}
+              aria-valuemin={0}
+              aria-valuemax={LAB_TASKS.length}
+            >
+              <div className={styles.taskProgressFill} style={{ width: `${taskProgressPct}%` }} />
+            </div>
+            <ul className={styles.taskList}>
+              {LAB_TASKS.map((label, idx) => {
+                const checked = effectiveTasks[idx];
+                return (
+                  <li key={idx}>
+                    <label className={`${styles.taskItem} ${checked ? styles.taskItemDone : ''}`}>
+                      <input
+                        type="checkbox"
+                        className={styles.taskCheckbox}
+                        checked={checked}
+                        onChange={() => toggleTask(idx)}
+                      />
+                      <span className={styles.taskLabel}>{label}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {/* Strictly omit hints for Capstone & Exam labs */}
       {!isCapstone && !isExamMode && (

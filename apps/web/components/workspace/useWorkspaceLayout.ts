@@ -36,7 +36,7 @@ export function useWorkspaceLayout(labId: string, labLoaded: boolean, solved: bo
     const stageIndex = /^\d+$/.test(rawStage) ? Number.parseInt(rawStage, 10) : null;
     setExamContext({ attemptId, stageIndex });
 
-    const mq = window.matchMedia('(max-width: 767px)');
+    const mq = window.matchMedia('(max-width: 1099px)');
     const sync = () => setIsMobile(mq.matches);
     sync();
     mq.addEventListener('change', sync);

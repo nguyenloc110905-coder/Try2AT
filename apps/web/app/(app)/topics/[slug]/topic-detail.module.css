@@ -35,6 +35,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--card);
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -56,12 +57,13 @@
   align-items: center;
   font-size: 0.8rem;
   color: var(--fg);
+  font-variant-numeric: tabular-nums;
 }
 
 .progressBar {
   width: 100%;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg2);
   border: 1px solid var(--line);
   overflow: hidden;
@@ -70,7 +72,7 @@
 .progressFill {
   height: 100%;
   background: var(--accent);
-  transition: width 160ms ease;
+  transition: width 160ms var(--ease-micro);
 }
 
 .badgeStrip {
@@ -127,7 +129,7 @@
 
 .tocLinkActive {
   color: var(--accent);
-  background: var(--bg2);
+  background: var(--accent-soft);
   border-left-color: var(--accent);
   font-weight: 600;
 }
@@ -173,13 +175,19 @@
   flex-direction: column;
   gap: 28px;
   min-width: 0;
+  background: var(--paper-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
+  padding: 36px 40px;
 }
 
 .heroCard {
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, var(--card) 0%, var(--bg2) 100%);
-  padding: 26px 28px;
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow: var(--inset-highlight);
+  padding: 24px 26px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -194,12 +202,12 @@
 
 .trackBadge {
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 0.74rem;
   font-weight: 700;
-  background: rgba(94, 234, 212, 0.14);
+  background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid rgba(94, 234, 212, 0.35);
+  border: 1px solid rgba(124, 108, 255, 0.35);
 }
 
 .refBadge {
@@ -246,10 +254,10 @@
 
 .lead {
   margin: 8px 0 0;
-  font-size: 0.98rem;
-  line-height: 1.6;
+  font-size: 1.0625rem;
+  line-height: 1.65;
   color: var(--muted);
-  max-width: 72ch;
+  max-width: 68ch;
 }
 
 .completeBtn {
@@ -326,10 +334,10 @@
 
 .prose {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 1.0625rem;
   line-height: 1.72;
   color: var(--fg);
-  max-width: 78ch;
+  max-width: 68ch;
 }
 
 .callout {
@@ -470,10 +478,11 @@
   padding: 14px;
   overflow-x: auto;
   font-family: var(--mono);
-  font-size: 0.8rem;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.58;
   color: var(--fg);
   background: var(--bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   flex: 1;
 }
 
@@ -554,12 +563,18 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--card);
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
   padding: 16px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  transition: border-color var(--dur-fast) var(--ease-micro);
+}
+
+.labCard:hover {
+  border-color: var(--line-hover);
 }
 
 .labInfo {
@@ -578,7 +593,7 @@
 
 .diffPill {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -587,31 +602,69 @@
 }
 
 .diffApprentice {
-  background: var(--success-bg);
-  color: var(--success);
+  background: rgba(74, 222, 128, 0.12);
+  color: var(--diff-apprentice);
   border-color: rgba(74, 222, 128, 0.35);
 }
 
 .diffPractitioner {
-  background: var(--info-bg);
-  color: var(--info);
-  border-color: rgba(96, 165, 250, 0.35);
+  background: rgba(251, 191, 36, 0.12);
+  color: var(--diff-practitioner);
+  border-color: rgba(251, 191, 36, 0.38);
 }
 
 .diffExpert {
-  background: var(--danger-bg);
-  color: var(--danger);
-  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.12);
+  color: var(--diff-expert);
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+.proBadge {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--reward-soft);
+  color: var(--reward);
+  border: 1px solid rgba(255, 176, 32, 0.45);
 }
 
 .livePill {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
-  background: rgba(94, 234, 212, 0.14);
+  background: var(--accent-soft);
   color: var(--accent);
+}
+
+.launchLabBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+  box-shadow: var(--inset-highlight), var(--shadow-sm);
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-micro),
+    border-color var(--dur-fast) var(--ease-micro);
+}
+
+.launchLabBtn:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .solvedPill {
@@ -711,6 +764,9 @@
 }
 
 @media (max-width: 640px) {
+  .main {
+    padding: 22px 18px;
+  }
   .heroCard {
     padding: 20px 18px;
   }

@@ -10,6 +10,7 @@ import BriefHintsPanel from '@/components/workspace/BriefHintsPanel';
 import DecoderJwtPanel from '@/components/workspace/DecoderJwtPanel';
 import HttpHistoryPanel from '@/components/workspace/HttpHistoryPanel';
 import RepeaterWorkbench from '@/components/workspace/RepeaterWorkbench';
+import SolveCelebration from '@/components/workspace/SolveCelebration';
 import TargetFramePane from '@/components/workspace/TargetFramePane';
 import { FlagBannerStrip, WorkbenchTabStrip } from '@/components/workspace/WorkbenchTabStrip';
 import WorkspaceTopBar from '@/components/workspace/WorkspaceTopBar';
@@ -18,10 +19,16 @@ import { useTrafficStream } from '@/components/workspace/useTrafficStream';
 import { useWorkspaceController } from '@/components/workspace/useWorkspaceController';
 import { useWorkspaceLayout } from '@/components/workspace/useWorkspaceLayout';
 import { formatActionableError } from '@/lib/error-messages';
-import { DIFFICULTY_LABEL, getTopicForLab } from '@/lib/topics';
+import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
 import type { BillingMeResponse, Hints, LabDetail, Me } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import styles from './workspace.module.css';
+
+const DIFFICULTY_XP: Record<Difficulty, number> = {
+  apprentice: 100,
+  practitioner: 250,
+  expert: 500,
+};
 
 export default function LabWorkspacePage() {
   const { id } = useParams<{ id: string }>();
@@ -59,10 +66,14 @@ export default function LabWorkspacePage() {
     if (passed) setExamClosed(true);
   }, []);
 
+  const labMeta = lab.data ? getTopicForLab(lab.data) : null;
+  const defaultXp = labMeta ? DIFFICULTY_XP[labMeta.difficulty] : 100;
+
   const ctrl = useWorkspaceController({
     labId: id,
     launchable: Boolean(lab.data?.launchable) && !examClosed && !isProLocked,
     solved: effectiveSolved,
+    defaultXp,
     activeTab: ui.activeTab,
     isCapstone,
     isExamMode,
@@ -415,6 +426,16 @@ export default function LabWorkspacePage() {
         onConfirm={() => void ctrl.handleConfirmReset()}
         onCancel={() => ctrl.setResetOpen(false)}
       />
+
+      {ctrl.celebration && (
+        <SolveCelebration
+          labId={id}
+          labTitle={displayTitle}
+          flag={ctrl.celebration.flag}
+          xpEarned={ctrl.celebration.xpEarned}
+          onDismiss={ctrl.dismissCelebration}
+        />
+      )}
     </div>
   );
 }

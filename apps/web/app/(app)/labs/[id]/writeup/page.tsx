@@ -9,6 +9,7 @@ import { ApiError, fetchCommunityWriteups, submitCommunityWriteup } from '@/lib/
 import { formatActionableError } from '@/lib/error-messages';
 import type { CommunityWriteupItem } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import styles from './writeup.module.css';
 
 interface WriteupResponse {
   labId: string;
@@ -125,20 +126,26 @@ export default function LabWriteupPage() {
         </Link>
       </div>
 
-      {headings.length >= 2 && (
-        <nav aria-label="Writeup table of contents" className="panel">
-          <strong>Contents</strong>
-          <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
-            {headings.map((h, i) => (
-              <li key={i}>{h}</li>
-            ))}
-          </ul>
-        </nav>
-      )}
+      <div className={headings.length >= 2 ? styles.layout : styles.layoutSingle}>
+        {headings.length >= 2 && (
+          <nav aria-label="Writeup table of contents" className={styles.tocCard}>
+            <span className={styles.tocLabel}>On this page</span>
+            <ul className={styles.tocList}>
+              {headings.map((h, i) => (
+                <li key={i} className={styles.tocItem}>
+                  {h}
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
 
-      <article className="panel">
-        <Markdown text={data.writeup} />
-      </article>
+        <article className={styles.readingSheet}>
+          <div className={styles.readingProse}>
+            <Markdown text={data.writeup} />
+          </div>
+        </article>
+      </div>
 
       {/* UXP-033: Optional invitation to share learner writeup */}
       <section className="panel" aria-labelledby="community-wu-heading">

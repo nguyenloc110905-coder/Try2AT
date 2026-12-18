@@ -113,7 +113,7 @@ export default function TopicDetailClient({
       { id: 'code-diff', label: 'Vulnerable vs Secure Code' },
       { id: 'knowledge-check', label: 'Knowledge Check Quiz' },
       { id: 'defense-checklist', label: 'Defense Checklist' },
-      { id: 'hands-on-labs', label: 'Hands-on Labs' },
+      { id: 'hands-on-labs', label: 'Practice Live Labs' },
     ];
   }, [topic]);
 
@@ -153,14 +153,16 @@ export default function TopicDetailClient({
       const live = liveById.get(item.id);
       if (live) {
         usedIds.add(live.id);
+        const diff = live.difficulty ?? item.difficulty;
         return {
           id: live.id,
           title: item.title,
-          difficulty: live.difficulty ?? item.difficulty,
+          difficulty: diff,
           summary: item.summary,
           live: true,
           solved: live.solved,
           started: live.started,
+          requiresPro: Boolean(live.requiresPro) || diff === 'practitioner' || diff === 'expert',
         };
       }
       return {
@@ -171,6 +173,7 @@ export default function TopicDetailClient({
         live: false,
         solved: false,
         started: false,
+        requiresPro: item.difficulty === 'practitioner' || item.difficulty === 'expert',
       };
     });
 
@@ -178,14 +181,16 @@ export default function TopicDetailClient({
       if (usedIds.has(ov.id)) continue;
       const live = liveById.get(ov.id);
       if (!live) continue;
+      const diff = live.difficulty ?? ov.difficulty;
       merged.unshift({
         id: live.id,
         title: ov.titleEn ?? live.title,
-        difficulty: live.difficulty ?? ov.difficulty,
+        difficulty: diff,
         summary: ov.summary ?? 'Hands-on vulnerable application with an isolated per-user flag.',
         live: true,
         solved: live.solved,
         started: live.started,
+        requiresPro: Boolean(live.requiresPro) || diff === 'practitioner' || diff === 'expert',
       });
     }
 
@@ -448,7 +453,7 @@ export default function TopicDetailClient({
         </section>
 
         <section id="hands-on-labs" className={styles.sectionBlock}>
-          <h2 className={styles.sectionHeading}>Hands-on Labs for {topic.title}</h2>
+          <h2 className={styles.sectionHeading}>Practice Live Labs · {topic.title}</h2>
           <div className={styles.labsList}>
             {topicLabs.map((lab) => (
               <div key={lab.id} className={styles.labCard}>
@@ -457,6 +462,7 @@ export default function TopicDetailClient({
                     <span className={difficultyClass(lab.difficulty)}>
                       {DIFFICULTY_LABEL[lab.difficulty]}
                     </span>
+                    {lab.requiresPro && <span className={styles.proBadge}>PRO</span>}
                     {lab.live ? (
                       <span className={styles.livePill}>LIVE LAB</span>
                     ) : (
@@ -473,8 +479,8 @@ export default function TopicDetailClient({
 
                 {lab.live && (
                   <div className={styles.labActions}>
-                    <Link href={`/labs/${lab.id}/workspace`} className="btn btn-primary">
-                      Open Split-Screen Workspace
+                    <Link href={`/labs/${lab.id}/workspace`} className={styles.launchLabBtn}>
+                      Launch Lab →
                     </Link>
                     <Link href={`/labs/${lab.id}`} className="btn btn-ghost">
                       Lab Details
