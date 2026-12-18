@@ -232,6 +232,7 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
       id?: string;
       difficulty?: string;
       mode?: string;
+      examOnly?: boolean;
     };
 
     assert.equal(parsed.id, dirName, `${yamlPath}: id must match directory name`);
@@ -240,6 +241,20 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
         validDifficulties.has(parsed.difficulty as Difficulty),
       `${yamlPath}: must declare explicit valid difficulty (apprentice | practitioner | expert), got "${String(parsed.difficulty)}"`,
     );
+
+    if (parsed.examOnly) {
+      assert.equal(
+        LAB_TOPIC_MAP[dirName],
+        undefined,
+        `examOnly target "${dirName}" must not be exposed in public LAB_TOPIC_MAP`,
+      );
+      assert.equal(
+        roadmapById.get(dirName),
+        undefined,
+        `examOnly target "${dirName}" must not be exposed in public SECURITY_TOPICS roadmap`,
+      );
+      continue;
+    }
 
     const yamlDifficulty = parsed.difficulty as Difficulty;
     diskIds.add(dirName);

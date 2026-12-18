@@ -1019,7 +1019,8 @@ export class LabsService {
     return [...sorted];
   }
 
-  visible(): LabSpec[] {
+  /** All healthy/published lab specs including dedicated `examOnly: true` assessment targets. */
+  allHealthy(): LabSpec[] {
     if (this.catalogOverride) {
       return this.catalogOverride().filter((l) =>
         this.publishOverrides.has(l.id) ? Boolean(this.publishOverrides.get(l.id)) : true,
@@ -1029,14 +1030,29 @@ export class LabsService {
     return this.allCatalogSpecs().filter((spec) => this.healthy(spec.id, healthMap));
   }
 
-  /** Alias for visible() used by certification exam selector and catalog services. */
+  /** Public practice catalog specs — strictly filters out `examOnly: true` certification targets. */
+  visible(): LabSpec[] {
+    return this.allHealthy().filter((spec) => !spec.examOnly);
+  }
+
+  /** Alias for visible() used by catalog services (excludes exam-only targets). */
   listVisible(): LabSpec[] {
     return this.visible();
   }
 
+  /** Dedicated healthy `examOnly: true` assessment targets reserved for timed exams. */
+  listExamOnly(): LabSpec[] {
+    return this.allHealthy().filter((spec) => Boolean(spec.examOnly));
+  }
+
+  /** Full healthy pool available to the certification exam engine (exam-only + practice targets). */
+  listExamPool(): LabSpec[] {
+    return this.allHealthy();
+  }
+
   /** API-025: Returns 404 identically for nonexistent or unpublished/unhealthy labs. */
   get(id: string): LabSpec {
-    const l = this.visible().find((x) => x.id === id);
+    const l = this.allHealthy().find((x) => x.id === id);
     if (!l) throw new HttpError(404, 'Lab not found.', 'not_found');
     return l;
   }
@@ -1057,9 +1073,19 @@ export class LabsService {
     return { uid, labId, unlocked };
   }
 
-  /** API-026 / CAP-045: Returns 403 `lab_locked` when gated by an unsolved capstone or prerequisite (staff/override/active-exam bypasses). */
+  /** API-026 / CAP-045: Returns 403 `lab_locked` or `exam_only_target` when gated (staff/override/active-exam bypasses). */
   async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
     await this.ensurePlatformStateLoaded();
+    if (target.examOnly) {
+      if (await this.isLabInActiveExam(uid, target.id)) return;
+      const caller = await this.store.getUser(uid);
+      if (caller?.role === 'staff') return;
+      throw new HttpError(
+        403,
+        'This target is reserved exclusively for active certification exams.',
+        'exam_only_target',
+      );
+    }
     if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
     if (await this.isLabInActiveExam(uid, target.id)) return;
     const caller = await this.store.getUser(uid);
@@ -1951,6 +1977,14 @@ export class LabsService {
     }
     const l = this.get(id);
     const user = await this.store.getUser(uid);
+    const inActiveExam = await this.isLabInActiveExam(uid, l.id);
+    if (l.examOnly && user?.role !== 'staff' && !inActiveExam) {
+      throw new HttpError(
+        403,
+        'This target is reserved exclusively for active certification exams.',
+        'exam_only_target',
+      );
+    }
     if (this.cfg.requireRulesAcceptance) {
       if (!user?.rulesAcceptedAt) {
         throw new HttpError(
@@ -1961,7 +1995,10 @@ export class LabsService {
       }
     }
     const difficulty = difficultyForLab(l);
-    if (l.class === 'B' || difficulty === 'practitioner' || difficulty === 'expert') {
+    if (
+      !inActiveExam &&
+      (l.class === 'B' || difficulty === 'practitioner' || difficulty === 'expert')
+    ) {
       const entitlement = await this.store.getEntitlement(uid);
       assertPlan(entitlement, 'pro', {
         userRole: user?.role,
@@ -3165,6 +3202,7 @@ export class LabsService {
         chapter: l.chapter,
         title: l.title,
         mode: l.mode,
+        examOnly: Boolean(l.examOnly),
         class: l.class,
         tags: l.tags,
         published,

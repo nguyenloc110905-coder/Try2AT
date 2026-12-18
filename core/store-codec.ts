@@ -265,6 +265,7 @@ export const ExamAttemptSchema: z.ZodType<ExamAttemptRecord> = z.object({
   tierCode: z.enum(['TCWA', 'TCWP', 'TCAE']),
   tierTitle: z.string().min(1).max(200),
   durationMinutes: z.number().int().positive().max(600),
+  attemptSeed: z.string().min(8).max(128).optional(),
   status: z.enum(['in_progress', 'passed', 'failed', 'expired']),
   startedAt: EpochMs,
   expiresAt: EpochMs,

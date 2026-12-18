@@ -7,6 +7,7 @@ import { loadLab } from '../../core/spec.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import type { Config } from './config.ts';
+import { getExamTier, selectLabsForTier } from './exams.ts';
 
 const MASTER = 'exam-engine-test-master-secret-0123456789abcdef';
 
@@ -439,6 +440,179 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       assert.equal(overview.json.history[0].status, 'failed');
       assert.equal(overview.json.history[1].id, attempt1.id);
       assert.equal(overview.json.history[1].status, 'expired');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('isolates examOnly targets from GET /api/labs and direct launches (403 exam_only_target) while wiring them cleanly into active exams via opaque stageToken', async () => {
+    const specs = [
+      loadLab('ch01-orders-idor'),
+      loadLab('ch02-mfa-step'),
+      loadLab('ch03-filter-scope'),
+      loadLab('ch04-cors-config'),
+      loadLab('ch90-exam-catalog'),
+      loadLab('ch90-exam-registry'),
+    ];
+    let nowMs = Date.UTC(2026, 6, 1, 9, 0, 0);
+
+    // Verify tier selection incorporates isolated examOnly targets across TCWA, TCWP, and TCAE
+    const tcwaPick = selectLabsForTier(getExamTier('tcwa')!, specs).map((s) => s.id);
+    assert.deepEqual([...tcwaPick].sort(), ['ch90-exam-catalog', 'ch90-exam-registry']);
+    const tcwpPick = selectLabsForTier(getExamTier('tcwp')!, specs).map((s) => s.id);
+    assert.equal(tcwpPick.length, 3);
+    assert.ok(
+      tcwpPick.includes('ch90-exam-registry'),
+      'TCWP should incorporate dedicated practitioner examOnly target ch90-exam-registry',
+    );
+    const tcaePick = selectLabsForTier(getExamTier('tcae')!, specs).map((s) => s.id);
+    assert.equal(tcaePick.length, 4);
+    assert.ok(tcaePick.includes('ch90-exam-catalog'), 'TCAE should incorporate ch90-exam-catalog');
+    assert.ok(
+      tcaePick.includes('ch90-exam-registry'),
+      'TCAE should incorporate ch90-exam-registry',
+    );
+
+    const store = new MemoryStore();
+    const cfg: Config = {
+      master: MASTER,
+      port: 0,
+      labUrlTemplate: 'http://127.0.0.1:4100/lab/{lab}',
+      webOrigin: 'http://localhost:3001',
+      allowUnverified: true,
+      secureCookies: false,
+      trustProxy: false,
+      healthFile: 'data/nonexistent-health-exam-only-test.json',
+      codeLogin: true,
+      socialLogin: false,
+      invites: new Map([
+        ['exam-dana', { code: 'exam-dana', id: 'u_exam_dana', name: 'Dana Exam', role: 'student' }],
+      ]),
+    };
+
+    const app = createApp(cfg, store, undefined, {
+      catalogOverride: () => specs,
+      examNow: () => nowMs,
+    });
+    const srv = await startServer(app);
+
+    try {
+      const dana = makePortalClient(srv.baseUrl);
+      assert.equal((await dana.loginWithCode('exam-dana')).status, 200);
+      await store.saveEntitlement({
+        uid: 'u_exam_dana',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: nowMs,
+      });
+
+      // 1. GET /api/labs strictly excludes examOnly: true targets
+      const labsRes = await dana.get('/api/labs');
+      assert.equal(labsRes.status, 200);
+      const visibleIds = (labsRes.json as Array<{ id: string }>).map((l) => l.id);
+      assert.ok(
+        !visibleIds.includes('ch90-exam-catalog'),
+        'ch90-exam-catalog hidden from /api/labs',
+      );
+      assert.ok(
+        !visibleIds.includes('ch90-exam-registry'),
+        'ch90-exam-registry hidden from /api/labs',
+      );
+      assert.equal(visibleIds.length, 4);
+
+      // 2. Direct launch & detail of examOnly targets without an active exam returns 403 exam_only_target
+      const directLaunchCatalog = await dana.post('/api/labs/ch90-exam-catalog/launch', {});
+      assert.equal(directLaunchCatalog.status, 403);
+      assert.equal(directLaunchCatalog.json.code, 'exam_only_target');
+
+      const directLaunchRegistry = await dana.post('/api/labs/ch90-exam-registry/launch', {});
+      assert.equal(directLaunchRegistry.status, 403);
+      assert.equal(directLaunchRegistry.json.code, 'exam_only_target');
+
+      const directDetailCatalog = await dana.get('/api/labs/ch90-exam-catalog');
+      assert.equal(directDetailCatalog.status, 403);
+      assert.equal(directDetailCatalog.json.code, 'exam_only_target');
+
+      // 3. Start TCWA exam -> selects isolated exam-only targets with opaque stageToken & zero labId leak
+      const started = await dana.post('/api/exams/start', { tierId: 'tcwa' });
+      assert.equal(started.status, 201);
+      const attempt = started.json;
+      assert.equal(attempt.status, 'in_progress');
+      assert.equal(attempt.stages.length, 2);
+      assert.ok(
+        !started.text.includes('ch90-exam-catalog') && !started.text.includes('ch90-exam-registry'),
+        'active exam payload must leak zero examOnly labIds',
+      );
+      for (const stage of attempt.stages) {
+        assert.match(stage.stageToken, /^stg_[0-9a-f]{16}$/);
+        assert.equal(stage.labId, undefined);
+        assert.equal(stage.labTitle, undefined);
+      }
+
+      // Stored attempt holds per-attempt attemptSeed & maps to the isolated exam-only targets
+      const stored = await store.getExamAttempt(attempt.id);
+      assert.ok(stored);
+      assert.match(stored.attemptSeed ?? '', /^[0-9a-f]{32}$/);
+      assert.deepEqual(stored.stages.map((s) => s.labId).sort(), [
+        'ch90-exam-catalog',
+        'ch90-exam-registry',
+      ]);
+
+      // 4. Opaque stageToken detail & launch work seamlessly for isolated exam-only targets
+      const token0: string = attempt.stages[0].stageToken;
+      const detailByToken = await dana.get(`/api/labs/${token0}`);
+      assert.equal(detailByToken.status, 200);
+      assert.equal(detailByToken.json.id, token0);
+      assert.equal(detailByToken.json.examMode, true);
+      assert.equal(detailByToken.json.title, 'Active Exam Target');
+      assert.deepEqual(detailByToken.json.tags, []);
+      assert.ok(
+        !detailByToken.text.includes('ch90-exam-catalog') &&
+          !detailByToken.text.includes('ch90-exam-registry'),
+        'stageToken detail response must not leak underlying examOnly labId',
+      );
+
+      const launchStage0 = await dana.post(`/api/exams/${attempt.id}/launch/0`, {});
+      assert.equal(launchStage0.status, 200);
+      assert.equal(launchStage0.json.ok, true);
+      assert.equal(launchStage0.json.labId, undefined);
+      assert.equal(launchStage0.json.stageToken, token0);
+
+      const launchByToken = await dana.post(`/api/labs/${token0}/launch`, {});
+      assert.equal(launchByToken.status, 200);
+      assert.match(launchByToken.json.url, /^http:\/\/127\.0\.0\.1:4100\/lab\/.+\/enter\?token=/);
+
+      // 5. Submit HMAC flags for both isolated exam-only stages -> validates & passes TCWA
+      nowMs += 4 * 60_000;
+      const flag0 = flagFor(labSecret(MASTER, stored.stages[0].labId), 'u_exam_dana');
+      const sub0 = await dana.post(`/api/exams/${attempt.id}/submit`, {
+        stageIndex: 0,
+        flag: flag0,
+      });
+      assert.equal(sub0.status, 200);
+      assert.equal(sub0.json.correct, true);
+      assert.equal(sub0.json.stageSolved, true);
+      assert.equal(sub0.json.passed, false);
+
+      nowMs += 6 * 60_000;
+      const flag1 = flagFor(labSecret(MASTER, stored.stages[1].labId), 'u_exam_dana');
+      const sub1 = await dana.post(`/api/exams/${attempt.id}/submit`, {
+        stageIndex: 1,
+        flag: flag1,
+      });
+      assert.equal(sub1.status, 200);
+      assert.equal(sub1.json.correct, true);
+      assert.equal(sub1.json.stageSolved, true);
+      assert.equal(sub1.json.passed, true);
+      assert.equal(sub1.json.newlyPassed, true);
+      assert.equal(sub1.json.attempt.status, 'passed');
+      assert.match(sub1.json.attempt.certificateId, /^T2A-TCWA-[A-F0-9]{8}$/);
+
+      // After exam completion, direct launch of exam-only target is blocked again (403 exam_only_target)
+      const postExamDirectLaunch = await dana.post('/api/labs/ch90-exam-catalog/launch', {});
+      assert.equal(postExamDirectLaunch.status, 403);
+      assert.equal(postExamDirectLaunch.json.code, 'exam_only_target');
     } finally {
       await srv.close();
     }

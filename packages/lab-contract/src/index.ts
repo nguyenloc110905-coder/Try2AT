@@ -74,6 +74,7 @@ export const LAB_DEFAULTS = {
   estimatedMinutes: 20,
   prerequisites: [] as string[],
   difficulty: 'practitioner' as LabDifficulty,
+  examOnly: false,
 } as const;
 
 /**
@@ -101,6 +102,7 @@ export interface LabSpec {
   template: LabTemplate;
   theme: string;
   mode: LabMode;
+  examOnly?: boolean;
   title: string;
   difficulty?: LabDifficulty;
   topic?: string;

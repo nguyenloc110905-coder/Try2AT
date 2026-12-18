@@ -241,6 +241,7 @@ export interface ExamAttemptRecord {
   tierCode: 'TCWA' | 'TCWP' | 'TCAE';
   tierTitle: string;
   durationMinutes: number;
+  attemptSeed?: string;
   status: ExamStatus;
   startedAt: number;
   expiresAt: number;

@@ -103,9 +103,10 @@ async function startEnv(opts?: { withLabHub?: boolean; nowMs?: number }) {
 }
 
 describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () => {
-  it('P0-5: LEARNING_PATHS map 100% valid live labs, every path has >=2 live labs, and all 14 live labs are covered', () => {
-    const liveIds = new Set(listLabIds());
-    const liveSpecs = [...liveIds].map((id) => loadLab(id));
+  it('P0-5: LEARNING_PATHS map 100% valid live labs, every path has >=2 live labs, and all public live labs are covered (excluding examOnly targets)', () => {
+    const allLiveSpecs = listLabIds().map((id) => loadLab(id));
+    const liveSpecs = allLiveSpecs.filter((s) => !s.examOnly);
+    const liveIds = new Set(liveSpecs.map((s) => s.id));
     const covered = new Set<string>();
 
     assert.equal(LEARNING_PATHS.length, 4);
@@ -115,7 +116,10 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
         `Learning path ${path.id} must have >=2 live labs (found ${path.labIds.length})`,
       );
       for (const labId of path.labIds) {
-        assert.ok(liveIds.has(labId), `Path ${path.id} references non-existent labId: ${labId}`);
+        assert.ok(
+          liveIds.has(labId),
+          `Path ${path.id} references non-existent or examOnly labId: ${labId}`,
+        );
         covered.add(labId);
       }
       const detail = buildLearningPathDetail({
