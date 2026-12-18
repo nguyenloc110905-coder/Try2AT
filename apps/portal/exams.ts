@@ -12,6 +12,7 @@ import type {
   PortalStore,
 } from '../../core/store.ts';
 import type { Config } from './config.ts';
+import { checkExamAccess, shouldEnforceEntitlements } from './entitlements.ts';
 import { HttpError, checkRateLimit } from './http.ts';
 import type { LabProxyRequestInput, LabsService } from './labs-service.ts';
 import { type Difficulty, difficultyForLab } from './ranking.ts';
@@ -500,8 +501,8 @@ export class ExamService {
       throw new HttpError(400, 'Invalid certification exam tier.', 'invalid_exam_tier');
     }
 
+    const user = await this.store.getUser(uid);
     if (this.cfg.requireRulesAcceptance) {
-      const user = await this.store.getUser(uid);
       if (!user?.rulesAcceptedAt) {
         throw new HttpError(
           403,
@@ -525,8 +526,44 @@ export class ExamService {
       );
     }
 
-    const pickedLabs = selectLabsForTier(tier, this.labs.listVisible());
     const now = this.now();
+    const enforceEntitlements = shouldEnforceEntitlements(user?.role);
+    if (enforceEntitlements) {
+      const entitlement = await this.store.getEntitlement(uid);
+      const access = checkExamAccess(entitlement, tier.id, now, { userRole: user?.role });
+      if (!access.ok) {
+        throw new HttpError(
+          access.status,
+          access.error,
+          access.code,
+          access.retryAfterSeconds ? { retryAfterSeconds: access.retryAfterSeconds } : undefined,
+        );
+      }
+    }
+
+    const pickedLabs = selectLabsForTier(tier, this.labs.listVisible());
+
+    if (enforceEntitlements) {
+      const consumed = await this.store.consumeExamVoucher(uid, tier.id, now);
+      if (!consumed.ok) {
+        if (consumed.reason === 'retake_cooldown') {
+          const retryAfterSeconds = consumed.entitlement.retakeCooldownUntil
+            ? Math.max(1, Math.ceil((consumed.entitlement.retakeCooldownUntil - now) / 1000))
+            : 60;
+          throw new HttpError(
+            429,
+            `Exam retake cooldown is active. Please wait before starting another ${tier.code} exam attempt.`,
+            'retake_cooldown',
+            { retryAfterSeconds },
+          );
+        }
+        throw new HttpError(
+          402,
+          `A valid ${tier.code} exam voucher is required to start this certification exam. Purchase a voucher on /billing.`,
+          'voucher_required',
+        );
+      }
+    }
     const attemptId = `exam_${tier.id}_${randomBytes(8).toString('hex')}`;
     const record: ExamAttemptRecord = {
       id: attemptId,

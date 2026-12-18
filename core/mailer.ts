@@ -319,3 +319,93 @@ export async function sendOrgInviteEmail(
     env,
   );
 }
+
+export interface SeatQuoteEmailParams {
+  quoteId: string;
+  orgName: string;
+  contactEmail: string;
+  seats: number;
+  notes?: string;
+  requestedByUid: string;
+  createdAt: number;
+}
+
+export async function sendSeatQuoteEmails(
+  params: SeatQuoteEmailParams,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ confirmation: MailSendResult; salesAlert: MailSendResult }> {
+  const salesTo = (env.SALES_ALERT_EMAIL?.trim() || 'sales@try2at.dev').trim();
+  const submittedAt = new Date(params.createdAt).toISOString();
+
+  const confirmText = [
+    `Thank you for requesting an Enterprise seat quote for ${params.orgName} on Try2AT Web Security Academy.`,
+    '',
+    `Quote Reference: ${params.quoteId}`,
+    `Organization: ${params.orgName}`,
+    `Requested Seats: ${params.seats}`,
+    ...(params.notes ? [`Notes: ${params.notes}`] : []),
+    `Submitted (UTC): ${submittedAt}`,
+    '',
+    'Our enterprise security training team will follow up within 1 business day.',
+  ].join('\n');
+
+  const confirmHtml = [
+    `<p>Thank you for requesting an <strong>Enterprise seat quote</strong> for <strong>${escapeHtml(params.orgName)}</strong> on Try2AT Web Security Academy.</p>`,
+    '<ul>',
+    `<li><strong>Quote Reference:</strong> ${escapeHtml(params.quoteId)}</li>`,
+    `<li><strong>Requested Seats:</strong> ${params.seats}</li>`,
+    ...(params.notes ? [`<li><strong>Notes:</strong> ${escapeHtml(params.notes)}</li>`] : []),
+    `<li><strong>Submitted (UTC):</strong> ${escapeHtml(submittedAt)}</li>`,
+    '</ul>',
+    '<p>Our enterprise security training team will follow up within 1 business day.</p>',
+  ].join('');
+
+  const alertText = [
+    `New Enterprise Seat Quote Request (${params.quoteId})`,
+    '',
+    `Organization: ${params.orgName}`,
+    `Contact Email: ${params.contactEmail}`,
+    `Seats Requested: ${params.seats}`,
+    `Portal User UID: ${params.requestedByUid}`,
+    ...(params.notes ? [`Notes: ${params.notes}`] : []),
+    `Submitted (UTC): ${submittedAt}`,
+  ].join('\n');
+
+  const alertHtml = [
+    `<p><strong>New Enterprise Seat Quote Request</strong> (<code>${escapeHtml(params.quoteId)}</code>)</p>`,
+    '<ul>',
+    `<li><strong>Organization:</strong> ${escapeHtml(params.orgName)}</li>`,
+    `<li><strong>Contact Email:</strong> ${escapeHtml(params.contactEmail)}</li>`,
+    `<li><strong>Seats Requested:</strong> ${params.seats}</li>`,
+    `<li><strong>Portal User UID:</strong> ${escapeHtml(params.requestedByUid)}</li>`,
+    ...(params.notes ? [`<li><strong>Notes:</strong> ${escapeHtml(params.notes)}</li>`] : []),
+    `<li><strong>Submitted (UTC):</strong> ${escapeHtml(submittedAt)}</li>`,
+    '</ul>',
+  ].join('');
+
+  const [confirmation, salesAlert] = await Promise.all([
+    sendEmail(
+      {
+        to: params.contactEmail,
+        subject: `We received your Try2AT Enterprise quote request (${params.quoteId})`,
+        text: confirmText,
+        html: confirmHtml,
+        tags: { category: 'quote_request_confirmation', quoteId: params.quoteId },
+      },
+      env,
+    ),
+    sendEmail(
+      {
+        to: salesTo,
+        replyTo: params.contactEmail,
+        subject: `[Enterprise Quote] ${params.orgName} — ${params.seats} seats (${params.quoteId})`,
+        text: alertText,
+        html: alertHtml,
+        tags: { category: 'quote_request_sales_alert', quoteId: params.quoteId },
+      },
+      env,
+    ),
+  ]);
+
+  return { confirmation, salesAlert };
+}

@@ -6,6 +6,7 @@ import type {
   BillingMeResponse,
   BillingPlanId,
   BillingPlansResponse,
+  BillingPortalResponse,
   CapstoneStepsResponse,
   ClaimMissionResponse,
   CommunityHubWriteup,
@@ -42,9 +43,11 @@ import type {
   OrgSummaryItem,
   PublicCertificateResponse,
   PublicProfileResponse,
+  QuoteRequestResponse,
   SeasonsResponse,
   SecurityOverviewResponse,
   SessionItem,
+  SsoLookupResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -481,6 +484,38 @@ export function createBillingCheckout(payload: {
   });
 }
 
+export function confirmSandboxBilling(sessionId: string): Promise<BillingCheckoutResponse> {
+  return api<BillingCheckoutResponse>('/billing/sandbox/confirm', {
+    method: 'POST',
+    body: { sessionId },
+  });
+}
+
+export function createBillingPortalSession(): Promise<BillingPortalResponse> {
+  return api<BillingPortalResponse>('/billing/portal', {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function submitSeatQuoteRequest(payload: {
+  orgName: string;
+  contactEmail: string;
+  seats: number;
+  notes?: string;
+}): Promise<QuoteRequestResponse> {
+  return api<QuoteRequestResponse>('/billing/quote-request', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function lookupOrgSso(orgSlug: string): Promise<SsoLookupResponse> {
+  return api<SsoLookupResponse>(
+    `/auth/sso/lookup/${encodeURIComponent(orgSlug.trim().toLowerCase())}`,
+  );
+}
+
 export function fetchMyOrganizations(): Promise<{ organizations: OrgSummaryItem[] }> {
   return api<{ organizations: OrgSummaryItem[] }>('/orgs');
 }
@@ -569,6 +604,7 @@ export function updateOrganizationSso(
     ssoUrl?: string;
     issuerUrl?: string;
     clientId?: string;
+    certificateFingerprint?: string;
   },
 ): Promise<{ ok: boolean; ssoConfig: OrgSsoConfig }> {
   return api(`/orgs/${encodeURIComponent(orgId)}/sso`, {

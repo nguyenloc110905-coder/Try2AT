@@ -59,12 +59,33 @@ export const API_ERROR_CODES = {
   invalid_mfa_code: { status: 401, message: 'Invalid MFA or backup recovery code.' },
   invalid_webhook_signature: { status: 401, message: 'Invalid webhook signature.' },
   invalid_scim_token: { status: 401, message: 'Invalid or missing SCIM bearer token.' },
+  invalid_sso_state: { status: 401, message: 'SSO state token is invalid or has expired.' },
+  invalid_saml_assertion: {
+    status: 401,
+    message: 'SAML 2.0 assertion failed cryptographic or claim validation.',
+  },
   session_revoked: { status: 401, message: 'Session has been revoked.' },
   missing_internal_key: { status: 401, message: 'Missing internal service authentication key.' },
+  voucher_required: {
+    status: 402,
+    message: 'An exam voucher is required to start this certification exam.',
+  },
   forbidden: { status: 403, message: 'You do not have permission to perform this action.' },
   entitlement_required: {
     status: 403,
     message: 'Your current plan does not include access to this feature.',
+  },
+  pro_required: {
+    status: 403,
+    message: 'Pro plan is required to access this feature.',
+  },
+  enterprise_required: {
+    status: 403,
+    message: 'Enterprise plan is required to access this feature.',
+  },
+  sandbox_disabled: {
+    status: 403,
+    message: 'Sandbox billing confirmation is disabled in production.',
   },
   csrf: { status: 403, message: 'Invalid request (CSRF validation failed).' },
   account_disabled: { status: 403, message: 'This account has been disabled.' },
@@ -102,9 +123,21 @@ export const API_ERROR_CODES = {
   slug_taken: { status: 409, message: 'Organization slug is already in use.' },
   payload_too_large: { status: 413, message: 'Payload exceeds the maximum allowed size.' },
   rate_limited: { status: 429, message: 'Too many requests. Please try again shortly.' },
+  retake_cooldown: {
+    status: 429,
+    message: 'Exam retake cooldown is active. Please try again later.',
+  },
   invite_limit: { status: 429, message: 'Maximum number of active invite codes reached.' },
   internal: { status: 500, message: 'Internal server error.' },
   runtime_unavailable: { status: 503, message: 'Lab runtime is temporarily unavailable.' },
+  provider_not_configured: {
+    status: 503,
+    message: 'Selected payment provider is not configured on this server.',
+  },
+  sso_not_configured: {
+    status: 404,
+    message: 'Enterprise SSO is not configured or enabled for this organization.',
+  },
 } as const;
 
 export type ApiErrorCode = keyof typeof API_ERROR_CODES;
@@ -293,6 +326,10 @@ export function csrf(cfg: Config): RequestHandler {
     }
     // Enterprise SCIM 2.0 provisioning endpoints authenticate via org-scoped Bearer SCIM tokens.
     if (/^\/orgs\/[^/]+\/scim\/v2\/Users(?:\/[^/]+)?\/?$/.test(req.path)) {
+      return next();
+    }
+    // Enterprise SAML 2.0 ACS receives cross-site HTTP-POST bindings verified via cryptographic RSA-SHA256 XML signatures.
+    if (req.method === 'POST' && /^\/auth\/saml\/[^/]+\/acs\/?$/.test(req.path)) {
       return next();
     }
     const authHeader = req.headers.authorization;

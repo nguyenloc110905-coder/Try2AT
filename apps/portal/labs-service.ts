@@ -57,6 +57,7 @@ import {
   sanitizeTrafficHeaders,
 } from '../lab-shop/traffic.ts';
 import type { Config } from './config.ts';
+import { assertPlan } from './entitlements.ts';
 import { HttpError, checkRateLimit } from './http.ts';
 import { difficultyForLab } from './ranking.ts';
 import { scrubFlagTokens } from './routes/community.ts';
@@ -196,6 +197,8 @@ export interface LabProxyRequestInput {
   body?: string;
   rawRequest?: string;
   resetCookies?: boolean;
+  intruderLite?: boolean;
+  batch?: boolean;
 }
 
 export interface LabTrafficEntry {
@@ -1588,8 +1591,11 @@ export class LabsService {
   ): Promise<LabProxyResponseResult> {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
+    const user =
+      this.cfg.requireRulesAcceptance || input.intruderLite || input.batch
+        ? await this.store.getUser(uid)
+        : null;
     if (this.cfg.requireRulesAcceptance) {
-      const user = await this.store.getUser(uid);
       if (!user?.rulesAcceptedAt) {
         throw new HttpError(
           403,
@@ -1597,6 +1603,13 @@ export class LabsService {
           'rules_not_accepted',
         );
       }
+    }
+    if (input.intruderLite || input.batch) {
+      const entitlement = await this.store.getEntitlement(uid);
+      assertPlan(entitlement, 'pro', {
+        userRole: user?.role,
+        featureLabel: 'Intruder-Lite Range Runner',
+      });
     }
     if (!opaqueToken && !opts?.bypassUnlock) {
       await this.assertLabUnlocked(uid, l);
@@ -1946,6 +1959,15 @@ export class LabsService {
           'rules_not_accepted',
         );
       }
+    }
+    const difficulty = difficultyForLab(l);
+    if (l.class === 'B' || difficulty === 'practitioner' || difficulty === 'expert') {
+      const entitlement = await this.store.getEntitlement(uid);
+      assertPlan(entitlement, 'pro', {
+        userRole: user?.role,
+        featureLabel:
+          l.class === 'B' ? `Class B container lab "${l.title}"` : `${difficulty} lab "${l.title}"`,
+      });
     }
     await this.assertLabUnlocked(uid, l);
     // CHT-010: Rate limit lab launches per user+lab to prevent instance thrashing.

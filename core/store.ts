@@ -10,8 +10,10 @@ import {
   progressDocId,
   type ActivityEvent,
   type AuditLogEntry,
+  type QuoteRequestRecord,
   type SeasonRecord,
 } from './schema.ts';
+export type { QuoteRequestRecord };
 import { type Progress, emptyProgress } from './hints.ts';
 import {
   ActivityEventSchema,
@@ -31,6 +33,7 @@ import {
   PlatformStateSchema,
   ProcessedWebhookSchema,
   ProgressSchema,
+  QuoteRequestSchema,
   ReviewSchema,
   SeasonSchema,
   SubmissionSchema,
@@ -576,11 +579,23 @@ export interface PortalStore {
   /** Batch T7: Commercial SaaS Billing Entitlements & Idempotent Webhook Ledger. */
   getEntitlement(uid: string): Promise<EntitlementRecord | null>;
   saveEntitlement(record: EntitlementRecord): Promise<void>;
+  consumeExamVoucher(
+    uid: string,
+    tierId: ExamTierId,
+    now?: number,
+  ): Promise<
+    | { ok: true; remaining: number; entitlement: EntitlementRecord }
+    | { ok: false; reason: 'voucher_required' | 'retake_cooldown'; entitlement: EntitlementRecord }
+  >;
   hasProcessedWebhook(eventId: string): Promise<boolean>;
   markWebhookProcessed(eventId: string, provider: string, ts?: number): Promise<boolean>;
+  /** Batch S3: Enterprise seat quote requests. */
+  createQuoteRequest(quote: QuoteRequestRecord): Promise<void>;
+  listQuoteRequests(uid?: string): Promise<QuoteRequestRecord[]>;
   /** Batch T7: B2B Organizations, Cohorts, Assignments & Enterprise SSO/SCIM. */
   saveOrganization(org: OrganizationRecord): Promise<void>;
   getOrganization(orgId: string): Promise<OrganizationRecord | null>;
+  getOrganizationBySlug(slug: string): Promise<OrganizationRecord | null>;
   listOrganizationsForUser(uid: string): Promise<OrganizationRecord[]>;
   /** Batch S1: Explicit-consent organization member invitations. */
   createOrgInvite(invite: OrgInviteRecord): Promise<void>;
@@ -638,6 +653,7 @@ interface Data {
   processedWebhooks?: Record<string, ProcessedWebhookRecord>;
   organizations?: Record<string, OrganizationRecord>;
   orgInvites?: Record<string, OrgInviteRecord>;
+  quoteRequests?: Record<string, QuoteRequestRecord>;
   rate: Record<string, { start: number; n: number }>;
   identities: Record<string, string>;
   claims: Record<string, string>;
@@ -670,6 +686,7 @@ export class MemoryStore implements PortalStore {
     processedWebhooks: {},
     organizations: {},
     orgInvites: {},
+    quoteRequests: {},
     rate: {},
     identities: {},
     claims: {},
@@ -697,6 +714,7 @@ export class MemoryStore implements PortalStore {
         processedWebhooks: {},
         organizations: {},
         orgInvites: {},
+        quoteRequests: {},
         ...JSON.parse(readFileSync(file, 'utf8')),
       };
   }
@@ -1276,6 +1294,65 @@ export class MemoryStore implements PortalStore {
     ) as EntitlementRecord;
     this.save();
   }
+  async consumeExamVoucher(
+    uid: string,
+    tierId: ExamTierId,
+    now = Date.now(),
+  ): Promise<
+    | { ok: true; remaining: number; entitlement: EntitlementRecord }
+    | { ok: false; reason: 'voucher_required' | 'retake_cooldown'; entitlement: EntitlementRecord }
+  > {
+    const existing = this.d.entitlements?.[uid];
+    const current: EntitlementRecord = existing
+      ? (JSON.parse(JSON.stringify(existing)) as EntitlementRecord)
+      : {
+          uid,
+          plan: 'free',
+          status: 'active',
+          vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+          receipts: [],
+          updatedAt: now,
+        };
+    if (current.retakeCooldownUntil && current.retakeCooldownUntil > now) {
+      return { ok: false, reason: 'retake_cooldown', entitlement: current };
+    }
+    const available = current.vouchers[tierId] ?? 0;
+    if (available < 1) {
+      return { ok: false, reason: 'voucher_required', entitlement: current };
+    }
+    const next: EntitlementRecord = {
+      ...current,
+      vouchers: {
+        ...current.vouchers,
+        [tierId]: available - 1,
+      },
+      updatedAt: now,
+    };
+    const validated = EntitlementSchema.parse(next);
+    (this.d.entitlements ??= {})[uid] = JSON.parse(JSON.stringify(validated)) as EntitlementRecord;
+    this.save();
+    return {
+      ok: true,
+      remaining: validated.vouchers[tierId],
+      entitlement: JSON.parse(JSON.stringify(validated)) as EntitlementRecord,
+    };
+  }
+  async createQuoteRequest(quote: QuoteRequestRecord): Promise<void> {
+    const validated = QuoteRequestSchema.parse({
+      ...quote,
+      contactEmail: quote.contactEmail.trim().toLowerCase(),
+    });
+    (this.d.quoteRequests ??= {})[validated.id] = JSON.parse(
+      JSON.stringify(validated),
+    ) as QuoteRequestRecord;
+    this.save();
+  }
+  async listQuoteRequests(uid?: string): Promise<QuoteRequestRecord[]> {
+    return Object.values(this.d.quoteRequests ?? {})
+      .filter((q) => !uid || q.uid === uid)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((q) => JSON.parse(JSON.stringify(q)) as QuoteRequestRecord);
+  }
   async hasProcessedWebhook(eventId: string): Promise<boolean> {
     return Boolean(this.d.processedWebhooks?.[eventId]);
   }
@@ -1305,6 +1382,16 @@ export class MemoryStore implements PortalStore {
     const found = this.d.organizations?.[orgId];
     if (!found) return null;
     return JSON.parse(JSON.stringify(found)) as OrganizationRecord;
+  }
+  async getOrganizationBySlug(slug: string): Promise<OrganizationRecord | null> {
+    const norm = slug.trim().toLowerCase();
+    if (!norm) return null;
+    for (const org of Object.values(this.d.organizations ?? {})) {
+      if (org.slug.trim().toLowerCase() === norm) {
+        return JSON.parse(JSON.stringify(org)) as OrganizationRecord;
+      }
+    }
+    return null;
   }
   async listOrganizationsForUser(uid: string): Promise<OrganizationRecord[]> {
     return Object.values(this.d.organizations ?? {})
@@ -2459,6 +2546,60 @@ export async function firestoreStore(): Promise<PortalStore> {
         .doc(docPath.entitlement(record.uid))
         .set(serializeDoc(EntitlementSchema, record), { merge: true });
     },
+    async consumeExamVoucher(uid, tierId, now = Date.now()) {
+      const ref = db.doc(docPath.entitlement(uid));
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const parsed = snap.exists
+          ? parseDoc(EntitlementSchema, snap.data(), docPath.entitlement(uid))
+          : null;
+        const current: EntitlementRecord = parsed ?? {
+          uid,
+          plan: 'free',
+          status: 'active',
+          vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+          receipts: [],
+          updatedAt: now,
+        };
+        if (current.retakeCooldownUntil && current.retakeCooldownUntil > now) {
+          return { ok: false as const, reason: 'retake_cooldown' as const, entitlement: current };
+        }
+        const available = current.vouchers[tierId] ?? 0;
+        if (available < 1) {
+          return { ok: false as const, reason: 'voucher_required' as const, entitlement: current };
+        }
+        const next: EntitlementRecord = {
+          ...current,
+          vouchers: {
+            ...current.vouchers,
+            [tierId]: available - 1,
+          },
+          updatedAt: now,
+        };
+        tx.set(ref, serializeDoc(EntitlementSchema, next), { merge: true });
+        return { ok: true as const, remaining: next.vouchers[tierId], entitlement: next };
+      });
+    },
+    async createQuoteRequest(quote) {
+      const normalized: QuoteRequestRecord = {
+        ...quote,
+        contactEmail: quote.contactEmail.trim().toLowerCase(),
+      };
+      await db
+        .doc(docPath.quoteRequest(normalized.id))
+        .set(serializeDoc(QuoteRequestSchema, normalized), { merge: true });
+    },
+    async listQuoteRequests(uid) {
+      const q = uid
+        ? db.collection(C.quoteRequests).where('uid', '==', uid)
+        : db.collection(C.quoteRequests);
+      const snap = await q.get();
+      return parseDocList(
+        QuoteRequestSchema,
+        snap.docs.map((d) => d.data()),
+        C.quoteRequests,
+      ).sort((a, b) => b.createdAt - a.createdAt);
+    },
     async hasProcessedWebhook(eventId) {
       const snap = await db.doc(docPath.processedWebhook(eventId)).get();
       return snap.exists;
@@ -2490,6 +2631,14 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.doc(docPath.organization(orgId)).get();
       if (!snap.exists) return null;
       return parseDoc(OrganizationSchema, snap.data(), docPath.organization(orgId));
+    },
+    async getOrganizationBySlug(slug) {
+      const norm = slug.trim().toLowerCase();
+      if (!norm) return null;
+      const snap = await db.collection(C.organizations).where('slug', '==', norm).limit(1).get();
+      if (snap.empty) return null;
+      const doc = snap.docs[0];
+      return parseDoc(OrganizationSchema, doc.data(), docPath.organization(doc.id));
     },
     async listOrganizationsForUser(uid) {
       const snap = await db

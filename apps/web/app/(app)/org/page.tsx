@@ -64,7 +64,9 @@ export default function OrganizationsPage() {
   const [ssoAllowedDomain, setSsoAllowedDomain] = useState('');
   const [ssoUrl, setSsoUrl] = useState('');
   const [ssoEntityId, setSsoEntityId] = useState('');
+  const [ssoCertFingerprint, setSsoCertFingerprint] = useState('');
   const [ssoEnabled, setSsoEnabled] = useState(true);
+  const [copiedSsoKey, setCopiedSsoKey] = useState<string | null>(null);
 
   const loadDetail = useCallback(async (orgId: string) => {
     if (!orgId) {
@@ -81,6 +83,7 @@ export default function OrganizationsPage() {
     setSsoEntityId(
       res.organization.ssoConfig?.idpEntityId ?? res.organization.ssoConfig?.clientId ?? '',
     );
+    setSsoCertFingerprint(res.organization.ssoConfig?.certificateFingerprint ?? '');
     setSsoEnabled(res.organization.ssoConfig?.enabled ?? true);
   }, []);
 
@@ -258,7 +261,11 @@ export default function OrganizationsPage() {
         enabled: ssoEnabled,
         allowedDomain: ssoAllowedDomain.trim().toLowerCase(),
         ...(ssoProtocol === 'saml2'
-          ? { idpEntityId: ssoEntityId.trim() || undefined, ssoUrl: ssoUrl.trim() || undefined }
+          ? {
+              idpEntityId: ssoEntityId.trim() || undefined,
+              ssoUrl: ssoUrl.trim() || undefined,
+              certificateFingerprint: ssoCertFingerprint.trim() || undefined,
+            }
           : { clientId: ssoEntityId.trim() || undefined, issuerUrl: ssoUrl.trim() || undefined }),
       });
       setNotice('Enterprise SSO configuration updated.');
@@ -283,6 +290,24 @@ export default function OrganizationsPage() {
 
   const canManage = detail?.myRole === 'owner' || detail?.myRole === 'manager';
   const isOwner = detail?.myRole === 'owner';
+  const publicOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://try2at.dev';
+  const orgSlugEncoded = detail ? encodeURIComponent(detail.organization.slug) : '';
+  const samlAcsUrl = detail ? `${publicOrigin}/api/auth/saml/${orgSlugEncoded}/acs` : '';
+  const samlMetadataUrl = detail ? `${publicOrigin}/api/auth/saml/${orgSlugEncoded}/metadata` : '';
+  const oidcCallbackUrl = detail ? `${publicOrigin}/api/auth/oidc/${orgSlugEncoded}/callback` : '';
+
+  async function copySsoEndpoint(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedSsoKey(key);
+      setTimeout(() => {
+        setCopiedSsoKey((cur) => (cur === key ? null : cur));
+      }, 1800);
+    } catch {
+      setNotice(`Copy failed. Endpoint: ${value}`);
+    }
+  }
 
   return (
     <div className={styles.page}>
@@ -738,6 +763,60 @@ export default function OrganizationsPage() {
                 <code className="mono">{detail.organization.scimTokenPrefix ?? 'Not issued'}</code>
               </p>
 
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--line)',
+                  background: 'var(--bg2)',
+                }}
+              >
+                <div className="muted small" style={{ fontWeight: 600 }}>
+                  Service Provider &amp; Callback Endpoints
+                </div>
+                {[
+                  { key: 'saml_acs', label: 'SAML ACS URL', value: samlAcsUrl },
+                  {
+                    key: 'saml_meta',
+                    label: 'SP Entity ID / Metadata URL',
+                    value: samlMetadataUrl,
+                  },
+                  {
+                    key: 'oidc_cb',
+                    label: 'OIDC Redirect / Callback URL',
+                    value: oidcCallbackUrl,
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.key}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="muted small">{item.label}</div>
+                      <code className="mono small" style={{ wordBreak: 'break-all' }}>
+                        {item.value}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => void copySsoEndpoint(item.key, item.value)}
+                    >
+                      {copiedSsoKey === item.key ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
               <form className={styles.formGrid} onSubmit={(e) => void handleSaveSso(e)}>
                 <label className={styles.field}>
                   Protocol
@@ -779,11 +858,23 @@ export default function OrganizationsPage() {
                   <input
                     className={styles.input}
                     disabled={!isOwner}
-                    placeholder="urn:acme:idp"
+                    placeholder={ssoProtocol === 'saml2' ? 'urn:acme:idp' : 'try2at-oidc-client'}
                     value={ssoEntityId}
                     onChange={(e) => setSsoEntityId(e.target.value)}
                   />
                 </label>
+                {ssoProtocol === 'saml2' && (
+                  <label className={styles.field}>
+                    IdP X.509 SHA-256 Fingerprint
+                    <input
+                      className={styles.input}
+                      disabled={!isOwner}
+                      placeholder="AA:BB:CC:... (64 hex chars)"
+                      value={ssoCertFingerprint}
+                      onChange={(e) => setSsoCertFingerprint(e.target.value)}
+                    />
+                  </label>
+                )}
                 <label className={styles.field}>
                   Status
                   <select

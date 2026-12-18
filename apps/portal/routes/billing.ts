@@ -1,12 +1,16 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { Router, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
-import type { BillingPlanId, ExamTierId, PortalStore } from '@core/store.ts';
+import { createDistributedCache, type DistributedCache } from '@core/distributed-cache.ts';
+import { sendSeatQuoteEmails } from '@core/mailer.ts';
+import type { BillingPlanId, ExamTierId, PortalStore, QuoteRequestRecord } from '@core/store.ts';
 import type { Config } from '../config.ts';
 import {
   BILLING_PLANS,
   EXAM_VOUCHER_SKUS,
   applyBillingFulfillment,
+  applySubscriptionLifecycleEvent,
+  computePayosPaymentRequestSignature,
   featuresForPlan,
   getEffectiveEntitlement,
   getPlanSpec,
@@ -27,6 +31,17 @@ const CheckoutBody = z
     message: 'Either planId or voucherTier is required.',
   });
 
+const SandboxConfirmBody = z.object({
+  sessionId: z.string().trim().min(4).max(128),
+});
+
+const QuoteRequestBody = z.object({
+  orgName: z.string().trim().min(2, 'Organization name must be at least 2 characters.').max(140),
+  contactEmail: z.string().trim().email('Please enter a valid contact email address.').max(254),
+  seats: z.number().int().min(1, 'At least 1 seat is required.').max(100_000),
+  notes: z.string().trim().max(2000).optional(),
+});
+
 const WebhookPayloadSchema = z.object({
   id: z.string().min(1).max(200).optional(),
   eventId: z.string().min(1).max(200).optional(),
@@ -43,6 +58,7 @@ const WebhookPayloadSchema = z.object({
     .object({
       object: z
         .object({
+          id: z.string().max(128).optional(),
           customer: z.string().max(128).optional(),
           subscription: z.string().max(128).optional(),
           amount_total: z.number().finite().nonnegative().optional(),
@@ -53,6 +69,15 @@ const WebhookPayloadSchema = z.object({
               planId: z.enum(['free', 'pro', 'enterprise']).optional(),
               voucherTier: z.enum(['tcwa', 'tcwp', 'tcae']).optional(),
               voucherQty: z.union([z.number(), z.string()]).optional(),
+            })
+            .optional(),
+          subscription_details: z
+            .object({
+              metadata: z
+                .object({
+                  uid: z.string().min(1).max(128).optional(),
+                })
+                .optional(),
             })
             .optional(),
         })
@@ -68,6 +93,24 @@ const WebhookPayloadSchema = z.object({
     .optional(),
 });
 
+interface PendingSandboxSession {
+  sessionId: string;
+  uid: string;
+  provider: 'stripe' | 'payos';
+  planId?: BillingPlanId;
+  voucherTier?: ExamTierId;
+  quantity: number;
+  itemType: 'plan' | 'voucher';
+  itemId: string;
+  amountUsd: number;
+  amountCents: number;
+  amountVnd: number;
+  currency: 'USD' | 'VND';
+  createdAt: number;
+}
+
+const SANDBOX_SESSION_TTL_SEC = 1800;
+
 function extractRawBody(req: Request): string {
   const raw = (req as Partial<Authed>).rawBody;
   if (typeof raw === 'string' && raw.length > 0) return raw;
@@ -77,6 +120,7 @@ function extractRawBody(req: Request): string {
 
 function normalizeWebhookEvent(body: z.infer<typeof WebhookPayloadSchema>): {
   eventId: string;
+  eventType?: string;
   uid: string;
   planId?: BillingPlanId;
   voucherTier?: ExamTierId;
@@ -86,7 +130,8 @@ function normalizeWebhookEvent(body: z.infer<typeof WebhookPayloadSchema>): {
   customerId?: string;
   subscriptionId?: string;
 } {
-  const meta = body.data?.object?.metadata;
+  const obj = body.data?.object;
+  const meta = obj?.metadata;
   const eventId =
     body.eventId ??
     body.id ??
@@ -94,7 +139,8 @@ function normalizeWebhookEvent(body: z.infer<typeof WebhookPayloadSchema>): {
   if (!eventId) {
     throw new HttpError(400, 'Webhook payload missing eventId / id.', 'bad_request');
   }
-  const uid = body.uid ?? meta?.uid ?? body.data?.uid ?? '';
+  const uid =
+    body.uid ?? meta?.uid ?? obj?.subscription_details?.metadata?.uid ?? body.data?.uid ?? '';
   if (!uid) {
     throw new HttpError(400, 'Webhook payload missing target user uid.', 'bad_request');
   }
@@ -109,40 +155,66 @@ function normalizeWebhookEvent(body: z.infer<typeof WebhookPayloadSchema>): {
         : undefined;
   const amountUsd =
     body.amountUsd ??
-    (typeof body.data?.object?.amount_total === 'number'
-      ? Math.round(body.data.object.amount_total) / 100
+    (typeof obj?.amount_total === 'number'
+      ? Math.round(obj.amount_total) / 100
       : typeof body.data?.amount === 'number'
         ? body.data.amount
         : undefined);
-  const currency = body.currency ?? body.data?.object?.currency ?? body.data?.currency ?? 'USD';
+  const currency = body.currency ?? obj?.currency ?? body.data?.currency ?? 'USD';
 
   return {
     eventId,
+    eventType: body.type,
     uid,
     planId,
     voucherTier,
     voucherQty: parsedQty,
     amountUsd,
     currency,
-    customerId: body.customerId ?? body.data?.object?.customer,
-    subscriptionId: body.subscriptionId ?? body.data?.object?.subscription,
+    customerId: body.customerId ?? obj?.customer,
+    subscriptionId:
+      body.subscriptionId ??
+      obj?.subscription ??
+      (body.type === 'customer.subscription.deleted' ? obj?.id : undefined),
   };
 }
 
-export function billingRoutes(cfg: Config, store: PortalStore, auth: RequestHandler) {
+export interface BillingRoutesOptions {
+  fetchImpl?: typeof fetch;
+  cache?: DistributedCache;
+}
+
+export function billingRoutes(
+  cfg: Config,
+  store: PortalStore,
+  auth: RequestHandler,
+  opts: BillingRoutesOptions = {},
+) {
   const r = Router();
+  const fetchFn: typeof fetch = opts.fetchImpl ?? globalThis.fetch;
+  const sandboxCache = opts.cache ?? createDistributedCache();
 
-  const isSandboxEnabled = () =>
-    process.env.NODE_ENV !== 'production' &&
-    (cfg.billingSandbox === true || process.env.BILLING_SANDBOX === '1');
+  const isSandboxAllowed = () =>
+    process.env.NODE_ENV !== 'production' || process.env.ALLOW_SANDBOX_BILLING === '1';
 
-  /** Public catalog of commercial subscription tiers & practical exam voucher SKUs. */
+  const getStripeSecretKey = () =>
+    (cfg.stripeSecretKey ?? process.env.STRIPE_SECRET_KEY ?? '').trim();
+
+  const getPayosCredentials = () => {
+    const clientId = (cfg.payosClientId ?? process.env.PAYOS_CLIENT_ID ?? '').trim();
+    const apiKey = (cfg.payosApiKey ?? process.env.PAYOS_API_KEY ?? '').trim();
+    const checksumKey = (cfg.payosChecksumKey ?? process.env.PAYOS_CHECKSUM_KEY ?? '').trim();
+    if (!clientId || !apiKey || !checksumKey) return null;
+    return { clientId, apiKey, checksumKey };
+  };
+
+  /** Public catalog of commercial subscription tiers & practical exam voucher SKUs (USD & VND). */
   r.get('/plans', (_req, res) => {
     res.json({
       plans: BILLING_PLANS,
       voucherSkus: EXAM_VOUCHER_SKUS,
       providers: ['stripe', 'payos'],
-      sandboxEnabled: isSandboxEnabled(),
+      sandboxEnabled: isSandboxAllowed(),
     });
   });
 
@@ -159,95 +231,419 @@ export function billingRoutes(cfg: Config, store: PortalStore, auth: RequestHand
         planSpec: getPlanSpec(entitlement.plan),
         status: entitlement.status,
         provider: entitlement.provider ?? null,
+        hasStripeCustomer: Boolean(entitlement.customerId),
         currentPeriodEnd: entitlement.currentPeriodEnd ?? null,
         features: featuresForPlan(entitlement.plan),
         vouchers: entitlement.vouchers,
         retakeCooldownUntil: entitlement.retakeCooldownUntil ?? null,
         receipts: entitlement.receipts ?? [],
         updatedAt: entitlement.updatedAt,
-        sandboxEnabled: isSandboxEnabled(),
+        sandboxEnabled: isSandboxAllowed(),
       });
     }),
   );
 
-  /** Initiate Stripe or PayOS checkout (or instant dev sandbox activation when BILLING_SANDBOX=1). */
+  /** Initiate real Stripe or PayOS Checkout, or controlled in-app Sandbox Checkout when keys are absent in non-prod. */
   r.post(
     '/checkout',
     auth,
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       const body = parse(CheckoutBody, req.body);
-      const checkoutId = `chk_${randomBytes(10).toString('hex')}`;
       const qty = body.quantity ?? 1;
 
-      let amountUsd = 0;
+      let unitAmountUsd = 0;
+      let unitAmountVnd = 0;
       let itemType: 'plan' | 'voucher' = 'plan';
       let itemId: string = body.planId ?? 'pro';
+      let productName = 'Try2AT Academy Subscription';
+
       if (body.voucherTier) {
         const sku = getVoucherSku(body.voucherTier);
         if (!sku) throw new HttpError(400, 'Unknown exam voucher tier.', 'bad_request');
-        amountUsd = sku.priceUsd * qty;
+        unitAmountUsd = sku.priceUsd;
+        unitAmountVnd = sku.priceVnd;
         itemType = 'voucher';
         itemId = sku.tierId;
+        productName = sku.title;
       } else if (body.planId) {
         const spec = getPlanSpec(body.planId);
-        amountUsd = spec.priceUsdMonthly ?? 0;
+        unitAmountUsd = spec.priceUsdMonthly ?? (spec.id === 'enterprise' ? 99 : 0);
+        unitAmountVnd = spec.priceVndMonthly ?? 0;
         itemType = 'plan';
         itemId = spec.id;
+        productName = `Try2AT Academy ${spec.name} Plan`;
       }
 
-      if (isSandboxEnabled()) {
-        const fulfilled = await applyBillingFulfillment(store, {
-          eventId: `sandbox_${checkoutId}`,
-          provider: 'sandbox',
-          uid,
-          planId: body.planId,
-          voucherTier: body.voucherTier,
-          voucherQty: qty,
-          amountUsd,
-          currency: 'USD',
-        });
-        return void res.status(200).json({
-          ok: true,
-          mode: 'sandbox',
-          activated: true,
-          checkoutId,
-          provider: body.provider,
-          itemType,
-          itemId,
-          amountUsd,
-          currency: 'USD',
-          entitlement: {
-            ...fulfilled.entitlement,
-            features: featuresForPlan(fulfilled.entitlement.plan),
-          },
-        });
-      }
-
+      const amountUsd = unitAmountUsd * qty;
+      const amountCents = Math.round(amountUsd * 100);
+      const unitAmountCents = Math.round(unitAmountUsd * 100);
+      const amountVnd = unitAmountVnd * qty;
       const baseOrigin = cfg.webOrigin.replace(/\/+$/, '');
-      const checkoutUrl =
-        body.provider === 'payos'
-          ? `https://pay.payos.vn/web/${checkoutId}?returnUrl=${encodeURIComponent(`${baseOrigin}/billing?session=${checkoutId}`)}`
-          : `https://checkout.stripe.com/c/pay/${checkoutId}?return_url=${encodeURIComponent(`${baseOrigin}/billing?session=${checkoutId}`)}`;
 
-      res.status(201).json({
+      // 1) Real Stripe Checkout Session
+      if (body.provider === 'stripe') {
+        const stripeSecretKey = getStripeSecretKey();
+        if (stripeSecretKey) {
+          const mode = body.voucherTier ? 'payment' : 'subscription';
+          const form = new URLSearchParams();
+          form.set('mode', mode);
+          form.set(
+            'success_url',
+            `${baseOrigin}/billing?session={CHECKOUT_SESSION_ID}&status=success`,
+          );
+          form.set('cancel_url', `${baseOrigin}/billing?status=canceled`);
+          form.set('line_items[0][quantity]', String(qty));
+          form.set('line_items[0][price_data][currency]', 'usd');
+          form.set('line_items[0][price_data][unit_amount]', String(unitAmountCents));
+          form.set('line_items[0][price_data][product_data][name]', productName);
+          if (mode === 'subscription') {
+            form.set('line_items[0][price_data][recurring][interval]', 'month');
+          }
+          form.set('metadata[uid]', uid);
+          if (body.planId) form.set('metadata[planId]', body.planId);
+          if (body.voucherTier) {
+            form.set('metadata[voucherTier]', body.voucherTier);
+            form.set('metadata[voucherQty]', String(qty));
+          }
+
+          const stripeRes = await fetchFn('https://api.stripe.com/v1/checkout/sessions', {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${stripeSecretKey}`,
+              'content-type': 'application/x-www-form-urlencoded',
+            },
+            body: form.toString(),
+          });
+          const data = (await stripeRes.json().catch(() => ({}))) as {
+            id?: string;
+            url?: string;
+            error?: { message?: string };
+          };
+          if (!stripeRes.ok || !data.id || !data.url) {
+            throw new HttpError(
+              502,
+              data.error?.message || `Stripe checkout creation failed (HTTP ${stripeRes.status}).`,
+              'payment_provider_error',
+            );
+          }
+
+          return void res.status(201).json({
+            ok: true,
+            mode: 'live',
+            activated: false,
+            sessionId: data.id,
+            checkoutId: data.id,
+            checkoutUrl: data.url,
+            provider: 'stripe',
+            itemType,
+            itemId,
+            quantity: qty,
+            currency: 'USD',
+            amountUsd,
+            amountCents,
+            amountVnd,
+          });
+        }
+      }
+
+      // 2) Real PayOS v2 Payment Request (VND)
+      if (body.provider === 'payos') {
+        const payos = getPayosCredentials();
+        if (payos) {
+          const orderCode = Number(`${String(Date.now()).slice(-7)}${randomInt(100, 999)}`);
+          const returnUrl = `${baseOrigin}/billing?session=${orderCode}&status=success`;
+          const cancelUrl = `${baseOrigin}/billing?status=canceled`;
+          const description = `Try2AT ${itemId.toUpperCase()}`.slice(0, 25);
+          const signature = computePayosPaymentRequestSignature(
+            {
+              amount: amountVnd,
+              cancelUrl,
+              description,
+              orderCode,
+              returnUrl,
+            },
+            payos.checksumKey,
+          );
+
+          const payosRes = await fetchFn('https://api-merchant.payos.vn/v2/payment-requests', {
+            method: 'POST',
+            headers: {
+              'x-client-id': payos.clientId,
+              'x-api-key': payos.apiKey,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({
+              orderCode,
+              amount: amountVnd,
+              description,
+              cancelUrl,
+              returnUrl,
+              signature,
+              items: [
+                {
+                  name: productName,
+                  quantity: qty,
+                  price: unitAmountVnd,
+                },
+              ],
+            }),
+          });
+          const data = (await payosRes.json().catch(() => ({}))) as {
+            code?: string;
+            desc?: string;
+            data?: { checkoutUrl?: string; paymentLinkId?: string };
+          };
+          if (!payosRes.ok || !data.data?.checkoutUrl) {
+            throw new HttpError(
+              502,
+              data.desc || `PayOS payment request failed (HTTP ${payosRes.status}).`,
+              'payment_provider_error',
+            );
+          }
+
+          return void res.status(201).json({
+            ok: true,
+            mode: 'live',
+            activated: false,
+            sessionId: String(orderCode),
+            checkoutId: String(orderCode),
+            checkoutUrl: data.data.checkoutUrl,
+            provider: 'payos',
+            itemType,
+            itemId,
+            quantity: qty,
+            currency: 'VND',
+            amountUsd,
+            amountCents,
+            amountVnd,
+          });
+        }
+      }
+
+      // 3) Provider keys missing -> fail closed with 503 in production unless ALLOW_SANDBOX_BILLING=1
+      if (!isSandboxAllowed()) {
+        throw new HttpError(
+          503,
+          'Selected payment provider is not configured on this server.',
+          'provider_not_configured',
+        );
+      }
+
+      // 4) Non-production / sandbox mode: NEVER generate fake external 404 checkout URLs
+      const sessionId = `sbx_${randomBytes(10).toString('hex')}`;
+      const currency: 'USD' | 'VND' = body.provider === 'payos' ? 'VND' : 'USD';
+      const pendingSession: PendingSandboxSession = {
+        sessionId,
+        uid,
+        provider: body.provider,
+        ...(body.planId ? { planId: body.planId } : {}),
+        ...(body.voucherTier ? { voucherTier: body.voucherTier } : {}),
+        quantity: qty,
+        itemType,
+        itemId,
+        amountUsd,
+        amountCents,
+        amountVnd,
+        currency,
+        createdAt: Date.now(),
+      };
+      await sandboxCache.setJson(
+        `billing:sandbox:${sessionId}`,
+        pendingSession,
+        SANDBOX_SESSION_TTL_SEC,
+      );
+
+      res.status(200).json({
         ok: true,
-        mode: 'checkout',
+        mode: 'sandbox',
         activated: false,
-        checkoutId,
+        sessionId,
+        checkoutId: sessionId,
+        checkoutUrl: null,
+        sandboxConfirmPath: '/api/billing/sandbox/confirm',
         provider: body.provider,
         itemType,
         itemId,
         quantity: qty,
+        currency,
         amountUsd,
-        currency: 'USD',
-        checkoutUrl,
-        expiresAt: Date.now() + 30 * 60_000,
+        amountCents,
+        amountVnd,
       });
     }),
   );
 
-  /** Unauthenticated Stripe webhook with strict timing-safe HMAC-SHA256 & replay protection. */
+  /** Complete a pending sandbox checkout session and activate entitlement/voucher (disabled in prod unless ALLOW_SANDBOX_BILLING=1). */
+  r.post(
+    '/sandbox/confirm',
+    auth,
+    wrap(async (req, res) => {
+      if (!isSandboxAllowed()) {
+        throw new HttpError(
+          403,
+          'Sandbox billing confirmation is disabled in production.',
+          'sandbox_disabled',
+        );
+      }
+      const uid = (req as Authed).user.id;
+      const body = parse(SandboxConfirmBody, req.body);
+      const key = `billing:sandbox:${body.sessionId}`;
+      const pending = await sandboxCache.getJson<PendingSandboxSession>(key);
+      if (!pending) {
+        throw new HttpError(404, 'Sandbox checkout session not found or expired.', 'not_found');
+      }
+      if (pending.uid !== uid) {
+        throw new HttpError(
+          403,
+          'Sandbox checkout session belongs to a different user.',
+          'forbidden',
+        );
+      }
+      await sandboxCache.del(key);
+
+      const fulfilled = await applyBillingFulfillment(store, {
+        eventId: `sandbox_${pending.sessionId}`,
+        provider: 'sandbox',
+        uid,
+        planId: pending.planId,
+        voucherTier: pending.voucherTier,
+        voucherQty: pending.quantity,
+        amountUsd: pending.amountUsd,
+        currency: pending.currency,
+      });
+
+      res.status(200).json({
+        ok: true,
+        mode: 'sandbox',
+        activated: true,
+        sessionId: pending.sessionId,
+        checkoutId: pending.sessionId,
+        provider: pending.provider,
+        itemType: pending.itemType,
+        itemId: pending.itemId,
+        currency: pending.currency,
+        amountUsd: pending.amountUsd,
+        amountCents: pending.amountCents,
+        amountVnd: pending.amountVnd,
+        entitlement: {
+          ...fulfilled.entitlement,
+          features: featuresForPlan(fulfilled.entitlement.plan),
+        },
+      });
+    }),
+  );
+
+  /** Open Stripe Customer Billing Portal for subscription management. */
+  r.post(
+    '/portal',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const entitlement = await getEffectiveEntitlement(store, uid);
+      const stripeSecretKey = getStripeSecretKey();
+      const baseOrigin = cfg.webOrigin.replace(/\/+$/, '');
+
+      if (stripeSecretKey && entitlement.customerId) {
+        const form = new URLSearchParams();
+        form.set('customer', entitlement.customerId);
+        form.set('return_url', `${baseOrigin}/billing`);
+
+        const portalRes = await fetchFn('https://api.stripe.com/v1/billing_portal/sessions', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${stripeSecretKey}`,
+            'content-type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        });
+        const data = (await portalRes.json().catch(() => ({}))) as {
+          url?: string;
+          error?: { message?: string };
+        };
+        if (!portalRes.ok || !data.url) {
+          throw new HttpError(
+            502,
+            data.error?.message ||
+              `Stripe Customer Portal creation failed (HTTP ${portalRes.status}).`,
+            'payment_provider_error',
+          );
+        }
+        return void res.status(200).json({
+          ok: true,
+          mode: 'live',
+          portalUrl: data.url,
+        });
+      }
+
+      if (!isSandboxAllowed()) {
+        if (!stripeSecretKey) {
+          throw new HttpError(
+            503,
+            'Stripe Customer Portal is not configured on this server.',
+            'provider_not_configured',
+          );
+        }
+        throw new HttpError(
+          400,
+          'No active Stripe customer profile found for this account.',
+          'bad_request',
+        );
+      }
+
+      res.status(200).json({
+        ok: true,
+        mode: 'sandbox',
+        portalUrl: null,
+        message: 'Stripe Customer Portal requires live STRIPE_SECRET_KEY.',
+      });
+    }),
+  );
+
+  /** Submit an Enterprise seat quote request, persist in quote_requests, and dispatch confirmation + sales alert emails. */
+  r.post(
+    '/quote-request',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const body = parse(QuoteRequestBody, req.body);
+      const now = Date.now();
+      const quote: QuoteRequestRecord = {
+        id: `qreq_${randomBytes(8).toString('hex')}`,
+        uid,
+        orgName: body.orgName,
+        contactEmail: body.contactEmail.trim().toLowerCase(),
+        seats: body.seats,
+        ...(body.notes ? { notes: body.notes } : {}),
+        status: 'pending',
+        createdAt: now,
+      };
+      await store.createQuoteRequest(quote);
+      await sendSeatQuoteEmails({
+        quoteId: quote.id,
+        orgName: quote.orgName,
+        contactEmail: quote.contactEmail,
+        seats: quote.seats,
+        notes: quote.notes,
+        requestedByUid: uid,
+        createdAt: now,
+      }).catch(() => {});
+      await store.addAuditLog?.({
+        uid,
+        action: 'billing_quote_requested',
+        targetId: quote.id,
+        metadata: { orgName: quote.orgName, seats: quote.seats },
+        createdAt: now,
+      });
+
+      res.status(201).json({
+        ok: true,
+        quote,
+      });
+    }),
+  );
+
+  /** Unauthenticated Stripe webhook with strict timing-safe HMAC-SHA256, lifecycle downgrade, & replay protection. */
   r.post(
     '/webhooks/stripe',
     wrap(async (req, res) => {
@@ -260,6 +656,27 @@ export function billingRoutes(cfg: Config, store: PortalStore, auth: RequestHand
       }
       const parsed = parse(WebhookPayloadSchema, req.body);
       const evt = normalizeWebhookEvent(parsed);
+
+      if (
+        evt.eventType === 'customer.subscription.deleted' ||
+        evt.eventType === 'invoice.payment_failed'
+      ) {
+        const result = await applySubscriptionLifecycleEvent(store, {
+          eventId: evt.eventId,
+          provider: 'stripe',
+          uid: evt.uid,
+          eventType: evt.eventType,
+          customerId: evt.customerId,
+          subscriptionId: evt.subscriptionId,
+        });
+        return void res.status(200).json({
+          ok: true,
+          duplicate: result.duplicate,
+          eventId: result.eventId,
+          entitlement: result.entitlement,
+        });
+      }
+
       const result = await applyBillingFulfillment(store, {
         ...evt,
         provider: 'stripe',

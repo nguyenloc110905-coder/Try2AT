@@ -621,6 +621,13 @@ describe('LAB-RT-03: Portal LabsService VPS-less launch for Classes A, B, C, D',
         `../portal/labs-service.ts?rt03=${Date.now()}`
       );
       const store = new MemoryStore();
+      await store.saveEntitlement({
+        uid: 'u_student',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
+        updatedAt: Date.now(),
+      });
       const cfg: Config = {
         master: TEST_MASTER,
         port: 3000,

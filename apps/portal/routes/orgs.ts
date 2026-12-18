@@ -8,6 +8,7 @@ import type {
   OrganizationRecord,
   PortalStore,
 } from '@core/store.ts';
+import { assertPlan } from '../entitlements.ts';
 import { type Authed, HttpError, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import {
@@ -332,19 +333,10 @@ export function orgRoutes(
     wrap(async (req, res) => {
       const user = (req as Authed).user;
       const entitlement = await store.getEntitlement(user.id);
-      const hasEnterprise =
-        (entitlement?.plan === 'enterprise' &&
-          (entitlement.status === 'active' || entitlement.status === 'trialing')) ||
-        user.role === 'staff' ||
-        process.env.DEV_BYPASS_ENTITLEMENTS === '1';
-
-      if (!hasEnterprise) {
-        throw new HttpError(
-          403,
-          'Enterprise plan required to create an organization.',
-          'enterprise_required',
-        );
-      }
+      assertPlan(entitlement, 'enterprise', {
+        userRole: user.role,
+        featureLabel: 'creating an organization',
+      });
 
       const body = parse(CreateOrgBody, req.body);
       const entitledSeatLimit = Math.max(1, Math.min(500, entitlement?.seatLimit ?? 25));

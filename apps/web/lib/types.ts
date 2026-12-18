@@ -196,6 +196,8 @@ export interface LabProxyRequest {
   body?: string;
   rawRequest?: string;
   resetCookies?: boolean;
+  intruderLite?: boolean;
+  batch?: boolean;
 }
 
 export interface LabProxyResponse {
@@ -868,7 +870,9 @@ export interface BillingPlanSpec {
   name: string;
   tagline: string;
   priceUsdMonthly: number | null;
+  priceVndMonthly: number | null;
   priceLabel: string;
+  priceLabelVnd: string;
   billingCycle: 'free' | 'monthly' | 'custom';
   highlighted: boolean;
   features: string[];
@@ -880,6 +884,7 @@ export interface ExamVoucherSku {
   code: 'TCWA' | 'TCWP' | 'TCAE';
   title: string;
   priceUsd: number;
+  priceVnd: number;
   retakeCooldownHours: number;
   description: string;
 }
@@ -909,6 +914,7 @@ export interface BillingMeResponse {
   planSpec: BillingPlanSpec;
   status: 'active' | 'past_due' | 'canceled' | 'trialing';
   provider: BillingProvider | null;
+  hasStripeCustomer?: boolean;
   currentPeriodEnd: number | null;
   features: string[];
   vouchers: { tcwa: number; tcwp: number; tcae: number };
@@ -920,16 +926,55 @@ export interface BillingMeResponse {
 
 export interface BillingCheckoutResponse {
   ok: boolean;
-  mode: 'sandbox' | 'checkout';
+  mode: 'live' | 'sandbox';
   activated: boolean;
+  sessionId: string;
   checkoutId: string;
   provider: 'stripe' | 'payos';
   itemType: 'plan' | 'voucher';
   itemId: string;
+  quantity?: number;
   amountUsd: number;
+  amountCents?: number;
+  amountVnd?: number;
   currency: string;
-  checkoutUrl?: string;
-  expiresAt?: number;
+  checkoutUrl: string | null;
+  sandboxConfirmPath?: string;
+}
+
+export interface BillingPortalResponse {
+  ok: boolean;
+  mode: 'live' | 'sandbox';
+  portalUrl: string | null;
+  message?: string;
+}
+
+export interface QuoteRequestItem {
+  id: string;
+  uid: string;
+  orgName: string;
+  contactEmail: string;
+  seats: number;
+  notes?: string;
+  status: 'pending' | 'contacted' | 'closed';
+  createdAt: number;
+}
+
+export interface QuoteRequestResponse {
+  ok: boolean;
+  quote: QuoteRequestItem;
+}
+
+export interface SsoLookupResponse {
+  ok: boolean;
+  slug: string;
+  orgName: string;
+  protocol: 'saml2' | 'oidc';
+  allowedDomain: string;
+  oidcStartUrl: string;
+  samlMetadataUrl: string;
+  samlAcsUrl: string;
+  idpSsoUrl: string | null;
 }
 
 export type OrgMemberRole = 'owner' | 'manager' | 'member';

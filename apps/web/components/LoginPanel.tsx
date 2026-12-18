@@ -1,7 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ApiError, api } from '../lib/api';
+import { ApiError, api, lookupOrgSso } from '../lib/api';
 import {
   clientSignOut,
   emailPasswordReset,
@@ -12,7 +12,7 @@ import {
   popupIdToken,
   type Provider,
 } from '../lib/firebase';
-import type { AuthConfig } from '../lib/types';
+import type { AuthConfig, SsoLookupResponse } from '../lib/types';
 import styles from './LoginPanel.module.css';
 
 const GoogleIcon = () => (
@@ -88,6 +88,9 @@ export default function LoginPanel() {
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
   const [pending, setPending] = useState<Pending>(null);
+  const [ssoOpen, setSsoOpen] = useState(false);
+  const [ssoOrgSlug, setSsoOrgSlug] = useState('');
+  const [ssoInfo, setSsoInfo] = useState<SsoLookupResponse | null>(null);
 
   useEffect(() => {
     api<AuthConfig>('/auth/config')
@@ -255,6 +258,35 @@ export default function LoginPanel() {
       done();
     } catch (e) {
       setErr((e as ApiError).message);
+      setBusy('');
+    }
+  }
+
+  async function handleEnterpriseSso(e: React.FormEvent) {
+    e.preventDefault();
+    const slug = ssoOrgSlug.trim().toLowerCase();
+    if (!slug) return;
+    setBusy('sso');
+    setErr('');
+    setInfo('');
+    setSsoInfo(null);
+    try {
+      const lookup = await lookupOrgSso(slug);
+      if (lookup.protocol === 'oidc') {
+        window.location.assign(lookup.oidcStartUrl);
+        return;
+      }
+      setSsoInfo(lookup);
+      setInfo(
+        `SAML 2.0 SSO is enabled for ${lookup.orgName}. Launch sign-in from your Identity Provider.`,
+      );
+    } catch (ex) {
+      setErr(
+        ex instanceof ApiError
+          ? ex.message
+          : 'Unable to look up Enterprise SSO configuration for that organization slug.',
+      );
+    } finally {
       setBusy('');
     }
   }
@@ -724,6 +756,76 @@ export default function LoginPanel() {
             </>
           )}
         </>
+      )}
+
+      {!pending && (
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+          <button
+            type="button"
+            className={styles.inlineLink}
+            onClick={() => {
+              setSsoOpen((v) => !v);
+              setErr('');
+              setSsoInfo(null);
+            }}
+          >
+            {ssoOpen ? 'Hide Enterprise SSO' : 'Sign in with Enterprise SSO (SAML / OIDC)'}
+          </button>
+
+          {ssoOpen && (
+            <form
+              onSubmit={handleEnterpriseSso}
+              className={styles.form}
+              style={{ marginTop: 10 }}
+              aria-label="Enterprise SSO sign-in"
+            >
+              <div className={styles.field}>
+                <label htmlFor="sso-org-slug" className={styles.label}>
+                  Organization Slug
+                </label>
+                <input
+                  id="sso-org-slug"
+                  name="orgSlug"
+                  className="input"
+                  value={ssoOrgSlug}
+                  onChange={(e) => setSsoOrgSlug(e.target.value)}
+                  placeholder="acme-appsec"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                  maxLength={64}
+                />
+              </div>
+              <button type="submit" className="btn btn-ghost" disabled={!!busy}>
+                {busy === 'sso' ? 'Checking SSO…' : 'Continue with Enterprise SSO'}
+              </button>
+              {ssoInfo && ssoInfo.protocol === 'saml2' && (
+                <div
+                  className="muted small"
+                  style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
+                >
+                  {ssoInfo.idpSsoUrl ? (
+                    <a
+                      href={ssoInfo.idpSsoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="link"
+                    >
+                      Open {ssoInfo.orgName} SAML IdP Sign-In →
+                    </a>
+                  ) : (
+                    <span>
+                      Initiate SAML 2.0 sign-in from your corporate Identity Provider portal.
+                    </span>
+                  )}
+                  <span>
+                    SP Metadata: <code className="mono">{ssoInfo.samlMetadataUrl}</code>
+                  </span>
+                </div>
+              )}
+            </form>
+          )}
+        </div>
       )}
 
       {info && (

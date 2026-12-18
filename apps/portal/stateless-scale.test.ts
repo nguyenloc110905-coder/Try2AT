@@ -158,6 +158,13 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
         assert.equal(claimRes.json.awardedXp, 25);
 
         // 3. Start practical exam (TCWA)
+        await store1.saveEntitlement({
+          uid: 'u_alice',
+          plan: 'pro',
+          status: 'active',
+          vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+          updatedAt: Date.now(),
+        });
         const startExam = await inst1.req('/api/exams/start', {
           cookie: aliceCookie,
           body: { tierId: 'tcwa' },

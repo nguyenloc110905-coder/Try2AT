@@ -201,6 +201,13 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
     try {
       const login = await env.req('/api/login', { body: { code: 'alice-c' } });
       const cookie = login.cookie;
+      await env.store.saveEntitlement({
+        uid: 'u_alice',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: Date.now(),
+      });
 
       // Set public handle
       const patch = await env.req('/api/me', {
@@ -275,6 +282,13 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
     try {
       const login = await env.req('/api/login', { body: { code: 'alice-c' } });
       const cookie = login.cookie;
+      await env.store.saveEntitlement({
+        uid: 'u_alice',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: Date.now(),
+      });
 
       // Launch live lab, verify local flag in sandbox SQLite (so lab_meta.solved = 1), then solve on Portal
       const launch = await env.req('/api/labs/ch01-orders-idor/launch', { cookie, body: {} });
@@ -330,6 +344,13 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
     try {
       const login = await env.req('/api/login', { body: { code: 'alice-c' } });
       const cookie = login.cookie;
+      await env.store.saveEntitlement({
+        uid: 'u_alice',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: Date.now(),
+      });
 
       const start = await env.req('/api/exams/start', { cookie, body: { tierId: 'tcwa' } });
       assert.equal(start.status, 201);
@@ -409,6 +430,13 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
     try {
       const login = await env.req('/api/login', { body: { code: 'alice-c' } });
       const cookie = login.cookie;
+      await env.store.saveEntitlement({
+        uid: 'u_alice',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: Date.now(),
+      });
 
       // Save defaultLabTtlMinutes=120 and mysteryMode=true
       const patch = await env.req('/api/me', {

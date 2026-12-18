@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import type { Progress } from './hints.ts';
-import type {
-  ActivityEvent,
-  AuditLogEntry,
-  NoteRecord,
-  SchemaMeta,
-  SeasonRecord,
+import {
+  QuoteRequestSchema,
+  type ActivityEvent,
+  type AuditLogEntry,
+  type NoteRecord,
+  type SchemaMeta,
+  type SeasonRecord,
 } from './schema.ts';
+
+export { QuoteRequestSchema };
 import type {
   ApiTokenRecord,
   BillingReceiptRecord,

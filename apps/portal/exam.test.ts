@@ -123,6 +123,13 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
 
       assert.equal((await alice.loginWithCode('exam-alice')).status, 200);
       assert.equal((await bob.loginWithCode('exam-bob')).status, 200);
+      await store.saveEntitlement({
+        uid: 'u_exam_alice',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: nowMs,
+      });
 
       // 1. List tiers
       const overview0 = await alice.get('/api/exams');
@@ -366,6 +373,13 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
     try {
       const charlie = makePortalClient(srv.baseUrl);
       assert.equal((await charlie.loginWithCode('exam-charlie')).status, 200);
+      await store.saveEntitlement({
+        uid: 'u_exam_charlie',
+        plan: 'pro',
+        status: 'active',
+        vouchers: { tcwa: 2, tcwp: 2, tcae: 2 },
+        updatedAt: nowMs,
+      });
 
       // Start TCWA (45 min) and advance clock 46 minutes -> expired!
       const start1 = await charlie.post('/api/exams/start', { tierId: 'tcwa' });

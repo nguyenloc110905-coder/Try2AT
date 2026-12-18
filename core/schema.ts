@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Nguồn sự thật duy nhất cho mô hình dữ liệu Firestore (Schema v5).
  * Mô tả đầy đủ: docs/DATA-MODEL.md.
@@ -33,6 +35,7 @@ export const C = {
   entitlements: 'entitlements', // entitlements/{entitlementId} active plans & seats
   organizations: 'organizations', // organizations/{orgId} B2B cohorts & enterprise tenants
   orgInvites: 'org_invites', // org_invites/{inviteId} explicit-consent organization member invitations
+  quoteRequests: 'quote_requests', // quote_requests/{quoteId} enterprise seat quote inquiries
   processedWebhooks: 'processed_webhooks', // processed_webhooks/{eventId} idempotency ledger for billing webhooks
 } as const;
 
@@ -110,6 +113,7 @@ export const docPath = {
   entitlement: (id: string) => `${C.entitlements}/${id}`,
   organization: (id: string) => `${C.organizations}/${id}`,
   orgInvite: (inviteId: string) => `${C.orgInvites}/${inviteId}`,
+  quoteRequest: (quoteId: string) => `${C.quoteRequests}/${quoteId}`,
   processedWebhook: (eventId: string) => `${C.processedWebhooks}/${eventId}`,
 } as const;
 
@@ -152,6 +156,28 @@ export interface AppliedMigration {
   description: string;
   appliedAt: TimestampMs;
 }
+
+export interface QuoteRequestRecord {
+  id: string;
+  uid: string;
+  orgName: string;
+  contactEmail: string;
+  seats: number;
+  notes?: string;
+  status: 'pending' | 'contacted' | 'closed';
+  createdAt: TimestampMs;
+}
+
+export const QuoteRequestSchema: z.ZodType<QuoteRequestRecord> = z.object({
+  id: z.string().min(1).max(128),
+  uid: z.string().min(1).max(128),
+  orgName: z.string().min(1).max(140),
+  contactEmail: z.string().email().max(254),
+  seats: z.number().int().min(1).max(100_000),
+  notes: z.string().max(2000).optional(),
+  status: z.enum(['pending', 'contacted', 'closed']),
+  createdAt: z.number().finite().nonnegative(),
+});
 
 export interface SchemaMeta {
   version: number;

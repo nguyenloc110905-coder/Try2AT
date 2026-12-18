@@ -38,6 +38,7 @@ import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
 import { homeRoute, labRoutes } from './routes/labs.ts';
 import { orgRoutes } from './routes/orgs.ts';
+import { ssoRoutes } from './routes/sso.ts';
 import { staffRoutes } from './routes/staff.ts';
 
 export interface CreateAppOptions {
@@ -48,6 +49,8 @@ export interface CreateAppOptions {
   examFile?: string;
   missionsNow?: () => number;
   cache?: DistributedCache;
+  fetchImpl?: typeof fetch;
+  ssoNow?: () => number;
 }
 
 export function createApp(
@@ -65,7 +68,10 @@ export function createApp(
     requestLogger(opts?.logSink, [
       cfg.master,
       cfg.internalApiKey,
+      cfg.stripeSecretKey,
       cfg.stripeWebhookSecret,
+      cfg.payosApiKey,
+      cfg.payosChecksumKey,
       cfg.payosWebhookSecret,
       ...(cfg.previousMasters ?? []),
       ...(cfg.previousInternalApiKeys ?? []),
@@ -82,7 +88,15 @@ export function createApp(
   const json72kb = express.json({ limit: '72kb', verify: captureRawBody });
   const json32kb = express.json({ limit: '32kb', verify: captureRawBody });
   const json16kb = express.json({ limit: '16kb', verify: captureRawBody });
+  const samlUrlencoded = express.urlencoded({ extended: false, limit: '192kb' });
+  const samlJson = express.json({ limit: '192kb', verify: captureRawBody });
   app.use((req, res, next) => {
+    if (req.method === 'POST' && /^\/api\/auth\/saml\/[^/]+\/acs\/?$/.test(req.path)) {
+      if (req.is('application/x-www-form-urlencoded')) {
+        return samlUrlencoded(req, res, next);
+      }
+      return samlJson(req, res, next);
+    }
     if (
       (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') &&
       /^\/api\/labs\/[^/]+\/notes(?:\/[^/]+)?\/?$/.test(req.path)
@@ -275,7 +289,16 @@ export function createApp(
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
   app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache, cache));
-  app.use('/api/billing', billingRoutes(cfg, store, auth));
+  app.use(
+    '/api/auth',
+    ssoRoutes(cfg, store, {
+      cache,
+      sessionCache,
+      fetchImpl: opts?.fetchImpl,
+      now: opts?.ssoNow,
+    }),
+  );
+  app.use('/api/billing', billingRoutes(cfg, store, auth, { fetchImpl: opts?.fetchImpl, cache }));
   app.get(
     '/api/me/org-invites',
     auth,
