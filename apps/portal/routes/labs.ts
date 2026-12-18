@@ -8,6 +8,10 @@ import type { LabsService } from '../labs-service.ts';
 import { paginateItems } from '../pagination.ts';
 
 const Submit = z.object({ flag: z.string().trim().min(1, 'Flag cannot be empty.').max(200) });
+const HintUnlockBody = z.object({
+  level: z.number().int().min(0).max(4).optional(),
+  earlyUnlock: z.boolean().optional(),
+});
 const Note = z.object({ text: z.string().min(1).max(16_384) });
 const CommunityWriteupBody = z.object({
   title: z.string().trim().min(3).max(160),
@@ -318,6 +322,19 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
     '/:id/hints',
     wrap(async (req, res) => res.json(await svc.hints(uid(req), req.params.id))),
   );
+  // Support POST /api/labs/:id/hints (e.g. { level: 2, earlyUnlock: true }) for early L2 unlock
+  r.post(
+    '/:id/hints',
+    wrap(async (req, res) => {
+      const body = parse(HintUnlockBody, req.body ?? {});
+      const targetLevel = body.level ?? (body.earlyUnlock ? 2 : 1);
+      res.json(
+        await svc.unlockHint(uid(req), req.params.id, targetLevel, {
+          earlyUnlock: Boolean(body.earlyUnlock),
+        }),
+      );
+    }),
+  );
   // HNT-024 / HNT-025: Direct GET for a single hint level enforces identical server-side gating.
   r.get(
     '/:id/hints/:level',
@@ -337,7 +354,12 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
       if (!/^\d+$/.test(rawLevel)) {
         throw new HttpError(400, 'Hint level must be an integer between 0 and 4.', 'bad_request');
       }
-      res.json(await svc.unlockHint(uid(req), req.params.id, Number.parseInt(rawLevel, 10)));
+      const body = parse(HintUnlockBody, req.body ?? {});
+      res.json(
+        await svc.unlockHint(uid(req), req.params.id, Number.parseInt(rawLevel, 10), {
+          earlyUnlock: Boolean(body.earlyUnlock),
+        }),
+      );
     }),
   );
   // API-051: Full writeup endpoint (403 until solved or 7 days elapsed).

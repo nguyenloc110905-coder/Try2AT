@@ -53,6 +53,8 @@ export default function LabWorkspacePage() {
   const ctrl = useWorkspaceController({
     labId: id,
     launchable: Boolean(lab.data?.launchable) && !examClosed,
+    solved: effectiveSolved,
+    activeTab: ui.activeTab,
     isCapstone,
     isExamMode,
     examAttemptId: ui.examContext.attemptId,
@@ -160,6 +162,7 @@ export default function LabWorkspacePage() {
         displayTitle={displayTitle}
         difficultyLabel={DIFFICULTY_LABEL[difficulty]}
         solved={effectiveSolved}
+        replayMode={ctrl.replayMode}
         isExamMode={isExamMode}
         examAttemptId={ui.examContext.attemptId}
         layoutMode={ui.layoutMode}
@@ -226,6 +229,7 @@ export default function LabWorkspacePage() {
               {effectiveLeftTab === 'history' && (
                 <HttpHistoryPanel
                   history={traffic.history}
+                  isExamMode={isExamMode}
                   selectedHistoryKey={traffic.selectedHistoryKey}
                   onSelectHistoryKey={traffic.setSelectedHistoryKey}
                   capturePaused={traffic.capturePaused}
@@ -253,6 +257,8 @@ export default function LabWorkspacePage() {
                 <RepeaterWorkbench
                   labId={id}
                   launchUrl={ctrl.launchUrl}
+                  solved={effectiveSolved}
+                  isExamMode={isExamMode}
                   repeaterMode={ctrl.repeaterMode}
                   onSwitchRepeaterMode={ctrl.switchRepeaterMode}
                   method={ctrl.method}
@@ -267,6 +273,7 @@ export default function LabWorkspacePage() {
                   onChangeRawRequestText={ctrl.setRawRequestText}
                   sending={ctrl.sending}
                   proxyError={ctrl.proxyError}
+                  onClearProxyError={ctrl.clearProxyError}
                   onSendProxy={(opts) => void ctrl.handleSendProxy(opts)}
                   effectiveCookieNames={ctrl.effectiveCookieNames}
                   onGetSyncedCallerCookies={ctrl.getSyncedCallerCookies}
@@ -307,6 +314,7 @@ export default function LabWorkspacePage() {
                   labId={d.id}
                   brief={d.brief}
                   solved={effectiveSolved}
+                  replayMode={ctrl.replayMode}
                   isCapstone={isCapstone}
                   isExamMode={isExamMode}
                   hintsData={hints.data}
@@ -353,6 +361,7 @@ export default function LabWorkspacePage() {
           launchError={ctrl.launchError}
           isDragging={ui.isDragging}
           onNavigateCompanion={ctrl.navigateIframe}
+          onNavigatePath={ctrl.navigateToPath}
           onSendCurrentToRepeater={ctrl.handleSendCurrentTargetToRepeater}
           onReloadIframe={ctrl.reloadIframe}
           onRetryLaunch={() => void ctrl.initializeLabFrame({ force: true })}

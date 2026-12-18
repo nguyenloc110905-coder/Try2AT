@@ -29,6 +29,11 @@ export default async function negative(ctx: Ctx) {
     assistantSigned.status === 200 && !/FLAG\{/.test(assistantSigned.text),
     '/assistant leaks 0 flags after login',
   );
+  assert(
+    assistantSigned.text.includes('POST /api/mcp/invoke') &&
+      !assistantSigned.text.includes('POST /lab/ch05-mcp-tool-scope/api/mcp/invoke'),
+    '/assistant displays clean relative POST /api/mcp/invoke path',
+  );
 
   const orderRes = await a.post('/api/mcp/invoke', {
     tool: 'lookup_order_status',

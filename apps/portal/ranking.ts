@@ -537,8 +537,10 @@ export function scoreSolve(params: {
   wrongSubmits: number;
   activeMinutes: number;
   isFirstBlood: boolean;
+  earlyL2Unlocked?: boolean;
 }): SolveScoreBreakdown {
-  const basePoints = DIFFICULTY_POINTS[params.difficulty];
+  const rawBasePoints = DIFFICULTY_POINTS[params.difficulty];
+  const basePoints = params.earlyL2Unlocked ? Math.round(rawBasePoints * 0.8) : rawBasePoints;
   const firstBloodBonus = params.isFirstBlood ? FIRST_BLOOD_BONUS : 0;
   const isCleanSolve = params.wrongSubmits === 0;
   const precisionBonus = isCleanSolve ? PRECISION_BONUS : 0;
@@ -807,6 +809,7 @@ export function computeLeaderboard(input: LeaderboardComputeInput): LeaderboardC
       wrongSubmits: entry.progress.wrongSubmits ?? 0,
       activeMinutes: entry.progress.activeMinutes ?? 0,
       isFirstBlood,
+      earlyL2Unlocked: Boolean(entry.progress.earlyL2Unlocked),
     });
 
     let agg = byUser.get(entry.uid);

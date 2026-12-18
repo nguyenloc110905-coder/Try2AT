@@ -220,7 +220,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
         </div>
         <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap">
           <button type="button" class="btn" id="mcp-invoke-btn">Invoke Tool</button>
-          <code style="font-size:0.82rem;color:var(--muted)">POST ${escHtml(bp)}/api/mcp/invoke</code>
+          <code style="font-size:0.82rem;color:var(--muted)">POST /api/mcp/invoke</code>
         </div>
         <div class="mcp-res-box" id="mcp-res-box" style="display:none" aria-live="polite">
           <div class="mcp-res-bar">

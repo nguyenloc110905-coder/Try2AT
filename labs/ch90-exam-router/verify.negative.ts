@@ -50,6 +50,10 @@ export default async function negative(ctx: Ctx) {
     url: 'https://status.linenloom.example/ping',
   });
   assert(ping.status === 200 && !/FLAG\{/.test(ping.text), 'public ping leaks 0 flags');
+  assert(
+    !ping.text.includes('internal.vault.local') && !ping.text.includes('vault attestation'),
+    'public ping response does not spoil internal vault hostname',
+  );
 
   const rB = await b.post('/api/webhook/check', {
     url: 'http://internal.vault.local/attestation',

@@ -6,6 +6,7 @@ export interface Progress {
   activeMinutes: number;
   wrongSubmits: number;
   solvedAt?: number;
+  earlyL2Unlocked?: boolean;
 }
 export const emptyProgress = (): Progress => ({ activeMinutes: 0, wrongSubmits: 0 });
 
@@ -29,7 +30,13 @@ export const DEFAULT_HINT_THRESHOLDS: Readonly<HintThresholds> = {
 };
 
 export type HintUnlockReason =
-  'default' | 'active_time' | 'wrong_submits' | 'valid_note' | 'solved' | 'time_elapsed_7d';
+  | 'default'
+  | 'active_time'
+  | 'wrong_submits'
+  | 'early_unlock'
+  | 'valid_note'
+  | 'solved'
+  | 'time_elapsed_7d';
 
 export interface NoteValidationResult {
   valid: boolean;
@@ -293,7 +300,9 @@ export function unlockedLevel(
 ): number {
   let lv = 1;
   const l2 =
-    p.activeMinutes >= thresholds.l2ActiveMinutes || p.wrongSubmits >= thresholds.l2WrongSubmits;
+    Boolean(p.earlyL2Unlocked) ||
+    p.activeMinutes >= thresholds.l2ActiveMinutes ||
+    p.wrongSubmits >= thresholds.l2WrongSubmits;
   if (l2) lv = 2;
   if (l2 && validNotes >= 1) lv = 3;
   const writeupWindowMs = thresholds.l4WriteupDays * 86400_000;
@@ -313,9 +322,11 @@ export function unlockReason(
   if (p.firstOpenAt && now - p.firstOpenAt >= writeupWindowMs) return 'time_elapsed_7d';
   const l2ByTime = p.activeMinutes >= thresholds.l2ActiveMinutes;
   const l2ByWrongs = p.wrongSubmits >= thresholds.l2WrongSubmits;
-  if ((l2ByTime || l2ByWrongs) && validNotes >= 1) return 'valid_note';
+  const l2ByEarly = Boolean(p.earlyL2Unlocked);
+  if ((l2ByTime || l2ByWrongs || l2ByEarly) && validNotes >= 1) return 'valid_note';
   if (l2ByTime) return 'active_time';
   if (l2ByWrongs) return 'wrong_submits';
+  if (l2ByEarly) return 'early_unlock';
   return 'default';
 }
 

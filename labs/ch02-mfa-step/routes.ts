@@ -160,7 +160,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
               escHtml(flag),
               'Account Vault opened while two-step verification was still pending in the session.',
             )
-          : `<div class="alert alert-ok">Two-step verification completed normally. To observe the missing state check, sign out and visit <code>/account/vault</code> right after primary login before submitting the emailed code.</div>`
+          : `<div class="alert alert-ok">Two-step verification completed. Your Account Vault session is verified.</div>`
       }
       <div class="panel">
         <h2>VoltTech Account Vault</h2>

@@ -26,6 +26,10 @@ export default async function negative(ctx: Ctx) {
   assert(!page.text.includes('ch90-exam-'), 'staff-roster page leaks no exam slug prefix');
   assert(!page.text.includes(ctx.labId), 'staff-roster page leaks no labId');
   assert(
+    !page.text.includes('Directory feed served from'),
+    'staff-roster UI does not display visible API spoiler text',
+  );
+  assert(
     (await noActor.get('/api/roster?scope=board_audit')).status === 401,
     'unauthenticated tenant session blocked on board_audit roster',
   );

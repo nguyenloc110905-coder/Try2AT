@@ -112,6 +112,7 @@ export const ProgressSchema: z.ZodType<Progress> = z.object({
   activeMinutes: z.number().finite().nonnegative(),
   wrongSubmits: z.number().int().nonnegative(),
   solvedAt: EpochMs.optional(),
+  earlyL2Unlocked: z.boolean().optional(),
 });
 
 export const StoredProgressSchema: z.ZodType<StoredProgress> = z.object({
@@ -123,6 +124,7 @@ export const StoredProgressSchema: z.ZodType<StoredProgress> = z.object({
   activeMinutes: z.number().finite().nonnegative(),
   wrongSubmits: z.number().int().nonnegative(),
   solvedAt: EpochMs.optional(),
+  earlyL2Unlocked: z.boolean().optional(),
 });
 
 export const NoteRecordSchema: z.ZodType<NoteRecord> = z.object({

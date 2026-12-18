@@ -472,6 +472,7 @@ function stripProgressMeta(p: StoredProgress): Progress {
   if (p.firstOpenAt !== undefined) out.firstOpenAt = p.firstOpenAt;
   if (p.lastActivityAt !== undefined) out.lastActivityAt = p.lastActivityAt;
   if (p.solvedAt !== undefined) out.solvedAt = p.solvedAt;
+  if (p.earlyL2Unlocked !== undefined) out.earlyL2Unlocked = p.earlyL2Unlocked;
   return out;
 }
 

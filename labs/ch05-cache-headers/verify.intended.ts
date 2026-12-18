@@ -36,26 +36,55 @@ export default async function intended(ctx: Ctx) {
     'trusted host assetOrigin matches',
   );
 
-  const poisonedRes = await c.req('/api/cdn/manifest', {
+  // Step 1: Store an untrusted assetOrigin in the shared per-tenant edge cache (must leak 0 flags)
+  const storeRes = await c.req('/api/cdn/manifest', {
     headers: { 'X-Forwarded-Host': 'audit.example.test' },
   });
-  assert(poisonedRes.status === 200, 'untrusted host manifest returns 200');
-  const poisonedJson = poisonedRes.json() as {
+  assert(storeRes.status === 200, 'untrusted host manifest store returns 200');
+  assert(!/FLAG\{/.test(storeRes.text), 'initial cache-store request leaks 0 flags');
+  const storeJson = storeRes.json() as {
+    cacheKey?: string;
+    cacheStatus?: string;
+    assetOrigin?: string;
+    auditToken?: string;
+  };
+  assert(storeJson.cacheKey === '/api/cdn/manifest', 'unkeyed cacheKey matches');
+  assert(storeJson.cacheStatus === 'MISS_STORED', 'initial request returns MISS_STORED');
+  assert(
+    storeJson.assetOrigin === 'https://audit.example.test',
+    'stored assetOrigin matches forwarded host',
+  );
+  assert(storeJson.auditToken === undefined, 'initial store response omits auditToken');
+
+  // Step 2: Subsequent clean visitor request WITHOUT X-Forwarded-Host receives the cached override + flag
+  const visitorRes = await c.get('/api/cdn/manifest');
+  assert(visitorRes.status === 200, 'subsequent clean visitor manifest returns 200');
+  const visitorJson = visitorRes.json() as {
     cacheKey?: string;
     cacheStatus?: string;
     assetOrigin?: string;
     warning?: string;
     auditToken?: string;
   };
-  assert(poisonedJson.cacheKey === '/api/cdn/manifest', 'unkeyed cacheKey matches');
-  assert(poisonedJson.cacheStatus === 'STORED_UNKEYED', 'cacheStatus is STORED_UNKEYED');
+  assert(visitorJson.cacheKey === '/api/cdn/manifest', 'visitor cacheKey matches');
+  assert(visitorJson.cacheStatus === 'POISONED_HIT', 'visitor receives POISONED_HIT');
   assert(
-    poisonedJson.assetOrigin === 'https://audit.example.test',
-    'reflected assetOrigin matches',
+    visitorJson.assetOrigin === 'https://audit.example.test',
+    'visitor receives stored assetOrigin',
   );
   assert(
-    poisonedJson.warning === 'unkeyed-header-reflected-in-cache',
-    'unkeyed reflection warning matches',
+    visitorJson.warning === 'unkeyed-header-served-from-shared-cache',
+    'cache warning matches',
   );
-  assert(poisonedJson.auditToken === ctx.flag('u_student1'), 'returns tenant auditToken flag');
+  assert(visitorJson.auditToken === ctx.flag('u_student1'), 'returns tenant auditToken flag');
+
+  // Step 3: Purging cache restores clean HIT with 0 flags
+  const purgeRes = await c.post('/api/cdn/cache/purge', {});
+  assert(purgeRes.status === 200, 'cache purge returns 200');
+  const afterPurge = await c.get('/api/cdn/manifest');
+  assert(afterPurge.status === 200 && !/FLAG\{/.test(afterPurge.text), 'clean after purge');
+  assert(
+    (afterPurge.json() as { cacheStatus?: string }).cacheStatus === 'HIT',
+    'cacheStatus returns to HIT after purge',
+  );
 }

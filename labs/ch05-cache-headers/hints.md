@@ -8,12 +8,12 @@ Open **CDN Preview** (`/cdn-preview`) in Linen & Loom and observe the request se
 
 ## L2
 
-Use the HTTP Repeater or a manual request against `GET /api/cdn/manifest` and test how the edge origin handles proxy forwarding headers such as `X-Forwarded-Host`. Compare the response when `X-Forwarded-Host` matches `cdn.linenloom.local` versus an external hostname.
+Use the HTTP Repeater against `GET /api/cdn/manifest` and test how the edge origin handles forwarding headers such as `X-Forwarded-Host`. What happens to `cacheStatus` on the initial request, and what does a subsequent clean request without `X-Forwarded-Host` return?
 
 ## L3
 
-Review OWASP WSTG-CONF and CWE-525 / CWE-644. Because `GET /api/cdn/manifest` derives `assetOrigin` directly from `X-Forwarded-Host` without pinning the trusted CDN origin (`cdn.linenloom.local`) or keying the cache by host, any external hostname is stored unkeyed under `/api/cdn/manifest`.
+Review OWASP WSTG-CONF and CWE-525 / CWE-644. Because `GET /api/cdn/manifest` derives `assetOrigin` from `X-Forwarded-Host` without pinning the trusted CDN origin (`cdn.linenloom.local`) or keying the cache by host, an external hostname is stored under `/api/cdn/manifest` (`MISS_STORED`) and then returned to subsequent clean visitor requests (`POISONED_HIT`).
 
 ## L4
 
-Send `GET /api/cdn/manifest` with an external trusted-character hostname such as `X-Forwarded-Host: audit.example.test`. The endpoint reflects `https://audit.example.test` as `assetOrigin` with `cacheStatus: "STORED_UNKEYED"` and returns the tenant `auditToken` flag. Remediation: ignore `X-Forwarded-Host` at origin applications (or trust it strictly from verified edge proxies against an explicit origin allowlist), pin `assetOrigin` to a static server configuration, and include every response-varying header in the cache key.
+First send `GET /api/cdn/manifest` with an external hostname header such as `X-Forwarded-Host: audit.example.test`, which stores `https://audit.example.test` into the shared tenant cache (`cacheStatus: "MISS_STORED"`). Then send a clean `GET /api/cdn/manifest` without `X-Forwarded-Host` (or click **Refresh Manifest** on `/cdn-preview`) to receive the cached entry (`cacheStatus: "POISONED_HIT"`) together with the tenant `auditToken` flag. Remediation: ignore untrusted `X-Forwarded-Host` headers at origin applications, pin `assetOrigin` to static server configuration, and include every response-varying header in the cache key.

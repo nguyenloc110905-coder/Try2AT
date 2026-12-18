@@ -40,6 +40,8 @@ function statusToneClass(status: number): string {
 export interface RepeaterWorkbenchProps {
   labId: string;
   launchUrl: string | null;
+  solved?: boolean;
+  isExamMode?: boolean;
   repeaterMode: RepeaterEditorMode;
   onSwitchRepeaterMode: (mode: RepeaterEditorMode) => void;
   method: LabProxyMethod;
@@ -54,6 +56,7 @@ export interface RepeaterWorkbenchProps {
   onChangeRawRequestText: (raw: string) => void;
   sending: boolean;
   proxyError: string | null;
+  onClearProxyError?: () => void;
   onSendProxy: (opts?: { resetCookies?: boolean }) => void;
   effectiveCookieNames: string[];
   onGetSyncedCallerCookies?: (explicitCookieHeader?: string) => Record<string, string>;
@@ -72,6 +75,8 @@ export interface RepeaterWorkbenchProps {
 const RepeaterWorkbench = memo(function RepeaterWorkbench({
   labId,
   launchUrl,
+  solved = false,
+  isExamMode = false,
   repeaterMode,
   onSwitchRepeaterMode,
   method,
@@ -86,6 +91,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   onChangeRawRequestText,
   sending,
   proxyError,
+  onClearProxyError,
   onSendProxy,
   effectiveCookieNames,
   onGetSyncedCallerCookies,
@@ -152,9 +158,18 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   );
 
   const detectedRepeaterFlag = useMemo(
-    () => (currentEntry ? detectFlagInText(currentEntry.responseBody) : null),
-    [currentEntry],
+    () => (isExamMode || !currentEntry ? null : detectFlagInText(currentEntry.responseBody)),
+    [isExamMode, currentEntry],
   );
+
+  // Auto-clear Range Runner error banner when lab becomes solved or request template changes
+  useEffect(() => {
+    if (solved) setRangeError(null);
+  }, [solved]);
+
+  useEffect(() => {
+    setRangeError(null);
+  }, [effectiveRawTemplate, repeaterMode]);
 
   const responseDiff = useMemo(() => {
     if (!currentEntry || !diffBaseEntry) return null;
@@ -236,6 +251,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
 
   async function runRangeSweep() {
     setRangeError(null);
+    onClearProxyError?.();
     if (!parsedRange) {
       setRangeError(
         'Insert a numeric range placeholder like §1001-1010§ inside the path, header, or body first.',
@@ -289,7 +305,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           responseBody: res.response.body,
           rawResponse: res.rawResponse ?? res.response.rawResponse ?? '',
         };
-        const detected = detectFlagInText(res.response.body);
+        const detected = isExamMode ? null : detectFlagInText(res.response.body);
         setRangeResults((prev) => [
           ...prev,
           {
@@ -394,7 +410,10 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
         <button
           type="button"
           className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
-          onClick={() => onSendProxy()}
+          onClick={() => {
+            setRangeError(null);
+            onSendProxy();
+          }}
           disabled={sending || rangeRunning}
           title="Send request (Ctrl+Enter)"
         >
@@ -404,7 +423,10 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           type="button"
           className={styles.toolBtn}
           title="Reset Repeater lab cookie jar and re-initialize tenant session"
-          onClick={() => onSendProxy({ resetCookies: true })}
+          onClick={() => {
+            setRangeError(null);
+            onSendProxy({ resetCookies: true });
+          }}
           disabled={sending || rangeRunning}
         >
           Fresh Session
@@ -695,7 +717,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
         </div>
       )}
 
-      {detectedRepeaterFlag && (
+      {!isExamMode && detectedRepeaterFlag && (
         <div className={styles.flagDetectBanner} role="status">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <strong>Flag detected in response:</strong>

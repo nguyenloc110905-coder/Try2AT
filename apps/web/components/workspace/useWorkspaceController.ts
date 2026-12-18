@@ -6,6 +6,8 @@ import { formatActionableError, formatWrongFlagMessage } from '@/lib/error-messa
 import type { LabProxyMethod, LabProxyResponse } from '@/lib/types';
 import {
   COMPANION_TARGETS,
+  cookieListToRecord,
+  deduplicateCookieList,
   extractCookieHeaderFromMap,
   extractLabBaseFromLaunchUrl,
   extractLatestTargetCookies,
@@ -15,6 +17,7 @@ import {
   normalizeLoopbackForIframe,
   parseCookieHeader,
   rowsToHeaderMap,
+  sanitizeTargetNavigationPath,
   upsertCookieInHeaderMap,
   type CompanionTarget,
   type FlagBannerState,
@@ -29,6 +32,8 @@ import {
 export interface UseWorkspaceControllerOptions {
   labId: string;
   launchable: boolean;
+  solved: boolean;
+  activeTab: LeftTab;
   isCapstone: boolean;
   isExamMode: boolean;
   examAttemptId: string | null;
@@ -49,6 +54,8 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const {
     labId,
     launchable,
+    solved,
+    activeTab,
     isCapstone,
     isExamMode,
     examAttemptId,
@@ -83,6 +90,11 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const [flagBanner, setFlagBanner] = useState<FlagBannerState | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
+  const [replayMode, setReplayMode] = useState(false);
+
+  useEffect(() => {
+    setReplayMode(false);
+  }, [labId]);
 
   // Repeater state
   const [repeaterMode, setRepeaterMode] = useState<RepeaterEditorMode>('raw');
@@ -105,16 +117,47 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   // Auto-sync latest Target Iframe cookies from captured target HTTP history (SSE / polling)
   const latestTargetCookies = useMemo(() => extractLatestTargetCookies(history), [history]);
   const targetCookiesRef = useRef<Record<string, string>>({});
+  const prevTargetCookiesRef = useRef<Record<string, string>>({});
   const autoCookieBaselineRef = useRef<string | null>(null);
 
+  // Auto-clear proxy error banner when lab becomes solved or user switches workbench tabs
   useEffect(() => {
-    targetCookiesRef.current = latestTargetCookies;
-    const entries = Object.entries(latestTargetCookies);
-    if (entries.length === 0) return;
+    if (solved) {
+      setProxyError(null);
+    }
+  }, [solved]);
+
+  useEffect(() => {
+    setProxyError(null);
+  }, [activeTab]);
+
+  const clearProxyError = useCallback(() => {
+    setProxyError(null);
+  }, []);
+
+  const updateActiveCookies = useCallback((cookies: Array<{ name: string; value: string }>) => {
+    setActiveCookies(deduplicateCookieList(cookies));
+  }, []);
+
+  useEffect(() => {
+    const prevObserved = prevTargetCookiesRef.current;
+    const changedEntries: Array<[string, string]> = [];
+    for (const [name, value] of Object.entries(latestTargetCookies)) {
+      if (prevObserved[name] !== value) {
+        changedEntries.push([name, value]);
+      }
+    }
+    prevTargetCookiesRef.current = latestTargetCookies;
+    if (changedEntries.length === 0) return;
+
+    targetCookiesRef.current = {
+      ...targetCookiesRef.current,
+      ...Object.fromEntries(changedEntries),
+    };
     setActiveCookies((prev) => {
       const merged = new Map<string, string>(prev.map((c) => [c.name, c.value]));
       let changed = false;
-      for (const [name, value] of entries) {
+      for (const [name, value] of changedEntries) {
         if (merged.get(name) !== value) {
           merged.set(name, value);
           changed = true;
@@ -128,13 +171,13 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const getSyncedCallerCookies = useCallback(
     (explicitCookieHeader?: string): Record<string, string> => {
       const merged: Record<string, string> = {};
-      for (const c of activeCookies) {
-        if (c.name.trim() && c.value && c.value !== '[REDACTED]') {
-          merged[c.name.trim()] = c.value;
+      for (const [k, v] of Object.entries(targetCookiesRef.current)) {
+        if (k.trim() && v && v !== '[REDACTED]') {
+          merged[k.trim()] = v;
         }
       }
-      for (const [k, v] of Object.entries(targetCookiesRef.current)) {
-        merged[k] = v;
+      for (const c of deduplicateCookieList(activeCookies)) {
+        merged[c.name] = c.value;
       }
       const trimmedExplicit = explicitCookieHeader?.trim() ?? '';
       const baseline = autoCookieBaselineRef.current?.trim() ?? '';
@@ -262,6 +305,34 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     [launchUrl],
   );
 
+  const navigateToPath = useCallback(
+    (rawPath: string): { ok: boolean; error?: string; path?: string } => {
+      const cleanPath = sanitizeTargetNavigationPath(rawPath);
+      if (!cleanPath) {
+        return {
+          ok: false,
+          error: 'Enter a safe relative path starting with / (external URLs are blocked).',
+        };
+      }
+      const base = launchUrl ? extractLabBaseFromLaunchUrl(launchUrl) : null;
+      if (!base) {
+        return { ok: false, error: 'Target application is not ready yet.' };
+      }
+      const pathnameOnly = cleanPath.split(/[?#]/)[0] || '/';
+      const matchedCompanion = COMPANION_TARGETS.find(
+        (t) =>
+          t.key !== 'app' &&
+          (pathnameOnly === t.relPath || pathnameOnly.startsWith(`${t.relPath}/`)),
+      );
+      setCompanionTarget(matchedCompanion ? matchedCompanion.key : 'app');
+      setIframePathLabel(cleanPath);
+      setIframeSrc(`${base}${cleanPath}`);
+      setIframeKey((k) => k + 1);
+      return { ok: true, path: cleanPath };
+    },
+    [launchUrl],
+  );
+
   const switchRepeaterMode = useCallback(
     (nextMode: RepeaterEditorMode) => {
       if (nextMode === repeaterMode) return;
@@ -380,7 +451,46 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         }
 
         const res: LabProxyResponse = await sendLabProxyRequest(labId, payload);
-        setActiveCookies(res.cookies);
+        const dedupedCookies = deduplicateCookieList(res.cookies);
+        setActiveCookies(dedupedCookies);
+
+        // When Repeater receives Set-Cookie (e.g. POST /login) or resets cookies, sync the
+        // deduplicated cookie map back into the editor Cookie header & target cookie ref so
+        // the very next Repeater request uses the fresh logged-in session immediately.
+        if (res.response.setCookies.length > 0 || sendOpts?.resetCookies) {
+          const nextCookieRecord = cookieListToRecord(dedupedCookies);
+          targetCookiesRef.current = sendOpts?.resetCookies
+            ? nextCookieRecord
+            : { ...targetCookiesRef.current, ...nextCookieRecord };
+          const nextCookieHeader = formatCookieHeader(nextCookieRecord);
+          autoCookieBaselineRef.current = nextCookieHeader || null;
+
+          if (repeaterMode === 'raw') {
+            const parsedAfter = parseRawHttpRequest(rawRequestText);
+            if (!parsedAfter.error) {
+              const updatedHeaders = upsertCookieInHeaderMap(parsedAfter.headers, nextCookieHeader);
+              setHeaderRows(headerMapToRows(updatedHeaders));
+              setRawRequestText(
+                formatRawHttpRequest(
+                  parsedAfter.method,
+                  parsedAfter.path,
+                  updatedHeaders,
+                  parsedAfter.body,
+                ),
+              );
+            }
+          } else {
+            const updatedHeaders = upsertCookieInHeaderMap(
+              rowsToHeaderMap(headerRows),
+              nextCookieHeader,
+            );
+            setHeaderRows(headerMapToRows(updatedHeaders));
+            setRawRequestText(
+              formatRawHttpRequest(method, reqPath.trim() || '/', updatedHeaders, reqBody),
+            );
+          }
+        }
+
         const seq = (history[history.length - 1]?.seq ?? 0) + 1;
         const entry: HistoryEntry = {
           key: `rep-${Date.now()}-${seq}`,
@@ -404,6 +514,20 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         };
         if (currentEntry) setDiffBaseEntry(currentEntry);
         setCurrentEntry(entry);
+
+        // Auto-sync Target App iframe after mutating Repeater requests (POST/PUT/PATCH/DELETE 2xx/3xx)
+        const sentMethod = res.request.method.toUpperCase();
+        if (
+          (sentMethod === 'POST' ||
+            sentMethod === 'PUT' ||
+            sentMethod === 'PATCH' ||
+            sentMethod === 'DELETE') &&
+          res.response.status >= 200 &&
+          res.response.status < 400
+        ) {
+          reloadIframe();
+        }
+
         if (!capturePaused && !sseConnected) void pollTraffic();
       } catch (e) {
         setProxyError((e as ApiError).message || 'Proxy request failed.');
@@ -425,6 +549,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       sseConnected,
       pollTraffic,
       getSyncedCallerCookies,
+      reloadIframe,
     ],
   );
 
@@ -483,6 +608,15 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
           body: { flag: cleaned },
         });
         if (res.correct) {
+          if (replayMode && solved) {
+            setReplayMode(false);
+            setFlagBanner({
+              kind: 'ok',
+              text: 'Replay verified ✓ — your official solved status and XP remain preserved.',
+            });
+            setFlagInput('');
+            return;
+          }
           setFlagBanner({
             kind: 'ok',
             text: isExamMode
@@ -517,6 +651,8 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     },
     [
       labId,
+      solved,
+      replayMode,
       isCapstone,
       isExamMode,
       isOpaqueExamStage,
@@ -535,12 +671,22 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       setResetOpen(false);
       setActiveCookies([]);
       targetCookiesRef.current = {};
+      prevTargetCookiesRef.current = {};
       autoCookieBaselineRef.current = null;
       resetLocalHistory();
-      setFlagBanner({
-        kind: 'ok',
-        text: 'Lab state, traffic history, and Repeater cookies reset cleanly.',
-      });
+      if (solved && !isExamMode) {
+        setReplayMode(true);
+        setFlagInput('');
+        setFlagBanner({
+          kind: 'ok',
+          text: 'Lab reset in Replay Mode — paste FLAG{...} to verify practice runs without changing your official solved status or XP.',
+        });
+      } else {
+        setFlagBanner({
+          kind: 'ok',
+          text: 'Lab state, traffic history, and Repeater cookies reset cleanly.',
+        });
+      }
       if (!isOpaqueExamStage) reloadLab();
       void initializeLabFrame({ fresh: true });
     } catch (e) {
@@ -549,7 +695,15 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     } finally {
       setResetBusy(false);
     }
-  }, [labId, isOpaqueExamStage, resetLocalHistory, reloadLab, initializeLabFrame]);
+  }, [
+    labId,
+    solved,
+    isExamMode,
+    isOpaqueExamStage,
+    resetLocalHistory,
+    reloadLab,
+    initializeLabFrame,
+  ]);
 
   const loadHistoryIntoRepeater = useCallback(
     (entry: HistoryEntry) => {
@@ -615,6 +769,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     launchError,
     initializeLabFrame,
     navigateIframe,
+    navigateToPath,
     flagInput,
     setFlagInput,
     submittingFlag,
@@ -624,6 +779,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     resetOpen,
     setResetOpen,
     resetBusy,
+    replayMode,
     handleConfirmReset,
     repeaterMode,
     switchRepeaterMode,
@@ -639,8 +795,9 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     setRawRequestText,
     sending,
     proxyError,
+    clearProxyError,
     handleSendProxy,
-    setActiveCookies,
+    setActiveCookies: updateActiveCookies,
     effectiveCookieNames,
     getSyncedCallerCookies,
     syncTargetCookies,

@@ -371,7 +371,16 @@ function parseRawHttpRequestForProxy(raw: string): {
     if (headerCount > 40) {
       throw new HttpError(400, 'Maximum 40 request headers allowed.', 'invalid_proxy_header');
     }
-    headers[key] = val;
+    if (key.toLowerCase() === 'cookie') {
+      const existingKey = Object.keys(headers).find((k) => k.toLowerCase() === 'cookie');
+      if (existingKey) {
+        headers[existingKey] = `${headers[existingKey]}; ${val}`;
+      } else {
+        headers[key] = val;
+      }
+    } else {
+      headers[key] = val;
+    }
   }
 
   return { method, path, headers, body };
@@ -1780,11 +1789,21 @@ export class LabsService {
     const cachedJar = input.resetCookies
       ? null
       : await this.cache.getJson<Record<string, string>>(jarKey);
-    const jar = new Map<string, string>(cachedJar ? Object.entries(cachedJar) : []);
+    const cookieMap = new Map<string, string>();
+    if (cachedJar) {
+      for (const [rawName, rawVal] of Object.entries(cachedJar)) {
+        const cName = rawName.trim();
+        const cVal = String(rawVal ?? '').trim();
+        if (!cName || !cVal || isSensitivePlatformCookieName(cName) || cVal === '[REDACTED]') {
+          continue;
+        }
+        cookieMap.set(cName, cVal);
+      }
+    }
 
-    // Build sanitized headers + extract optional caller Cookie header
+    // Build sanitized headers + collect all incoming Cookie header values
     const outHeaders: Record<string, string> = {};
-    let callerCookieHeader = '';
+    const callerCookieHeaderParts: string[] = [];
     for (const [rawKey, rawVal] of Object.entries(parsed.headers)) {
       const key = rawKey.trim();
       const lower = key.toLowerCase();
@@ -1797,39 +1816,34 @@ export class LabsService {
         );
       }
       if (lower === 'cookie') {
-        callerCookieHeader = rawVal;
+        if (rawVal.trim()) callerCookieHeaderParts.push(rawVal.trim());
         continue;
       }
       outHeaders[key] = rawVal;
     }
 
-    const syncedCallerCookies = new Map<string, string>();
+    // Merge incoming callerCookies, then explicit Cookie header(s), into ONE deduplicated Map
     if (!input.resetCookies && input.callerCookies) {
       for (const [rawName, rawVal] of Object.entries(input.callerCookies)) {
         const cName = rawName.trim();
         const cVal = String(rawVal ?? '').trim();
         if (!cName || !cVal || /[\r\n\0;]/.test(cName) || /[\r\n\0;]/.test(cVal)) continue;
         if (isSensitivePlatformCookieName(cName) || cVal === '[REDACTED]') continue;
-        syncedCallerCookies.set(cName, cVal);
+        cookieMap.set(cName, cVal);
       }
     }
 
-    const explicitHeaderCookies = new Map<string, string>();
+    const callerCookieHeader = callerCookieHeaderParts.join('; ');
     if (callerCookieHeader.trim()) {
       for (const seg of callerCookieHeader.split(';')) {
         const idx = seg.indexOf('=');
         if (idx <= 0) continue;
         const cName = seg.slice(0, idx).trim();
         const cVal = seg.slice(idx + 1).trim();
-        if (!cName || isSensitivePlatformCookieName(cName) || cVal === '[REDACTED]') continue;
-        explicitHeaderCookies.set(cName, cVal);
+        if (!cName || !cVal || /[\r\n\0;]/.test(cName) || /[\r\n\0;]/.test(cVal)) continue;
+        if (isSensitivePlatformCookieName(cName) || cVal === '[REDACTED]') continue;
+        cookieMap.set(cName, cVal);
       }
-    }
-
-    // Incoming client callerCookies override stale entries in the persisted jar; explicit Cookie header wins highest.
-    const callerCookies = new Map<string, string>(syncedCallerCookies);
-    for (const [cName, cVal] of explicitHeaderCookies.entries()) {
-      callerCookies.set(cName, cVal);
     }
 
     const outboundTrace = buildOutboundTraceHeaders({
@@ -1838,10 +1852,10 @@ export class LabsService {
         (typeof res?.locals?.traceparent === 'string' ? res.locals.traceparent : undefined),
     });
 
-    // Auto-bootstrap the tenant's isolated lab session cookie only if neither jar nor caller supplies one.
-    const hasLabSessionCookie =
-      [...jar.keys()].some((k) => k === 'sess' || k.startsWith('sess_')) ||
-      [...callerCookies.keys()].some((k) => k === 'sess' || k.startsWith('sess_'));
+    // Auto-bootstrap the tenant's isolated lab session cookie only if no lab session cookie is present.
+    const hasLabSessionCookie = [...cookieMap.keys()].some(
+      (k) => k === 'sess' || k.startsWith('sess_'),
+    );
     if (!hasLabSessionCookie) {
       const { url: enterUrl } = this.buildLaunchUrl(uid, l);
       const bootController = new AbortController();
@@ -1853,7 +1867,7 @@ export class LabsService {
           redirect: 'manual',
           signal: bootController.signal,
         });
-        applySetCookiesToJar(jar, extractSetCookies(bootRes.headers));
+        applySetCookiesToJar(cookieMap, extractSetCookies(bootRes.headers));
         await bootRes.body?.cancel().catch(() => {});
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') {
@@ -1873,13 +1887,8 @@ export class LabsService {
       }
     }
 
-    // Merge `{ ...existingJar, ...callerCookies }` so fresh caller cookies override stale jar entries
-    const mergedCookies = new Map<string, string>(jar);
-    for (const [cName, cVal] of callerCookies.entries()) {
-      mergedCookies.set(cName, cVal);
-    }
-    if (mergedCookies.size > 0) {
-      outHeaders.Cookie = [...mergedCookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+    if (cookieMap.size > 0) {
+      outHeaders.Cookie = [...cookieMap.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
     }
 
     const requestHeadersDisplay: Record<string, string> = {
@@ -1941,11 +1950,8 @@ export class LabsService {
     const setCookies = extractSetCookies(upstream.headers)
       .map((sc) => redactSetCookieValue(sc))
       .filter((sc): sc is string => sc !== null);
-    for (const [cName, cVal] of callerCookies.entries()) {
-      jar.set(cName, cVal);
-    }
-    applySetCookiesToJar(jar, setCookies);
-    await this.cache.setJson(jarKey, Object.fromEntries(jar), 3600);
+    applySetCookiesToJar(cookieMap, setCookies);
+    await this.cache.setJson(jarKey, Object.fromEntries(cookieMap), 3600);
 
     const rawResponseHeaders: Record<string, string> = {};
     upstream.headers.forEach((value, key) => {
@@ -1999,7 +2005,7 @@ export class LabsService {
       body: bodyResult.body,
       durationMs,
       responseLength: bodyResult.sizeBytes,
-      cookies: [...jar.entries()].map(([name, value]) => ({ name, value })),
+      cookies: [...cookieMap.entries()].map(([name, value]) => ({ name, value })),
     };
   }
 
@@ -2560,13 +2566,19 @@ export class LabsService {
         .catch(() => {})
         .finally(() => clearTimeout(timer));
     }
-    // Preserve solvedAt if already solved so resetting the sandbox never wipes earned XP/certificates.
+    // Preserve solvedAt (and earlyL2Unlocked if solved) so resetting never wipes earned XP/certificates.
     const prev = await this.store.getProgress(uid, id);
     const resetProg = emptyProgress();
     await this.store.putProgress(
       uid,
       id,
-      prev.solvedAt ? { ...resetProg, solvedAt: prev.solvedAt } : resetProg,
+      prev.solvedAt
+        ? {
+            ...resetProg,
+            solvedAt: prev.solvedAt,
+            ...(prev.earlyL2Unlocked ? { earlyL2Unlocked: true } : {}),
+          }
+        : resetProg,
     );
     return { ok: true, runtimeReset, solvedPreserved: Boolean(prev.solvedAt) };
   }
@@ -2681,7 +2693,8 @@ export class LabsService {
       }
       p = { ...p, solvedAt: p.solvedAt ?? now };
     } else {
-      p = { ...p, wrongSubmits: p.wrongSubmits + 1 };
+      // Preserve clean-solve precision stats when replaying an already-solved lab
+      p = { ...p, wrongSubmits: p.solvedAt ? p.wrongSubmits : p.wrongSubmits + 1 };
       if (isValidFlagFormat(value)) {
         // Schema v5: O(1) constant-time cross-user / cross-lab detection via non-reversible HMAC flag_index.
         const submittedHash = flagIndexHash(this.cfg.master, value);
@@ -2824,7 +2837,12 @@ export class LabsService {
   }
 
   /** API-046 / API-047 / API-048 / HNT-023..025 / HNT-032..033: Server-enforced single hint level unlock with audit log. */
-  async unlockHint(uid: string, idOrToken: string, level: number) {
+  async unlockHint(
+    uid: string,
+    idOrToken: string,
+    level: number,
+    opts?: { earlyUnlock?: boolean },
+  ) {
     const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Hints');
@@ -2870,6 +2888,27 @@ export class LabsService {
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
     const maxLevel = unlockedLevel(p, valid, now, thresholds);
     if (level > maxLevel) {
+      // Optional early L2 unlock for guided non-exam/non-capstone labs with transparent XP trade-off
+      if (level === 2 && opts?.earlyUnlock) {
+        const updatedProgress: Progress = { ...touch(p, now), earlyL2Unlocked: true };
+        await this.store.putProgress(uid, id, updatedProgress);
+        this.recordHintUnlockOnce(uid, id, 2, 'early_unlock', now);
+        await this.store.addAuditLog?.({
+          uid,
+          action: 'hint_unlocked',
+          targetId: id,
+          metadata: { level: 2, reason: 'early_unlock', earlyUnlock: true },
+          createdAt: now,
+        });
+        const text = parseHints(join(l.dir, l.hints));
+        return {
+          level: 2,
+          title: LEVEL_TITLES[2],
+          unlocked: true,
+          earlyUnlock: true,
+          text: text[2],
+        };
+      }
       const cond = conditions(p, valid, thresholds) as Record<
         string,
         { need: string; have: string }

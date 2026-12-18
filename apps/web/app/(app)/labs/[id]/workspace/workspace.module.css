@@ -1256,6 +1256,36 @@
   white-space: nowrap;
 }
 
+.addressForm {
+  flex: 1 1 80px;
+  min-width: 72px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.addressInput {
+  flex: 1 1 60px;
+  min-width: 48px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 0.73rem;
+}
+
+.addressInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.addressInputError {
+  border-color: var(--danger);
+}
+
 .iframeWrap {
   position: relative;
   flex: 1;
@@ -1552,6 +1582,10 @@
   }
   .addressChip {
     display: none;
+  }
+  .addressForm {
+    flex: 1 1 60px;
+    min-width: 56px;
   }
   .decoderGrid,
   .jwtGrid,

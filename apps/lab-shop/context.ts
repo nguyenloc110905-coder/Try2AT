@@ -114,3 +114,31 @@ export interface LabContext {
 export function flagBannerHtml(flag: string, reason: string): string {
   return `<div class="alert alert-ok"><strong>Lab objective achieved!</strong> ${reason}<div style="margin-top:0.5rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap"><span class="badge-flag">${flag}</span><button type="button" class="btn btn-secondary try2at-copy-flag" data-flag="${flag}">Copy Flag</button></div></div>`;
 }
+
+/**
+ * Look up the primary non-admin demo account seeded in the current tenant SQLite DB
+ * so `/account` login forms automatically display & prefill each lab's real demo credentials
+ * (e.g. `reader/reader123`, `employee/employee123`, `candidate/candidate123`, or `alice/alice123`).
+ */
+export function getDemoUserCredentials(db?: Db | null): { username: string; password: string } {
+  if (db) {
+    try {
+      const row = db
+        .prepare(
+          "SELECT username, password FROM users WHERE role != 'admin' ORDER BY id ASC LIMIT 1",
+        )
+        .get() as { username?: string; password?: string } | undefined;
+      if (
+        row?.username &&
+        row?.password &&
+        !row.password.startsWith('$2') &&
+        !row.password.startsWith('scrypt:')
+      ) {
+        return { username: row.username, password: row.password };
+      }
+    } catch {
+      // Fallback to default customer credentials if users table is unavailable
+    }
+  }
+  return { username: 'alice', password: 'alice123' };
+}

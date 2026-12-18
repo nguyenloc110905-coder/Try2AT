@@ -13,6 +13,43 @@ export default async function negative(ctx: Ctx) {
 
   const a = await ctx.enter('u_hr_a');
 
+  // Signed-in tenant without employee actor login MUST receive 401 with 0 flags on GET /api/directory
+  const unauthedDir = await a.get('/api/directory');
+  assert(unauthedDir.status === 401, 'unsigned-in tenant GET /api/directory returns 401');
+  assert(!/FLAG\{/.test(unauthedDir.text), 'unsigned-in tenant /api/directory leaks 0 flags');
+  const unauthedComp = await a.get('/api/directory?department=executive_compliance');
+  assert(
+    unauthedComp.status === 401,
+    'unsigned-in tenant GET /api/directory?department=executive_compliance returns 401',
+  );
+  assert(
+    !/FLAG\{/.test(unauthedComp.text),
+    'unsigned-in tenant executive_compliance leaks 0 flags',
+  );
+
+  // HR homepage before login renders only ONE Sign In button and leaks 0 flags
+  const home = await a.get('/');
+  assert(home.status === 200, 'tenant homepage loads');
+  assert(!/FLAG\{/.test(home.text), 'homepage leaks no flag');
+  assert(!home.text.includes('COMP-EXEC-2026'), 'homepage hides restricted compliance code');
+  const signInMatches = home.text.match(/>Sign In</g) ?? [];
+  assert(signInMatches.length === 1, 'HR header renders only ONE Sign In button');
+
+  // /account login form dynamically shows and prefills employee / employee123 (not alice / alice123)
+  const acctPage = await a.get('/account');
+  assert(acctPage.status === 200, 'HR /account login page loads');
+  assert(
+    acctPage.text.includes('<code>employee</code> / <code>employee123</code>'),
+    'HR /account displays employee / employee123 demo credentials',
+  );
+  assert(!acctPage.text.includes('alice123'), 'HR /account does not show alice123');
+
+  // Authenticate as standard employee before testing directory endpoints
+  assert(
+    (await a.post('/api/login', { username: 'employee', password: 'employee123' })).status === 200,
+    'tenant A employee login succeeds',
+  );
+
   // Default /api/directory listing returns only public records and zero flags
   const defaultList = await a.get('/api/directory');
   assert(defaultList.status === 200, 'default /api/directory succeeds');
@@ -37,14 +74,7 @@ export default async function negative(ctx: Ctx) {
   );
   assert(!/FLAG\{/.test(explicitPub.text), 'explicit public listing leaks no flag');
 
-  // HR homepage, directory, and directory-feed pages never leak compliance records or flags
-  const home = await a.get('/');
-  assert(home.status === 200, 'tenant homepage loads');
-  assert(!/FLAG\{/.test(home.text), 'homepage leaks no flag');
-  assert(!home.text.includes('COMP-EXEC-2026'), 'homepage hides restricted compliance code');
-  const signInMatches = home.text.match(/>Sign In</g) ?? [];
-  assert(signInMatches.length === 1, 'HR header renders only ONE Sign In button');
-
+  // HR directory and directory-feed pages never leak compliance records or flags
   const dirPage = await a.get('/directory');
   assert(dirPage.status === 200, 'HR directory page loads');
   assert(!/FLAG\{/.test(dirPage.text), 'directory page leaks no flag');
@@ -66,6 +96,10 @@ export default async function negative(ctx: Ctx) {
 
   // Cross-tenant isolation: tenant B only sees tenant B flag, never tenant A flag
   const b = await ctx.enter('u_hr_b');
+  assert(
+    (await b.post('/api/login', { username: 'employee', password: 'employee123' })).status === 200,
+    'tenant B employee login succeeds',
+  );
   const compB = await b.get('/api/directory?department=executive_compliance');
   assert(compB.status === 200, 'tenant B executive_compliance loads');
   assert(!compB.text.includes(ctx.flag('u_hr_a')), 'tenant B cannot see tenant A flag');

@@ -10,6 +10,7 @@ export interface BriefHintsPanelProps {
   labId: string;
   brief: string;
   solved: boolean;
+  replayMode?: boolean;
   isCapstone: boolean;
   isExamMode: boolean;
   hintsData: Hints | null;
@@ -31,6 +32,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
   labId,
   brief,
   solved,
+  replayMode = false,
   isCapstone,
   isExamMode,
   hintsData,
@@ -61,12 +63,24 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
     }
   }, [solved]);
 
-  async function unlockHintLevel(level: number) {
+  async function unlockHintLevel(level: number, opts?: { earlyUnlock?: boolean }) {
     setHintBusyLevel(level);
     setHintFeedback(null);
     try {
-      await api(`/labs/${labId}/hints/${level}`, { method: 'POST', body: {} });
-      setHintFeedback({ kind: 'ok', text: `Hint L${level} unlocked.` });
+      if (opts?.earlyUnlock) {
+        await api(`/labs/${labId}/hints`, {
+          method: 'POST',
+          body: { level, earlyUnlock: true },
+        });
+      } else {
+        await api(`/labs/${labId}/hints/${level}`, { method: 'POST', body: {} });
+      }
+      setHintFeedback({
+        kind: 'ok',
+        text: opts?.earlyUnlock
+          ? `Hint L${level} unlocked early (hint XP trade-off applied).`
+          : `Hint L${level} unlocked.`,
+      });
       onReloadHints();
     } catch (e) {
       const err = e as ApiError;
@@ -103,6 +117,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
   const noteLines = countValidNoteLines(scratchpad);
   const l3Ready = hasEnoughNoteLinesForL3(scratchpad);
   const hintsDisabled = isCapstone || isExamMode;
+  const flagLocked = solved && !replayMode;
 
   return (
     <>
@@ -111,7 +126,11 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
         <div className={styles.mobileFlagCard} aria-label="Submit lab flag">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <strong style={{ fontSize: '0.82rem' }}>
-              {solved ? 'Lab Solved ✓' : 'Submit Captured Flag'}
+              {replayMode
+                ? 'Replay Mode — Verify Flag'
+                : solved
+                  ? 'Lab Solved ✓'
+                  : 'Submit Captured Flag'}
             </strong>
             {onOpenReset && (
               <button
@@ -140,18 +159,24 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
                   onChangeFlagInput(pasted.trim());
                 }
               }}
-              placeholder={solved ? 'Lab solved ✓' : 'Paste FLAG{...}'}
+              placeholder={
+                replayMode
+                  ? 'Replay mode: paste FLAG{...} to verify'
+                  : solved
+                    ? 'Lab solved ✓'
+                    : 'Paste FLAG{...}'
+              }
               autoComplete="off"
               spellCheck={false}
               maxLength={200}
-              disabled={solved}
+              disabled={flagLocked}
             />
             <button
               type="submit"
               className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
-              disabled={submittingFlag || solved || !flagInput.trim()}
+              disabled={submittingFlag || flagLocked || !flagInput.trim()}
             >
-              {submittingFlag ? '…' : solved ? 'Solved ✓' : 'Submit'}
+              {submittingFlag ? '…' : flagLocked ? 'Solved ✓' : replayMode ? 'Verify' : 'Submit'}
             </button>
           </form>
         </div>
@@ -218,12 +243,30 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
                   <div style={{ fontSize: '0.85rem' }}>
                     <Markdown text={lv.text} />
                   </div>
-                ) : lv.condition ? (
-                  <p className="muted small" style={{ margin: 0 }}>
-                    Requirement: {lv.condition.need}
-                    {lv.condition.have?.trim() ? ` (Current: ${lv.condition.have})` : ''}
-                  </p>
-                ) : null}
+                ) : (
+                  <>
+                    {lv.condition && (
+                      <p className="muted small" style={{ margin: 0 }}>
+                        Requirement: {lv.condition.need}
+                        {lv.condition.have?.trim() ? ` (Current: ${lv.condition.have})` : ''}
+                      </p>
+                    )}
+                    {lv.level === 2 && (
+                      <div style={{ marginTop: 4 }}>
+                        <button
+                          type="button"
+                          className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
+                          disabled={hintBusyLevel === 2}
+                          onClick={() => void unlockHintLevel(2, { earlyUnlock: true })}
+                        >
+                          {hintBusyLevel === 2
+                            ? 'Unlocking L2…'
+                            : 'Unlock L2 now (uses hint XP trade-off)'}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             ))}
           </div>

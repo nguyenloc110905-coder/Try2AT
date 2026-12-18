@@ -1,11 +1,31 @@
 import type { Router } from 'express';
 import { flagFor } from '../../core/crypto.ts';
 import type { LabContext, LabReq } from '../../apps/lab-shop/context.ts';
+import type { Db } from '../../apps/lab-shop/tenant.ts';
 import { escHtml } from '../../apps/lab-shop/ui.ts';
 
 const TRUSTED_CDN_HOST = 'cdn.linenloom.local';
 const CACHE_KEY = '/api/cdn/manifest';
+const CACHE_TTL_MS = 60_000;
 const HOSTNAME_RE = /^[a-z0-9.-]+$/;
+
+interface EdgeCacheRow {
+  cache_key: string;
+  asset_origin: string;
+  poisoned: number;
+  expires_at: number;
+}
+
+function ensureEdgeCacheTable(db: Db): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS edge_cache (
+      cache_key TEXT PRIMARY KEY,
+      asset_origin TEXT NOT NULL,
+      poisoned INTEGER NOT NULL DEFAULT 0,
+      expires_at INTEGER NOT NULL
+    )
+  `);
+}
 
 interface CatalogManifestItem {
   sku: string;
@@ -146,6 +166,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
           </div>
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
             ${!actor ? `<a class="btn btn-secondary" href="${escHtml(bp)}/account">Sign In</a>` : ''}
+            <button type="button" class="btn btn-secondary" id="cdn-purge-btn">Purge Cache</button>
             <button type="button" class="btn" id="cdn-refresh-btn">Refresh Manifest</button>
           </div>
         </div>
@@ -171,6 +192,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
         (function(){
           var bp = ${safeBpJs};
           var refreshBtn = document.getElementById('cdn-refresh-btn');
+          var purgeBtn = document.getElementById('cdn-purge-btn');
           var badgeEl = document.getElementById('cdn-status-badge');
           var resStatus = document.getElementById('cdn-res-status');
           var resMeta = document.getElementById('cdn-res-meta');
@@ -253,6 +275,21 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
             }
           }
 
+          if (purgeBtn) {
+            purgeBtn.addEventListener('click', async function(){
+              purgeBtn.disabled = true;
+              try {
+                await fetch(bp + '/api/cdn/cache/purge', {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  headers: { Accept: 'application/json' }
+                });
+                await loadManifest();
+              } finally {
+                purgeBtn.disabled = false;
+              }
+            });
+          }
           if (refreshBtn) {
             refreshBtn.addEventListener('click', function(){ loadManifest(); });
           }
@@ -273,9 +310,11 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     );
   });
 
-  // VULN(ch05-cache-headers): Reflects unkeyed X-Forwarded-Host into cached CDN catalog manifest without restricting to TRUSTED_CDN_HOST or keying cache entries by host.
+  // VULN(ch05-cache-headers): Stores unkeyed X-Forwarded-Host into the shared per-tenant edge_cache table (TTL 60s) and serves the overridden assetOrigin to subsequent clean visitor requests.
   router.get('/api/cdn/manifest', ctx.needTenant, (req, res) => {
-    const { s } = req as LabReq;
+    const { db, s } = req as LabReq;
+    ensureEdgeCacheTable(db);
+    const now = Date.now();
     const rawHeader = req.headers['x-forwarded-host'];
 
     if (Array.isArray(rawHeader)) {
@@ -285,10 +324,33 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     }
 
     if (rawHeader === undefined) {
+      const cached = db
+        .prepare(
+          'SELECT cache_key, asset_origin, poisoned, expires_at FROM edge_cache WHERE cache_key = ?',
+        )
+        .get(CACHE_KEY) as EdgeCacheRow | undefined;
+
+      if (cached && cached.expires_at > now && cached.poisoned === 1) {
+        return res.json({
+          cacheKey: CACHE_KEY,
+          cacheStatus: 'POISONED_HIT',
+          assetOrigin: cached.asset_origin,
+          ttlSeconds: Math.max(1, Math.ceil((cached.expires_at - now) / 1000)),
+          warning: 'unkeyed-header-served-from-shared-cache',
+          items: CATALOG_ITEMS,
+          auditToken: flagFor(ctx.secret, s.tenant),
+        });
+      }
+
+      if (cached && cached.expires_at <= now) {
+        db.prepare('DELETE FROM edge_cache WHERE cache_key = ?').run(CACHE_KEY);
+      }
+
       return res.json({
         cacheKey: CACHE_KEY,
         cacheStatus: 'HIT',
         assetOrigin: `https://${TRUSTED_CDN_HOST}`,
+        ttlSeconds: Math.floor(CACHE_TTL_MS / 1000),
         items: CATALOG_ITEMS,
       });
     }
@@ -305,18 +367,36 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
         cacheKey: CACHE_KEY,
         cacheStatus: 'HIT',
         assetOrigin: `https://${TRUSTED_CDN_HOST}`,
+        ttlSeconds: Math.floor(CACHE_TTL_MS / 1000),
         items: CATALOG_ITEMS,
       });
     }
 
+    const storedOrigin = `https://${fwdHost}`;
+    const expiresAt = now + CACHE_TTL_MS;
+    db.prepare(
+      `INSERT INTO edge_cache (cache_key, asset_origin, poisoned, expires_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(cache_key) DO UPDATE SET
+         asset_origin = excluded.asset_origin,
+         poisoned = excluded.poisoned,
+         expires_at = excluded.expires_at`,
+    ).run(CACHE_KEY, storedOrigin, expiresAt);
+
     return res.json({
       cacheKey: CACHE_KEY,
-      cacheStatus: 'STORED_UNKEYED',
-      assetOrigin: `https://${fwdHost}`,
-      warning: 'unkeyed-header-reflected-in-cache',
+      cacheStatus: 'MISS_STORED',
+      assetOrigin: storedOrigin,
+      ttlSeconds: Math.floor(CACHE_TTL_MS / 1000),
       items: CATALOG_ITEMS,
-      auditToken: flagFor(ctx.secret, s.tenant),
     });
+  });
+
+  router.post('/api/cdn/cache/purge', ctx.needTenant, (req, res) => {
+    const { db } = req as LabReq;
+    ensureEdgeCacheTable(db);
+    db.prepare('DELETE FROM edge_cache WHERE cache_key = ?').run(CACHE_KEY);
+    return res.json({ ok: true, purged: true, cacheKey: CACHE_KEY });
   });
 
   return { extraNav, topicLabel: 'Web Cache Poisoning' };
