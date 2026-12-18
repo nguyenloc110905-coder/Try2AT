@@ -1630,11 +1630,10 @@ h1 {
   height: 100%;
   background: var(--card);
   border-left: 1px solid var(--line);
-  padding: var(--space-6);
-  padding-bottom: max(32px, env(safe-area-inset-bottom));
+  padding: 18px 20px max(28px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 6px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   box-shadow: var(--shadow-lg);
