@@ -84,7 +84,7 @@ export const LEARNING_PATHS: LearningPathDef[] = [
     id: 'api-injection',
     title: 'Data, File & API Security',
     subtitle:
-      'Audit query visibility scopes, HR directory filters, virtual file containment, OpenAPI routes, and GraphQL introspection.',
+      'Audit query visibility scopes, HR directory filters, virtual file containment, OpenAPI routes, GraphQL introspection, and MCP tool authorization.',
     difficulty: 'practitioner',
     labIds: [
       'ch03-filter-scope',
@@ -92,6 +92,7 @@ export const LEARNING_PATHS: LearningPathDef[] = [
       'ch05-api-docs',
       'ch05-hr-directory',
       'ch05-graphql-introspection',
+      'ch05-mcp-tool-scope',
     ],
   },
   {

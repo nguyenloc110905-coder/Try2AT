@@ -139,6 +139,13 @@ export const LAB_TOPIC_MAP: Record<
     summary:
       'Audit how HR directory query filters validate and authorize restricted department scopes server-side.',
   },
+  'ch05-mcp-tool-scope': {
+    topic: 'llm-security',
+    difficulty: 'practitioner',
+    titleEn: 'Unscoped MCP diagnostic tool exposed in support assistant registry',
+    summary:
+      'Inspect MCP tool discovery manifests and enforce server-side role authorization on every assistant tool invocation.',
+  },
 };
 
 export const SECURITY_TOPICS: SecurityTopic[] = [
@@ -2063,11 +2070,11 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
           'Filter vector retrieval queries strictly by authenticated tenant and document ACL metadata.',
       },
       {
-        id: 'ch06-llm-tool-args',
-        title: 'Unvalidated model-generated parameters passed to backend APIs',
+        id: 'ch05-mcp-tool-scope',
+        title: 'Unscoped MCP diagnostic tool exposed in support assistant registry',
         difficulty: 'practitioner',
         summary:
-          'Validate every LLM tool invocation with the same Zod schemas and RBAC checks as human API calls.',
+          'Audit MCP tool registries and verify that internal-ops assistant tools enforce server-side role authorization.',
       },
       {
         id: 'ch06-llm-markdown-exfil',
