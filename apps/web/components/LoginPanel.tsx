@@ -640,7 +640,7 @@ export default function LoginPanel() {
                 <form onSubmit={submitCode} className={styles.form} aria-describedby="auth-msg">
                   <div className={styles.field}>
                     <label htmlFor="code" className={styles.label}>
-                      Access / Demo Code
+                      Access / Invite Code
                     </label>
                     <input
                       id="code"
@@ -648,7 +648,7 @@ export default function LoginPanel() {
                       className="input"
                       value={code}
                       onChange={(e) => setCode(e.target.value)}
-                      placeholder="Enter access code"
+                      placeholder="Enter access or invite code"
                       autoComplete="off"
                       spellCheck={false}
                       required
@@ -741,7 +741,7 @@ export default function LoginPanel() {
                       className="input"
                       value={code}
                       onChange={(e) => setCode(e.target.value)}
-                      placeholder="Enter access code"
+                      placeholder="Enter access or invite code"
                       autoComplete="off"
                       spellCheck={false}
                       required

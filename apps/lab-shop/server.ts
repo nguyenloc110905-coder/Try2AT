@@ -1,6 +1,6 @@
 import express from 'express';
 import { join } from 'node:path';
-import { redactSecrets } from '../../core/crypto.ts';
+import { examStageAlias, redactSecrets } from '../../core/crypto.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import { createLabRouter } from './lab-router.ts';
 import { escHtml } from './ui.ts';
@@ -38,20 +38,23 @@ if (process.env.MULTI_LAB === '1') {
     theme: string;
     template: string;
     class: string;
+    examOnly: boolean;
   }[] = [];
   for (const id of listLabIds()) {
     const spec = loadLab(id);
     const secret = secrets[id];
     if (!secret) continue;
+    const isExamOnly = Boolean(spec.examOnly);
+    const mountPath = isExamOnly ? `/stage/${examStageAlias(secret, spec.id)}` : `/lab/${id}`;
     const { router, theme } = await createLabRouter({
       spec,
       secret,
-      basePath: `/lab/${id}`,
+      basePath: mountPath,
       dataDir: dataRoot === ':memory:' ? ':memory:' : join(dataRoot, `lab-${id}`),
       portalOrigin,
       tenantOptions: dataRoot === ':memory:' ? { memory: true } : undefined,
     });
-    app.use(`/lab/${id}`, router);
+    app.use(mountPath, router);
     mounted.push({
       id,
       title: spec.title,
@@ -59,12 +62,14 @@ if (process.env.MULTI_LAB === '1') {
       theme: spec.theme,
       template: spec.template,
       class: spec.class,
+      examOnly: isExamOnly,
     });
   }
 
+  const publicMounted = mounted.filter((m) => !m.examOnly);
   app.get('/healthz', (_req, res) => void res.json({ ok: true, labs: mounted.length }));
   app.get('/', (_req, res) => {
-    const items = mounted
+    const items = publicMounted
       .map(
         (m) =>
           `<li><strong>${escHtml(m.brand)}</strong> — <a href="/lab/${escHtml(m.id)}/">${escHtml(m.title)}</a> <code>(${escHtml(m.id)})</code></li>`,
@@ -73,7 +78,7 @@ if (process.env.MULTI_LAB === '1') {
     res
       .type('html')
       .send(
-        `<!doctype html><meta charset=utf-8><title>Try2AT Multi-Lab Hub</title><style>body{font-family:system-ui,sans-serif;max-width:780px;margin:2rem auto;padding:0 1.25rem;line-height:1.6}li{margin:.45rem 0}</style><h1>Try2AT Local Multi-Lab Hub</h1><p>${mounted.length} Class A labs mounted. Launch any lab from <a href="${escHtml(portalOrigin)}/labs">Try2AT Academy</a> to receive a signed tenant session.</p><ul>${items}</ul>`,
+        `<!doctype html><meta charset=utf-8><title>Try2AT Multi-Lab Hub</title><style>body{font-family:system-ui,sans-serif;max-width:780px;margin:2rem auto;padding:0 1.25rem;line-height:1.6}li{margin:.45rem 0}</style><h1>Try2AT Local Multi-Lab Hub</h1><p>${publicMounted.length} public Class A labs mounted. Launch any lab from <a href="${escHtml(portalOrigin)}/labs">Try2AT Academy</a> to receive a signed tenant session.</p><ul>${items}</ul>`,
       );
   });
 

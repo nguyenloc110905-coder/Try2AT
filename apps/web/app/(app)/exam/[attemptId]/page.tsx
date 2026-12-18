@@ -15,6 +15,21 @@ import {
 import type { ExamAttemptView } from '@/lib/types';
 import styles from './exam-room.module.css';
 
+const EXAM_STAGE_DOMAINS: Readonly<Record<string, string>> = {
+  'ch90-exam-catalog': 'API Discovery & Schema Audit',
+  'ch90-exam-registry': 'MCP & Tool Authorization',
+  'ch90-exam-directory': 'Access Control & Directory Scope',
+  'ch90-exam-graphql': 'GraphQL Security',
+  'ch90-exam-router': 'Service Routing & Egress',
+  'ch90-exam-rag': 'AI/RAG Clearance Control',
+};
+
+function resolveExamDomainLabel(labId?: string, domainLabel?: string): string {
+  if (domainLabel) return domainLabel;
+  if (labId && labId in EXAM_STAGE_DOMAINS) return EXAM_STAGE_DOMAINS[labId];
+  return 'Practical Assessment Stage';
+}
+
 function formatCountdown(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hrs = Math.floor(safe / 3600);
@@ -436,7 +451,13 @@ export default function ExamCommandRoomPage() {
               </div>
 
               <p className={styles.stageDesc}>
-                {!isActive && (stage.labTitle || stage.labId) ? (
+                {!isActive && (stage.examOnly || stage.labId?.startsWith('ch90-exam-')) ? (
+                  <>
+                    Stage {stage.stageIndex + 1} ·{' '}
+                    <strong>{resolveExamDomainLabel(stage.labId, stage.domainLabel)}</strong> ·{' '}
+                    {stage.solved ? 'Verified ✓' : 'Not Verified'}
+                  </>
+                ) : !isActive && (stage.labTitle || stage.labId) ? (
                   <>
                     Assigned target: <strong>{stage.labTitle ?? stage.labId}</strong>
                     {stage.labId && (

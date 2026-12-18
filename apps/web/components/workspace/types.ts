@@ -298,6 +298,138 @@ export function headerMapToRows(map: Record<string, string>): HeaderRow[] {
   return entries.map(([key, value], idx) => ({ id: `hdr-${idx}-${key}`, key, value }));
 }
 
+export type TargetTrafficCookieEntry = Pick<
+  HistoryEntry,
+  'source' | 'requestHeaders' | 'responseHeaders'
+> & {
+  seq?: number;
+  id?: number;
+  ts?: number;
+};
+
+export function parseCookieHeader(rawCookieHeader: string): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  if (!rawCookieHeader) return cookies;
+  for (const part of rawCookieHeader.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim();
+    if (!name || val === '[REDACTED]') continue;
+    cookies[name] = val;
+  }
+  return cookies;
+}
+
+export function formatCookieHeader(cookies: Record<string, string>): string {
+  return Object.entries(cookies)
+    .filter(([k, v]) => k.trim().length > 0 && v.length > 0 && v !== '[REDACTED]')
+    .map(([k, v]) => `${k.trim()}=${v}`)
+    .join('; ');
+}
+
+export function extractCookieHeaderFromMap(headers: Record<string, string>): string {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === 'cookie' && v.trim()) {
+      parts.push(v.trim());
+    }
+  }
+  return parts.join('; ');
+}
+
+export function upsertCookieInHeaderMap(
+  headers: Record<string, string>,
+  cookieHeaderValue: string,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  let replaced = false;
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === 'cookie') {
+      if (!replaced && cookieHeaderValue) {
+        next.Cookie = cookieHeaderValue;
+        replaced = true;
+      }
+    } else {
+      next[k] = v;
+    }
+  }
+  if (!replaced && cookieHeaderValue) {
+    next.Cookie = cookieHeaderValue;
+  }
+  return next;
+}
+
+/**
+ * Walk `source === 'target'` entries in chronological order (oldest -> newest), merging both
+ * `Cookie` request headers and non-expired `Set-Cookie` response headers (`Max-Age=0` or epoch
+ * `Expires` deletes a cookie; otherwise latest value wins).
+ */
+export function extractLatestTargetCookies(
+  history: ReadonlyArray<TargetTrafficCookieEntry>,
+): Record<string, string> {
+  const targetEntries = history
+    .map((entry, idx) => ({ entry, idx }))
+    .filter(({ entry }) => entry.source === 'target')
+    .sort((a, b) => {
+      const seqA = a.entry.seq ?? a.entry.id ?? a.idx;
+      const seqB = b.entry.seq ?? b.entry.id ?? b.idx;
+      if (seqA !== seqB) return seqA - seqB;
+      const tsA = a.entry.ts ?? 0;
+      const tsB = b.entry.ts ?? 0;
+      if (tsA !== tsB) return tsA - tsB;
+      return a.idx - b.idx;
+    });
+
+  const cookies: Record<string, string> = {};
+  for (const { entry } of targetEntries) {
+    // 1) Merge Cookie request header
+    for (const [k, v] of Object.entries(entry.requestHeaders ?? {})) {
+      if (k.toLowerCase() !== 'cookie' || !v) continue;
+      for (const [cName, cVal] of Object.entries(parseCookieHeader(v))) {
+        cookies[cName] = cVal;
+      }
+    }
+    // 2) Merge Set-Cookie response headers (latest value wins; Max-Age<=0 or empty deletes)
+    for (const [k, v] of Object.entries(entry.responseHeaders ?? {})) {
+      if (k.toLowerCase() !== 'set-cookie' || !v) continue;
+      for (const line of v.split(/\r?\n/)) {
+        const parts = line
+          .split(';')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (parts.length === 0) continue;
+        const pair = parts[0]!;
+        const eqIdx = pair.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const name = pair.slice(0, eqIdx).trim();
+        const val = pair.slice(eqIdx + 1).trim();
+        if (!name) continue;
+        const expired = parts.slice(1).some((attr) => {
+          const low = attr.toLowerCase();
+          if (low.startsWith('max-age=')) {
+            const n = Number(low.slice('max-age='.length));
+            return Number.isFinite(n) && n <= 0;
+          }
+          if (low.startsWith('expires=')) {
+            const expMs = Date.parse(attr.slice('expires='.length).trim());
+            return Number.isFinite(expMs) && expMs <= Date.UTC(1970, 0, 2);
+          }
+          return false;
+        });
+        if (expired || val === '') {
+          delete cookies[name];
+        } else if (val !== '[REDACTED]') {
+          cookies[name] = val;
+        }
+      }
+    }
+  }
+  return cookies;
+}
+
 export function extractCookieNamesFromHeader(rawCookieHeader: string): string[] {
   if (!rawCookieHeader) return [];
   const names: string[] = [];
@@ -348,9 +480,8 @@ export function extractCookieNamesFromSetCookieHeader(rawSetCookie: string): str
  * Compute accurate active cookie list by merging:
  * 1) The server-side Repeater cookie jar (`activeCookies`)
  * 2) Any `Cookie:` header currently present in the active Repeater request (Raw or Form mode)
- * 3) Live cookies observed on the latest captured `target` traffic entry (`Cookie` request header
- *    and non-expired `Set-Cookie` response headers) so the badge shows live session cookies
- *    immediately before the first Repeater send.
+ * 3) Live cookies observed across captured `target` traffic entries via `extractLatestTargetCookies`
+ *    so the badge shows live session cookies immediately before the first Repeater send.
  */
 export function getEffectiveCookieNames(opts: {
   activeCookies: Array<{ name: string; value: string }>;
@@ -392,28 +523,8 @@ export function getEffectiveCookieNames(opts: {
   }
 
   if (opts.history && opts.history.length > 0) {
-    let foundTargetCookieHeader = false;
-    for (let i = opts.history.length - 1; i >= 0; i--) {
-      const entry = opts.history[i]!;
-      if (entry.source !== 'target') continue;
-      for (const [k, v] of Object.entries(entry.responseHeaders)) {
-        if (k.toLowerCase() === 'set-cookie' && v) {
-          for (const name of extractCookieNamesFromSetCookieHeader(v)) {
-            names.add(name);
-          }
-        }
-      }
-      if (!foundTargetCookieHeader) {
-        for (const [k, v] of Object.entries(entry.requestHeaders)) {
-          if (k.toLowerCase() === 'cookie' && v) {
-            for (const name of extractCookieNamesFromHeader(v)) {
-              names.add(name);
-            }
-            foundTargetCookieHeader = true;
-          }
-        }
-      }
-      if (foundTargetCookieHeader) break;
+    for (const name of Object.keys(extractLatestTargetCookies(opts.history))) {
+      names.add(name);
     }
   }
 

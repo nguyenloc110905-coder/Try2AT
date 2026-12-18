@@ -318,7 +318,7 @@ export function createApp(
       res.json({ invites });
     }),
   );
-  app.use('/api/orgs', orgRoutes(store, labs, auth, cfg.webOrigin));
+  app.use('/api/orgs', orgRoutes(store, labs, auth, cfg.webOrigin, cfg.master));
   app.use('/api', academyRoutes(store, labs, auth, missions, cfg));
   app.use('/api/community', communityRoutes(store, labs, auth));
   app.get(

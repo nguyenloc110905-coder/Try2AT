@@ -6,6 +6,8 @@
     "apps/lab-shop",
     "cli",
     "labs",
-    "packages"
+    "packages",
+    "playwright.config.ts",
+    "tests"
   ]
 }

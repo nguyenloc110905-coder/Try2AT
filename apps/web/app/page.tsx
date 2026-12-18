@@ -1,239 +1,173 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import Logo from '../components/Logo';
-import ThemeToggle from '../components/ThemeToggle';
+import {
+  CurriculumExplorer,
+  InteractiveMethodSection,
+  LandingHeader,
+  LandingWorkbench,
+  RevealBlock,
+} from '../components/LandingInteractive';
 import { BRAND, TAGLINE } from '../lib';
 import { LIVE_PRACTICE_LAB_COUNT } from '../lib/topics';
+import styles from './landing.module.css';
 
-const loop = [
+const architecturePillars = [
   {
-    v: 'Attack',
-    t: 'Real vulnerable web apps',
-    d: 'Every lab runs an isolated target with realistic data and a deliberate flaw. Reset your tenant in one click whenever you want a clean slate.',
+    title: 'Cryptographic per-learner flags',
+    body: 'Every flag is computed at disclosure time via HMAC from your learner identity and never stored in any database table, making answer sharing ineffective.',
   },
   {
-    v: 'Understand',
-    t: 'Why the flaw exists',
-    d: 'Exploit the bug to see what trust boundary broke. Progressive hints unblock you without handing away the answer.',
+    title: 'Isolated per-tenant databases',
+    body: 'Each session runs against its own clean database and virtual storage boundary. Reset your workspace in one click without affecting anyone else.',
   },
   {
-    v: 'Defend',
-    t: 'Fix the root cause',
-    d: 'Once you submit the flag, the full writeup unlocks with exact remediation patterns and code examples.',
-  },
-];
-
-const promises = [
-  {
-    t: 'Per-user dynamic flags',
-    d: 'Flags are derived cryptographically from your user ID and never stored in any table. Sharing answers does not work.',
+    title: 'Zero-setup browser HTTP workbench',
+    body: 'Live traffic capture, raw HTTP editing, response diffs, JWT decoding, and HTML preview run directly beside the target app with zero certificate setup.',
   },
   {
-    t: 'Progressive hint ladder',
-    d: 'Five levels from core principles to full solution. Stuck learners get structured nudges without spoilers.',
+    title: 'Continuous four-stage lab verification',
+    body: 'Every playable lab and exam target passes automated contract lint, zero-flag-on-load, intended exploit, and cross-tenant isolation tests before release.',
   },
-  {
-    t: 'Strict tenant isolation',
-    d: 'Each user runs against an isolated database. Nobody can break your lab state, and you cannot affect anyone else.',
-  },
-  {
-    t: 'Automated lab health checks',
-    d: 'Every lab ships with intended-exploit and negative-boundary verification tests running continuously.',
-  },
-];
-
-const topicHighlights = [
-  [
-    'Access control & IDOR',
-    'Customer order IDOR, hidden admin console, unpublished draft filter scope, Chapter 1 Capstone',
-  ],
-  [
-    'Business logic & Auth',
-    'Client-supplied price trust, multi-step checkout bypass, omitted MFA vault verification',
-  ],
-  ['Files & Client-side', 'Virtual storage path traversal, credentialed CORS origin reflection'],
-  [
-    'Diagnostics & APIs',
-    'Exposed runtime error diagnostics, undocumented admin routes via OpenAPI discovery',
-  ],
 ] as const;
 
 export default function LandingPage() {
   return (
-    <>
-      <header className="nav">
-        <div className="wrap nav-in">
-          <Logo href="#" />
-          <nav aria-label="Primary">
-            <a href="#approach">Approach</a>
-            <a href="#topics">Topics</a>
-            <a href="#safety">Scope</a>
-            <ThemeToggle />
-            <Link href="/login" className="btn btn-primary btn-sm">
-              Start practicing
-            </Link>
-          </nav>
-        </div>
-      </header>
+    <div className={styles.page}>
+      <LandingHeader />
 
       <main id="main-content" tabIndex={-1}>
-        <section className="hero">
-          <div className="wrap hero-in">
-            <div>
-              <p className="eyebrow">Web Security Academy · Free hands-on labs</p>
-              <h1>
-                Break real apps.
-                <br />
-                <span className="grad">Master web defense.</span>
+        <section className={styles.hero} aria-labelledby="hero-heading">
+          <div className={styles.heroBackdrop} aria-hidden="true">
+            <Image
+              src="/landing/hero-topology.jpg"
+              alt=""
+              fill
+              priority
+              sizes="100vw"
+              className={styles.heroBackdropImg}
+            />
+          </div>
+
+          <div className={styles.wrap}>
+            <div className={styles.heroHeader}>
+              <h1 id="hero-heading" className={styles.heroTitle}>
+                Break real apps. <span className={styles.heroAccentWord}>Master web defense.</span>
               </h1>
-              <p className="lead">
-                {BRAND} is an interactive web security academy featuring {LIVE_PRACTICE_LAB_COUNT}{' '}
-                verified live labs and a 31-topic OWASP Top 10, WSTG, and API security curriculum.
-                Practice on isolated targets from Apprentice to Expert.
+              <p className={styles.heroSub}>
+                Practice hands-on security engineering on {LIVE_PRACTICE_LAB_COUNT} verified live
+                labs with a built-in browser HTTP workbench, 31 study guides, and practical exams.
               </p>
-              <div className="cta">
-                <Link href="/login" className="btn btn-primary">
-                  Start for free
+              <div className={styles.heroActionRow}>
+                <Link href="/login" className={styles.primaryCta}>
+                  Start practicing free
+                  <span aria-hidden="true">→</span>
                 </Link>
-                <a href="#topics" className="btn btn-ghost">
-                  Explore live catalog
-                </a>
               </div>
-              <ul className="facts" aria-label="Platform highlights">
-                <li>
-                  <strong>{LIVE_PRACTICE_LAB_COUNT}</strong> verified live labs
-                </li>
-                <li>
-                  <strong>31</strong> study topics
-                </li>
-                <li>
-                  <strong>100%</strong> isolated tenants
-                </li>
-              </ul>
             </div>
-            <figure className="term" aria-label="Example HTTP request in a lab">
-              <div className="term-bar" aria-hidden>
-                <i />
-                <i />
-                <i />
-                <span>http</span>
+
+            <LandingWorkbench />
+          </div>
+        </section>
+
+        <InteractiveMethodSection brand={BRAND} />
+
+        <CurriculumExplorer liveCount={LIVE_PRACTICE_LAB_COUNT} />
+
+        <section
+          className={`${styles.section} ${styles.sectionTinted}`}
+          aria-labelledby="architecture-heading"
+        >
+          <div className={styles.wrap}>
+            <RevealBlock>
+              <h2 id="architecture-heading" className={styles.sectionHeading}>
+                Engineered for reliable hands-on practice
+              </h2>
+              <div className={styles.matrix}>
+                {architecturePillars.map((pillar) => (
+                  <article key={pillar.title} className={styles.matrixCell}>
+                    <h3 className={styles.matrixTitle}>{pillar.title}</h3>
+                    <p className={styles.matrixDesc}>{pillar.body}</p>
+                  </article>
+                ))}
               </div>
-              <pre>
-                <code>
-                  {`GET /api/orders/`}
-                  <mark>{`8812`}</mark>
-                  {` HTTP/1.1
-Host: shop.labs.try2at.local
-Cookie: sess=eyJ0ZW5hbnQi…
-
-`}
-                  <span className="dim">{`HTTP/1.1 `}</span>
-                  <span className="ok">{`200 OK`}</span>
-                  {`
-{
-  "id": 8812,
-  "customer": "`}
-                  <mark>{`Another user`}</mark>
-                  {`",
-  "note": "FLAG{••••••••••••••••••••}"
-}`}
-                </code>
-              </pre>
-              <figcaption>
-                The server checked existence, not ownership. Can you spot why?
-              </figcaption>
-            </figure>
+            </RevealBlock>
           </div>
         </section>
 
-        <section id="approach" className="section" aria-labelledby="tl">
-          <div className="wrap">
-            <p className="eyebrow">Approach</p>
-            <h2 id="tl" className="statement">
-              Slides do not build security intuition. You only learn a flaw by exploiting it, then
-              patching it.
-            </h2>
-            <ol className="loop">
-              {loop.map((s, i) => (
-                <li key={s.v}>
-                  <span className="loop-n" aria-hidden>
-                    {i + 1}
-                  </span>
-                  <h3>
-                    <span className="verb">{s.v}.</span> {s.t}
-                  </h3>
-                  <p>{s.d}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
+        <section id="scope" className={styles.section} aria-labelledby="scope-heading">
+          <div className={styles.wrap}>
+            <RevealBlock className={styles.scopeGrid}>
+              <div>
+                <h2 id="scope-heading" className={styles.sectionHeading}>
+                  Authorized targets, clear boundaries
+                </h2>
+                <p className={styles.bodyText}>
+                  Offensive skills carry professional responsibility. Every lab and practical exam
+                  operates inside strict technical and ethical boundaries from your first request.
+                </p>
 
-        <section className="section alt" aria-labelledby="built">
-          <div className="wrap">
-            <h2 id="built">Built for real practice</h2>
-            <div className="grid4">
-              {promises.map((p) => (
-                <article key={p.t} className="card">
-                  <h3>{p.t}</h3>
-                  <p>{p.d}</p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
+                <ul className={styles.scopeList}>
+                  <li className={styles.scopeItem}>
+                    Test strictly inside your assigned lab target and sandbox tools.
+                  </li>
+                  <li className={styles.scopeItem}>
+                    Every lab origin is isolated from the portal and from other learners.
+                  </li>
+                  <li className={styles.scopeItem}>
+                    The portal, authentication, and grading services remain out of scope.
+                  </li>
+                </ul>
 
-        <section id="topics" className="section" aria-labelledby="tp">
-          <div className="wrap">
-            <h2 id="tp">
-              {LIVE_PRACTICE_LAB_COUNT} live playable labs &amp; 31 security study guides
-            </h2>
-            <p className="muted lead-sm">
-              {LIVE_PRACTICE_LAB_COUNT} verified live labs spanning isolated storefront, bookstore,
-              fashion, electronics, and marketplace targets alongside 31 structured OWASP Top 10,
-              WSTG, and API Security study guides — plus Mystery Lab challenges for unguided recon.
-            </p>
-            <ul className="road">
-              {topicHighlights.map(([cat, desc]) => (
-                <li key={cat}>
-                  <strong>{cat}</strong>
-                  <span>{desc}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
+                <div className={styles.scopeCtaWrap}>
+                  <Link href="/login" className={styles.primaryCta}>
+                    Create your free account
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </div>
+              </div>
 
-        <section id="safety" className="section alt" aria-labelledby="sf">
-          <div className="wrap split">
-            <div>
-              <h2 id="sf">Responsible practice</h2>
-              <p className="muted">
-                Offensive skills carry responsibility. Every lab operates within strict boundaries:
-              </p>
-            </div>
-            <ul className="checks">
-              <li>Only test inside your assigned lab environment.</li>
-              <li>Lab targets are isolated from the portal and from other learners.</li>
-              <li>The portal itself is out of scope for exploitation.</li>
-            </ul>
+              <figure className={styles.scopePlateWrap}>
+                <div className={styles.plateFrame}>
+                  <Image
+                    src="/landing/cert-seal.jpg"
+                    alt="Precision-machined matte black aluminum security credential and hexagonal shield resting on dark stone"
+                    fill
+                    sizes="(max-width: 920px) 100vw, 560px"
+                    className={styles.plateImg}
+                  />
+                </div>
+                <figcaption className={styles.plateCaption}>
+                  Timed practical exams issue verifiable cryptographic PDF and QR credentials upon
+                  passing isolated assessment targets.
+                </figcaption>
+              </figure>
+            </RevealBlock>
           </div>
         </section>
       </main>
 
-      <footer className="foot">
-        <div className="wrap foot-in">
-          <div className="foot-brand">
-            <Logo size={24} />
-            <p>{TAGLINE}</p>
+      <footer className={styles.footer}>
+        <div className={`${styles.wrap} ${styles.footerInner}`}>
+          <div className={styles.brandWrap}>
+            <Logo href="#" size={24} />
           </div>
-          <nav aria-label="Footer" className="foot-nav">
-            <Link href="/privacy">Privacy</Link>
-            <Link href="/rules">Rules</Link>
-            <Link href="/login">Sign in</Link>
+          <nav className={styles.footerLinks} aria-label="Footer">
+            <Link href="/privacy" className={styles.footerLink}>
+              Privacy
+            </Link>
+            <Link href="/rules" className={styles.footerLink}>
+              Rules
+            </Link>
+            <Link href="/login" className={styles.footerLink}>
+              Sign in
+            </Link>
           </nav>
-          <p className="foot-note">© 2026 {BRAND}. Practice responsibly on authorized targets.</p>
+          <p className={styles.footerNote}>
+            © 2026 {BRAND}. {TAGLINE}
+          </p>
         </div>
       </footer>
-    </>
+    </div>
   );
 }

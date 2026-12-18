@@ -604,7 +604,12 @@ export function updateOrganizationSso(
     ssoUrl?: string;
     issuerUrl?: string;
     clientId?: string;
+    oidcClientSecret?: string;
+    clearOidcClientSecret?: boolean;
     certificateFingerprint?: string;
+    secondaryCertificateFingerprint?: string;
+    idpCertificatePem?: string;
+    secondaryIdpCertificatePem?: string;
   },
 ): Promise<{ ok: boolean; ssoConfig: OrgSsoConfig }> {
   return api(`/orgs/${encodeURIComponent(orgId)}/sso`, {

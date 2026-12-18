@@ -407,7 +407,15 @@ export interface OrganizationSsoConfig {
   ssoUrl?: string;
   issuerUrl?: string;
   clientId?: string;
+  /** AES-256-GCM encrypted OIDC client secret (NEVER sent to browser/API clients). */
+  oidcClientSecretEnc?: string;
   certificateFingerprint?: string;
+  /** Optional secondary X.509 SHA-256 fingerprint for zero-downtime SAML certificate rotation. */
+  secondaryCertificateFingerprint?: string;
+  /** Optional IdP X.509 PEM certificate for SAML IdPs that omit <KeyInfo><X509Certificate>. */
+  idpCertificatePem?: string;
+  /** Optional secondary IdP X.509 PEM certificate for rotation when <KeyInfo> is omitted. */
+  secondaryIdpCertificatePem?: string;
   updatedAt: number;
 }
 

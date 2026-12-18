@@ -268,6 +268,55 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       });
       assert.equal(afterResetProfile.status, 200);
       assert.equal(afterResetProfile.json.response.status, 401);
+
+      // 11. P1-6: Incoming fresh callerCookies from Target Iframe login override stale unauthenticated cookie in jar!
+      // At this point Alice's server-side Repeater jar holds the stale unauthenticated sess_* cookie from step 10.
+      const staleJarCookie = afterResetProfile.json.cookies.find((c: { name: string }) =>
+        c.name.startsWith('sess'),
+      );
+      assert.ok(staleJarCookie, 'Expected stale unauthenticated session cookie in Repeater jar');
+
+      // Simulate Alice logging in directly inside the Target Iframe (POST /api/login directly on lab)
+      const iframeLoginRes = await fetch(`${labSrv.baseUrl}/lab/${spec.id}/api/login`, {
+        method: 'POST',
+        headers: {
+          cookie: `${staleJarCookie.name}=${staleJarCookie.value}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ username: 'alice', password: 'alice123' }),
+      });
+      assert.equal(iframeLoginRes.status, 200);
+      const iframeSetCookie =
+        (typeof iframeLoginRes.headers.getSetCookie === 'function'
+          ? iframeLoginRes.headers.getSetCookie()[0]
+          : iframeLoginRes.headers.get('set-cookie')) ?? '';
+      const freshPair = iframeSetCookie.split(';')[0] ?? '';
+      const eqIdx = freshPair.indexOf('=');
+      assert.ok(eqIdx > 0, `Expected fresh Set-Cookie from iframe login, got: ${iframeSetCookie}`);
+      const freshCookieName = freshPair.slice(0, eqIdx).trim();
+      const freshCookieVal = freshPair.slice(eqIdx + 1).trim();
+      assert.notEqual(freshCookieVal, staleJarCookie.value);
+
+      // Very next Repeater request sends fresh callerCookies (no explicit Cookie header needed) -> MUST return 200 instead of 401!
+      const syncedRepeaterRes = await alice.post(`/api/labs/${spec.id}/proxy`, {
+        method: 'GET',
+        path: '/api/cart',
+        callerCookies: { [freshCookieName]: freshCookieVal },
+      });
+      assert.equal(syncedRepeaterRes.status, 200);
+      assert.equal(
+        syncedRepeaterRes.json.response.status,
+        200,
+        'Fresh callerCookies must override stale unauthenticated jar entry on the very first Repeater send',
+      );
+
+      // Subsequent Repeater request without callerCookies also stays authenticated because the updated jar was persisted!
+      const followUpRes = await alice.post(`/api/labs/${spec.id}/proxy`, {
+        method: 'GET',
+        path: '/api/cart',
+      });
+      assert.equal(followUpRes.status, 200);
+      assert.equal(followUpRes.json.response.status, 200);
     } finally {
       tenants.closeAll();
       await portalSrv.close();

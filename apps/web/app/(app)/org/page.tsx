@@ -64,7 +64,9 @@ export default function OrganizationsPage() {
   const [ssoAllowedDomain, setSsoAllowedDomain] = useState('');
   const [ssoUrl, setSsoUrl] = useState('');
   const [ssoEntityId, setSsoEntityId] = useState('');
+  const [ssoOidcClientSecret, setSsoOidcClientSecret] = useState('');
   const [ssoCertFingerprint, setSsoCertFingerprint] = useState('');
+  const [ssoSecondaryCertFingerprint, setSsoSecondaryCertFingerprint] = useState('');
   const [ssoEnabled, setSsoEnabled] = useState(true);
   const [copiedSsoKey, setCopiedSsoKey] = useState<string | null>(null);
 
@@ -83,7 +85,11 @@ export default function OrganizationsPage() {
     setSsoEntityId(
       res.organization.ssoConfig?.idpEntityId ?? res.organization.ssoConfig?.clientId ?? '',
     );
+    setSsoOidcClientSecret('');
     setSsoCertFingerprint(res.organization.ssoConfig?.certificateFingerprint ?? '');
+    setSsoSecondaryCertFingerprint(
+      res.organization.ssoConfig?.secondaryCertificateFingerprint ?? '',
+    );
     setSsoEnabled(res.organization.ssoConfig?.enabled ?? true);
   }, []);
 
@@ -265,9 +271,17 @@ export default function OrganizationsPage() {
               idpEntityId: ssoEntityId.trim() || undefined,
               ssoUrl: ssoUrl.trim() || undefined,
               certificateFingerprint: ssoCertFingerprint.trim() || undefined,
+              secondaryCertificateFingerprint: ssoSecondaryCertFingerprint.trim() || undefined,
             }
-          : { clientId: ssoEntityId.trim() || undefined, issuerUrl: ssoUrl.trim() || undefined }),
+          : {
+              clientId: ssoEntityId.trim() || undefined,
+              issuerUrl: ssoUrl.trim() || undefined,
+              ...(ssoOidcClientSecret.trim()
+                ? { oidcClientSecret: ssoOidcClientSecret.trim() }
+                : {}),
+            }),
       });
+      setSsoOidcClientSecret('');
       setNotice('Enterprise SSO configuration updated.');
       await loadDetail(detail.organization.id);
     } catch (err) {
@@ -494,7 +508,12 @@ export default function OrganizationsPage() {
                 <span className="muted small">
                   Slug: <code className="mono">{detail.organization.slug}</code> · Role:{' '}
                   <strong className="mono">{detail.myRole.toUpperCase()}</strong> · SCIM Endpoint:{' '}
-                  <code className="mono">/api/orgs/{detail.organization.id}/scim/v2/Users</code>
+                  <code
+                    className="mono"
+                    style={{ overflowWrap: 'anywhere', wordBreak: 'break-all' }}
+                  >
+                    /api/orgs/{detail.organization.id}/scim/v2/Users
+                  </code>
                 </span>
               </div>
               <strong className="mono">
@@ -733,10 +752,12 @@ export default function OrganizationsPage() {
               <div className={styles.skillGrid}>
                 {detail.owaspSkillMatrix.map((row) => (
                   <div key={row.topic} className={styles.skillCell}>
-                    <strong className="mono">{row.topic}</strong>
-                    <span className="muted small">
-                      {row.memberSolves}/{row.possibleSolves} solves ({row.coveragePct}%)
-                    </span>
+                    <div className={styles.skillCellHead}>
+                      <strong className={`mono ${styles.skillTopic}`}>{row.topic}</strong>
+                      <span className={`muted small ${styles.skillCount}`}>
+                        {row.memberSolves}/{row.possibleSolves} solves ({row.coveragePct}%)
+                      </span>
+                    </div>
                     <div className={styles.meterTrack}>
                       <div className={styles.meterFill} style={{ width: `${row.coveragePct}%` }} />
                     </div>
@@ -763,17 +784,7 @@ export default function OrganizationsPage() {
                 <code className="mono">{detail.organization.scimTokenPrefix ?? 'Not issued'}</code>
               </p>
 
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1px solid var(--line)',
-                  background: 'var(--bg2)',
-                }}
-              >
+              <div className={styles.ssoEndpointBox}>
                 <div className="muted small" style={{ fontWeight: 600 }}>
                   Service Provider &amp; Callback Endpoints
                 </div>
@@ -790,21 +801,10 @@ export default function OrganizationsPage() {
                     value: oidcCallbackUrl,
                   },
                 ].map((item) => (
-                  <div
-                    key={item.key}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div style={{ minWidth: 0, flex: 1 }}>
+                  <div key={item.key} className={styles.ssoEndpointRow}>
+                    <div className={styles.ssoEndpointMeta}>
                       <div className="muted small">{item.label}</div>
-                      <code className="mono small" style={{ wordBreak: 'break-all' }}>
-                        {item.value}
-                      </code>
+                      <code className={`mono small ${styles.ssoEndpointCode}`}>{item.value}</code>
                     </div>
                     <button
                       type="button"
@@ -863,17 +863,47 @@ export default function OrganizationsPage() {
                     onChange={(e) => setSsoEntityId(e.target.value)}
                   />
                 </label>
-                {ssoProtocol === 'saml2' && (
+                {ssoProtocol === 'oidc' && (
                   <label className={styles.field}>
-                    IdP X.509 SHA-256 Fingerprint
+                    OIDC Client Secret
                     <input
                       className={styles.input}
+                      type="password"
+                      autoComplete="new-password"
                       disabled={!isOwner}
-                      placeholder="AA:BB:CC:... (64 hex chars)"
-                      value={ssoCertFingerprint}
-                      onChange={(e) => setSsoCertFingerprint(e.target.value)}
+                      placeholder={
+                        detail.organization.ssoConfig?.hasOidcClientSecret
+                          ? 'Configured (leave blank to keep)'
+                          : 'Optional client secret (AES-256-GCM encrypted)'
+                      }
+                      value={ssoOidcClientSecret}
+                      onChange={(e) => setSsoOidcClientSecret(e.target.value)}
                     />
                   </label>
+                )}
+                {ssoProtocol === 'saml2' && (
+                  <>
+                    <label className={styles.field}>
+                      IdP X.509 SHA-256 Fingerprint
+                      <input
+                        className={styles.input}
+                        disabled={!isOwner}
+                        placeholder="AA:BB:CC:... (64 hex chars)"
+                        value={ssoCertFingerprint}
+                        onChange={(e) => setSsoCertFingerprint(e.target.value)}
+                      />
+                    </label>
+                    <label className={styles.field}>
+                      Secondary SAML Certificate Fingerprint
+                      <input
+                        className={styles.input}
+                        disabled={!isOwner}
+                        placeholder="Optional rollover SHA-256 fingerprint"
+                        value={ssoSecondaryCertFingerprint}
+                        onChange={(e) => setSsoSecondaryCertFingerprint(e.target.value)}
+                      />
+                    </label>
+                  </>
                 )}
                 <label className={styles.field}>
                   Status

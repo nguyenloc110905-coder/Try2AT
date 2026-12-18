@@ -424,7 +424,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
       });
     }
 
-    const lookups: { alias: string; code: string }[] = [];
+    const lookups: { alias: string; code: string; fields: string[] }[] = [];
     for (const field of parsed.fields) {
       if (field.name !== 'checkPromo') {
         return void res.status(400).json({
@@ -451,7 +451,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
         });
       }
 
-      lookups.push({ alias: field.alias, code });
+      lookups.push({ alias: field.alias, code, fields: requested });
     }
 
     const usedCalls = readHttpCallCount(db);
@@ -478,20 +478,27 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
 
     const data: Record<string, unknown> = {};
     for (const item of lookups) {
-      if (item.code === expectedVipCode) {
-        data[item.alias] = {
-          valid: true,
-          tier: 'vip-platinum',
-          message: 'VIP code verified',
-          rewardToken: flagFor(ctx.secret, s.tenant),
-        };
-      } else {
-        data[item.alias] = {
-          valid: false,
-          tier: 'none',
-          message: 'Invalid promo code',
-        };
+      const fullResult: Record<string, unknown> =
+        item.code === expectedVipCode
+          ? {
+              valid: true,
+              tier: 'vip-platinum',
+              message: 'VIP code verified',
+              rewardToken: flagFor(ctx.secret, s.tenant),
+            }
+          : {
+              valid: false,
+              tier: 'none',
+              message: 'Invalid promo code',
+              rewardToken: null,
+            };
+      const projected: Record<string, unknown> = {};
+      for (const fieldName of item.fields) {
+        if (fieldName in fullResult) {
+          projected[fieldName] = fullResult[fieldName];
+        }
       }
+      data[item.alias] = projected;
     }
 
     res.setHeader('X-RateLimit-Limit', String(MAX_HTTP_PROMO_REQUESTS));

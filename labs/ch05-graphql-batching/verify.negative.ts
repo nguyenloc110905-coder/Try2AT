@@ -75,4 +75,29 @@ export default async function negative(ctx: Ctx) {
   assert(rB.status === 200, 'tenant B batched query returns 200');
   assert(!rB.text.includes(ctx.flag('u_a')), 'tenant B cannot see tenant A flag');
   assert(rB.text.includes(ctx.flag('u_b')), 'tenant B gets own flag');
+
+  // Strict GraphQL field projection: selecting only `{ valid }` on matching VIP code must NOT leak rewardToken
+  const c = await ctx.enter('u_c');
+  assert(
+    (await c.post('/api/login', { username: 'alice', password: 'alice123' })).status === 200,
+    'tenant C login',
+  );
+  const validOnlyAliases = Array.from({ length: 10 }, (_, idx) => {
+    const num = 10 + idx;
+    return `c${num}: checkPromo(code: "VIP-${num}") { valid }`;
+  }).join(' ');
+  const rC = await c.post('/api/graphql', { query: `{ ${validOnlyAliases} }` });
+  assert(rC.status === 200, 'valid-only projection query returns 200');
+  assert(!/FLAG\{/.test(rC.text), 'valid-only selection set must not leak rewardToken flag');
+  assert(
+    !rC.text.includes('rewardToken'),
+    'valid-only selection set omits unsolicited rewardToken',
+  );
+  const cData = (rC.json().data ?? {}) as Record<string, Record<string, unknown>>;
+  const cMatch = Object.values(cData).find((entry) => entry.valid === true);
+  assert(cMatch !== undefined, 'valid-only batch still identifies the matching VIP code');
+  assert(
+    Object.keys(cMatch!).length === 1 && Object.keys(cMatch!)[0] === 'valid',
+    'projected alias object contains only the requested leaf field',
+  );
 }

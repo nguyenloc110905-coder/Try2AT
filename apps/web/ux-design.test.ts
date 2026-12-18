@@ -12,6 +12,7 @@ import {
 } from './lib/shortcuts.ts';
 import {
   buildSandboxedHtmlPreview,
+  extractLatestTargetCookies,
   getEffectiveCookieNames,
   rewritePreviewHtmlUrls,
 } from './components/workspace/types.ts';
@@ -201,6 +202,58 @@ describe('PAG — Required portal routes & global states', () => {
       ],
     });
     assert.deepEqual(names, ['sess_ch01_orders_idor', 'prefs']);
+  });
+
+  it('extractLatestTargetCookies picks up fresh Set-Cookie after POST /login, deletes Max-Age=0 cookies, ignores Repeater rows, and wires Sync Cookies + Org SSO fields', () => {
+    const cookies = extractLatestTargetCookies([
+      {
+        seq: 3,
+        ts: 3000,
+        source: 'repeater',
+        requestHeaders: { cookie: 'sess_ch01=stale_repeater_val' },
+        responseHeaders: { 'set-cookie': 'sess_ch01=stale_repeater_set' },
+      },
+      {
+        seq: 1,
+        ts: 1000,
+        source: 'target',
+        requestHeaders: { cookie: 'sess_ch01=unauth_guest; prefs=dark; psess=[REDACTED]' },
+        responseHeaders: {},
+      },
+      {
+        seq: 2,
+        ts: 2000,
+        source: 'target',
+        requestHeaders: { cookie: 'sess_ch01=unauth_guest' },
+        responseHeaders: {
+          'set-cookie':
+            'sess_ch01=authed_actor_1; Path=/; HttpOnly\ntemp_token=xyz123; Path=/\nold_flash=bye; Max-Age=0; Path=/',
+        },
+      },
+      {
+        seq: 4,
+        ts: 4000,
+        source: 'target',
+        requestHeaders: { cookie: 'sess_ch01=authed_actor_1; temp_token=xyz123' },
+        responseHeaders: {
+          'set-cookie': 'temp_token=; Max-Age=0; Path=/',
+        },
+      },
+    ]);
+
+    assert.deepEqual(cookies, {
+      sess_ch01: 'authed_actor_1',
+      prefs: 'dark',
+    });
+
+    const repeaterSrc = readWeb('components/workspace/RepeaterWorkbench.tsx');
+    assert.match(repeaterSrc, /Sync Cookies/);
+    assert.match(repeaterSrc, /onSyncTargetCookies/);
+
+    const orgSrc = readWeb('app/(app)/org/page.tsx');
+    assert.match(orgSrc, /OIDC Client Secret/);
+    assert.match(orgSrc, /Configured \(leave blank to keep\)/);
+    assert.match(orgSrc, /Secondary SAML Certificate Fingerprint/);
   });
 
   it('rewrites relative preview HTML URLs without injecting <base> tags (CSP base-uri self safe)', () => {

@@ -9,7 +9,14 @@
  *
  * SECURITY INVARIANT: This module MUST NEVER be imported into client bundles (`apps/web`).
  */
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
 
 // FLG-007: Runtime defense-in-depth guard in addition to ESLint and CI bundle checks.
 if (
@@ -90,6 +97,14 @@ export const deriveHiddenAdminEndpoint = (
   userId: string,
   namespace = 'admin',
 ): string => `/${namespace}-${derive(secret, 'admin-endpoint', namespace, userId).slice(0, 10)}`;
+
+/**
+ * Derive an opaque Multi-Lab Hub mount alias (`s_<12 lowercase hex>`) for `examOnly` targets
+ * strictly from the lab-scoped `labSecret` (NEVER requires `MASTER_SECRET` in lab runtimes).
+ * Prevents leaking `ch90-exam-*` slugs via `basePath`, iframe URLs, `<link>`, `<a>`, cookies, or JS.
+ */
+export const examStageAlias = (secret: string, labId: string): string =>
+  `s_${hmac(secret, `exam-stage-alias:${labId}`).slice(0, 12)}`;
 
 /**
  * FLG-019: Normalize learner-submitted flag input before comparison.
@@ -228,6 +243,52 @@ export function redactSecrets(
     }
   }
   return out;
+}
+
+const AES_256_GCM_PREFIX = 'v1';
+const AES_256_GCM_IV_BYTES = 12;
+const AES_256_GCM_TAG_BYTES = 16;
+
+function deriveAes256Key(masterSecret: string, context: string): Buffer {
+  if (!masterSecret || !context) {
+    throw new Error('Both masterSecret and context are required for secret encryption.');
+  }
+  return createHmac('sha256', masterSecret).update(context).digest();
+}
+
+/**
+ * Encrypt sensitive configuration secrets at rest using AES-256-GCM with a context-bound
+ * 32-byte key derived via HMAC-SHA256(masterSecret, context).
+ * Format: `v1:<iv-b64url>:<tag-b64url>:<ct-b64url>`.
+ */
+export function encryptSecret(masterSecret: string, context: string, plaintext: string): string {
+  const key = deriveAes256Key(masterSecret, context);
+  const iv = randomBytes(AES_256_GCM_IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${AES_256_GCM_PREFIX}:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+/**
+ * Decrypt an AES-256-GCM secret produced by `encryptSecret`.
+ * Throws if version prefix, auth tag, context, or masterSecret is invalid.
+ */
+export function decryptSecret(masterSecret: string, context: string, ciphertext: string): string {
+  const parts = ciphertext.split(':');
+  if (parts.length !== 4 || parts[0] !== AES_256_GCM_PREFIX) {
+    throw new Error('Invalid encrypted secret format.');
+  }
+  const iv = Buffer.from(parts[1], 'base64url');
+  const tag = Buffer.from(parts[2], 'base64url');
+  const data = Buffer.from(parts[3], 'base64url');
+  if (iv.length !== AES_256_GCM_IV_BYTES || tag.length !== AES_256_GCM_TAG_BYTES) {
+    throw new Error('Invalid encrypted secret IV or authentication tag.');
+  }
+  const key = deriveAes256Key(masterSecret, context);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
 }
 
 /** Token ký HMAC: base64url(json).sig. Dùng cho cả launch token và cookie. */

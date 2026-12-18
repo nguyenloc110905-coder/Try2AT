@@ -425,7 +425,11 @@ export const OrganizationSsoConfigSchema: z.ZodType<OrganizationSsoConfig> = z.o
   ssoUrl: z.string().max(512).optional(),
   issuerUrl: z.string().max(512).optional(),
   clientId: z.string().max(256).optional(),
+  oidcClientSecretEnc: z.string().max(4096).optional(),
   certificateFingerprint: z.string().max(256).optional(),
+  secondaryCertificateFingerprint: z.string().max(256).optional(),
+  idpCertificatePem: z.string().max(16_384).optional(),
+  secondaryIdpCertificatePem: z.string().max(16_384).optional(),
   updatedAt: EpochMs,
 });
 

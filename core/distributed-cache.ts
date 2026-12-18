@@ -5,6 +5,11 @@ export interface DistributedCache {
   readonly mode: 'redis-rest' | 'memory';
   getJson<T>(key: string): Promise<T | null>;
   setJson<T>(key: string, value: T, ttlSec: number): Promise<void>;
+  /**
+   * Atomically insert `value` with `ttlSec` ONLY if `key` does not currently exist (or is expired).
+   * Returns `true` if newly inserted, or `false` if an unexpired value already exists.
+   */
+  setIfAbsent<T>(key: string, value: T, ttlSec: number): Promise<boolean>;
   del(key: string): Promise<void>;
   /**
    * Attempt to acquire a distributed mutual-exclusion lock for `ttlMs` milliseconds.
@@ -70,6 +75,20 @@ export class MemoryDistributedCache implements DistributedCache {
       json: JSON.stringify(value),
       expiresAt: this.now() + safeTtlMs,
     });
+  }
+
+  async setIfAbsent<T>(key: string, value: T, ttlSec: number): Promise<boolean> {
+    const now = this.now();
+    this.pruneKey(key, now);
+    if (this.entries.has(key)) {
+      return false;
+    }
+    const safeTtlMs = Math.max(100, Math.round(ttlSec * 1000));
+    this.entries.set(key, {
+      json: JSON.stringify(value),
+      expiresAt: now + safeTtlMs,
+    });
+    return true;
   }
 
   async del(key: string): Promise<void> {
@@ -151,6 +170,19 @@ export class RedisRestDistributedCache implements DistributedCache {
   async setJson<T>(key: string, value: T, ttlSec: number): Promise<void> {
     const safeTtl = Math.max(1, Math.round(ttlSec));
     await this.exec(['SET', key, JSON.stringify(value), 'EX', safeTtl]);
+  }
+
+  async setIfAbsent<T>(key: string, value: T, ttlSec: number): Promise<boolean> {
+    const safeTtl = Math.max(1, Math.round(ttlSec));
+    const res = await this.exec<string | null>([
+      'SET',
+      key,
+      JSON.stringify(value),
+      'EX',
+      String(safeTtl),
+      'NX',
+    ]);
+    return res === 'OK';
   }
 
   async del(key: string): Promise<void> {

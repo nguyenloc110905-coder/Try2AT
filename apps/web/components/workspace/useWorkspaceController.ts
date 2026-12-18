@@ -6,11 +6,16 @@ import { formatActionableError, formatWrongFlagMessage } from '@/lib/error-messa
 import type { LabProxyMethod, LabProxyResponse } from '@/lib/types';
 import {
   COMPANION_TARGETS,
+  extractCookieHeaderFromMap,
   extractLabBaseFromLaunchUrl,
+  extractLatestTargetCookies,
+  formatCookieHeader,
   getEffectiveCookieNames,
   headerMapToRows,
   normalizeLoopbackForIframe,
+  parseCookieHeader,
   rowsToHeaderMap,
+  upsertCookieInHeaderMap,
   type CompanionTarget,
   type FlagBannerState,
   type HeaderRow,
@@ -35,6 +40,7 @@ export interface UseWorkspaceControllerOptions {
   resetLocalHistory: () => void;
   reloadLab: () => void;
   reloadHints: () => void;
+  onExamStageSolved?: (result: { passed: boolean }) => void;
   setActiveTab: (tab: LeftTab) => void;
   setMobilePane: (pane: MobilePane) => void;
 }
@@ -54,9 +60,11 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     resetLocalHistory,
     reloadLab,
     reloadHints,
+    onExamStageSolved,
     setActiveTab,
     setMobilePane,
   } = opts;
+  const isOpaqueExamStage = isExamMode || labId.startsWith('stg_');
 
   // Target iframe state (guard ensures background refreshes never reset active lab iframe session)
   const [launchUrl, setLaunchUrl] = useState<string | null>(null);
@@ -93,6 +101,91 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const [currentEntry, setCurrentEntry] = useState<HistoryEntry | null>(null);
   const [diffBaseEntry, setDiffBaseEntry] = useState<HistoryEntry | null>(null);
   const [responseView, setResponseView] = useState<ResponseViewMode>('raw');
+
+  // Auto-sync latest Target Iframe cookies from captured target HTTP history (SSE / polling)
+  const latestTargetCookies = useMemo(() => extractLatestTargetCookies(history), [history]);
+  const targetCookiesRef = useRef<Record<string, string>>({});
+  const autoCookieBaselineRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    targetCookiesRef.current = latestTargetCookies;
+    const entries = Object.entries(latestTargetCookies);
+    if (entries.length === 0) return;
+    setActiveCookies((prev) => {
+      const merged = new Map<string, string>(prev.map((c) => [c.name, c.value]));
+      let changed = false;
+      for (const [name, value] of entries) {
+        if (merged.get(name) !== value) {
+          merged.set(name, value);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      return [...merged.entries()].map(([name, value]) => ({ name, value }));
+    });
+  }, [latestTargetCookies]);
+
+  const getSyncedCallerCookies = useCallback(
+    (explicitCookieHeader?: string): Record<string, string> => {
+      const merged: Record<string, string> = {};
+      for (const c of activeCookies) {
+        if (c.name.trim() && c.value && c.value !== '[REDACTED]') {
+          merged[c.name.trim()] = c.value;
+        }
+      }
+      for (const [k, v] of Object.entries(targetCookiesRef.current)) {
+        merged[k] = v;
+      }
+      const trimmedExplicit = explicitCookieHeader?.trim() ?? '';
+      const baseline = autoCookieBaselineRef.current?.trim() ?? '';
+      if (trimmedExplicit && trimmedExplicit !== baseline) {
+        for (const [k, v] of Object.entries(parseCookieHeader(trimmedExplicit))) {
+          merged[k] = v;
+        }
+      }
+      return merged;
+    },
+    [activeCookies],
+  );
+
+  const syncTargetCookies = useCallback((): { count: number; names: string[] } => {
+    const fresh = targetCookiesRef.current;
+    const names = Object.keys(fresh);
+    if (names.length === 0) {
+      return { count: 0, names: [] };
+    }
+    const cookieHeader = formatCookieHeader(fresh);
+    autoCookieBaselineRef.current = cookieHeader;
+    setActiveCookies((prev) => {
+      const merged = new Map<string, string>(prev.map((c) => [c.name, c.value]));
+      for (const [k, v] of Object.entries(fresh)) {
+        merged.set(k, v);
+      }
+      return [...merged.entries()].map(([name, value]) => ({ name, value }));
+    });
+
+    if (repeaterMode === 'raw') {
+      const parsed = parseRawHttpRequest(rawRequestText);
+      if (!parsed.error) {
+        const nextHeaders = upsertCookieInHeaderMap(parsed.headers, cookieHeader);
+        setHeaderRows(headerMapToRows(nextHeaders));
+        setRawRequestText(
+          formatRawHttpRequest(parsed.method, parsed.path, nextHeaders, parsed.body),
+        );
+      } else {
+        const nextHeaders = upsertCookieInHeaderMap(rowsToHeaderMap(headerRows), cookieHeader);
+        setHeaderRows(headerMapToRows(nextHeaders));
+        setRawRequestText(
+          formatRawHttpRequest(method, reqPath.trim() || '/', nextHeaders, reqBody),
+        );
+      }
+    } else {
+      const nextHeaders = upsertCookieInHeaderMap(rowsToHeaderMap(headerRows), cookieHeader);
+      setHeaderRows(headerMapToRows(nextHeaders));
+      setRawRequestText(formatRawHttpRequest(method, reqPath.trim() || '/', nextHeaders, reqBody));
+    }
+    return { count: names.length, names };
+  }, [repeaterMode, rawRequestText, headerRows, method, reqPath, reqBody]);
 
   const initializeLabFrame = useCallback(
     async (initOpts?: { fresh?: boolean; force?: boolean }) => {
@@ -196,6 +289,9 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       setSending(true);
       setProxyError(null);
       try {
+        if (sendOpts?.resetCookies) {
+          autoCookieBaselineRef.current = null;
+        }
         let payload: Parameters<typeof sendLabProxyRequest>[1];
         if (repeaterMode === 'raw') {
           const parsed = parseRawHttpRequest(rawRequestText);
@@ -204,23 +300,81 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
             setSending(false);
             return;
           }
+          const existingCookieHeader = extractCookieHeaderFromMap(parsed.headers);
+          const baseline = autoCookieBaselineRef.current?.trim() ?? '';
+          const userEditedCookie =
+            Boolean(existingCookieHeader) && existingCookieHeader.trim() !== baseline;
+          const syncedCookies = sendOpts?.resetCookies
+            ? {}
+            : getSyncedCallerCookies(userEditedCookie ? existingCookieHeader : undefined);
+
+          let effectiveHeaders = parsed.headers;
+          let effectiveRaw = rawRequestText;
+          if (
+            !sendOpts?.resetCookies &&
+            !userEditedCookie &&
+            existingCookieHeader &&
+            Object.keys(syncedCookies).length > 0
+          ) {
+            const freshCookieHeader = formatCookieHeader(syncedCookies);
+            if (freshCookieHeader && freshCookieHeader !== existingCookieHeader.trim()) {
+              effectiveHeaders = upsertCookieInHeaderMap(parsed.headers, freshCookieHeader);
+              effectiveRaw = formatRawHttpRequest(
+                parsed.method,
+                parsed.path,
+                effectiveHeaders,
+                parsed.body,
+              );
+              autoCookieBaselineRef.current = freshCookieHeader;
+              setRawRequestText(effectiveRaw);
+            }
+          }
+
           setMethod(parsed.method);
           setReqPath(parsed.path);
-          setHeaderRows(headerMapToRows(parsed.headers));
+          setHeaderRows(headerMapToRows(effectiveHeaders));
           setReqBody(parsed.body);
           payload = {
-            rawRequest: rawRequestText,
+            rawRequest: effectiveRaw,
+            ...(!sendOpts?.resetCookies && Object.keys(syncedCookies).length > 0
+              ? { callerCookies: syncedCookies }
+              : {}),
             ...(sendOpts?.resetCookies ? { resetCookies: true } : {}),
           };
         } else {
           const cleanPath = reqPath.trim() || '/';
-          const headersMap = rowsToHeaderMap(headerRows);
+          let headersMap = rowsToHeaderMap(headerRows);
+          const existingCookieHeader = extractCookieHeaderFromMap(headersMap);
+          const baseline = autoCookieBaselineRef.current?.trim() ?? '';
+          const userEditedCookie =
+            Boolean(existingCookieHeader) && existingCookieHeader.trim() !== baseline;
+          const syncedCookies = sendOpts?.resetCookies
+            ? {}
+            : getSyncedCallerCookies(userEditedCookie ? existingCookieHeader : undefined);
+
+          if (
+            !sendOpts?.resetCookies &&
+            !userEditedCookie &&
+            existingCookieHeader &&
+            Object.keys(syncedCookies).length > 0
+          ) {
+            const freshCookieHeader = formatCookieHeader(syncedCookies);
+            if (freshCookieHeader && freshCookieHeader !== existingCookieHeader.trim()) {
+              headersMap = upsertCookieInHeaderMap(headersMap, freshCookieHeader);
+              autoCookieBaselineRef.current = freshCookieHeader;
+              setHeaderRows(headerMapToRows(headersMap));
+            }
+          }
+
           setRawRequestText(formatRawHttpRequest(method, cleanPath, headersMap, reqBody));
           payload = {
             method,
             path: cleanPath,
             headers: headersMap,
             body: method === 'GET' || method === 'HEAD' ? undefined : reqBody,
+            ...(!sendOpts?.resetCookies && Object.keys(syncedCookies).length > 0
+              ? { callerCookies: syncedCookies }
+              : {}),
             ...(sendOpts?.resetCookies ? { resetCookies: true } : {}),
           };
         }
@@ -270,6 +424,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       capturePaused,
       sseConnected,
       pollTraffic,
+      getSyncedCallerCookies,
     ],
   );
 
@@ -309,7 +464,12 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
                   },
             );
             setFlagInput('');
-            reloadLab();
+            onExamStageSolved?.({ passed: examRes.passed });
+            // Never reload /api/labs/stg_... after an exam stage completes (the final stage closes
+            // the active exam and invalidates the opaque stageToken, which would return 404).
+            if (!examRes.passed && !isOpaqueExamStage) {
+              reloadLab();
+            }
           } else {
             setFlagBanner({
               kind: 'err',
@@ -332,7 +492,9 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
                 : 'Correct! Lab solved — official Solution (L4) writeup is now unlocked.',
           });
           setFlagInput('');
-          reloadLab();
+          if (!isOpaqueExamStage) {
+            reloadLab();
+          }
           if (!isCapstone && !isExamMode) reloadHints();
         } else {
           setFlagBanner({ kind: 'err', text: formatWrongFlagMessage().what });
@@ -353,7 +515,17 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         setSubmittingFlag(false);
       }
     },
-    [labId, isCapstone, isExamMode, examAttemptId, examStageIndex, reloadLab, reloadHints],
+    [
+      labId,
+      isCapstone,
+      isExamMode,
+      isOpaqueExamStage,
+      examAttemptId,
+      examStageIndex,
+      onExamStageSolved,
+      reloadLab,
+      reloadHints,
+    ],
   );
 
   const handleConfirmReset = useCallback(async () => {
@@ -362,12 +534,14 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       await resetLab(labId);
       setResetOpen(false);
       setActiveCookies([]);
+      targetCookiesRef.current = {};
+      autoCookieBaselineRef.current = null;
       resetLocalHistory();
       setFlagBanner({
         kind: 'ok',
         text: 'Lab state, traffic history, and Repeater cookies reset cleanly.',
       });
-      reloadLab();
+      if (!isOpaqueExamStage) reloadLab();
       void initializeLabFrame({ fresh: true });
     } catch (e) {
       setResetOpen(false);
@@ -375,17 +549,29 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     } finally {
       setResetBusy(false);
     }
-  }, [labId, resetLocalHistory, reloadLab, initializeLabFrame]);
+  }, [labId, isOpaqueExamStage, resetLocalHistory, reloadLab, initializeLabFrame]);
 
   const loadHistoryIntoRepeater = useCallback(
     (entry: HistoryEntry) => {
+      const entryCookies = parseCookieHeader(extractCookieHeaderFromMap(entry.requestHeaders));
+      const mergedCookies: Record<string, string> = {
+        ...entryCookies,
+        ...targetCookiesRef.current,
+      };
+      const mergedCookieHeader = formatCookieHeader(mergedCookies);
+      const mergedHeaders = mergedCookieHeader
+        ? upsertCookieInHeaderMap(entry.requestHeaders, mergedCookieHeader)
+        : entry.requestHeaders;
+      autoCookieBaselineRef.current = mergedCookieHeader || null;
+
       setMethod(entry.method);
       setReqPath(entry.path);
-      setHeaderRows(headerMapToRows(entry.requestHeaders));
+      setHeaderRows(headerMapToRows(mergedHeaders));
       setReqBody(entry.requestBody);
-      const formattedRaw =
-        entry.rawRequest ||
-        formatRawHttpRequest(entry.method, entry.path, entry.requestHeaders, entry.requestBody);
+      const formattedRaw = mergedCookieHeader
+        ? formatRawHttpRequest(entry.method, entry.path, mergedHeaders, entry.requestBody)
+        : entry.rawRequest ||
+          formatRawHttpRequest(entry.method, entry.path, mergedHeaders, entry.requestBody);
       setRawRequestText(formattedRaw.replace(/\r\n/g, '\n'));
       setRepeaterMode('raw');
       setProxyError(null);
@@ -456,6 +642,8 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     handleSendProxy,
     setActiveCookies,
     effectiveCookieNames,
+    getSyncedCallerCookies,
+    syncTargetCookies,
     currentEntry,
     setCurrentEntry,
     diffBaseEntry,

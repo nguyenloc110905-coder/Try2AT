@@ -70,7 +70,7 @@ function buildIntrospectionSchema() {
 
 export default function registerRoutes(router: Router, ctx: LabContext) {
   const extraNav = [
-    { href: `${ctx.basePath}/gql-console`, label: 'GraphQL Console', key: 'gql-console' },
+    { href: `${ctx.basePath}/gql-console`, label: 'API Console', key: 'gql-console' },
   ];
 
   router.get('/gql-console', ctx.needTenant, (req, res) => {

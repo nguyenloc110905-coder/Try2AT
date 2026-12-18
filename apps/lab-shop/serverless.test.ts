@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { flagFor, labSecret, sign } from '../../core/crypto.ts';
-import { listLabIds } from '../../core/spec.ts';
+import { examStageAlias, flagFor, labSecret, sign } from '../../core/crypto.ts';
+import { listLabIds, loadLab } from '../../core/spec.ts';
 import { MemoryStore } from '../../core/store.ts';
 import type { LabSpec } from '@try2at/lab-contract';
 import { LabsService } from '../portal/labs-service.ts';
@@ -408,6 +408,75 @@ describe('LAB-RT-02 / LAB-RT-04: createServerlessLabHandler() multi-lab :memory:
       assert.equal(statusB.json().solved, false);
       const badSubmitB = await tenantB.postJson(`/lab/${labId}/api/submit-flag`, { flag: flagA });
       assert.equal(badSubmitB.status, 400);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('mounts examOnly target ch90-exam-graphql at opaque /stage/s_<12-hex> with zero slug/topic leaks in Multi-Lab Hub HTML, cookies & account page', async () => {
+    const spec = loadLab('ch90-exam-graphql');
+    const secret = labSecret(TEST_MASTER, spec.id);
+    const alias = examStageAlias(secret, spec.id);
+    assert.match(alias, /^s_[0-9a-f]{12}$/);
+
+    const handler = createServerlessLabHandler({
+      secrets: { [spec.id]: secret },
+      specs: [spec],
+      dataDir: ':memory:',
+    });
+    const srv = await startHandlerServer(handler);
+    try {
+      // Multi-Lab Hub public indexes must never list examOnly slugs
+      const indexHtml = await fetch(`${srv.baseUrl}/`).then((r) => r.text());
+      assert.ok(!indexHtml.includes('ch90-exam'), 'hub / must not leak ch90-exam slug');
+      assert.ok(!/graphql/i.test(indexHtml), 'hub / must not leak graphql topic');
+
+      const labsJson = await fetch(`${srv.baseUrl}/labs?format=json`).then((r) => r.json());
+      assert.equal(labsJson.count, 0, 'public /labs index excludes examOnly targets');
+
+      // Direct /lab/ch90-exam-graphql/ mount must not exist
+      const directRes = await fetch(`${srv.baseUrl}/lab/${spec.id}/`);
+      assert.equal(directRes.status, 404, 'examOnly target must not be mounted at /lab/:id');
+
+      // Enter via opaque /stage/s_<12-hex>/enter?token=...
+      const candidate = makeClient(srv.baseUrl);
+      const token = sign(secret, { uid: 'u_exam_cand', lab: spec.id }, 120);
+      const enterRes = await candidate.get(`/stage/${alias}/enter?token=${token}`);
+      assert.equal(enterRes.status, 302);
+      assert.equal(enterRes.headers.get('location'), `/stage/${alias}/`);
+      const setCookie = enterRes.headers.get('set-cookie') ?? '';
+      assert.ok(
+        setCookie.includes(`sess_${alias}=`),
+        `expected opaque session cookie sess_${alias}, got ${setCookie}`,
+      );
+      assert.ok(!setCookie.includes('ch90_exam'), 'Set-Cookie must never leak ch90_exam');
+      assert.ok(!/graphql/i.test(setCookie), 'Set-Cookie must never leak graphql');
+
+      // Home page HTML must contain 0 occurrences of ch90-exam, graphql, or lab/ch90
+      const home = await candidate.get(`/stage/${alias}/`);
+      assert.equal(home.status, 200);
+      assert.ok(home.text.includes(`/stage/${alias}/theme.css`), 'uses opaque basePath for assets');
+      assert.ok(!home.text.includes('ch90-exam'), 'home HTML leaks 0 ch90-exam occurrences');
+      assert.ok(!/graphql/i.test(home.text), 'home HTML leaks 0 graphql occurrences');
+      assert.ok(!home.text.includes('lab/ch90'), 'home HTML leaks 0 lab/ch90 occurrences');
+
+      // /account page displays candidate / candidate123 (never alice / alice123)
+      const acct = await candidate.get(`/stage/${alias}/account`);
+      assert.equal(acct.status, 200);
+      assert.ok(
+        acct.text.includes(
+          'Exam candidate credentials: <code>candidate</code> / <code>candidate123</code>',
+        ),
+        'exam target /account shows candidate credentials',
+      );
+      assert.ok(!acct.text.includes('alice123'), 'exam target /account must not show alice123');
+      assert.ok(!acct.text.includes('ch90-exam'), 'exam target /account leaks 0 ch90-exam');
+
+      // /api/status returns masked labId
+      const st = await candidate.get(`/stage/${alias}/api/status`);
+      assert.equal(st.status, 200);
+      assert.equal(st.json().labId, 'exam-target');
+      assert.ok(!st.text.includes('ch90-exam'), '/api/status leaks 0 ch90-exam');
     } finally {
       await srv.close();
     }
