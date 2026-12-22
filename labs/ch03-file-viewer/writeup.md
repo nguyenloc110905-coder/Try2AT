@@ -1,4 +1,4 @@
-# Path Traversal in Virtual Brochure Viewer
+# Ask for one file, which one do you get?
 
 ## Root Cause & Classification
 

@@ -6,7 +6,7 @@ class: A
 template: blog
 theme: pulseblog
 mode: guided
-title: Unchecked visibility filter exposes unpublished editorial drafts
+title: 'Who is your filter really filtering for?'
 difficulty: apprentice
 topic: access-control
 tags: [access-control, api-testing]

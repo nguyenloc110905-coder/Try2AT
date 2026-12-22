@@ -1,0 +1,20 @@
+version: 1
+id: ch03-nosql-filter-param
+chapter: 3
+order: 23
+class: A
+template: shop
+theme: volttech
+mode: guided
+title: 'Why can square brackets in a URL be dangerous?'
+difficulty: apprentice
+topic: nosql-injection
+tags: [nosql-injection]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

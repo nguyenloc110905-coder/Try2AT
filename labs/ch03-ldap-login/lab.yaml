@@ -1,0 +1,20 @@
+version: 1
+id: ch03-ldap-login
+chapter: 3
+order: 30
+class: A
+template: shop
+theme: corporate
+mode: guided
+title: 'Can an asterisk open a door?'
+difficulty: apprentice
+topic: authentication
+tags: [authentication]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

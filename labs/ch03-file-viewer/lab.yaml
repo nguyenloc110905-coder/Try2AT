@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: bookstore
 mode: guided
-title: Uncontained brochure file lookup in virtual storage
+title: 'Ask for one file, which one do you get?'
 difficulty: apprentice
 topic: path-traversal
 tags: [path-traversal, access-control]

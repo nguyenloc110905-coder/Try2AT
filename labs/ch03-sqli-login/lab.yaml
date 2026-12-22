@@ -1,0 +1,20 @@
+version: 1
+id: ch03-sqli-login
+chapter: 3
+order: 4
+class: A
+template: shop
+theme: corporate
+mode: guided
+title: 'Can you log in without a password?'
+difficulty: apprentice
+topic: sql-injection
+tags: [sql-injection]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

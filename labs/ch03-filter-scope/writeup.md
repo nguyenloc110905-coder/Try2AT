@@ -1,4 +1,4 @@
-# Missing Role Authorization on Content Visibility Query Filter
+# Who is your filter really filtering for?
 
 ## Root Cause & Classification
 
