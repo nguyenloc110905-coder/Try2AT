@@ -1,0 +1,20 @@
+version: 1
+id: ch03-cmdi-blind
+chapter: 3
+order: 18
+class: A
+template: shop
+theme: bookstore
+mode: guided
+title: 'How do you ask when nothing is printed?'
+difficulty: practitioner
+topic: os-command-injection
+tags: [os-command-injection]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

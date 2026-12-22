@@ -1,0 +1,20 @@
+version: 1
+id: ch02-race-webhook-idempotency
+chapter: 2
+order: 19
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Does an idempotency key stop a swapped order?'
+difficulty: practitioner
+topic: race-conditions
+tags: [race-conditions]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

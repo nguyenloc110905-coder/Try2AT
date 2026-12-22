@@ -1,0 +1,20 @@
+version: 1
+id: ch02-reset-logic
+chapter: 2
+order: 7
+class: A
+template: shop
+theme: corporate
+mode: guided
+title: 'Who does that reset token belong to?'
+difficulty: practitioner
+topic: authentication
+tags: [authentication]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

@@ -1,0 +1,20 @@
+version: 1
+id: ch02-saml-wrapping
+chapter: 2
+order: 30
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: 'A valid signature, but on which part?'
+difficulty: expert
+topic: oauth
+tags: [oauth]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

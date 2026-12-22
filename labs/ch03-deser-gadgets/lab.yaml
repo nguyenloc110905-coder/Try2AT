@@ -1,0 +1,20 @@
+version: 1
+id: ch03-deser-gadgets
+chapter: 3
+order: 29
+class: A
+template: shop
+theme: volttech
+mode: guided
+title: 'Can you run code without adding any?'
+difficulty: expert
+topic: insecure-deserialization
+tags: [insecure-deserialization]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts
