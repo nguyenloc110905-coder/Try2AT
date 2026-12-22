@@ -1,4 +1,4 @@
-# GraphQL Alias Batching Rate-Limit Bypass
+# Can one request ask ten questions?
 
 ## Root Cause & Classification
 

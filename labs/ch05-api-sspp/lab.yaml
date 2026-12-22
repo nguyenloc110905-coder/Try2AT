@@ -1,0 +1,20 @@
+version: 1
+id: ch05-api-sspp
+chapter: 5
+order: 12
+class: A
+template: shop
+theme: fashion
+mode: guided
+title: 'Where does your parameter travel next?'
+difficulty: practitioner
+topic: api-testing
+tags: [api-testing]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

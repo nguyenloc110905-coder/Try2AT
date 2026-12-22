@@ -1,0 +1,20 @@
+version: 1
+id: ch05-api-mass-assign
+chapter: 5
+order: 11
+class: A
+template: shop
+theme: corporate
+mode: guided
+title: 'What do you get by sending one extra field?'
+difficulty: apprentice
+topic: api-testing
+tags: [api-testing]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

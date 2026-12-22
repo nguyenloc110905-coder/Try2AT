@@ -1,0 +1,20 @@
+version: 1
+id: ch05-graphql-suggestions
+chapter: 5
+order: 10
+class: A
+template: shop
+theme: bookstore
+mode: guided
+title: 'What does "Did you mean" reveal?'
+difficulty: practitioner
+topic: graphql
+tags: [graphql]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

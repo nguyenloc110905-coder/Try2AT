@@ -225,21 +225,29 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     );
   });
 
-  // VULN(ch05-hr-directory): GET /api/directory requires an authenticated employee actor (ctx.needActor) but accepts department=executive_compliance without checking HR compliance admin role.
+  // VULN(ch05-hr-directory): the role gate reads the first `department` value while the query uses the last one.
   router.get('/api/directory', ctx.needTenant, ctx.needActor, (req, res) => {
     const { db, s } = req as LabReq;
     ensureHrSeed(db, s.tenant);
     db.exec(COMPLIANCE_SCHEMA);
 
-    const rawDepartment =
-      typeof req.query.department === 'string' && req.query.department.trim().length > 0
-        ? req.query.department.trim()
-        : 'public';
+    const values = [req.query.department]
+      .flat()
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim());
+    const rawDepartment = values.at(-1) ?? 'public';
 
     if (!ALLOWED_DEPARTMENTS.has(rawDepartment)) {
       return void res.status(400).json({
         error: 'Unsupported department filter. Allowed values: public, executive_compliance.',
       });
+    }
+
+    const actor = ctx.loadActor(db, s.actor);
+    if ((values[0] ?? 'public') !== 'public' && actor?.role !== 'admin') {
+      return void res
+        .status(403)
+        .json({ error: 'The executive_compliance scope requires the HR Compliance role.' });
     }
 
     if (rawDepartment === 'public') {

@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: marketplace
 mode: guided
-title: Discovering undocumented routes via exposed OpenAPI specification
+title: 'Where do the API docs lead?'
 difficulty: apprentice
 topic: api-testing
 tags: [api-testing]

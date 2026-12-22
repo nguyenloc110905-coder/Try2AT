@@ -9,9 +9,9 @@ export default async function intended(ctx: Ctx) {
     'standard employee login succeeds',
   );
 
-  // Request restricted compliance records via unchecked department scope filter
-  const res = await c.get('/api/directory?department=executive_compliance');
-  assert(res.status === 200, 'executive_compliance department filter succeeds without admin role');
+  // The role gate sees "public"; the query uses the last value.
+  const res = await c.get('/api/directory?department=public&department=executive_compliance');
+  assert(res.status === 200, 'duplicated department parameter passes the role gate');
 
   const data = res.json();
   assert(

@@ -1,0 +1,20 @@
+version: 1
+id: ch05-host-reset
+chapter: 5
+order: 25
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Whose house does the reset link point to?'
+difficulty: apprentice
+topic: host-header
+tags: [host-header]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

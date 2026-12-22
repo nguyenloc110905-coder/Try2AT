@@ -1,4 +1,4 @@
-# Exposed Internal Endpoint in Public OpenAPI Specification
+# Where do the API docs lead?
 
 ## Root Cause & Classification
 

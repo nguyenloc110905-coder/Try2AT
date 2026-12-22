@@ -6,8 +6,8 @@ class: A
 template: hr
 theme: corporate
 mode: guided
-title: Department scope filter exposes restricted HR compliance records
-difficulty: apprentice
+title: 'Send a parameter twice: which one wins?'
+difficulty: practitioner
 topic: access-control
 tags: [access-control, api-testing]
 modules: []

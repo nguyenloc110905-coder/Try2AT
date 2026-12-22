@@ -1,4 +1,4 @@
-# GraphQL Introspection Disclosure and Unauthenticated-Role Resolver
+# What does GraphQL say about itself?
 
 ## Root Cause & Classification
 

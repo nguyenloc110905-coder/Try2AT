@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: marketplace
 mode: guided
-title: GraphQL schema introspection exposes internal audit query
+title: 'What does GraphQL say about itself?'
 difficulty: apprentice
 topic: graphql
 tags: [graphql, api-testing]

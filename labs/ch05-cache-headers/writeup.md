@@ -1,4 +1,4 @@
-# Web Cache Poisoning via Unkeyed X-Forwarded-Host Header
+# What if a header is not part of the cache key?
 
 ## Root Cause & Classification
 

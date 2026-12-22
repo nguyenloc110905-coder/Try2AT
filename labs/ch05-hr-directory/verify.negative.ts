@@ -85,6 +85,19 @@ export default async function negative(ctx: Ctx) {
   assert(!/FLAG\{/.test(feedPage.text), 'directory-feed page leaks no flag');
   assert(!feedPage.text.includes('COMP-EXEC-2026'), 'directory-feed hides compliance record');
 
+  // Asking for the restricted scope directly is refused, in either order.
+  for (const query of [
+    'department=executive_compliance',
+    'department=executive_compliance&department=public',
+  ]) {
+    const direct = await a.get('/api/directory?' + query);
+    assert(!/FLAG\{/.test(direct.text), 'direct restricted request leaks no flag: ' + query);
+  }
+  assert(
+    (await a.get('/api/directory?department=executive_compliance')).status === 403,
+    'restricted scope requires the compliance role',
+  );
+
   // Invalid or SQL-like department values are rejected cleanly with HTTP 400 and zero flags
   const bad1 = await a.get('/api/directory?department=all');
   assert(bad1.status === 400, 'unsupported department=all rejected with 400');
@@ -100,7 +113,7 @@ export default async function negative(ctx: Ctx) {
     (await b.post('/api/login', { username: 'employee', password: 'employee123' })).status === 200,
     'tenant B employee login succeeds',
   );
-  const compB = await b.get('/api/directory?department=executive_compliance');
+  const compB = await b.get('/api/directory?department=public&department=executive_compliance');
   assert(compB.status === 200, 'tenant B executive_compliance loads');
   assert(!compB.text.includes(ctx.flag('u_hr_a')), 'tenant B cannot see tenant A flag');
   assert(compB.text.includes(ctx.flag('u_hr_b')), 'tenant B receives own flag');

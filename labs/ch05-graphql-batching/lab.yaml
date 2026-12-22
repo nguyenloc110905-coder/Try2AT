@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: minimart
 mode: guided
-title: Unthrottled GraphQL query aliasing bypasses loyalty lookup limit
+title: 'Can one request ask ten questions?'
 difficulty: practitioner
 topic: graphql
 tags: [graphql, api-testing]

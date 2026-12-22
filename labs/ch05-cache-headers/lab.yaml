@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: fashion
 mode: guided
-title: Unkeyed proxy host header reflected in cached CDN catalog response
+title: 'What if a header is not part of the cache key?'
 difficulty: practitioner
 topic: web-cache-poisoning
 tags: [web-cache-poisoning, api-testing]
