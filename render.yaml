@@ -5,7 +5,7 @@ services:
     plan: free
     region: singapore
     autoDeploy: true
-    buildCommand: npm ci
+    buildCommand: npm ci --include=dev
     startCommand: PORTAL_PORT=${PORT:-10000} npx tsx apps/portal/server.ts
     healthCheckPath: /healthz
     envVars:
@@ -30,7 +30,7 @@ services:
       - key: WEB_ORIGIN
         sync: false
       - key: LAB_URL_TEMPLATE
-        value: https://{lab}.labs-try2at.net
+        sync: false
       - key: MASTER_SECRET
         sync: false
       - key: INTERNAL_API_KEY
@@ -44,7 +44,7 @@ services:
     plan: free
     region: singapore
     autoDeploy: true
-    buildCommand: npm ci
+    buildCommand: npm ci --include=dev
     startCommand: npx tsx apps/lab-shop/server.ts
     healthCheckPath: /healthz
     envVars:
