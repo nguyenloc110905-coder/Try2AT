@@ -1,4 +1,4 @@
-# Unscoped Internal Tool Invocation in MCP Assistant Gateway
+# Which tools was the assistant handed?
 
 ## Root Cause & Classification
 

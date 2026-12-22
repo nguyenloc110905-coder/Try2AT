@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: volttech
 mode: guided
-title: Unscoped MCP diagnostic tool exposed in support assistant registry
+title: 'Which tools was the assistant handed?'
 difficulty: practitioner
 topic: llm-security
 tags: [llm, mcp, api-testing]

@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: bookstore
 mode: guided
-title: Unvalidated partner feed URL reaches internal status endpoint
+title: 'Where will the server call on your behalf?'
 difficulty: practitioner
 topic: ssrf
 tags: [ssrf, api-testing]

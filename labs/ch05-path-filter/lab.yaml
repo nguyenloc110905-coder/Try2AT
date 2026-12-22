@@ -1,0 +1,20 @@
+version: 1
+id: ch05-path-filter
+chapter: 5
+order: 14
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: 'What is path traversal?'
+difficulty: practitioner
+topic: path-traversal
+tags: [path-traversal]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

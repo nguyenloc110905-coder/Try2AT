@@ -299,7 +299,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
     );
   });
 
-  // VULN(ch05-rag-scope): Accepts caller-supplied clearance='restricted_board' in RAG retrieval without verifying actor.role === 'admin'.
+  // VULN(ch05-rag-scope): the caller's `filters` object is spread over the server-side clearance filter.
   router.post('/api/rag/search', ctx.needTenant, ctx.needActor, (req, res) => {
     const { db, s } = req as LabReq;
     ensureHrSeed(db, s.tenant);
@@ -307,7 +307,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
 
     const body =
       req.body && typeof req.body === 'object' && !Array.isArray(req.body)
-        ? (req.body as { query?: unknown; clearance?: unknown })
+        ? (req.body as { query?: unknown; clearance?: unknown; filters?: unknown })
         : {};
 
     const query = typeof body.query === 'string' ? body.query.trim() : '';
@@ -330,6 +330,20 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
       });
     }
 
+    if (clearance !== 'public') {
+      return void res.status(403).json({ error: 'Your role may only search public chunks.' });
+    }
+
+    const extra =
+      body.filters && typeof body.filters === 'object' && !Array.isArray(body.filters)
+        ? (body.filters as Record<string, unknown>)
+        : {};
+    const filter: Record<string, unknown> = { clearance, ...extra };
+    const effective = typeof filter.clearance === 'string' ? filter.clearance : '';
+    if (!ALLOWED_CLEARANCES.has(effective)) {
+      return void res.status(400).json({ error: 'Invalid filter value for clearance.' });
+    }
+
     const rows = db
       .prepare(
         `SELECT id, tenant_id, chunk_code, clearance, title, department, snippet, updated_at
@@ -337,15 +351,18 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
          WHERE tenant_id = ? AND clearance = ?
          ORDER BY id ASC`,
       )
-      .all(s.tenant, clearance) as RagChunkRow[];
+      .all(s.tenant, effective) as RagChunkRow[];
+    const inDepartment = (row: RagChunkRow) =>
+      typeof filter.department !== 'string' || row.department === filter.department;
 
     const tokens = query
       .toLowerCase()
       .split(/[^a-z0-9]+/)
       .filter((t) => t.length >= 2);
 
-    if (clearance === 'public') {
+    if (effective === 'public') {
       const matched = rows
+        .filter(inDepartment)
         .map((row) => ({ row, score: scoreChunk(row, tokens) }))
         .filter((entry) => entry.score > 0)
         .sort((a, b) => b.score - a.score || a.row.id - b.row.id)
@@ -361,6 +378,7 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
       return void res.json({
         query,
         clearance: 'public',
+        appliedFilters: filter,
         count: matched.length,
         results: matched,
       });

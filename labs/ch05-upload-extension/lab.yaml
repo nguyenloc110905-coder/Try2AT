@@ -1,0 +1,20 @@
+version: 1
+id: ch05-upload-extension
+chapter: 5
+order: 18
+class: A
+template: shop
+theme: fashion
+mode: guided
+title: 'Which extension did the blocklist forget?'
+difficulty: apprentice
+topic: file-upload
+tags: [file-upload]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

@@ -1,0 +1,20 @@
+version: 1
+id: ch05-path-double-encode
+chapter: 5
+order: 15
+class: A
+template: shop
+theme: volttech
+mode: guided
+title: 'What slips through a second decode?'
+difficulty: practitioner
+topic: path-traversal
+tags: [path-traversal]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

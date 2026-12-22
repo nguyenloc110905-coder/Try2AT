@@ -1,0 +1,20 @@
+version: 1
+id: ch06-llm-indirect
+chapter: 6
+order: 2
+class: A
+template: shop
+theme: corporate
+mode: guided
+title: 'You approved the tool, but did you approve the arguments?'
+difficulty: practitioner
+topic: llm-security
+tags: [llm-security]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

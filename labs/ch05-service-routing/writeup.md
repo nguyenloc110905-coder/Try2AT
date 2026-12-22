@@ -1,4 +1,4 @@
-# Server-Side Request Forgery (SSRF) in Partner Feed Fetcher
+# Where will the server call on your behalf?
 
 ## Root Cause & Classification
 

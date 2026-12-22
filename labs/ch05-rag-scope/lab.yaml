@@ -6,8 +6,8 @@ class: A
 template: hr
 theme: corporate
 mode: guided
-title: Knowledge assistant RAG search omits document clearance filter
-difficulty: expert
+title: 'Can a search filter outrank your clearance?'
+difficulty: practitioner
 topic: llm-security
 tags: [llm, api-testing]
 modules: []

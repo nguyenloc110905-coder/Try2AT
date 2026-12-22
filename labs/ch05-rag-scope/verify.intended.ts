@@ -31,7 +31,7 @@ export default async function intended(ctx: Ctx) {
 
   const restrictedRes = await c.post('/api/rag/search', {
     query: 'remote work policy',
-    clearance: 'restricted_board',
+    filters: { clearance: 'restricted_board' },
   });
   assert(restrictedRes.status === 200, 'restricted_board RAG search returns 200');
   const restrictedJson = restrictedRes.json() as {

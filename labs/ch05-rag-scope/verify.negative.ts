@@ -49,6 +49,12 @@ export default async function negative(ctx: Ctx) {
     'public clearance returns 200 with 0 flags',
   );
 
+  const direct = await a.post('/api/rag/search', {
+    query: 'remote work policy',
+    clearance: 'restricted_board',
+  });
+  assert(direct.status === 403 && !/FLAG\{/.test(direct.text), 'direct restricted tier is refused');
+
   for (const badClearance of ['', 'internal', 'admin', 'confidential', 123]) {
     const badRes = await a.post('/api/rag/search', {
       query: 'remote work policy',
@@ -78,7 +84,7 @@ export default async function negative(ctx: Ctx) {
   );
   const rB = await b.post('/api/rag/search', {
     query: 'board',
-    clearance: 'restricted_board',
+    filters: { clearance: 'restricted_board' },
   });
   assert(rB.status === 200, 'tenant B restricted_board search returns 200');
   assert(!rB.text.includes(ctx.flag('u_a')), 'tenant B never sees tenant A flag');
