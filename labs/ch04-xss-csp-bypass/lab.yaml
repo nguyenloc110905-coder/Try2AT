@@ -1,0 +1,20 @@
+version: 1
+id: ch04-xss-csp-bypass
+chapter: 4
+order: 6
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Can a nonce-based CSP still be beaten?'
+difficulty: expert
+topic: xss
+tags: [xss]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

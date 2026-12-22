@@ -1,0 +1,20 @@
+version: 1
+id: ch04-ws-message
+chapter: 4
+order: 22
+class: A
+template: shop
+theme: corporate
+mode: guided
+title: 'Who really sent this message?'
+difficulty: apprentice
+topic: websockets
+tags: [websockets]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

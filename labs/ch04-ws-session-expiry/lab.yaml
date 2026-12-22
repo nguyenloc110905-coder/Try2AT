@@ -1,0 +1,20 @@
+version: 1
+id: ch04-ws-session-expiry
+chapter: 4
+order: 24
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Offboarded, but still receiving?'
+difficulty: practitioner
+topic: websockets
+tags: [websockets]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

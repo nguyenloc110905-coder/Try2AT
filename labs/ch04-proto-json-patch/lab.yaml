@@ -1,0 +1,20 @@
+version: 1
+id: ch04-proto-json-patch
+chapter: 4
+order: 27
+class: A
+template: shop
+theme: bookstore
+mode: guided
+title: 'How far can a JSON Patch reach?'
+difficulty: practitioner
+topic: prototype-pollution
+tags: [prototype-pollution]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts
