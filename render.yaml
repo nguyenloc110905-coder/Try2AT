@@ -27,6 +27,10 @@ services:
         value: '1'
       - key: FIREBASE_PROJECT_ID
         value: try2at-18d1b
+      - key: FIRESTORE_DATABASE_ID
+        value: default
+      - key: FACEBOOK_LOGIN
+        value: '0'
       - key: WEB_ORIGIN
         sync: false
       - key: LAB_URL_TEMPLATE

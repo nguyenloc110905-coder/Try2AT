@@ -355,7 +355,7 @@ export function authRoutes(
       providers: {
         google: socialEnabled,
         github: socialEnabled,
-        facebook: socialEnabled,
+        facebook: socialEnabled && process.env.FACEBOOK_LOGIN !== '0',
         emailPassword: socialEnabled,
         inviteCode: cfg.codeLogin,
       },
