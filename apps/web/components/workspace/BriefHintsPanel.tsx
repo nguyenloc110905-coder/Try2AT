@@ -239,7 +239,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
               className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
               disabled={submittingFlag || flagLocked || !flagInput.trim()}
             >
-              {submittingFlag ? '…' : flagLocked ? 'Solved ✓' : replayMode ? 'Verify' : 'Submit'}
+              {submittingFlag ? '…' : flagLocked ? 'Pwned ✓' : replayMode ? 'Verify' : 'Pwn it!'}
             </button>
           </form>
         </div>

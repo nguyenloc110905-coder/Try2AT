@@ -61,12 +61,12 @@ const FREE_FEATURES: EntitlementFeature[] = [
   'core_labs',
   'split_screen_burp',
   'community_hub',
+  'practitioner_expert_labs',
+  'class_b_containers',
 ];
 
 const PRO_FEATURES: EntitlementFeature[] = [
   ...FREE_FEATURES,
-  'practitioner_expert_labs',
-  'class_b_containers',
   'intruder_lite',
   'repeater_history',
   'pdf_certificates',
@@ -95,7 +95,7 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     features: FREE_FEATURES,
     highlights: [
       '31 OWASP & Web Security Topic Guides',
-      'Apprentice & Core Live Labs',
+      'Every interactive lab, Apprentice to Expert',
       'Split-Screen Burp-Lite Workspace',
       'Community Hub & Verified Writeups',
     ],
@@ -104,7 +104,7 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     id: 'pro',
     name: 'Pro',
     tagline:
-      'Full offensive engineering toolkit with Practitioner & Expert labs, Intruder-Lite, and certificates.',
+      'Full offensive engineering toolkit with Intruder-Lite, Repeater history, and certificates.',
     priceUsdMonthly: 29,
     priceVndMonthly: 729_000,
     priceLabel: '$29 / mo',
@@ -113,7 +113,7 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     highlighted: true,
     features: PRO_FEATURES,
     highlights: [
-      'All Practitioner & Expert interactive labs',
+      'Everything in Free, including every lab',
       'Intruder-Lite Range Runner & batch testing',
       'Persistent Repeater history & traffic inspection',
       'Verifiable Learning Path Certificates',

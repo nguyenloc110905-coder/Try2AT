@@ -22,10 +22,10 @@
 .xpChip {
   font-size: 0.78rem;
   font-weight: 700;
-  color: var(--accent, #5eead4);
+  color: var(--accent, #a6ff3d);
   background: rgba(94, 234, 212, 0.12);
   border: 1px solid rgba(94, 234, 212, 0.35);
-  border-radius: 999px;
+  border-radius: 7px;
   padding: 0.22rem 0.65rem;
 }
 
@@ -51,7 +51,7 @@
 
 .tabBtnActive {
   background: rgba(94, 234, 212, 0.14);
-  color: var(--accent, #5eead4);
+  color: var(--accent, #a6ff3d);
 }
 
 .grid {
@@ -130,7 +130,7 @@
   color: var(--warn, #fbbf24);
   background: rgba(251, 191, 36, 0.12);
   border: 1px solid rgba(251, 191, 36, 0.3);
-  border-radius: 999px;
+  border-radius: 7px;
   padding: 0.16rem 0.52rem;
   white-space: nowrap;
 }
@@ -144,20 +144,20 @@
 .barTrack {
   flex: 1;
   height: 7px;
-  border-radius: 999px;
+  border-radius: 7px;
   background: rgba(148, 163, 184, 0.16);
   overflow: hidden;
 }
 
 .barFill {
   height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #5eead4, #38bdf8);
+  border-radius: 7px;
+  background: linear-gradient(90deg, #a6ff3d, #38bdf8);
   transition: width 0.25s ease;
 }
 
 .barFillDone {
-  background: linear-gradient(90deg, #4ade80, #5eead4);
+  background: linear-gradient(90deg, #4ade80, #a6ff3d);
 }
 
 .progressLabel {
@@ -181,7 +181,7 @@
   border-radius: 8px;
   border: 1px solid rgba(94, 234, 212, 0.35);
   background: rgba(94, 234, 212, 0.1);
-  color: var(--accent, #5eead4);
+  color: var(--accent, #a6ff3d);
 }
 
 .errorBanner {

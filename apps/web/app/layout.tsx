@@ -1,13 +1,21 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist, JetBrains_Mono } from 'next/font/google';
+import { Chakra_Petch, Geist, JetBrains_Mono } from 'next/font/google';
 import type { ReactNode } from 'react';
 import ThemeSync from '../components/ThemeSync';
 import { BRAND, DESCRIPTION, TAGLINE } from '../lib';
 import './globals.css';
+import './cyber.css';
 
 const geist = Geist({
   subsets: ['latin'],
   variable: '--font-geist',
+  display: 'swap',
+});
+
+const chakra = Chakra_Petch({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-display',
   display: 'swap',
 });
 
@@ -42,11 +50,15 @@ export const metadata: Metadata = {
     ],
   },
 };
-export const viewport: Viewport = { themeColor: '#0a0c10', colorScheme: 'dark light' };
+export const viewport: Viewport = { themeColor: '#14131d', colorScheme: 'dark light' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" className={`${geist.variable} ${jetbrainsMono.variable}`}>
+    <html
+      lang="en"
+      data-theme="dark"
+      className={`${geist.variable} ${jetbrainsMono.variable} ${chakra.variable}`}
+    >
       <body>
         <ThemeSync />
         <a href="#main-content" className="skip">

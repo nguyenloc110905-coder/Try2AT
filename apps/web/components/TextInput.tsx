@@ -9,7 +9,15 @@ export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 /** Ô nhập một dòng: có nhãn, chú thích, thông báo lỗi và trạng thái vô hiệu. */
-export default function TextInput({ id, label, hint, error, disabled, className = '', ...rest }: TextInputProps) {
+export default function TextInput({
+  id,
+  label,
+  hint,
+  error,
+  disabled,
+  className = '',
+  ...rest
+}: TextInputProps) {
   const hintId = hint ? `${id}-hint` : undefined;
   const errId = error ? `${id}-err` : undefined;
   const describedBy = [hintId, errId].filter(Boolean).join(' ') || undefined;

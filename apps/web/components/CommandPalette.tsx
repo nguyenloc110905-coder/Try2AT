@@ -160,6 +160,24 @@ const LEARNING_PATH_ITEMS: PaletteItem[] = [
     badge: 'Expert',
     keywords: 'client ai llm mcp xss cors frontier path',
   },
+  {
+    id: 'path-injection',
+    group: 'Learning Paths',
+    title: 'Injection Frontline',
+    subtitle: 'SQL, NoSQL, command, template, XML and prototype pollution',
+    href: '/paths/injection-frontline',
+    badge: 'Practitioner',
+    keywords: 'injection sqli nosql xxe ssti path',
+  },
+  {
+    id: 'path-identity',
+    group: 'Learning Paths',
+    title: 'Identity & Abuse Resistance',
+    subtitle: 'Weak tokens, recovery flows, race windows, method overrides',
+    href: '/paths/identity-abuse',
+    badge: 'Practitioner',
+    keywords: 'jwt race reset identity path',
+  },
 ];
 
 const TOPIC_ITEMS: PaletteItem[] = SECURITY_TOPICS.map((t) => ({

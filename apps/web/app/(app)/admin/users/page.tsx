@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import Badge from '../../../../components/Badge';
@@ -86,9 +87,7 @@ export default function AdminUsersPage() {
     <section aria-labelledby="adm-users-title" className="stack">
       <div className="page-head">
         <div>
-          <h1 id="adm-users-title" className="h-page">
-            Learners &amp; Accounts
-          </h1>
+          <PageTitle id="adm-users-title" className="h-page" text="Learners &amp; Accounts" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
             {filtered.length} matching account(s) out of {(data ?? []).length} total
           </p>

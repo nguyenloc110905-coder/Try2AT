@@ -1,5 +1,6 @@
 'use client';
 
+import PageTitle from '@/components/PageTitle';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ApiError,
@@ -327,7 +328,10 @@ export default function OrganizationsPage() {
     <div className={styles.page}>
       <section className={styles.header}>
         <div>
-          <h1 className={styles.title}>B2B Organizations &amp; Enterprise Security Teams</h1>
+          <PageTitle
+            className={styles.title}
+            text="B2B Organizations &amp; Enterprise Security Teams"
+          />
           <p className={styles.subtitle}>
             Manage seats, cohorts, lab assignments, private team leaderboards, CISO OWASP skill
             reports, and SAML 2.0 / OIDC SSO + SCIM 2.0 user provisioning.

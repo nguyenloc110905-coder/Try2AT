@@ -1,3 +1,4 @@
+import PageTitle from '@/components/PageTitle';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Logo from '@/components/Logo';
@@ -31,9 +32,7 @@ export default async function InstanceExpiredPage({ searchParams }: InstanceExpi
 
       <section className={`panel ${styles.card}`} aria-labelledby="expired-title">
         <p className={`eyebrow ${styles.eyebrow}`}>{model.eyebrow}</p>
-        <h1 id="expired-title" className="h-page">
-          {model.title}
-        </h1>
+        <PageTitle id="expired-title" className="h-page" text={model.title} />
 
         {model.labId && (
           <p className={styles.meta}>

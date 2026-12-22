@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import InlineError from '../../../components/InlineError';
@@ -291,9 +292,7 @@ export default function ProgressPage() {
     <section aria-labelledby="prog-title">
       <div className={styles.header}>
         <div>
-          <h1 id="prog-title" className="h-page">
-            Progress &amp; Skill Analytics
-          </h1>
+          <PageTitle id="prog-title" className="h-page" text="Progress &amp; Skill Analytics" />
           <p className="muted small" style={{ margin: '0.35rem 0 0' }}>
             Track solved labs, security domain mastery, learning paths, and verifiable credentials.
           </p>

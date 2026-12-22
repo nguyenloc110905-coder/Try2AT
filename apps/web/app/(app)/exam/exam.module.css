@@ -52,7 +52,7 @@
   display: inline-flex;
   align-items: center;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 7px;
   border: 1px solid var(--line);
   background: var(--bg2);
   color: var(--muted);
@@ -94,7 +94,7 @@
 .liveDot {
   width: 8px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--warn);
   box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.25);
 }
@@ -189,7 +189,7 @@
   align-items: center;
   gap: 6px;
   padding: 4px 11px;
-  border-radius: 999px;
+  border-radius: 7px;
   font-family: var(--mono);
   font-size: 0.78rem;
   font-weight: 700;
@@ -219,7 +219,7 @@
   align-items: center;
   gap: 5px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 7px;
   font-size: 0.74rem;
   font-weight: 700;
   background: var(--success-bg);
@@ -360,7 +360,7 @@
   align-items: center;
   gap: 6px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 7px;
   font-size: 0.76rem;
   font-weight: 700;
   white-space: nowrap;

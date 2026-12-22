@@ -91,7 +91,7 @@ export default function TopicQuiz({
             <span
               style={{
                 padding: '4px 10px',
-                borderRadius: 999,
+                borderRadius: 7,
                 fontSize: '0.76rem',
                 fontWeight: 700,
                 background: 'var(--success-bg)',
@@ -153,7 +153,7 @@ export default function TopicQuiz({
                     style={{
                       flexShrink: 0,
                       padding: '2px 8px',
-                      borderRadius: 999,
+                      borderRadius: 7,
                       fontSize: '0.74rem',
                       fontWeight: 700,
                       background: isCorrect ? 'var(--success-bg)' : 'var(--danger-bg)',

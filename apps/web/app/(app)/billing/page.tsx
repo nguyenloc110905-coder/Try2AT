@@ -1,5 +1,6 @@
 'use client';
 
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
@@ -201,7 +202,7 @@ export default function BillingPage() {
     <div className={styles.page}>
       <section className={styles.hero}>
         <div>
-          <h1 className={styles.heroTitle}>Billing, Plans &amp; Exam Vouchers</h1>
+          <PageTitle className={styles.heroTitle} text="Billing, Plans &amp; Exam Vouchers" />
           <p className={styles.heroSub}>
             Manage your Try2AT Academy subscription, practical certification exam vouchers, and
             payment receipts. Upgrades and voucher credits synchronize atomically via verified

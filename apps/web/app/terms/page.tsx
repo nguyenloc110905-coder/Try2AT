@@ -1,3 +1,4 @@
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import Logo from '../../components/Logo';
 
@@ -5,9 +6,11 @@ export default function TermsPage() {
   return (
     <main id="main-content" tabIndex={-1} className="wrap narrow" style={{ paddingBlock: '3rem' }}>
       <Logo href="/" />
-      <h1 className="h-page" style={{ marginTop: '1.5rem' }}>
-        Terms of Service &amp; Open-Source Notices
-      </h1>
+      <PageTitle
+        className="h-page"
+        style={{ marginTop: '1.5rem' }}
+        text="Terms of Service &amp; Open-Source Notices"
+      />
       <p className="muted">
         These Terms govern your access to Try2AT Web Security Academy, its isolated practice
         sandboxes, educational curriculum, and open-source software components.

@@ -1,5 +1,6 @@
 'use client';
 
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import InlineError from '../../../components/InlineError';
@@ -182,9 +183,7 @@ export default function CommunityPage() {
       <div className={styles.header}>
         <div>
           <p className="eyebrow">Peer Methodology &amp; Remediation Hub</p>
-          <h1 id="community-title" className="h-page">
-            Community Writeups
-          </h1>
+          <PageTitle id="community-title" className="h-page" text="Community Writeups" />
           <p className="muted" style={{ margin: '0.35rem 0 0', maxWidth: 680 }}>
             Explore peer security methodology writeups and defensive engineering notes. Anti-spoiler
             gating automatically locks writeups until you solve the corresponding live lab.

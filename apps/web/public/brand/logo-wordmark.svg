@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64" width="260" height="64" role="img" aria-label="Try2AT Web Security Academy">
   <defs>
     <linearGradient id="try2at-wm-violet" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#9184ff"/>
-      <stop offset="55%" stop-color="#7c6cff"/>
-      <stop offset="100%" stop-color="#5b4bff"/>
+      <stop offset="0%" stop-color="#c79bff"/>
+      <stop offset="55%" stop-color="#b57cff"/>
+      <stop offset="100%" stop-color="#7a22d6"/>
     </linearGradient>
   </defs>
   <g transform="translate(4,4) scale(0.875)">
@@ -12,7 +12,7 @@
     <path d="M35.2 41.2h8.4" stroke="#ffb020" stroke-width="4.6" stroke-linecap="round"/>
   </g>
   <text x="68" y="41" font-family="Geist, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="34" font-weight="700" letter-spacing="-0.035em">
-    <tspan fill="#eef2f8">Try</tspan><tspan fill="#7c6cff">2</tspan><tspan fill="#eef2f8">AT</tspan>
+    <tspan fill="#eef2f8">Try</tspan><tspan fill="#b57cff">2</tspan><tspan fill="#eef2f8">AT</tspan>
   </text>
   <text x="70" y="55" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.12em" fill="#93a0b4">WEB SECURITY ACADEMY</text>
 </svg>

@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -268,7 +269,7 @@ export default function ExamCommandRoomPage() {
             <span className={styles.tierPill}>{attempt.tierCode}</span>
             {isActive && <span className={styles.zeroHintPill}>Zero-Hint Guard Active</span>}
           </div>
-          <h1 className={styles.cmdTitle}>{attempt.tierTitle}</h1>
+          <PageTitle className={styles.cmdTitle} text={attempt.tierTitle} />
         </div>
 
         <div className={styles.stagePills} role="navigation" aria-label="Exam Stages">

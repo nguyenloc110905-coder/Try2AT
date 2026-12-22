@@ -1,0 +1,388 @@
+/* Cyber skin: violet leads, acid green accents. Loaded after globals.css. */
+h1,
+h2,
+h3,
+.btn {
+  font-family: var(--font-display), var(--sans);
+}
+
+/* buttons: scale on hover and press */
+.btn {
+  border-radius: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transition:
+    transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.16s;
+}
+.btn:hover:not(:disabled) {
+  transform: scale(1.07);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.cyber-cta {
+  border-radius: 14px !important;
+}
+.cyber-cta {
+  font-family: var(--font-display), var(--sans);
+  font-size: 1.35rem !important;
+  letter-spacing: 0.04em;
+  padding-inline: 2.4rem !important;
+}
+.cyber-cta:hover {
+  animation: blade-slice 0.45s steps(2, end);
+}
+.btn-primary {
+  background: var(--cta);
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--cta);
+  filter: brightness(1.15);
+}
+
+/* blade lettering */
+svg.blade {
+  display: block;
+  overflow: visible;
+  fill: currentColor;
+}
+.blade-accent {
+  fill: var(--success);
+}
+.blade-cut {
+  stroke: var(--bg);
+  stroke-width: 4;
+  fill: none;
+}
+.blade-spark {
+  stroke: var(--success);
+  stroke-width: 1.5;
+  fill: none;
+  stroke-dasharray: 1600;
+  animation: blade-draw 1.6s 0.9s both cubic-bezier(0.22, 1, 0.36, 1);
+}
+.blade-drop {
+  animation: blade-drop 0.7s both cubic-bezier(0.22, 1, 0.36, 1);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.blade-letter {
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.blade-letter:hover {
+  transform: scale(1.14) translateY(-4px);
+}
+.logo svg.wordmark {
+  height: 1.55em;
+  width: auto;
+}
+.logo:hover svg.wordmark {
+  animation: blade-slice 0.45s steps(2, end);
+}
+
+/* HUD frame around the landing headline */
+.hud {
+  position: relative;
+  width: min(1040px, 100%);
+  margin: 0 auto;
+  padding: 40px 54px;
+}
+.hud::before,
+.hud::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  width: 30px;
+  border: 5px solid var(--fg);
+  border-radius: 14px;
+  animation: blade-zoom 0.8s 0.2s both cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hud::before {
+  left: 0;
+  border-right: 0;
+}
+.hud::after {
+  right: 0;
+  border-left: 0;
+}
+.hud-line {
+  display: block;
+  margin: 0 auto;
+}
+.hud-line svg.blade {
+  width: 100%;
+  height: auto;
+}
+.hud-line-first {
+  max-width: 900px;
+  color: var(--fg);
+}
+.hud-line-second {
+  max-width: 900px;
+  margin-top: 14px;
+  color: var(--accent);
+  filter: drop-shadow(3px 3px 0 color-mix(in srgb, var(--success) 55%, transparent));
+}
+.hud:hover .hud-line-second {
+  animation: blade-slice 0.45s steps(2, end);
+}
+
+/* topic icons */
+.topic-icon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  fill: var(--accent);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+a:hover .topic-icon {
+  transform: scale(1.28) rotate(-8deg);
+}
+
+/* entrances: rows fall into place, cards grow */
+.drop-in > * {
+  animation: blade-fall 0.45s both cubic-bezier(0.22, 1, 0.36, 1);
+}
+.drop-in > *:nth-child(2) {
+  animation-delay: 45ms;
+}
+.drop-in > *:nth-child(3) {
+  animation-delay: 90ms;
+}
+.drop-in > *:nth-child(4) {
+  animation-delay: 135ms;
+}
+.drop-in > *:nth-child(5) {
+  animation-delay: 180ms;
+}
+.drop-in > *:nth-child(6) {
+  animation-delay: 225ms;
+}
+.drop-in > *:nth-child(n + 7) {
+  animation-delay: 270ms;
+}
+
+@keyframes blade-drop {
+  0% {
+    transform: translateY(-150px) scale(1.6);
+    opacity: 0;
+  }
+  60% {
+    transform: translateY(10px) scale(0.96);
+    opacity: 1;
+  }
+  80% {
+    transform: translateY(-4px);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes blade-fall {
+  from {
+    transform: translateY(-28px) scale(1.03);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes blade-zoom {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes blade-draw {
+  from {
+    stroke-dashoffset: 1600;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes blade-slice {
+  0%,
+  100% {
+    transform: none;
+    clip-path: inset(0);
+  }
+  20% {
+    transform: translateX(-7px);
+    clip-path: inset(0 0 58% 0);
+  }
+  40% {
+    transform: translateX(8px);
+    clip-path: inset(52% 0 0 0);
+  }
+  60% {
+    transform: translateX(-4px);
+    clip-path: inset(30% 0 34% 0);
+  }
+}
+@media (max-width: 800px) {
+  .hud {
+    padding: 26px 20px;
+  }
+  .hud::before,
+  .hud::after {
+    width: 14px;
+    border-width: 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blade-drop,
+  .blade-spark,
+  .drop-in > *,
+  .hud::before,
+  .hud::after,
+  .logo:hover svg.wordmark,
+  .cyber-cta:hover,
+  .hud:hover .hud-line-second {
+    animation: none;
+  }
+  .btn,
+  .blade-letter,
+  .topic-icon {
+    transition: none;
+  }
+}
+
+/* Every box, button, pill and field gets the same blade cut: top right and bottom left.
+   Browsers without corner-shape keep their rounded corners. */
+*,
+*::before,
+*::after {
+  corner-shape: square bevel;
+}
+
+body {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--accent) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 7%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+h2,
+h3,
+th,
+[role='tab'],
+nav a,
+summary,
+label,
+select,
+button {
+  font-family: var(--font-display), var(--sans);
+}
+h2,
+th,
+[role='tab'],
+nav a {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+h2::before {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 0.8em;
+  margin-right: 0.4em;
+  background: var(--success);
+  transform: skewX(-20deg);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--success) !important;
+  box-shadow: 0 0 0 1px var(--success);
+}
+[role='tab'][aria-selected='true'] {
+  color: var(--success);
+}
+tbody tr:hover {
+  background: var(--accent-soft);
+}
+a[href]:not(.btn):not(.logo):hover {
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+/* cards and rows light up and lift */
+[class*='card']:is(a):hover,
+[class*='Card']:is(a):hover,
+[class*='labRow']:hover {
+  border-color: var(--success);
+  filter: drop-shadow(5px 5px 0 var(--accent-soft));
+  transform: translate(-2px, -2px);
+}
+[class*='card'],
+[class*='Card'],
+[class*='labRow'] {
+  transition:
+    transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.18s;
+}
+main section,
+main article {
+  animation: blade-fall 0.45s both cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* blade page titles */
+.blade-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.15em 0.4em;
+}
+.blade-title svg.blade {
+  height: 1.05em;
+  width: auto;
+  max-width: 100%;
+  filter: drop-shadow(2px 2px 0 color-mix(in srgb, var(--accent) 75%, transparent));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main section,
+  main article {
+    animation: none;
+  }
+  [class*='card'],
+  [class*='Card'],
+  [class*='labRow'] {
+    transition: none;
+  }
+}
+
+/* inside a lab: same layout, new skin */
+[class*='topBar'],
+[class*='tabBar'],
+[class*='toolbar'] {
+  border-bottom-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+[class*='labTitle'] {
+  font-family: var(--font-display), var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+[class*='tabActive'],
+[class*='TabActive'],
+[class*='Active'][role='tab'] {
+  color: var(--success) !important;
+  border-bottom-color: var(--success) !important;
+}
+
+/* headings that cannot be drawn (other scripts) keep the same voice */
+h1:not(.blade-title) {
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}

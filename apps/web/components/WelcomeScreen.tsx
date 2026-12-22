@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import { useRouter } from 'next/navigation';
 import { DEFAULT_FIRST_LAB_HREF, markWelcomeDismissed } from '@/lib/welcome';
 
@@ -48,9 +49,7 @@ export default function WelcomeScreen({
     <article className="welcome-page" aria-labelledby="welcome-title">
       <header className="welcome-head">
         <p className="eyebrow">Getting started · 1-minute read</p>
-        <h1 id="welcome-title" className="h-page">
-          Welcome to Try2AT
-        </h1>
+        <PageTitle id="welcome-title" className="h-page" text="Welcome to Try2AT" />
         <p className="muted welcome-lead">
           Practice web security on real isolated applications across 31 OWASP and CWE topics. Review
           the four essentials below or jump straight into all labs.

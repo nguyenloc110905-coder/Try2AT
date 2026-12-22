@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import InlineError from '../../../components/InlineError';
@@ -232,9 +233,11 @@ export default function LeaderboardPage() {
               <span className={styles.liveDot} aria-hidden="true" />
               <span>Active Season · {season?.shortName ?? 'Season 1'}</span>
             </div>
-            <h1 id="lb-title" className={styles.seasonTitle}>
-              {season?.name ?? 'Leaderboard — Season 1'}
-            </h1>
+            <PageTitle
+              id="lb-title"
+              className={styles.seasonTitle}
+              text={season?.name ?? 'Leaderboard — Season 1'}
+            />
             <p className={styles.seasonSub}>
               {season?.highlights ??
                 'Rank across live OWASP labs by XP, ELO precision, and First Blood solves.'}

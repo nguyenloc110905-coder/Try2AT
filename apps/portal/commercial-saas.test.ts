@@ -140,7 +140,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       const freeEnt = defaultEntitlement('u_alice');
       assert.doesNotThrow(() => assertEntitlement(freeEnt, 'topic_guides'));
       assert.throws(
-        () => assertEntitlement(freeEnt, 'class_b_containers'),
+        () => assertEntitlement(freeEnt, 'intruder_lite'),
         (err: unknown) =>
           (err as { status?: number; code?: string }).status === 403 &&
           (err as { code?: string }).code === 'entitlement_required',
@@ -151,7 +151,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       );
 
       const proEnt = { ...freeEnt, plan: 'pro' as const };
-      assert.doesNotThrow(() => assertEntitlement(proEnt, 'class_b_containers'));
+      assert.doesNotThrow(() => assertEntitlement(proEnt, 'intruder_lite'));
       assert.throws(
         () => assertEntitlement(proEnt, 'enterprise_sso_scim'),
         (err: unknown) => (err as { status?: number }).status === 403,
@@ -1190,7 +1190,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       }
     });
 
-    it('strictly enforces Pro plan on Range Runner & Practitioner labs, Exam Vouchers with atomic decrement, and retake cooldown (429)', async () => {
+    it('keeps every lab free but enforces Pro on Range Runner, Exam Vouchers with atomic decrement, and retake cooldown (429)', async () => {
       const prevBypass = process.env.DEV_BYPASS_ENTITLEMENTS;
       process.env.DEV_BYPASS_ENTITLEMENTS = '0';
       const entStore = new MemoryStore();
@@ -1227,14 +1227,13 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         assert.equal(freeIntruder.status, 403);
         assert.equal(((await freeIntruder.json()) as { code: string }).code, 'pro_required');
 
-        // 3) Free user gets 403 pro_required on Practitioner lab launch (ch01-admin-access)
+        // 3) Free user CAN launch a Practitioner lab (ch01-admin-access)
         const freePractitioner = await fetch(`${entBase}/api/labs/ch01-admin-access/launch`, {
           method: 'POST',
           headers: authedHeaders(carolCookie),
           body: JSON.stringify({}),
         });
-        assert.equal(freePractitioner.status, 403);
-        assert.equal(((await freePractitioner.json()) as { code: string }).code, 'pro_required');
+        assert.equal(freePractitioner.status, 200);
 
         // 4) Free user with 0 vouchers gets 402 voucher_required on POST /api/exams/start
         const noVoucherExam = await fetch(`${entBase}/api/exams/start`, {
@@ -1293,7 +1292,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         assert.equal(cooldownRes.status, 429);
         assert.equal(((await cooldownRes.json()) as { code: string }).code, 'retake_cooldown');
 
-        // 6) With Pro plan active, Practitioner lab launch & Range Runner now succeed!
+        // 6) With Pro plan active, Range Runner now succeeds
         const proPractitioner = await fetch(`${entBase}/api/labs/ch01-admin-access/launch`, {
           method: 'POST',
           headers: authedHeaders(carolCookie),
@@ -1369,7 +1368,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
   });
 
   describe('5. Batch V3-1 — Route×Tier Entitlement Matrix, Anti-Enumeration, OPEN_SIGNUP & Platform Hardening', () => {
-    it('enforces unified assertLabAccess across EVERY /api/labs/:id/* route for Free (403 pro_required) vs Pro (allowed) vs Staff (allowed), exposes requiresPro/proLocked, and hides examOnly as 404', async () => {
+    it('enforces unified assertLabAccess across EVERY /api/labs/:id/* route for Free, Pro and Staff (all allowed), exposes requiresPro/proLocked, and hides examOnly as 404', async () => {
       const prevBypass = process.env.DEV_BYPASS_ENTITLEMENTS;
       process.env.DEV_BYPASS_ENTITLEMENTS = '0';
 
@@ -1411,13 +1410,13 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         const freeProItem = freeCatalog.find((l) => l.id === PRO_LAB);
         assert.equal(freeApprenticeItem?.requiresPro, false);
         assert.equal(freeApprenticeItem?.proLocked, false);
-        assert.equal(freeProItem?.requiresPro, true);
-        assert.equal(freeProItem?.proLocked, true);
+        assert.equal(freeProItem?.requiresPro, false);
+        assert.equal(freeProItem?.proLocked, false);
 
         const proCatalog = (await (
           await fetch(`${mBase}/api/labs`, { headers: { cookie: proCookie } })
         ).json()) as Array<{ id: string; requiresPro: boolean; proLocked: boolean }>;
-        assert.equal(proCatalog.find((l) => l.id === PRO_LAB)?.requiresPro, true);
+        assert.equal(proCatalog.find((l) => l.id === PRO_LAB)?.requiresPro, false);
         assert.equal(proCatalog.find((l) => l.id === PRO_LAB)?.proLocked, false);
 
         const staffCatalog = (await (
@@ -1425,7 +1424,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         ).json()) as Array<{ id: string; requiresPro: boolean; proLocked: boolean }>;
         assert.equal(staffCatalog.find((l) => l.id === PRO_LAB)?.proLocked, false);
 
-        // 2. Detail page GET /api/labs/:id returns 200 with requiresPro & proLocked (no crash) for public Pro labs
+        // 2. Detail page GET /api/labs/:id returns 200 unlocked for Free on a Practitioner lab
         const freeDetailRes = await fetch(`${mBase}/api/labs/${PRO_LAB}`, {
           headers: { cookie: freeCookie },
         });
@@ -1434,8 +1433,8 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
           requiresPro: boolean;
           proLocked: boolean;
         };
-        assert.equal(freeDetail.requiresPro, true);
-        assert.equal(freeDetail.proLocked, true);
+        assert.equal(freeDetail.requiresPro, false);
+        assert.equal(freeDetail.proLocked, false);
 
         // 3. Anti-enumeration: non-staff GET/POST on ch90-exam-catalog MUST return 404 (not 403)
         for (const cookie of [freeCookie, proCookie]) {
@@ -1505,7 +1504,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
           { name: 'GET /writeup', method: 'GET', path: `/api/labs/${PRO_LAB}/writeup` },
         ];
 
-        // 4a. FREE tier -> ALL routes strictly blocked with 403 pro_required + upgradeUrl: '/billing'
+        // 4a. FREE tier -> ALL routes allowed
         for (const rt of routes) {
           const res = await fetch(`${mBase}${rt.path}`, {
             method: rt.method,
@@ -1513,26 +1512,8 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
             body:
               rt.method === 'POST' ? JSON.stringify(rt.body ? rt.body('u_free') : {}) : undefined,
           });
-          assert.equal(res.status, 403, `Free user on ${rt.name} must receive 403`);
-          const json = (await res.json()) as { code: string; upgradeUrl?: string; error: string };
-          assert.equal(
-            json.code,
-            'pro_required',
-            `Free user on ${rt.name} must have code pro_required`,
-          );
-          assert.equal(
-            json.upgradeUrl,
-            '/billing',
-            `Free user on ${rt.name} must include upgradeUrl`,
-          );
+          assert.equal(res.status, 200, `Free user on ${rt.name} must succeed with 200`);
         }
-
-        // Also verify Free user blocked on /traffic/stream with 403 pro_required
-        const freeStream = await fetch(`${mBase}/api/labs/${PRO_LAB}/traffic/stream`, {
-          headers: { cookie: freeCookie },
-        });
-        assert.equal(freeStream.status, 403);
-        assert.equal(((await freeStream.json()) as { code: string }).code, 'pro_required');
 
         // 4b. PRO tier -> ALL routes allowed (note: /submit solves the lab first so /writeup also returns 200!)
         for (const rt of routes) {

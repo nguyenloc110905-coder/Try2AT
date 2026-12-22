@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import { useMemo, useState } from 'react';
 import Badge from '../../../../components/Badge';
 import Button from '../../../../components/Button';
@@ -198,9 +199,7 @@ export default function AdminInvitesPage() {
     <section aria-labelledby="adm-invites-title" className="stack">
       <div className="page-head">
         <div>
-          <h1 id="adm-invites-title" className="h-page">
-            Learner Invites
-          </h1>
+          <PageTitle id="adm-invites-title" className="h-page" text="Learner Invites" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
             Generate single-use or timed activation links for individuals or an entire cohort.
           </p>

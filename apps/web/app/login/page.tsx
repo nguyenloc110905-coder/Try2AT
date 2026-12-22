@@ -1,3 +1,4 @@
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import LoginPanel from '../../components/LoginPanel';
 import Logo from '../../components/Logo';
@@ -10,7 +11,7 @@ export default function LoginPage() {
         <ThemeToggle />
       </div>
       <Logo size={40} />
-      <h1 className="h-page">Sign in to {`Try2AT`}</h1>
+      <PageTitle className="h-page" text="Sign in to Try2AT" />
       <p className="muted">
         Create a free account to track your progress across all web security topics, or sign in with
         an access code.

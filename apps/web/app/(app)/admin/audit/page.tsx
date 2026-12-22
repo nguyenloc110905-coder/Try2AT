@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import { useState } from 'react';
 import Badge from '../../../../components/Badge';
 import Button from '../../../../components/Button';
@@ -89,9 +90,7 @@ export default function AdminAuditPage() {
     <section aria-labelledby="adm-audit-title" className="stack">
       <div className="page-head">
         <div>
-          <h1 id="adm-audit-title" className="h-page">
-            Admin Audit Trail
-          </h1>
+          <PageTitle id="adm-audit-title" className="h-page" text="Admin Audit Trail" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
             Immutable record of role updates, account actions, maintenance toggles, lab ops, and
             review resolutions.

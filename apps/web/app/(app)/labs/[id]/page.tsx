@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -209,7 +210,7 @@ export default function LabPage() {
         {!isCapstone && !hideSpoilers && d.class && <span className="pill">Class {d.class}</span>}
       </div>
 
-      <h1 className="h-page">{displayTitle}</h1>
+      <PageTitle className="h-page" text={displayTitle} />
 
       <section className={styles.briefBox} aria-labelledby="de">
         <h2 id="de" className="sr-only">
@@ -523,7 +524,7 @@ function LaunchAndSubmit({
         {enabled ? (
           <>
             <Link href={`/labs/${id}/workspace`} className={`btn btn-primary ${styles.launchBtn}`}>
-              Open Split-Screen Workspace
+              Jump in!!
             </Link>
             <button
               type="button"

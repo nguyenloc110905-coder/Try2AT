@@ -9,7 +9,13 @@ export interface EmptyStateProps {
 }
 
 /** Component trạng thái rỗng: hiển thị giải thích và một hành động gợi ý. */
-export default function EmptyState({ title, description, actionLabel, actionHref, onAction }: EmptyStateProps) {
+export default function EmptyState({
+  title,
+  description,
+  actionLabel,
+  actionHref,
+  onAction,
+}: EmptyStateProps) {
   return (
     <div className="empty-state" role="status">
       <h3>{title}</h3>

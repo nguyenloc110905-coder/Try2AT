@@ -1,37 +1,20 @@
 import Link from 'next/link';
 import { BRAND } from '../lib';
+import BladeWord from './BladeWord';
 
-/** Brand mark: Signal Violet defense shield with crisp chevron and Exploit Amber terminal cursor. */
+/** Brand mark: a solid "2" whose foot ends in a blade point. */
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden focusable="false">
-      <path
-        d="M16 2 4.5 6.4v8.3c0 7 4.7 12.8 11.5 15.1 6.8-2.3 11.5-8.1 11.5-15.1V6.4L16 2Z"
-        fill="var(--accent)"
-      />
-      <path
-        d="m11.4 12.2 4.6 3.8-4.6 3.8"
-        fill="none"
-        stroke="var(--accent-ink)"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M17.6 20.6h4.2" stroke="var(--reward)" strokeWidth="2.4" strokeLinecap="round" />
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden focusable="false">
+      <path fill="var(--accent)" d="M12 10H70L88 28V44L44 74H70L98 66L84 92H10V72L66 36V30H22Z" />
+      <path fill="var(--success)" d="M70 74L98 66L84 92H62Z" />
     </svg>
   );
 }
 
-/** Brand wordmark: "Try" + accented "2" + "AT". */
+/** Brand wordmark drawn with the blade lettering. */
 export function Wordmark() {
-  const [a, b] = BRAND.split('2');
-  return (
-    <span className="wordmark">
-      {a}
-      <b>2</b>
-      {b}
-    </span>
-  );
+  return <BladeWord text={BRAND.toUpperCase()} accentIndex={3} className="wordmark" />;
 }
 
 export default function Logo({ href = '/', size = 28 }: { href?: string; size?: number }) {

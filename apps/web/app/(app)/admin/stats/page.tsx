@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import DataTable, { type DataColumn } from '../../../../components/DataTable';
 import InlineError from '../../../../components/InlineError';
 import Skeleton from '../../../../components/Skeleton';
@@ -34,9 +35,7 @@ export default function AdminStatsPage() {
 
   return (
     <section aria-labelledby="adm-stats-title">
-      <h1 id="adm-stats-title" className="h-page">
-        Thống kê độ khó theo lab
-      </h1>
+      <PageTitle id="adm-stats-title" className="h-page" text="Thống kê độ khó theo lab" />
       <DataTable columns={columns} rows={data ?? []} keyOf={(s) => s.labId} />
     </section>
   );

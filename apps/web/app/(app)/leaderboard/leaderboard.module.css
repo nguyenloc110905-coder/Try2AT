@@ -77,7 +77,7 @@
   align-items: center;
   gap: 0.4rem;
   padding: 0.28rem 0.65rem;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--bg2);
   border: 1px solid var(--line);
   color: var(--fg);
@@ -89,7 +89,7 @@
 .progressTrack {
   width: 100%;
   height: 6px;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--bg2);
   border: 1px solid var(--line);
   overflow: hidden;
@@ -97,7 +97,7 @@
 
 .progressFill {
   height: 100%;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--accent);
   transition: width 0.3s ease;
 }
@@ -324,7 +324,7 @@
   align-items: center;
   gap: 0.4rem;
   padding: 0.32rem 0.7rem;
-  border-radius: 999px;
+  border-radius: 7px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--muted);
@@ -550,7 +550,7 @@
   align-items: center;
   gap: 0.35rem;
   padding: 0.18rem 0.56rem;
-  border-radius: 999px;
+  border-radius: 7px;
   font-size: 0.72rem;
   font-weight: 700;
   border: 1px solid transparent;
@@ -617,7 +617,7 @@
   display: inline-flex;
   align-items: center;
   padding: 0.16rem 0.52rem;
-  border-radius: 999px;
+  border-radius: 7px;
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
@@ -630,7 +630,7 @@
   display: inline-flex;
   align-items: center;
   padding: 0.1rem 0.45rem;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--danger-bg);
   border: 1px solid rgba(248, 113, 113, 0.32);
   font-size: 0.69rem;
@@ -644,7 +644,7 @@
   display: inline-flex;
   align-items: center;
   padding: 0.1rem 0.45rem;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--bg2);
   border: 1px solid var(--line);
   font-size: 0.69rem;
@@ -656,7 +656,7 @@
 .tierPill {
   display: inline-block;
   padding: 0.14rem 0.48rem;
-  border-radius: 999px;
+  border-radius: 7px;
   font-size: 0.7rem;
   font-weight: 600;
   background: var(--bg2);

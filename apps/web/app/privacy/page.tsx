@@ -1,3 +1,4 @@
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import Logo from '../../components/Logo';
 
@@ -5,9 +6,11 @@ export default function PrivacyPage() {
   return (
     <main id="main-content" tabIndex={-1} className="wrap narrow" style={{ paddingBlock: '3rem' }}>
       <Logo href="/" />
-      <h1 className="h-page" style={{ marginTop: '1.5rem' }}>
-        Privacy Policy &amp; Data Minimization
-      </h1>
+      <PageTitle
+        className="h-page"
+        style={{ marginTop: '1.5rem' }}
+        text="Privacy Policy &amp; Data Minimization"
+      />
       <p className="muted">
         Try2AT Web Security Academy follows strict data minimization. We store only the minimum
         learning telemetry needed to authenticate your account, run isolated security sandboxes,

@@ -14,7 +14,7 @@ interface ConfettiPieceSpec {
   color: string;
 }
 
-const CONFETTI_COLORS = ['#7c6cff', '#ffb020', '#3de3d0'] as const;
+const CONFETTI_COLORS = ['#b57cff', '#ffb020', '#a6ff3d'] as const;
 
 const CONFETTI_PIECES: readonly ConfettiPieceSpec[] = Array.from({ length: 18 }, (_, i) => {
   const spread = (i / 17 - 0.5) * 440;

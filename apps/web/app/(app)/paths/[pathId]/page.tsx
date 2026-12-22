@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import InlineError from '../../../../components/InlineError';
@@ -49,9 +50,12 @@ export default function LearningPathDetailPage() {
           <span className={`${styles.diffBadge} ${diffClass(data.difficulty)}`}>
             {formatDifficulty(data.difficulty)} Path
           </span>
-          <h1 id="path-detail-title" className="h-page" style={{ marginBottom: '0.45rem' }}>
-            {data.title}
-          </h1>
+          <PageTitle
+            id="path-detail-title"
+            className="h-page"
+            style={{ marginBottom: '0.45rem' }}
+            text={data.title}
+          />
           <p className="muted" style={{ margin: 0, maxWidth: '62ch' }}>
             {data.subtitle}
           </p>
@@ -103,7 +107,7 @@ export default function LearningPathDetailPage() {
               cy="62"
               r={radius}
               fill="none"
-              stroke={data.completed ? '#fbbf24' : '#5eead4'}
+              stroke={data.completed ? '#fbbf24' : '#a6ff3d'}
               strokeWidth="10"
               strokeLinecap="round"
               strokeDasharray={circumference}

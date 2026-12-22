@@ -669,15 +669,15 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
     }
   });
 
-  it('draws TCWA (2), TCWP (3), and TCAE (4) 100% from the 6 isolated examOnly targets while GET /api/labs exposes strictly 18 public practice labs', async () => {
+  it('draws TCWA (2), TCWP (3), and TCAE (4) 100% from the 6 isolated examOnly targets while GET /api/labs exposes strictly 141 public practice labs', async () => {
     const allSpecs = listLabIds().map((id) => loadLab(id));
     const publicSpecs = allSpecs.filter((s) => !s.examOnly);
     const examOnlySpecs = allSpecs
       .filter((s) => Boolean(s.examOnly))
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
-    assert.equal(allSpecs.length, 24, 'expected 24 total live labs (18 public + 6 examOnly)');
-    assert.equal(publicSpecs.length, 18, 'expected 18 public practice labs');
+    assert.equal(allSpecs.length, 147, 'expected 147 total live labs (141 public + 6 examOnly)');
+    assert.equal(publicSpecs.length, 141, 'expected 141 public practice labs');
     assert.equal(examOnlySpecs.length, 6, 'expected 6 isolated examOnly targets');
     assert.deepEqual(
       examOnlySpecs.map((s) => s.id),
@@ -761,7 +761,7 @@ describe('BSCP-Style Practical Certification Exam Engine (/api/exams)', () => {
       const labsRes = await tester.get('/api/labs');
       assert.equal(labsRes.status, 200);
       const visibleIds = (labsRes.json as Array<{ id: string }>).map((l) => l.id);
-      assert.equal(visibleIds.length, 18, 'GET /api/labs must expose strictly 18 public labs');
+      assert.equal(visibleIds.length, 141, 'GET /api/labs must expose strictly 141 public labs');
       assert.equal(
         visibleIds.filter((id) => id.startsWith('ch90-exam-')).length,
         0,

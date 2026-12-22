@@ -556,7 +556,7 @@ async function verifyOrgSsoPrivacy(
   };
 }
 
-/** Pillar 3: Exam-only isolation (18 public labs, 0 ch90-exam-*) & certificate revocation lifecycle. */
+/** Pillar 3: Exam-only isolation (141 public labs, 0 ch90-exam-*) & certificate revocation lifecycle. */
 async function verifyExamCertRevocation(
   portalBase: string,
   store: MemoryStore,
@@ -577,11 +577,11 @@ async function verifyExamCertRevocation(
   });
   assert.equal(staffLogin.status, 200);
 
-  // Verify public catalog has strictly 18 practice labs and 0 ch90-exam-* targets
+  // Verify public catalog has strictly 141 practice labs and 0 ch90-exam-* targets
   const labsRes = await certClient.get('/api/labs');
   assert.equal(labsRes.status, 200);
   const labs = labsRes.json() as Array<{ id: string; examOnly?: boolean }>;
-  assert.equal(labs.length, 18, `Expected 18 public practice labs, got ${labs.length}`);
+  assert.equal(labs.length, 141, `Expected 141 public practice labs, got ${labs.length}`);
   const examLeak = labs.filter((l) => l.id.startsWith('ch90-exam-') || l.examOnly);
   assert.equal(examLeak.length, 0, 'Exam-only targets leaked into /api/labs');
 

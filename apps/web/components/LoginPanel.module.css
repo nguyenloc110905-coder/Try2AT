@@ -246,7 +246,7 @@
 
 .strengthBar {
   height: 5px;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--line);
   transition: background-color 0.15s ease;
 }

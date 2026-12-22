@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Skeleton from '../../../components/Skeleton';
@@ -104,7 +105,7 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
               style={{
                 display: 'inline-block',
                 padding: '0.25rem 0.75rem',
-                borderRadius: '999px',
+                borderRadius: 7,
                 fontSize: '0.76rem',
                 fontWeight: 700,
                 textTransform: 'uppercase',
@@ -117,9 +118,11 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
             >
               Credential Not Found
             </div>
-            <h1 id="unverified-title" style={{ fontSize: '1.75rem', marginBottom: '0.6rem' }}>
-              Unable to verify credential
-            </h1>
+            <PageTitle
+              id="unverified-title"
+              style={{ fontSize: '1.75rem', marginBottom: '0.6rem' }}
+              text="Unable to verify credential"
+            />
             <p className="muted" style={{ maxWidth: '50ch', margin: '0 auto 1.4rem' }}>
               No Try2AT Web Security Academy certificate matches ID{' '}
               <code style={{ color: 'var(--fg)' }}>{certId || '(empty)'}</code>. Check the link for
@@ -156,9 +159,11 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
                     <span>Verified Credential</span>
                   </div>
                 )}
-                <h1 id="cert-heading" style={{ fontSize: '1.65rem', marginBottom: '0.35rem' }}>
-                  Official Certificate of Achievement
-                </h1>
+                <PageTitle
+                  id="cert-heading"
+                  style={{ fontSize: '1.65rem', marginBottom: '0.35rem' }}
+                  text="Official Certificate of Achievement"
+                />
                 <p className="muted small" style={{ margin: 0 }}>
                   Issued by <strong>{cert.issuer}</strong> · Public Registry Attestation
                 </p>
@@ -219,7 +224,7 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
                     <path
                       d="M31 44 L39 52 L56 34"
                       fill="none"
-                      stroke="#5eead4"
+                      stroke="#a6ff3d"
                       strokeWidth="3.2"
                       strokeLinecap="round"
                       strokeLinejoin="round"

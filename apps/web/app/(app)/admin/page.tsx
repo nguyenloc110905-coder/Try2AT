@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Badge from '../../../components/Badge';
@@ -112,9 +113,7 @@ export default function AdminOverviewPage() {
       <div className="page-head">
         <div>
           <p className="eyebrow">Instructor &amp; Admin Command Center</p>
-          <h1 id="adm-title" className="h-page">
-            Platform Overview
-          </h1>
+          <PageTitle id="adm-title" className="h-page" text="Platform Overview" />
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <Link href="/admin/invites" className="btn btn-secondary">

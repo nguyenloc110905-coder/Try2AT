@@ -137,7 +137,7 @@
   font-size: 0.7rem;
   font-weight: 600;
   padding: 0.18rem 0.48rem;
-  border-radius: 999px;
+  border-radius: 7px;
   border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
   color: var(--muted, #9aa4b6);
 }
@@ -155,7 +155,7 @@
   border-radius: 6px;
   border: 1px solid rgba(94, 234, 212, 0.4);
   background: rgba(94, 234, 212, 0.1);
-  color: var(--accent, #5eead4);
+  color: var(--accent, #a6ff3d);
   cursor: pointer;
 }
 

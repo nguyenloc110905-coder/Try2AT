@@ -1,5 +1,6 @@
 'use client';
 
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import TopicDiagram from '../../../../components/TopicDiagram';
@@ -162,7 +163,7 @@ export default function TopicDetailClient({
           live: true,
           solved: live.solved,
           started: live.started,
-          requiresPro: Boolean(live.requiresPro) || diff === 'practitioner' || diff === 'expert',
+          requiresPro: Boolean(live.requiresPro),
         };
       }
       return {
@@ -173,7 +174,7 @@ export default function TopicDetailClient({
         live: false,
         solved: false,
         started: false,
-        requiresPro: item.difficulty === 'practitioner' || item.difficulty === 'expert',
+        requiresPro: false,
       };
     });
 
@@ -190,7 +191,7 @@ export default function TopicDetailClient({
         live: true,
         solved: live.solved,
         started: live.started,
-        requiresPro: Boolean(live.requiresPro) || diff === 'practitioner' || diff === 'expert',
+        requiresPro: Boolean(live.requiresPro),
       });
     }
 
@@ -200,7 +201,10 @@ export default function TopicDetailClient({
   if (!topic) {
     return (
       <div className={styles.notFoundBox}>
-        <h1 style={{ margin: '0 0 10px', fontSize: '1.45rem' }}>Topic guide not found</h1>
+        <PageTitle
+          style={{ margin: '0 0 10px', fontSize: '1.45rem' }}
+          text="Topic guide not found"
+        />
         <p className="muted" style={{ margin: '0 0 20px' }}>
           The requested curriculum topic (<span className="mono">{slug || 'unknown'}</span>) does
           not exist in the 31-topic Academy catalog.
@@ -300,7 +304,7 @@ export default function TopicDetailClient({
 
           <div className={styles.heroHeaderRow}>
             <div>
-              <h1 className={styles.h1}>{topic.title}</h1>
+              <PageTitle className={styles.h1} text={topic.title} />
               <p className={styles.lead}>{topic.summary}</p>
             </div>
             <button

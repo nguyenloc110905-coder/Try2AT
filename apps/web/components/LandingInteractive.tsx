@@ -232,7 +232,7 @@ const TRACKS: readonly CurriculumTrack[] = [
         meta: 'Apprentice to Practitioner',
       },
       {
-        title: 'Chapter 1 Capstone Assessment',
+        title: 'How far can a few small bugs take you?',
         summary:
           'Unguided three-stage assessment chaining recon, fulfillment inspection, and settlement verification.',
         meta: 'Expert · TradeHub B2B',

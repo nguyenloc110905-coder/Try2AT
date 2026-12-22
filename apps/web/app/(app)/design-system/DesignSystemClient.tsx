@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import { useState } from 'react';
 import Badge from '../../../components/Badge';
 import ConfirmDialog from '../../../components/ConfirmDialog';
@@ -23,9 +24,7 @@ export default function DesignSystemClient() {
       <div className="page-head">
         <div>
           <p className="eyebrow">Try2AT Design System</p>
-          <h1 id="ds-title" className="h-page">
-            Tokens, Primitives &amp; States
-          </h1>
+          <PageTitle id="ds-title" className="h-page" text="Tokens, Primitives &amp; States" />
           <p className="muted small">
             Calm, credible, focused — semantic tokens with full Light/Dark parity and WCAG AA+
             contrast.

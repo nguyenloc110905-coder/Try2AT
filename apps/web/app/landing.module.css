@@ -94,9 +94,9 @@
   --lp-workbench-border: rgba(255, 255, 255, 0.11);
   --lp-workbench-fg: #e8eef7;
   --lp-workbench-muted: #93a2b8;
-  --lp-grid-line: rgba(124, 108, 255, 0.06);
-  --lp-glow-a: rgba(124, 108, 255, 0.17);
-  --lp-glow-b: rgba(61, 227, 208, 0.08);
+  --lp-grid-line: rgba(168, 85, 255, 0.06);
+  --lp-glow-a: rgba(168, 85, 255, 0.17);
+  --lp-glow-b: rgba(166, 255, 61, 0.08);
   --lp-hero-img-opacity: 0.72;
   position: relative;
   min-height: 100dvh;
@@ -113,8 +113,8 @@
   --lp-workbench-border: rgba(15, 23, 42, 0.16);
   --lp-workbench-fg: #f1f5f9;
   --lp-workbench-muted: #94a3b8;
-  --lp-grid-line: rgba(91, 75, 255, 0.06);
-  --lp-glow-a: rgba(91, 75, 255, 0.11);
+  --lp-grid-line: rgba(122, 34, 214, 0.06);
+  --lp-glow-a: rgba(122, 34, 214, 0.11);
   --lp-glow-b: rgba(13, 148, 136, 0.07);
   --lp-hero-img-opacity: 0.18;
 }
@@ -228,7 +228,7 @@
   justify-content: center;
   height: 38px;
   padding: 0 18px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   background: var(--accent);
   color: var(--accent-ink);
   font-size: var(--lp-sm);
@@ -355,7 +355,7 @@
   gap: 10px;
   height: 48px;
   padding: 0 28px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   background: var(--accent);
   color: var(--accent-ink);
   font-size: var(--lp-body);
@@ -441,7 +441,7 @@
 }
 
 .segOptionActive {
-  background: rgba(124, 108, 255, 0.22);
+  background: rgba(168, 85, 255, 0.22);
   color: #c8c0ff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
@@ -467,7 +467,7 @@
   position: relative;
   width: 36px;
   height: 20px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   background: rgba(255, 255, 255, 0.14);
   border: 0;
   padding: 0;
@@ -476,7 +476,7 @@
 }
 
 .toggleSwitchOn {
-  background: #3de3d0;
+  background: #a6ff3d;
 }
 
 .toggleThumb {
@@ -485,7 +485,7 @@
   left: 2px;
   width: 16px;
   height: 16px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   background: #ffffff;
   transition: transform 180ms var(--ease-state);
 }
@@ -550,7 +550,7 @@
   left: 0;
   width: 2px;
   height: 54px;
-  background: linear-gradient(to bottom, transparent, #7c6cff, transparent);
+  background: linear-gradient(to bottom, transparent, #b57cff, transparent);
   pointer-events: none;
   animation: packetGlide 380ms var(--ease-panel) both;
 }
@@ -560,7 +560,7 @@
 }
 
 .wbDividerPulseSafe {
-  background: linear-gradient(to bottom, transparent, #3de3d0, transparent);
+  background: linear-gradient(to bottom, transparent, #a6ff3d, transparent);
 }
 
 .wbSweepBar {
@@ -569,7 +569,7 @@
   left: 0;
   right: 0;
   height: 2px;
-  background: linear-gradient(90deg, transparent, #7c6cff, transparent);
+  background: linear-gradient(90deg, transparent, #b57cff, transparent);
   pointer-events: none;
   animation: responseSweep 360ms var(--ease-panel) both;
 }
@@ -579,7 +579,7 @@
 }
 
 .wbSweepBarSafe {
-  background: linear-gradient(90deg, transparent, #3de3d0, transparent);
+  background: linear-gradient(90deg, transparent, #a6ff3d, transparent);
 }
 
 .wbPaneHead {
@@ -618,7 +618,7 @@
 .wbStatusSafe {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: #3de3d0;
+  color: #a6ff3d;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -644,7 +644,7 @@
 }
 
 .wbMark {
-  background: rgba(124, 108, 255, 0.22);
+  background: rgba(168, 85, 255, 0.22);
   color: #d4ceff;
   padding: 1px 5px;
   border-radius: 4px;
@@ -660,7 +660,7 @@
 }
 
 .wbPatchComment {
-  color: #3de3d0;
+  color: #a6ff3d;
 }
 
 .wbPatchCode {

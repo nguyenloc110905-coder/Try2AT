@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Badge from '../../../components/Badge';
@@ -167,9 +168,7 @@ export default function PublicProfileClient({ handle, initialProfile }: PublicPr
 
                 <div style={{ minWidth: 0 }}>
                   <div className={styles.nameRow}>
-                    <h1 id="researcher-name" className={styles.name}>
-                      {profile.name}
-                    </h1>
+                    <PageTitle id="researcher-name" className={styles.name} text={profile.name} />
                     <Badge label={profile.rankTier} tone="success" />
                     {profile.rank !== null ? (
                       <Badge label={`Global #${profile.rank}`} tone="warning" />

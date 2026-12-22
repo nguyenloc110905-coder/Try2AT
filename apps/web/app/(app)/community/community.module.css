@@ -90,7 +90,7 @@
 
 .sortBtnActive {
   background: rgba(94, 234, 212, 0.14);
-  color: var(--accent, #5eead4);
+  color: var(--accent, #a6ff3d);
 }
 
 .list {
@@ -141,7 +141,7 @@
 .upvoteBtnActive {
   border-color: rgba(94, 234, 212, 0.65);
   background: rgba(94, 234, 212, 0.14);
-  color: var(--accent, #5eead4);
+  color: var(--accent, #a6ff3d);
 }
 
 .cardMain {
@@ -163,7 +163,7 @@
   font-size: 0.76rem;
   font-weight: 600;
   padding: 0.2rem 0.6rem;
-  border-radius: 999px;
+  border-radius: 7px;
   border: 1px solid rgba(56, 189, 248, 0.35);
   background: rgba(56, 189, 248, 0.1);
   color: #7dd3fc;
@@ -180,7 +180,7 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   padding: 0.18rem 0.52rem;
-  border-radius: 999px;
+  border-radius: 7px;
 }
 
 .diffApprentice {
@@ -218,7 +218,7 @@
 }
 
 .authorLink {
-  color: var(--accent, #5eead4);
+  color: var(--accent, #a6ff3d);
   font-weight: 600;
   text-decoration: none;
 }
@@ -250,7 +250,7 @@
 .bodyHeading {
   font-size: 0.96rem;
   font-weight: 700;
-  color: var(--accent, #5eead4);
+  color: var(--accent, #a6ff3d);
   margin: 0.35rem 0 0.1rem;
 }
 

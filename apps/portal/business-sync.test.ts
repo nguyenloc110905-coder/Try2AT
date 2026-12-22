@@ -109,7 +109,7 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
     const liveIds = new Set(liveSpecs.map((s) => s.id));
     const covered = new Set<string>();
 
-    assert.equal(LEARNING_PATHS.length, 4);
+    assert.equal(LEARNING_PATHS.length, 11);
     for (const path of LEARNING_PATHS) {
       assert.ok(
         path.labIds.length >= 2,
@@ -508,22 +508,36 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
         'dailyFeaturedLab must not be locked or proLocked for Free learner',
       );
 
-      // Solve all accessible Free labs -> home().next and studyPlan.recommendations fall back cleanly with proLockedRemaining > 0
-      for (const lab of accessibleFree) {
-        const sub = await env.req(`/api/labs/${lab.id}/submit`, {
-          cookie,
-          body: { flag: flagFor(labSecret(MASTER, lab.id), 'u_alice') },
-        });
-        assert.equal(sub.status, 200);
-        assert.equal(sub.json.correct, true);
+      // Solve every lab (chapters unlock as capstones fall) -> nothing left, nothing paywalled
+      let pending = accessibleFree;
+      while (pending.length > 0) {
+        for (const lab of pending) {
+          const sub = await env.req(`/api/labs/${lab.id}/submit`, {
+            cookie,
+            body: { flag: flagFor(labSecret(MASTER, lab.id), 'u_alice') },
+          });
+          assert.equal(sub.status, 200);
+          assert.equal(sub.json.correct, true);
+        }
+        const next = (await env.req('/api/labs', { cookie })).json as Array<{
+          id: string;
+          locked: boolean;
+          proLocked: boolean;
+          solved: boolean;
+        }>;
+        assert.equal(
+          next.some((l) => l.proLocked),
+          false,
+        );
+        pending = next.filter((l) => !l.locked && !l.solved);
       }
 
       const homeAfter = (await env.req('/api/home', { cookie })).json;
       const analyticsAfter = (await env.req('/api/me/analytics', { cookie })).json;
       assert.equal(homeAfter.next, null);
-      assert.ok(homeAfter.proLockedRemaining > 0);
+      assert.equal(homeAfter.proLockedRemaining, 0);
       assert.equal(analyticsAfter.studyPlan.recommendations.length, 0);
-      assert.ok(analyticsAfter.studyPlan.proLockedRemaining > 0);
+      assert.equal(analyticsAfter.studyPlan.proLockedRemaining, 0);
     } finally {
       await env.close();
     }

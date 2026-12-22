@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import Badge from '../../../../components/Badge';
@@ -131,9 +132,7 @@ export default function AdminSuspiciousPage() {
     <section aria-labelledby="adm-review-title" className="stack">
       <div className="page-head">
         <div>
-          <h1 id="adm-review-title" className="h-page">
-            Verification Review Queue
-          </h1>
+          <PageTitle id="adm-review-title" className="h-page" text="Verification Review Queue" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
             Neutral technical signals requiring instructor context review.
           </p>

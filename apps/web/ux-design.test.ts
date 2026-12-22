@@ -82,7 +82,7 @@ describe('DSN — Design System tokens & CSS invariants', () => {
     assert.match(css, /transition-duration:\s*0\.01ms\s*!important/);
   });
 
-  it('defines Design System v2 tokens: Geist font, 11-step ink scale, Signal Violet/Amber/Teal palette, Raycast depth & 4 easing tokens', () => {
+  it('defines Design System v2 tokens: Geist font, 11-step ink scale, violet/amber/acid-green palette, Raycast depth & 4 easing tokens', () => {
     const layout = readWeb('app/layout.tsx');
     assert.match(layout, /Geist/);
     assert.match(layout, /--font-geist/);
@@ -118,15 +118,15 @@ describe('DSN — Design System tokens & CSS invariants', () => {
       assert.ok(css.includes(token), `Missing Design System v2 token ${token}`);
     }
 
-    assert.match(css, /--accent:\s*#7c6cff;/);
+    assert.match(css, /--accent:\s*#b57cff;/);
     assert.match(css, /--reward:\s*#ffb020;/);
-    assert.match(css, /--success:\s*#3de3d0;/);
+    assert.match(css, /--success:\s*#a6ff3d;/);
     assert.match(css, /backdrop-filter:\s*saturate\(1\.4\)\s*blur\(12px\)/);
 
     const logo = readWeb('components/Logo.tsx');
     assert.match(logo, /fill="var\(--accent\)"/);
-    assert.match(logo, /stroke="var\(--accent-ink\)"/);
-    assert.match(logo, /stroke="var\(--reward\)"/);
+    assert.match(logo, /fill="var\(--success\)"/);
+    assert.match(logo, /BladeWord/);
   });
 });
 
@@ -731,9 +731,9 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
     assert.match(celebSrc, /prefers-reduced-motion:\s*reduce/);
     assert.match(celebSrc, /Read Engineering Writeup →/);
     assert.match(celebSrc, /e\.key === 'Escape'/);
-    assert.match(celebSrc, /#7c6cff/);
+    assert.match(celebSrc, /#b57cff/);
     assert.match(celebSrc, /#ffb020/);
-    assert.match(celebSrc, /#3de3d0/);
+    assert.match(celebSrc, /#a6ff3d/);
 
     assert.match(celebCss, /var\(--dur-reward\)/);
     assert.match(celebCss, /var\(--ease-reward\)/);
@@ -810,7 +810,7 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
     assert.match(ogSrc, /height:\s*630/);
     assert.match(ogSrc, /contentType = 'image\/png'/);
     assert.match(ogSrc, /#0a0c10/);
-    assert.match(ogSrc, /#7c6cff/);
+    assert.match(ogSrc, /#b57cff/);
     assert.match(ogSrc, /#ffb020/);
     assert.match(ogSrc, /REVOKED/);
     assert.match(ogSrc, /Try2AT Web Security Academy/);

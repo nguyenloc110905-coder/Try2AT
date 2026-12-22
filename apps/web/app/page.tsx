@@ -1,3 +1,4 @@
+import BladeWord from '../components/BladeWord';
 import Image from 'next/image';
 import Link from 'next/link';
 import Logo from '../components/Logo';
@@ -51,17 +52,17 @@ export default function LandingPage() {
 
           <div className={styles.wrap}>
             <div className={styles.heroHeader}>
-              <h1 id="hero-heading" className={styles.heroTitle}>
-                Break real apps. <span className={styles.heroAccentWord}>Master web defense.</span>
+              <h1 id="hero-heading" className="hud" aria-label="Break real apps. Learn the fix.">
+                <BladeWord text="BREAK REAL APPS" slash className="hud-line hud-line-first" />
+                <BladeWord text="LEARN THE FIX" slash className="hud-line hud-line-second" />
               </h1>
               <p className={styles.heroSub}>
                 Practice hands-on security engineering on {LIVE_PRACTICE_LAB_COUNT} verified live
                 labs with a built-in browser HTTP workbench, 31 study guides, and practical exams.
               </p>
               <div className={styles.heroActionRow}>
-                <Link href="/login" className={styles.primaryCta}>
-                  Start practicing free
-                  <span aria-hidden="true">→</span>
+                <Link href="/login" className={`${styles.primaryCta} cyber-cta`}>
+                  Tryyyyy!
                 </Link>
               </div>
             </div>

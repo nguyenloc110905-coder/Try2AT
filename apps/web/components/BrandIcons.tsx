@@ -167,7 +167,7 @@ const TIER_PALETTE: Record<LeagueTier, { primary: string; rim: string; ink: stri
   Bronze: { primary: '#b45309', rim: '#f59e0b', ink: '#fffbeb' },
   Silver: { primary: '#475569', rim: '#cbd5e1', ink: '#f8fafc' },
   Gold: { primary: '#ca8a04', rim: '#fde047', ink: '#1c1917' },
-  Platinum: { primary: '#0f766e', rim: '#5eead4', ink: '#f0fdfa' },
+  Platinum: { primary: '#0f766e', rim: '#a6ff3d', ink: '#f0fdfa' },
   Diamond: { primary: '#1d4ed8', rim: '#93c5fd', ink: '#eff6ff' },
   Master: { primary: '#7c2d12', rim: '#fb923c', ink: '#fff7ed' },
 };
@@ -283,12 +283,12 @@ export function TopicIllustration({
             height="28"
             rx="4"
             fill="var(--bg2, #0f1218)"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2"
           />
           <path
             d="M33 27h12M33 33h8"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2"
             strokeLinecap="round"
           />
@@ -302,7 +302,7 @@ export function TopicIllustration({
             width="28"
             height="18"
             rx="4"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2.2"
           />
           <path
@@ -311,17 +311,17 @@ export function TopicIllustration({
             strokeWidth="2.2"
             strokeLinecap="round"
           />
-          <circle cx="32" cy="38" r="2.5" fill="var(--accent, #5eead4)" />
+          <circle cx="32" cy="38" r="2.5" fill="var(--accent, #a6ff3d)" />
         </>
       )}
       {topic === 'business-logic' && (
         <>
-          <circle cx="20" cy="22" r="5" stroke="var(--accent, #5eead4)" strokeWidth="2" />
+          <circle cx="20" cy="22" r="5" stroke="var(--accent, #a6ff3d)" strokeWidth="2" />
           <circle cx="44" cy="22" r="5" stroke="var(--muted, #a3acbd)" strokeWidth="2" />
-          <circle cx="32" cy="43" r="5" stroke="var(--accent, #5eead4)" strokeWidth="2" />
+          <circle cx="32" cy="43" r="5" stroke="var(--accent, #a6ff3d)" strokeWidth="2" />
           <path
             d="M25 22h14M22.5 26.5 29.5 38.5M41.5 26.5 34.5 38.5"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="1.8"
           />
         </>
@@ -330,7 +330,7 @@ export function TopicIllustration({
         <>
           <path
             d="M13 32s7-11 19-11 19 11 19 11-7 11-19 11-19-11-19-11Z"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2.2"
           />
           <circle cx="32" cy="32" r="5" stroke="var(--warn, #fbbf24)" strokeWidth="2.2" />
@@ -340,7 +340,7 @@ export function TopicIllustration({
         <>
           <path
             d="M22 22 14 32l8 10M42 22l8 10-8 10M35 19l-6 26"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2.3"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -361,7 +361,7 @@ export function TopicIllustration({
           <path d="M13 24h38" stroke="var(--muted, #a3acbd)" strokeWidth="1.5" />
           <path
             d="m24 32-4 4 4 4M40 32l4 4-4 4M34 30l-4 12"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2"
             strokeLinecap="round"
           />
@@ -369,10 +369,10 @@ export function TopicIllustration({
       )}
       {topic === 'sqli' && (
         <>
-          <ellipse cx="32" cy="21" rx="15" ry="5" stroke="var(--accent, #5eead4)" strokeWidth="2" />
+          <ellipse cx="32" cy="21" rx="15" ry="5" stroke="var(--accent, #a6ff3d)" strokeWidth="2" />
           <path
             d="M17 21v20c0 2.8 6.7 5 15 5s15-2.2 15-5V21"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2"
           />
           <path
@@ -384,10 +384,10 @@ export function TopicIllustration({
       )}
       {topic === 'auth' && (
         <>
-          <circle cx="25" cy="30" r="7" stroke="var(--accent, #5eead4)" strokeWidth="2.2" />
+          <circle cx="25" cy="30" r="7" stroke="var(--accent, #a6ff3d)" strokeWidth="2.2" />
           <path
             d="M32 30h16m-5 0v5m-5-5v4"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2.2"
             strokeLinecap="round"
           />
@@ -426,10 +426,10 @@ export function StateIllustration({
       />
       {(kind === 'no-labs' || kind === 'no-results') && (
         <>
-          <circle cx="44" cy="44" r="15" stroke="var(--accent, #5eead4)" strokeWidth="2.5" />
+          <circle cx="44" cy="44" r="15" stroke="var(--accent, #a6ff3d)" strokeWidth="2.5" />
           <path
             d="m55 55 12 12"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="3"
             strokeLinecap="round"
           />
@@ -445,7 +445,7 @@ export function StateIllustration({
         <>
           <path
             d="M26 64V48m14 16V38m14 26V30m14 34V42"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="3.5"
             strokeLinecap="round"
           />
@@ -456,12 +456,12 @@ export function StateIllustration({
         <>
           <path
             d="M48 22 28 29.5v13.8c0 11.7 8 21.5 20 25.2 12-3.7 20-13.5 20-25.2V29.5L48 22Z"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2.4"
           />
           <path
             d="m40 46 5.5 5.5 11-11.5"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2.8"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -483,7 +483,7 @@ export function StateIllustration({
             x="48"
             y="52"
             textAnchor="middle"
-            fill="var(--accent, #5eead4)"
+            fill="var(--accent, #a6ff3d)"
             fontFamily="ui-monospace, Menlo, monospace"
             fontSize="16"
             fontWeight="700"
@@ -514,11 +514,11 @@ export function StateIllustration({
             cx="48"
             cy="48"
             r="14"
-            stroke="var(--accent, #5eead4)"
+            stroke="var(--accent, #a6ff3d)"
             strokeWidth="2.5"
             strokeDasharray="6 4"
           />
-          <circle cx="48" cy="48" r="5" fill="var(--accent, #5eead4)" />
+          <circle cx="48" cy="48" r="5" fill="var(--accent, #a6ff3d)" />
         </>
       )}
       {kind === 'offline' && (

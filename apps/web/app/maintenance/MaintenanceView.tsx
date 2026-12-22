@@ -1,5 +1,6 @@
 'use client';
 
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Logo from '../../components/Logo';
@@ -109,9 +110,7 @@ export default function MaintenanceView({
 
       <section className="panel maint-card" aria-labelledby="maint-title">
         <p className="eyebrow">Maintenance Notice</p>
-        <h1 id="maint-title" className="h-page">
-          {initialInfo.title}
-        </h1>
+        <PageTitle id="maint-title" className="h-page" text={initialInfo.title} />
         <p className="maint-reason">{initialInfo.reason}</p>
 
         <div className="maint-schedule" aria-labelledby="maint-return-heading">

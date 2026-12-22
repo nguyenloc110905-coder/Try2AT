@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Badge from '@/components/Badge';
@@ -90,9 +91,7 @@ export default function ProfilePage() {
             )}
           </div>
           <div>
-            <h1 id="profile-title" className="h-page">
-              Account Center
-            </h1>
+            <PageTitle id="profile-title" className="h-page" text="Account Center" />
             <div className={`${styles.identityMeta} muted`}>
               <strong>{me.data.name}</strong>
               {savedHandle ? (

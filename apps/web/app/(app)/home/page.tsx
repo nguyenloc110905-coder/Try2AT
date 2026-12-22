@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import MissionsCard from '@/components/MissionsCard';
@@ -61,7 +62,7 @@ export default function HomePage() {
         <p className="eyebrow">
           {greeting()} · {a?.rankTier ?? 'Apprentice'}
         </p>
-        <h1 className="h-page">{user.name}</h1>
+        <PageTitle className="h-page" text={user.name} />
         <p className="muted">
           {stats.solved === 0
             ? 'Ready to begin — launch your first isolated lab workspace below.'

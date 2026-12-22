@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import Badge from '../../../../components/Badge';
@@ -143,9 +144,11 @@ export default function AdminLabChecksPage() {
     <section className="lab-checks-page" aria-labelledby="adm-lab-checks-title">
       <div className="page-head">
         <div>
-          <h1 id="adm-lab-checks-title" className="h-page">
-            Lab Verification Health Checks
-          </h1>
+          <PageTitle
+            id="adm-lab-checks-title"
+            className="h-page"
+            text="Lab Verification Health Checks"
+          />
           <p className="muted small">
             Last checked: {formatLastCheckedAt(summary.latestCheckAt, 'en-US')}
           </p>

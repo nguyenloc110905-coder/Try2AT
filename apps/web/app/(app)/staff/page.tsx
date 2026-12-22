@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { useState } from 'react';
@@ -79,7 +80,7 @@ export default function StaffPage() {
   return (
     <>
       <div className="page-head">
-        <h1 className="h-page">Instructor Review Panel</h1>
+        <PageTitle className="h-page" text="Instructor Review Panel" />
         <Link href="/admin/suspicious" className="btn btn-secondary">
           Open Command Center →
         </Link>

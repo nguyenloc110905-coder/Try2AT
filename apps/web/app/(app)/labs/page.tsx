@@ -1,9 +1,11 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useMemo, useState } from 'react';
 import EmptyState from '@/components/EmptyState';
 import InlineError from '@/components/InlineError';
+import TopicIcon from '@/components/TopicIcon';
 import Skeleton from '@/components/Skeleton';
 import { api } from '@/lib/api';
 import { formatActionableError } from '@/lib/error-messages';
@@ -175,7 +177,7 @@ function LabsCatalogInner() {
     return (
       <section aria-busy="true" aria-label="Loading lab catalog">
         <div className="page-head">
-          <h1 className="h-page">Labs</h1>
+          <PageTitle className="h-page" text="Labs" />
         </div>
         <div className="stack">
           <Skeleton lines={4} />
@@ -224,7 +226,7 @@ function LabsCatalogInner() {
     <>
       <div className="page-head">
         <div>
-          <h1 className="h-page">Labs</h1>
+          <PageTitle className="h-page" text="Labs" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
             {solvedCount} of {liveLabs.length} playable labs solved · {allSections.length} OWASP
             &amp; AI security topics
@@ -365,6 +367,7 @@ function LabsCatalogInner() {
           >
             <div className={styles.topicHead}>
               <div className={styles.topicTitleWrap}>
+                <TopicIcon slug={sec.slug} />
                 <h2 id={`topic-${sec.slug}`} className={styles.topicTitle}>
                   {sec.title}
                 </h2>
@@ -399,7 +402,7 @@ function LabsCatalogInner() {
                 <span className="muted small">{sec.labs.length} planned</span>
               )}
             </div>
-            <ul className={styles.labList}>
+            <ul className={`${styles.labList} drop-in`}>
               {sec.labs.map((lab) => {
                 const diffClass = DIFF_CLASS[lab.difficulty];
                 const xpReward = DIFFICULTY_XP[lab.difficulty];
@@ -479,7 +482,7 @@ function LabsCatalogInner() {
                                 lab.solved ? styles.statusSolved : styles.statusReady
                               }`}
                             >
-                              {lab.solved ? 'Solved' : lab.started ? 'In progress' : 'Open lab'}
+                              {lab.solved ? 'Pwned' : lab.started ? 'In progress' : 'Try it!'}
                             </span>
                           )}
                         </Link>
@@ -529,7 +532,7 @@ export default function LabsPage() {
       fallback={
         <section aria-busy="true" aria-label="Loading lab catalog">
           <div className="page-head">
-            <h1 className="h-page">Labs</h1>
+            <PageTitle className="h-page" text="Labs" />
           </div>
           <Skeleton lines={8} />
         </section>

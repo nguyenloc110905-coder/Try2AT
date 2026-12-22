@@ -72,12 +72,14 @@ const LEVEL_TITLES = [
   'Solution',
 ];
 
-/** Determine whether a lab requires a Pro (or higher) subscription plan. */
+/**
+ * Determine whether a lab requires a Pro (or higher) subscription plan.
+ * Every lab is free: Pro only sells extra tooling (Intruder-Lite, certificates, ...).
+ */
 export function labRequiresPro(
-  l: Pick<LabSpec, 'id' | 'mode' | 'tags' | 'class'> & { difficulty?: LabSpec['difficulty'] },
+  _l: Pick<LabSpec, 'id' | 'mode' | 'tags' | 'class'> & { difficulty?: LabSpec['difficulty'] },
 ): boolean {
-  const diff = difficultyForLab(l);
-  return diff === 'practitioner' || diff === 'expert' || l.class === 'B';
+  return false;
 }
 
 /** Sắp xếp lab theo chương tăng dần, guided trước capstone, rồi theo order và id. */

@@ -39,7 +39,7 @@
 .brandDot {
   width: 10px;
   height: 10px;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--accent);
   box-shadow: 0 0 12px rgba(94, 234, 212, 0.7);
 }
@@ -55,7 +55,7 @@
 .heroCard {
   background: linear-gradient(155deg, rgba(94, 234, 212, 0.07), var(--card) 45%, var(--bg2));
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: 7px;
   padding: 2rem;
   display: flex;
   align-items: flex-start;
@@ -134,7 +134,7 @@
   align-items: center;
   gap: 0.35rem;
   padding: 0.25rem 0.65rem;
-  border-radius: 999px;
+  border-radius: 7px;
   font-size: 0.8rem;
   color: var(--muted);
   background: var(--bg2);

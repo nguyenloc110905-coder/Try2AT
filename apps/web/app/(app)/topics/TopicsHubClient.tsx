@@ -1,5 +1,7 @@
 'use client';
 
+import PageTitle from '@/components/PageTitle';
+import TopicIcon from '@/components/TopicIcon';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import type { AcademyTrack, AcademyTrackMeta } from '../../../lib/academy-types';
@@ -140,7 +142,7 @@ export default function TopicsHubClient({
         <div className={styles.heroTop}>
           <div>
             <div className={styles.eyebrow}>Web Security Academy · Curriculum</div>
-            <h1 className={styles.title}>Learning Materials</h1>
+            <PageTitle className={styles.title} text="Learning Materials" />
             <p className={styles.subtitle}>
               31 vulnerability classes across OWASP Top 10, API security, and AI agents —
               architecture notes, secure code diffs, quizzes, and live labs.
@@ -307,7 +309,7 @@ export default function TopicsHubClient({
           </button>
         </div>
       ) : (
-        <div className={styles.grid}>
+        <div className={`${styles.grid} drop-in`}>
           {filteredTopics.map((topic) => {
             const liveCount = topicLiveCountMap.get(topic.slug) ?? 0;
             const totalLabCount = topic.roadmapLabCount;
@@ -322,6 +324,7 @@ export default function TopicsHubClient({
                 </div>
 
                 <div>
+                  <TopicIcon slug={topic.slug} />
                   <h2 className={styles.cardTitle}>{topic.title}</h2>
                   <p className={styles.cardSummary}>{topic.summary}</p>
                 </div>

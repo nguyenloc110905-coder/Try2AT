@@ -63,7 +63,7 @@
 .progressBar {
   width: 100%;
   height: 6px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   background: var(--bg2);
   border: 1px solid var(--line);
   overflow: hidden;
@@ -85,7 +85,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--success-bg);
   color: var(--success);
 }
@@ -93,7 +93,7 @@
 .miniPending {
   font-size: 0.72rem;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--bg2);
   color: var(--muted);
   border: 1px solid var(--line);
@@ -202,12 +202,12 @@
 
 .trackBadge {
   padding: 4px 10px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   font-size: 0.74rem;
   font-weight: 700;
   background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid rgba(124, 108, 255, 0.35);
+  border: 1px solid rgba(168, 85, 255, 0.35);
 }
 
 .refBadge {
@@ -593,7 +593,7 @@
 
 .diffPill {
   padding: 2px 8px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -621,7 +621,7 @@
 
 .proBadge {
   padding: 2px 7px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   font-family: var(--mono);
   font-size: 0.68rem;
   font-weight: 700;
@@ -634,7 +634,7 @@
 
 .livePill {
   padding: 2px 8px;
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
@@ -669,7 +669,7 @@
 
 .solvedPill {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 7px;
   font-size: 0.72rem;
   font-weight: 700;
   background: var(--success-bg);
@@ -678,7 +678,7 @@
 
 .roadmapPill {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 7px;
   font-size: 0.72rem;
   font-weight: 600;
   background: var(--bg2);

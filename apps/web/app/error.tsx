@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
@@ -35,7 +36,7 @@ export default function GlobalError({
       aria-live="assertive"
     >
       <p className="eyebrow">500 · Unexpected error</p>
-      <h1 className="h-page">Something interrupted this page</h1>
+      <PageTitle className="h-page" text="Something interrupted this page" />
       <p className="muted">
         <strong>Why:</strong> An internal error prevented the screen from rendering. Your account,
         lab progress, and saved browser note drafts were not affected.

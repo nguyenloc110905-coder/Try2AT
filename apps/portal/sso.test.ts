@@ -359,7 +359,7 @@ describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N AC
   let store: MemoryStore;
   let server: http.Server;
   let baseUrl: string;
-  const nowMs = Date.UTC(2026, 11, 18, 12, 0, 0);
+  const nowMs = Date.now();
   let lastTokenExchangeBody = '';
   let nextOidcIdToken = '';
   let jwksFetchCount = 0;

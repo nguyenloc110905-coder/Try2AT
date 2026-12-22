@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import { useMemo, useState } from 'react';
 import Badge from '../../../../components/Badge';
 import Button from '../../../../components/Button';
@@ -263,9 +264,11 @@ export default function AdminLabsOpsPage() {
     <section aria-labelledby="adm-labs-title" className="stack">
       <div className="page-head">
         <div>
-          <h1 id="adm-labs-title" className="h-page">
-            Lab Operations &amp; Verifier Health
-          </h1>
+          <PageTitle
+            id="adm-labs-title"
+            className="h-page"
+            text="Lab Operations &amp; Verifier Health"
+          />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
             Publish controls, verifier diagnostics, difficulty telemetry, active instances, and
             learner content queues.

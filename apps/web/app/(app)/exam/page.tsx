@@ -1,4 +1,5 @@
 'use client';
+import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -125,9 +126,11 @@ export default function ExamHallPage() {
       {/* Compact Hero Header so all 3 Certification Tiers sit above the fold */}
       <section className={styles.hero} aria-labelledby="exam-hall-title">
         <span className={styles.eyebrow}>Practical Certification Exam Hall</span>
-        <h1 id="exam-hall-title" className={styles.heroTitle}>
-          Practical Web Security Certifications
-        </h1>
+        <PageTitle
+          id="exam-hall-title"
+          className={styles.heroTitle}
+          text="Practical Web Security Certifications"
+        />
         <p className={styles.heroSubtitle}>
           Exploit randomized, tenant-isolated applications in a timed zero-hint practical exam to
           earn a verifiable PDF credential.

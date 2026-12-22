@@ -158,7 +158,7 @@ test('getAcademyTopic and getAdjacentTopics return accurate navigation links', (
   assert.equal(midAdj.next?.slug, ACADEMY_TOPICS[11]!.slug);
 });
 
-test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all 18 live labs', () => {
+test('SECURITY_TOPICS contains 248 unique curated scenarios (31 x 8) mapping all 141 live labs', () => {
   const seenIds = new Set<string>();
   let total = 0;
 
@@ -220,7 +220,10 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
     .filter((name) => fs.existsSync(path.join(labsRoot, name, 'lab.yaml')))
     .sort();
 
-  assert.ok(labDirs.length >= 18, `Expected at least 18 live labs on disk, got ${labDirs.length}`);
+  assert.ok(
+    labDirs.length >= 141,
+    `Expected at least 141 live labs on disk, got ${labDirs.length}`,
+  );
 
   const roadmapById = new Map<string, { topicSlug: string; item: RoadmapLabItem }>();
   for (const topic of SECURITY_TOPICS) {
@@ -303,7 +306,7 @@ test('every live labs/*/lab.yaml on disk has exact difficulty parity with apps/w
   }
 });
 
-test('all 18 public live practice labs ship writeup.md with code diffs, Remediation Checklist, and CWE reference', () => {
+test('all 141 public live practice labs ship writeup.md with code diffs, Remediation Checklist, and CWE reference', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const labsRoot = path.resolve(here, '../../../labs');
 
@@ -321,8 +324,8 @@ test('all 18 public live practice labs ship writeup.md with code diffs, Remediat
 
   assert.equal(
     publicLabDirs.length,
-    18,
-    `Expected exactly 18 public live practice labs, found ${publicLabDirs.length}`,
+    141,
+    `Expected exactly 141 public live practice labs, found ${publicLabDirs.length}`,
   );
 
   for (const labId of publicLabDirs) {

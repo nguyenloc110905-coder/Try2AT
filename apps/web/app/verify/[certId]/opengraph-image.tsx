@@ -36,7 +36,7 @@ export default async function CertificateOpenGraphImage({ params }: OgImageProps
     : isStaffPractice
       ? 'rgba(147, 160, 180, 0.14)'
       : 'rgba(255, 176, 32, 0.15)';
-  const sealCheckStroke = isRevoked ? '#f87171' : isStaffPractice ? '#93a0b4' : '#3de3d0';
+  const sealCheckStroke = isRevoked ? '#f87171' : isStaffPractice ? '#93a0b4' : '#a6ff3d';
   const statusLabel = isRevoked
     ? 'REVOKED'
     : isStaffPractice
@@ -67,8 +67,8 @@ export default async function CertificateOpenGraphImage({ params }: OgImageProps
           height: 6,
           display: 'flex',
           background: isRevoked
-            ? 'linear-gradient(90deg, #f87171 0%, #7c6cff 100%)'
-            : 'linear-gradient(90deg, #7c6cff 0%, #9184ff 55%, #ffb020 100%)',
+            ? 'linear-gradient(90deg, #f87171 0%, #b57cff 100%)'
+            : 'linear-gradient(90deg, #b57cff 0%, #c79bff 55%, #ffb020 100%)',
         }}
       />
 
@@ -102,7 +102,7 @@ export default async function CertificateOpenGraphImage({ params }: OgImageProps
                 width: 44,
                 height: 44,
                 borderRadius: 11,
-                backgroundColor: '#7c6cff',
+                backgroundColor: '#b57cff',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -156,7 +156,7 @@ export default async function CertificateOpenGraphImage({ params }: OgImageProps
                 display: 'flex',
                 alignItems: 'center',
                 padding: '8px 16px',
-                borderRadius: 999,
+                borderRadius: 7,
                 backgroundColor: sealFill,
                 border: `1.5px solid ${sealStroke}`,
                 color: sealStroke,
@@ -245,9 +245,9 @@ export default async function CertificateOpenGraphImage({ params }: OgImageProps
                 display: 'flex',
                 alignItems: 'center',
                 padding: '7px 14px',
-                borderRadius: 999,
-                backgroundColor: 'rgba(124, 108, 255, 0.16)',
-                border: '1px solid rgba(124, 108, 255, 0.42)',
+                borderRadius: 7,
+                backgroundColor: 'rgba(168, 85, 255, 0.16)',
+                border: '1px solid rgba(168, 85, 255, 0.42)',
                 color: '#c4bdff',
                 fontSize: 16,
                 fontWeight: 600,
@@ -263,7 +263,7 @@ export default async function CertificateOpenGraphImage({ params }: OgImageProps
                   display: 'flex',
                   alignItems: 'center',
                   padding: '7px 14px',
-                  borderRadius: 999,
+                  borderRadius: 7,
                   backgroundColor: 'rgba(255, 255, 255, 0.05)',
                   border: '1px solid rgba(255, 255, 255, 0.1)',
                   color: '#a8b5ca',
@@ -318,7 +318,7 @@ export default async function CertificateOpenGraphImage({ params }: OgImageProps
               padding: '9px 16px',
               borderRadius: 10,
               backgroundColor: '#0f131a',
-              border: '1px solid rgba(124, 108, 255, 0.32)',
+              border: '1px solid rgba(168, 85, 255, 0.32)',
               color: '#cbd5e4',
               fontSize: 16,
               fontFamily: 'monospace',
