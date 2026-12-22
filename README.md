@@ -1,5 +1,31 @@
 # Try2AT Web Security Academy
 
+> **English summary** · [Tiếng Việt bên dưới](#kiến-trúc-monorepo)
+
+**Try2AT is an open-source (MIT), self-hostable web security academy.** Learners attack realistic, intentionally vulnerable apps in their own isolated instance, submit a flag, and get progressive hints when stuck. It is built Vietnamese-first, for learners who have few hands-on security resources in their own language.
+
+- **Monorepo (TypeScript, Node.js 24, npm workspaces):** `apps/web` (Next.js 15 UI), `apps/portal` (Express API: auth, lab launch, flag checking, progress), `apps/lab-shop` (lab runtime), `apps/orchestrator` (container control plane), `core/` (server-only crypto, storage and lab specs), `labs/` (one folder per lab).
+- **Class A isolation:** labs that never execute arbitrary code share a runtime, with a separate SQLite database per `(lab, tenant)`. The tenant comes only from an HMAC-signed session, never from a request parameter.
+- **Class B isolation:** labs involving real code execution must run in a per-user hardened container (non-root, read-only root filesystem, all capabilities dropped, CPU/memory/PID limits, optional gVisor). The orchestrator and Docker driver are implemented and opt-in through `ORCHESTRATOR_RUNTIME=docker`; every lab currently in the repo is Class A.
+- **Dynamic HMAC flags:** `MASTER_SECRET → per-lab secret → per-user flag`, derived with HMAC-SHA256 when needed. Plaintext flags are never stored, submissions are compared in constant time, and a lab runtime never receives `MASTER_SECRET`.
+- **Self-verifying labs:** each lab ships an intended-solution script and a negative script, both run by `npm run verify`.
+
+**Quick start** (Node.js ≥ 24.12, no cloud account needed):
+
+```bash
+git clone https://github.com/nguyenloc110905-coder/Try2AT.git
+cd Try2AT
+npm install
+npm run setup   # creates .env with a random MASTER_SECRET and an invite code
+npm run dev     # portal, web UI, orchestrator and lab hub
+```
+
+Open `http://localhost:3001` and sign in with the invite code from `INVITES` in `.env`.
+
+The labs are vulnerable on purpose: run them locally or in isolation. See [SECURITY.md](SECURITY.md), [Architecture](docs/ARCHITECTURE.md) and [Contributing](CONTRIBUTING.md).
+
+---
+
 Nền tảng thực hành bảo mật web kiểu PortSwigger Web Security Academy với kiến trúc cách ly nhiều tầng (Class A per-tenant SQLite + Class B sandbox container), hệ thống flag mật mã suy diễn động không lưu trữ, thang gợi ý tiến bộ `L0–L4`, tiến độ chuyên sâu và xác minh tự động cho từng bài lab.
 
 > Đọc [12 nguyên tắc bất biến](docs/INVARIANTS.md) trước khi sửa mã.
