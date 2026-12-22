@@ -1,4 +1,4 @@
-# Multi-Factor Authentication Step Bypass via Partial Session State
+# Can you walk around two-factor?
 
 ## Root Cause & Classification
 

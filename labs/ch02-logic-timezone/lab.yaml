@@ -1,0 +1,20 @@
+version: 1
+id: ch02-logic-timezone
+chapter: 2
+order: 27
+class: A
+template: shop
+theme: fashion
+mode: guided
+title: 'What day is it, and who says so?'
+difficulty: apprentice
+topic: business-logic
+tags: [business-logic]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

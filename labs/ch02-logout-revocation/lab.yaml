@@ -1,0 +1,20 @@
+version: 1
+id: ch02-logout-revocation
+chapter: 2
+order: 14
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: 'Signed out, but are you really gone?'
+difficulty: practitioner
+topic: authentication
+tags: [authentication]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

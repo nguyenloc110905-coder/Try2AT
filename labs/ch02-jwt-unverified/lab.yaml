@@ -1,0 +1,20 @@
+version: 1
+id: ch02-jwt-unverified
+chapter: 2
+order: 2
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: 'Is decoding a JWT the same as verifying it?'
+difficulty: apprentice
+topic: jwt
+tags: [jwt]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

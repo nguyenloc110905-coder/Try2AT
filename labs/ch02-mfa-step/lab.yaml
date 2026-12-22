@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: volttech
 mode: guided
-title: Two-step verification state omitted on account vault route
+title: 'Can you walk around two-factor?'
 difficulty: practitioner
 topic: authentication
 tags: [authentication, mfa]

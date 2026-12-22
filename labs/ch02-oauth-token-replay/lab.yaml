@@ -1,0 +1,20 @@
+version: 1
+id: ch02-oauth-token-replay
+chapter: 2
+order: 13
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: "Will another app's token work here?"
+difficulty: expert
+topic: oauth
+tags: [oauth]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts
