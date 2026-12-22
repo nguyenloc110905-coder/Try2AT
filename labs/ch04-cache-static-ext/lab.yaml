@@ -1,0 +1,20 @@
+version: 1
+id: ch04-cache-static-ext
+chapter: 4
+order: 29
+class: A
+template: shop
+theme: fashion
+mode: guided
+title: 'What changes if you add .css?'
+difficulty: apprentice
+topic: web-cache
+tags: [web-cache]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

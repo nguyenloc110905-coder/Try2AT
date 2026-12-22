@@ -1,0 +1,20 @@
+version: 1
+id: ch04-cache-fat-get
+chapter: 4
+order: 31
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: 'A GET with a body: what does the cache see?'
+difficulty: expert
+topic: web-cache
+tags: [web-cache]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

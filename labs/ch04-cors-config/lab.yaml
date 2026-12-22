@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: marketplace
 mode: guided
-title: Overly permissive CORS origin reflection on credentialed export endpoint
+title: 'What can a loose CORS policy leak?'
 difficulty: practitioner
 topic: cors
 tags: [cors, client-side]

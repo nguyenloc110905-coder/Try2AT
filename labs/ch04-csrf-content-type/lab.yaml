@@ -1,0 +1,20 @@
+version: 1
+id: ch04-csrf-content-type
+chapter: 4
+order: 9
+class: A
+template: shop
+theme: bookstore
+mode: guided
+title: 'Is a JSON-only API safe from CSRF?'
+difficulty: practitioner
+topic: csrf
+tags: [csrf]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

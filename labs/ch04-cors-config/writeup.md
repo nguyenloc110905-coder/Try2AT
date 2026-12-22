@@ -1,4 +1,4 @@
-# Arbitrary Origin Reflection with Credentials in CORS Configuration
+# What can a loose CORS policy leak?
 
 ## Root Cause & Classification
 
