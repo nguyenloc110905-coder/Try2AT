@@ -1,0 +1,20 @@
+version: 1
+id: ch06-mcp-path-scope
+chapter: 6
+order: 4
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Same prefix, same folder?'
+difficulty: practitioner
+topic: mcp-security
+tags: [mcp-security]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

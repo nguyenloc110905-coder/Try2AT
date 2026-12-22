@@ -1,0 +1,20 @@
+version: 1
+id: ch06-mcp-authz
+chapter: 6
+order: 3
+class: A
+template: shop
+theme: fashion
+mode: guided
+title: 'Hidden from the list, but still readable?'
+difficulty: apprentice
+topic: mcp-security
+tags: [mcp-security]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts
