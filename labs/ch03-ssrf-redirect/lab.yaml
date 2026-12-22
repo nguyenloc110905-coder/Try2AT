@@ -1,0 +1,20 @@
+version: 1
+id: ch03-ssrf-redirect
+chapter: 3
+order: 12
+class: A
+template: shop
+theme: bookstore
+mode: guided
+title: 'Where does a trusted address redirect?'
+difficulty: practitioner
+topic: ssrf
+tags: [ssrf]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

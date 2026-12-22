@@ -1,0 +1,20 @@
+version: 1
+id: ch03-ssti-sandbox
+chapter: 3
+order: 16
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: 'Where does the sandbox leak?'
+difficulty: practitioner
+topic: ssti
+tags: [ssti]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

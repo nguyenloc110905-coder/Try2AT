@@ -1,0 +1,20 @@
+version: 1
+id: ch04-cache-deception
+chapter: 4
+order: 30
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Can a private page slip into the cache?'
+difficulty: practitioner
+topic: web-cache
+tags: [web-cache]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

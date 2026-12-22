@@ -1,0 +1,20 @@
+version: 1
+id: ch03-xxe-svg-upload
+chapter: 3
+order: 21
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Can a vector image read your files?'
+difficulty: apprentice
+topic: xxe
+tags: [xxe]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

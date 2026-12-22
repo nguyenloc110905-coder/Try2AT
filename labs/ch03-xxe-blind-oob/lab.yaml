@@ -1,0 +1,20 @@
+version: 1
+id: ch03-xxe-blind-oob
+chapter: 3
+order: 22
+class: A
+template: shop
+theme: minimart
+mode: guided
+title: 'If the server says nothing, how does data leave?'
+difficulty: expert
+topic: xxe
+tags: [xxe]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts
