@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: minimart
 mode: guided
-title: Excessive trust in client-supplied item price
+title: 'Who decides the price?'
 difficulty: apprentice
 topic: business-logic
 tags: [business-logic]

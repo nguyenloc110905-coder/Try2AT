@@ -1,0 +1,20 @@
+version: 1
+id: ch02-bundle-refund
+chapter: 2
+order: 42
+class: A
+template: shop
+theme: volttech
+mode: guided
+title: 'Buy a bundle, return the parts: how much comes back?'
+difficulty: apprentice
+topic: business-logic
+tags: [business-logic]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

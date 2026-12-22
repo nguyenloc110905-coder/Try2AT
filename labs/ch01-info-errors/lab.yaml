@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: bookstore
 mode: guided
-title: Exposed diagnostics and configuration metadata
+title: 'What can an error page give away?'
 difficulty: apprentice
 topic: information-disclosure
 tags: [info-disclosure]

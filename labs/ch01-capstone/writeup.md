@@ -1,4 +1,4 @@
-# Chapter 1 Capstone — Chained Authorization & Workflow Bypass
+# How far can a few small bugs take you?
 
 ## Root Cause & Classification
 

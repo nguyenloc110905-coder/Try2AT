@@ -1,4 +1,4 @@
-# Horizontal Access Control: Order Receipt IDOR
+# What is IDOR?
 
 ## Root Cause & Classification
 

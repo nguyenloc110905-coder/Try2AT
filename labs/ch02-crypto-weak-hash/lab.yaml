@@ -1,0 +1,20 @@
+version: 1
+id: ch02-crypto-weak-hash
+chapter: 2
+order: 23
+class: A
+template: shop
+theme: corporate
+mode: guided
+title: 'Can a hash be read backwards?'
+difficulty: apprentice
+topic: cryptography
+tags: [cryptography]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

@@ -1,0 +1,20 @@
+version: 1
+id: ch02-currency-rounding
+chapter: 2
+order: 16
+class: A
+template: shop
+theme: bookstore
+mode: guided
+title: 'Who gets the half cent?'
+difficulty: practitioner
+topic: business-logic
+tags: [business-logic]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

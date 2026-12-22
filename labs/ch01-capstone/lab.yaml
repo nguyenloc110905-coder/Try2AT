@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: marketplace
 mode: capstone
-title: Chapter 1 Capstone Assessment
+title: 'How far can a few small bugs take you?'
 difficulty: expert
 tags: []
 modules: [approvals, wallet]

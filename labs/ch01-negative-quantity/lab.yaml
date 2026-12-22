@@ -1,0 +1,20 @@
+version: 1
+id: ch01-negative-quantity
+chapter: 2
+order: 8
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Buy minus one item: who pays whom?'
+difficulty: apprentice
+topic: business-logic
+tags: [business-logic]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

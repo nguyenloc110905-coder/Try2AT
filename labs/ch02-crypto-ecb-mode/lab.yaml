@@ -1,0 +1,20 @@
+version: 1
+id: ch02-crypto-ecb-mode
+chapter: 2
+order: 25
+class: A
+template: shop
+theme: marketplace
+mode: guided
+title: 'Why does everyone warn against ECB?'
+difficulty: practitioner
+topic: cryptography
+tags: [cryptography]
+modules: []
+seed: seed.ts
+flag: hmac
+hints: hints.md
+brief: brief.md
+verify:
+  intended: verify.intended.ts
+  negative: verify.negative.ts

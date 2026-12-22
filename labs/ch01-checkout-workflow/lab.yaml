@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: fashion
 mode: guided
-title: Multi-step checkout state validation
+title: 'What happens if you skip a checkout step?'
 difficulty: practitioner
 topic: business-logic
 tags: [business-logic]

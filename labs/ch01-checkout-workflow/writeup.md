@@ -1,4 +1,4 @@
-# Checkout Workflow Step-Skipping Bypass
+# What happens if you skip a checkout step?
 
 ## Root Cause & Classification
 

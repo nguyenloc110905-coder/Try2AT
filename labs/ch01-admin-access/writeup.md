@@ -1,4 +1,4 @@
-# Missing Function-Level Access Control on Admin Console
+# Is an unlinked admin page really hidden?
 
 ## Root Cause & Classification
 

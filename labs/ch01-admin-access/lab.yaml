@@ -6,7 +6,7 @@ class: A
 template: shop
 theme: volttech
 mode: guided
-title: Unprotected administrative console endpoint
+title: 'Is an unlinked admin page really hidden?'
 difficulty: practitioner
 tags: [access-control]
 modules: []

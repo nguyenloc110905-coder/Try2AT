@@ -6,7 +6,7 @@ class: A # A = multi-tenant; B = container riêng
 template: shop
 theme: minimart
 mode: guided # guided | capstone
-title: Insecure direct object references on customer order receipts
+title: 'What is IDOR?'
 difficulty: apprentice
 topic: access-control
 tags: [idor]
