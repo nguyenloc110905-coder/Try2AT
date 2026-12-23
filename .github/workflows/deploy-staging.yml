@@ -29,8 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: 'npm'
@@ -52,8 +52,8 @@ jobs:
     timeout-minutes: 15
     environment: staging
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: 'npm'
@@ -64,7 +64,7 @@ jobs:
         run: npm run web:build
       - name: Authenticate via Workload Identity Federation (if configured)
         if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_STAGING_SERVICE_ACCOUNT }}
@@ -76,7 +76,7 @@ jobs:
             echo "No Firebase staging credentials configured; skipping live preview deploy."
             exit 0
           fi
-          npx -y firebase-tools@latest hosting:channel:deploy "pr-${{ github.event.pull_request.number }}" \
+          npx -y firebase-tools@15.40.0 hosting:channel:deploy "pr-${{ github.event.pull_request.number }}" \
             --project staging \
             --expires 7d \
             --non-interactive
@@ -91,8 +91,8 @@ jobs:
     timeout-minutes: 10
     environment: staging
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Delete expired PR preview channel
@@ -103,7 +103,7 @@ jobs:
             echo "No FIREBASE_TOKEN configured; skipping preview channel cleanup."
             exit 0
           fi
-          npx -y firebase-tools@latest hosting:channel:delete "pr-${{ github.event.pull_request.number }}" \
+          npx -y firebase-tools@15.40.0 hosting:channel:delete "pr-${{ github.event.pull_request.number }}" \
             --project staging \
             --force \
             --non-interactive || true
@@ -116,8 +116,8 @@ jobs:
     timeout-minutes: 25
     environment: staging
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: 'npm'
@@ -131,7 +131,7 @@ jobs:
           npm --prefix functions run build
       - name: Authenticate via Workload Identity Federation (if configured)
         if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_STAGING_SERVICE_ACCOUNT }}
@@ -143,7 +143,7 @@ jobs:
             echo "Firebase staging credentials not set in repository secrets; dry-run complete."
             exit 0
           fi
-          npx -y firebase-tools@latest deploy \
+          npx -y firebase-tools@15.40.0 deploy \
             --project staging \
             --only firestore:rules,firestore:indexes,storage,functions,hosting \
             --non-interactive

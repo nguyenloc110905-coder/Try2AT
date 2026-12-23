@@ -52,4 +52,4 @@ _(Nếu dùng Firestore emulator: `npm run emulator` ở terminal riêng, rồi 
 - **`better-sqlite3` lỗi biên dịch native khi `npm install`**: thường gặp khi máy chạy Node mới hơn bản có prebuild (ví dụ Node 26). Chuyển về **Node 24 LTS** (`nvm use`), hoặc chạy tạm `npm install --ignore-scripts` nếu chỉ cần kiểm tra `npm run typecheck`.
 - **Lỗi thiếu `MASTER_SECRET` / `LAB_SECRET`**: chạy lại `npm run setup` hoặc kiểm tra đã nạp biến từ `.env` vào shell chưa.
 - **Lỗi `EADDRINUSE` (cổng `3000`, `3001`, `4100` đã bị chiếm)**: kiểm tra tiến trình cũ đang chạy hoặc đổi `PORT` qua biến môi trường.
-- **`test:firestore` báo lỗi `firebase` / Java**: cài `npm i -g firebase-tools` và đảm bảo `java -version` >= 21.
+- **`test:firestore` báo lỗi `firebase` / Java**: cài `npm i -g firebase-tools@15.40.0` (bản CI dùng; từ 16.x đòi Java 25), đảm bảo `java -version` >= 21 và đặt biến môi trường `FIREBASE_CLI_EXPERIMENTS=webframeworks`.
