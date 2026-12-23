@@ -626,7 +626,8 @@ export interface PortalStore {
   /** Log nộp flag, mới nhất trước. Lọc theo người và/hoặc bài. */
   listSubmissions(f: { uid?: string; labId?: string; limit?: number }): Promise<Submission[]>;
   addEvent(e: ActivityEvent): Promise<void>;
-  listEvents(limit?: number): Promise<ActivityEvent[]>;
+  /** Newest events first, for the whole platform or for a single learner. */
+  listEvents(limit?: number, uid?: string): Promise<ActivityEvent[]>;
   /** Danh tính đăng nhập xã hội (key = provider_uid) -> userId. */
   getIdentity(key: string): Promise<string | null>;
   linkIdentity(key: string, userId: string): Promise<void>;
@@ -1499,8 +1500,11 @@ export class MemoryStore implements PortalStore {
     this.d.events.push(e);
     this.save();
   }
-  async listEvents(limit = 100) {
-    return [...this.d.events].sort((a, b) => b.ts - a.ts).slice(0, limit);
+  async listEvents(limit = 100, uid?: string) {
+    return this.d.events
+      .filter((e) => !uid || e.uid === uid)
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, limit);
   }
   async getIdentity(k: string) {
     return this.d.identities[k] ?? null;
@@ -1877,11 +1881,15 @@ export async function firestoreStore(): Promise<PortalStore> {
       return out;
     },
     async listAllProgress() {
-      const [usersSnap, progSnap] = await Promise.all([
-        db.collection(C.users).get(),
-        db.collection(C.progress).get(),
-      ]);
-      const userIds = usersSnap.docs.map((d) => d.id);
+      const progSnap = await db.collection(C.progress).get();
+      // Only legacy documents without uid/labId need the user list to split their id.
+      const hasLegacyDoc = progSnap.docs.some((d) => {
+        const raw = d.data();
+        return !raw?.uid || !raw?.labId;
+      });
+      const userIds = hasLegacyDoc
+        ? (await db.collection(C.users).get()).docs.map((d) => d.id)
+        : [];
       const out: ProgressEntry[] = [];
       for (const doc of progSnap.docs) {
         const raw = doc.data();
@@ -2154,14 +2162,25 @@ export async function firestoreStore(): Promise<PortalStore> {
     async addEvent(e) {
       await db.collection(C.events).add(serializeDoc(ActivityEventSchema, e));
     },
-    async listEvents(limit = 100) {
+    async listEvents(limit = 100, uid) {
+      const col = db.collection(C.events);
+      const newest = uid ? col.where('uid', '==', uid) : col;
+      const snap = await newest
+        .orderBy('ts', 'desc')
+        .limit(limit)
+        .get()
+        .catch((e: unknown) => {
+          // FAILED_PRECONDITION: the (uid, ts) index is not deployed yet, so sort in memory instead.
+          if (uid && (e as { code?: unknown } | null)?.code === 9) return newest.get();
+          throw e;
+        });
       return parseDocList(
         ActivityEventSchema,
-        (await db.collection(C.events).orderBy('ts', 'desc').limit(limit).get()).docs.map((d) =>
-          d.data(),
-        ),
+        snap.docs.map((d) => d.data()),
         C.events,
-      );
+      )
+        .sort((a, b) => b.ts - a.ts)
+        .slice(0, limit);
     },
     async listReviews() {
       return parseDocList(

@@ -58,6 +58,7 @@ async function createE2EHarness(): Promise<E2EHarness> {
     MASTER_SECRET,
     INTERNAL_API_KEY,
     ALLOW_UNVERIFIED: '1',
+    LAB_PROGRESSION: '1',
     LAB_URL_TEMPLATE: `${labBase}/lab/{lab}`,
     WEB_ORIGIN: 'http://127.0.0.1:3001',
     INVITES: [

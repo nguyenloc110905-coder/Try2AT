@@ -475,15 +475,19 @@ export class ExamService {
    * unexpired `in_progress` practical exam containing `labId`.
    */
   async hasActiveExamForLab(uid: string, labId: string): Promise<boolean> {
-    const attempts = await this.store.listExamAttempts(uid);
-    for (const attempt of attempts) {
+    return (await this.activeExamLabIds(uid)).has(labId);
+  }
+
+  /** Every lab id in the learner's running exams, from a single `listExamAttempts` read. */
+  async activeExamLabIds(uid: string): Promise<ReadonlySet<string>> {
+    const ids = new Set<string>();
+    for (const attempt of await this.store.listExamAttempts(uid)) {
       if (attempt.status !== 'in_progress') continue;
       await this.syncExpiration(attempt);
-      if (attempt.status === 'in_progress' && attempt.stages.some((s) => s.labId === labId)) {
-        return true;
-      }
+      if (attempt.status !== 'in_progress') continue;
+      for (const stage of attempt.stages) ids.add(stage.labId);
     }
-    return false;
+    return ids;
   }
 
   private async findActiveAttempt(uid: string): Promise<ExamAttemptRecord | null> {

@@ -493,13 +493,16 @@ html.try2at-embedded .container {
   z-index: 100;
   box-shadow: -12px 0 32px rgba(2, 6, 23, 0.45);
   transform: translateX(100%);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  visibility: hidden;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s 0.24s;
   display: flex;
   flex-direction: column;
   font-family: Inter, system-ui, -apple-system, sans-serif;
 }
 .academy-drawer.open {
   transform: translateX(0);
+  visibility: visible;
+  transition-delay: 0s;
 }
 .drawer-head {
   padding: 1rem 1.2rem;

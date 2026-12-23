@@ -2,7 +2,6 @@ import express, { Router } from 'express';
 import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseCookies } from '@try2at/shared';
 import type { LabSpec } from '@try2at/lab-contract';
 import {
@@ -20,6 +19,7 @@ import {
   INTERNAL_SERVICE_HEADER,
 } from '../../core/internal-contract.ts';
 import type { CapstoneStepPayload, LabContext, LabReq, Sess, StructuredLabLog } from './context.ts';
+import { labModuleUrl } from './lab-module.ts';
 import { getModuleNavItems, loadModules } from './modules/index.ts';
 import { registerShopRoutes } from './shop-routes.ts';
 import { registerBlogTemplate, migrateBlog } from './templates/blog.ts';
@@ -143,7 +143,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
 }> {
   const { spec, secret, basePath, dataDir, portalOrigin, tenantOptions } = opts;
   const enabledModules = loadModules(spec.modules ?? []);
-  const seed: SeedFn = (await import(pathToFileURL(join(spec.dir, spec.seed)).href)).default;
+  const seed: SeedFn = (await import(labModuleUrl(join(spec.dir, spec.seed)))).default;
   const theme = loadTheme(spec.theme);
 
   const templateMigrations: ((db: Db) => void)[] = [];
@@ -845,7 +845,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   // Load optional lab-specific routes before defaults so a lab can define its own route behavior.
   const customRoutesPath = join(spec.dir, 'routes.ts');
   if (existsSync(customRoutesPath)) {
-    const mod = await import(pathToFileURL(customRoutesPath).href);
+    const mod = await import(labModuleUrl(customRoutesPath));
     const register: LabRoutesRegistrar | undefined = mod.default;
     if (typeof register === 'function') {
       const meta = register(router, ctx);

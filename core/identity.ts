@@ -14,6 +14,8 @@ export interface Identity {
   email?: string;
   name?: string;
   roleClaim?: FirebaseRoleClaim;
+  /** OAuth providers attached to the Firebase account right now, from the signed token. */
+  linkedProviders?: AuthProviderId[];
 }
 
 export interface IdentityVerifier {
@@ -21,6 +23,24 @@ export interface IdentityVerifier {
 }
 
 const ALLOWED = new Set<string>(['google.com', 'github.com', 'facebook.com', 'password']);
+
+/** Read `firebase.identities`: Firebase drops a provider from it as soon as it is unlinked. */
+export function linkedProvidersFromClaim(firebaseClaim: unknown): AuthProviderId[] {
+  const identities = (firebaseClaim as { identities?: unknown } | undefined)?.identities;
+  if (!identities || typeof identities !== 'object') return [];
+  return Object.keys(identities).filter((p): p is AuthProviderId => ALLOWED.has(p));
+}
+
+/**
+ * Store keys of the other providers attached to the same Firebase account. Only providers the
+ * current token lists count, so a credential Firebase has removed can never claim an account.
+ */
+export function siblingIdentityKeys(ident: Identity): string[] {
+  if (!ident.firebaseUid) return [];
+  return (ident.linkedProviders ?? [])
+    .filter((p) => p !== ident.provider)
+    .map((p) => `${p}_${ident.firebaseUid}`);
+}
 
 /** Map Firebase Auth custom claim role (`student`|`instructor`|`admin`) to PortalStore role. */
 export function mapFirebaseRoleToPortalRole(claim?: unknown): PortalRole {
@@ -164,6 +184,7 @@ export function publicCertFirebaseVerifier(projectId: string): IdentityVerifier 
           email: typeof payload.email === 'string' ? payload.email : undefined,
           name: typeof payload.name === 'string' ? payload.name : undefined,
           roleClaim,
+          linkedProviders: linkedProvidersFromClaim(fb),
         };
       } catch {
         return null;
@@ -210,6 +231,7 @@ export async function firebaseVerifier(): Promise<IdentityVerifier> {
           email: t.email,
           name: typeof t.name === 'string' ? t.name : undefined,
           roleClaim,
+          linkedProviders: linkedProvidersFromClaim(t.firebase),
         };
       } catch {
         return null;

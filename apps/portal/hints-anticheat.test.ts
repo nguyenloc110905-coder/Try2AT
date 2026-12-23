@@ -35,6 +35,7 @@ const OTHER_LAB = 'ch01-admin-access';
 const baseEnv = {
   MASTER_SECRET: MASTER,
   ALLOW_UNVERIFIED: '1',
+  LAB_PROGRESSION: '1',
   HEALTH_FILE: '/nonexistent',
   LAB_URL_TEMPLATE: 'http://lab.test',
   INVITES: 'a:u_a:An,b:u_b:Bình,c:u_c:Chi,d:u_d:Dũng,t:u_t:Thầy:staff',

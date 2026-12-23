@@ -175,7 +175,14 @@ export const SKILL_DOMAINS: SkillDomainDef[] = [
     key: 'auth-logic',
     label: 'Authentication & Logic',
     shortLabel: 'Auth & Logic',
-    topicSlugs: ['authentication', 'business-logic', 'jwt', 'oauth', 'race-conditions'],
+    topicSlugs: [
+      'authentication',
+      'business-logic',
+      'jwt',
+      'oauth',
+      'race-conditions',
+      'cryptography',
+    ],
   },
   {
     key: 'injection-data',
@@ -188,26 +195,35 @@ export const SKILL_DOMAINS: SkillDomainDef[] = [
       'file-upload',
       'ssrf',
       'xxe',
-      'command-injection',
+      'os-command-injection',
+      'ssti',
+      'insecure-deserialization',
     ],
   },
   {
     key: 'client-side',
     label: 'Client-Side Defense',
     shortLabel: 'Client-Side',
-    topicSlugs: ['xss', 'cross-site-scripting', 'csrf', 'cors', 'clickjacking', 'dom-based'],
+    topicSlugs: ['xss', 'csrf', 'cors', 'clickjacking', 'dom-based', 'prototype-pollution'],
   },
   {
     key: 'api-cloud',
     label: 'API & Cloud',
     shortLabel: 'API & Cloud',
-    topicSlugs: ['graphql', 'api-testing', 'cloud-security', 'container-security'],
+    topicSlugs: [
+      'graphql',
+      'api-testing',
+      'websockets',
+      'request-smuggling',
+      'host-header',
+      'web-cache',
+    ],
   },
   {
     key: 'ai-emerging',
     label: 'AI & Emerging',
     shortLabel: 'AI & MCP',
-    topicSlugs: ['web-llm-attacks', 'mcp-security', 'ai-security'],
+    topicSlugs: ['llm-security', 'mcp-security'],
   },
 ];
 
@@ -505,8 +521,9 @@ export function computeAdaptiveStudyPlan(
   }
 
   const availableDomains = skillRadar.filter((d) => d.total > 0);
+  // Ties keep the curriculum order, so a new learner starts where Home sends them.
   const sortedDomains = [...availableDomains].sort(
-    (a, b) => a.score - b.score || a.solved - b.solved || b.total - a.total,
+    (a, b) => a.score - b.score || a.solved - b.solved,
   );
   const weakestDomainAxis = sortedDomains[0] ?? null;
 

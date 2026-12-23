@@ -29,6 +29,7 @@ const baseEnv = {
   INTERNAL_API_KEY: INTERNAL_KEY,
   PREVIOUS_INTERNAL_API_KEYS: PREV_INTERNAL_KEY,
   ALLOW_UNVERIFIED: '1',
+  LAB_PROGRESSION: '1',
   HEALTH_FILE: '/nonexistent',
   LAB_URL_TEMPLATE: 'http://lab.test',
   INVITES: 'a:u_a:An,b:u_b:Bình,t:u_t:Thầy:staff',

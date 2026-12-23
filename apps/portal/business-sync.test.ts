@@ -51,6 +51,7 @@ async function startEnv(opts?: { withLabHub?: boolean; nowMs?: number }) {
     MASTER_SECRET: MASTER,
     INTERNAL_API_KEY: INTERNAL_KEY,
     ALLOW_UNVERIFIED: '1',
+    LAB_PROGRESSION: '1',
     HEALTH_FILE: '/nonexistent',
     WEB_ORIGIN: ORIGIN,
     LAB_URL_TEMPLATE: `${labBase}/lab/{lab}`,

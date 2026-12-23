@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
+import { SharedReads } from '../../../core/shared-reads.ts';
 import type { CommunityWriteup, PortalStore } from '../../../core/store.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
@@ -250,7 +251,12 @@ function buildSeededWriteups(): CommunityWriteup[] {
 
 const SEEDED_STATE_KEY = 'community_writeups_seeded_v1';
 
-export function communityRoutes(store: PortalStore, labs: LabsService, auth: RequestHandler) {
+export function communityRoutes(
+  store: PortalStore,
+  labs: LabsService,
+  auth: RequestHandler,
+  shared: SharedReads = new SharedReads(store, 0),
+) {
   const r = Router();
   let seedPromise: Promise<void> | null = null;
 
@@ -346,7 +352,7 @@ export function communityRoutes(store: PortalStore, labs: LabsService, auth: Req
           status: 'approved',
           ...(labFilter ? { labId: labFilter } : {}),
         }),
-        store.listUsers(),
+        shared.users((req as Authed).user),
       ]);
       const solvedSet = new Set<string>();
       for (const entry of userProgress) {

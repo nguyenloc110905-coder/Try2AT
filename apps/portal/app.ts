@@ -25,7 +25,9 @@ import {
   requireStaffOrInternalKey,
   wrap,
 } from './http.ts';
+import { SharedReads } from '../../core/shared-reads.ts';
 import { createSecurityHeadersMiddleware } from './security-headers.ts';
+import { wakeLabHub } from './lab-wake.ts';
 import { LabsService } from './labs-service.ts';
 import { ExamService } from './exams.ts';
 import { MissionsService } from './missions.ts';
@@ -127,6 +129,7 @@ export function createApp(
   }
 
   const auth = requireAuth(cfg, store, sessionCache);
+  const sharedReads = new SharedReads(store, store instanceof MemoryStore ? 0 : 20_000);
   const metrics = new PortalMetrics();
   const platformMetrics = opts?.metrics ?? new PlatformMetrics({ startedAtMs: startedAt });
   app.use((req, res, next) => {
@@ -189,7 +192,7 @@ export function createApp(
     file: opts?.examFile,
   });
   const missions = new MissionsService(store, labs, { now: opts?.missionsNow });
-  labs.setActiveExamLabCheck((uid, labId) => exams.hasActiveExamForLab(uid, labId));
+  labs.setActiveExamLabsResolver((uid) => exams.activeExamLabIds(uid));
   labs.setExamStageTokenResolver((uid, token) => exams.resolveStageToken(uid, token));
   const storeMode =
     store.constructor?.name === 'FirestoreStore' || process.env.STORE === 'firestore'
@@ -197,6 +200,10 @@ export function createApp(
       : 'memory';
 
   app.get('/healthz', (_q, r) => void r.send('ok'));
+  app.get(
+    ['/api/home', '/api/labs'],
+    wakeLabHub(cfg.labUrlTemplate, { fetchImpl: opts?.fetchImpl }),
+  );
 
   /** API-017 / OBS-023: Unauthenticated liveness & deep readiness health endpoint (zero secret leakage). */
   app.get(
@@ -333,8 +340,8 @@ export function createApp(
     }),
   );
   app.use('/api/orgs', orgRoutes(store, labs, auth, cfg.webOrigin, cfg.master));
-  app.use('/api', academyRoutes(store, labs, auth, missions, cfg));
-  app.use('/api/community', communityRoutes(store, labs, auth));
+  app.use('/api', academyRoutes(store, labs, auth, missions, cfg, sharedReads));
+  app.use('/api/community', communityRoutes(store, labs, auth, sharedReads));
   app.get(
     '/api/me/progress',
     auth,

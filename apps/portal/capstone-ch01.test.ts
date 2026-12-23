@@ -29,6 +29,7 @@ const testEnv = {
   MASTER_SECRET: MASTER,
   INTERNAL_API_KEY: INTERNAL_KEY,
   ALLOW_UNVERIFIED: '1',
+  LAB_PROGRESSION: '1',
   HEALTH_FILE: '/nonexistent',
   LAB_URL_TEMPLATE: 'http://lab.test/{lab}',
   INVITES: 's1:u_s1:Learner One,s2:u_s2:Learner Two,t1:u_t1:Instructor:staff',

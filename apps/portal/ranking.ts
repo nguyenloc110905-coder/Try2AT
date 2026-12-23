@@ -264,30 +264,55 @@ export function resolveSeasons(
 /** Default dynamic rolling seasons snapshot (exported for backwards compatibility). */
 export const SEASONS: SeasonDefinition[] = buildRollingQuarterlySeasons();
 
-const TOPIC_BY_TAG: Record<string, { slug: string; title: string }> = {
-  idor: { slug: 'access-control', title: 'Access control vulnerabilities' },
-  'access-control': { slug: 'access-control', title: 'Access control vulnerabilities' },
-  bola: { slug: 'access-control', title: 'Access control vulnerabilities' },
-  'mass-assignment': { slug: 'access-control', title: 'Access control vulnerabilities' },
-  'business-logic': { slug: 'business-logic', title: 'Business logic vulnerabilities' },
-  'info-disclosure': { slug: 'information-disclosure', title: 'Information disclosure' },
-  authentication: { slug: 'authentication', title: 'Authentication' },
-  session: { slug: 'authentication', title: 'Authentication' },
-  mfa: { slug: 'authentication', title: 'Authentication' },
-  jwt: { slug: 'jwt', title: 'JWT attacks' },
-  oauth: { slug: 'oauth', title: 'OAuth authentication' },
-  'race-condition': { slug: 'race-conditions', title: 'Race conditions' },
-  sqli: { slug: 'sql-injection', title: 'SQL injection' },
-  nosqli: { slug: 'nosql-injection', title: 'NoSQL injection' },
-  xss: { slug: 'xss', title: 'Cross-site scripting (XSS)' },
-  csrf: { slug: 'csrf', title: 'Cross-site request forgery (CSRF)' },
-  cors: { slug: 'cors', title: 'Cross-origin resource sharing (CORS)' },
-  'path-traversal': { slug: 'path-traversal', title: 'Path traversal' },
-  'file-upload': { slug: 'file-upload', title: 'File upload vulnerabilities' },
-  graphql: { slug: 'graphql', title: 'GraphQL API vulnerabilities' },
-  'api-testing': { slug: 'api-testing', title: 'API testing' },
-  llm: { slug: 'web-llm-attacks', title: 'Web LLM attacks' },
-  mcp: { slug: 'mcp-security', title: 'MCP server vulnerabilities' },
+/** Same slugs and titles as the study guides in `apps/web/lib/topics.ts`. */
+const TOPIC_TITLES: Record<string, string> = {
+  'access-control': 'Access control',
+  'sql-injection': 'SQL injection',
+  xss: 'Cross-site scripting (XSS)',
+  csrf: 'Cross-site request forgery (CSRF)',
+  clickjacking: 'Clickjacking',
+  'dom-based': 'DOM-based vulnerabilities',
+  cors: 'Cross-origin resource sharing (CORS)',
+  authentication: 'Authentication & sessions',
+  jwt: 'JWT & signed tokens',
+  oauth: 'OAuth 2.0 & OIDC',
+  'business-logic': 'Business logic vulnerabilities',
+  'race-conditions': 'Race conditions',
+  ssrf: 'Server-side request forgery (SSRF)',
+  ssti: 'Server-side template injection (SSTI)',
+  'os-command-injection': 'OS command injection',
+  xxe: 'XML external entity (XXE)',
+  'path-traversal': 'Path traversal',
+  'file-upload': 'File upload vulnerabilities',
+  'insecure-deserialization': 'Insecure deserialization',
+  'nosql-injection': 'NoSQL injection',
+  graphql: 'GraphQL API security',
+  'api-testing': 'REST API security',
+  'request-smuggling': 'HTTP request smuggling',
+  'host-header': 'HTTP Host header attacks',
+  'web-cache': 'Web cache poisoning & deception',
+  'prototype-pollution': 'Prototype pollution',
+  websockets: 'WebSockets security',
+  'information-disclosure': 'Information disclosure',
+  cryptography: 'Cryptography & secrets hygiene',
+  'llm-security': 'Web LLM & AI agent attacks',
+  'mcp-security': 'MCP server vulnerabilities',
+};
+
+/** Other names used by lab manifests and tags. */
+const TOPIC_ALIASES: Record<string, string> = {
+  'web-cache-poisoning': 'web-cache',
+  idor: 'access-control',
+  bola: 'access-control',
+  'mass-assignment': 'access-control',
+  'info-disclosure': 'information-disclosure',
+  session: 'authentication',
+  mfa: 'authentication',
+  'race-condition': 'race-conditions',
+  sqli: 'sql-injection',
+  nosqli: 'nosql-injection',
+  llm: 'llm-security',
+  mcp: 'mcp-security',
 };
 
 const EXPERT_LAB_IDS = new Set([
@@ -337,12 +362,18 @@ export function difficultyForLab(
   return 'practitioner';
 }
 
-export function topicForLab(spec: Pick<LabSpec, 'id' | 'tags'>): { slug: string; title: string } {
-  for (const tag of spec.tags) {
-    const match = TOPIC_BY_TAG[tag.toLowerCase()];
-    if (match) return match;
+export function topicForLab(spec: Pick<LabSpec, 'id' | 'tags'> & { topic?: LabSpec['topic'] }): {
+  slug: string;
+  title: string;
+} {
+  // The manifest names its topic; tags only help the few labs that do not.
+  for (const name of [spec.topic, ...spec.tags]) {
+    const key = name?.toLowerCase() ?? '';
+    const slug = TOPIC_ALIASES[key] ?? key;
+    const title = TOPIC_TITLES[slug];
+    if (title) return { slug, title };
   }
-  return { slug: 'access-control', title: 'Access control vulnerabilities' };
+  return { slug: 'access-control', title: TOPIC_TITLES['access-control']! };
 }
 
 export function tierForPoints(points: number): {

@@ -716,7 +716,7 @@ export class LabsService {
     >;
   } | null = null;
   /** Zero-Hint Exam Guard callback injected by Portal app wiring. */
-  private activeExamLabCheck?: (uid: string, labId: string) => boolean | Promise<boolean>;
+  private activeExamLabsResolver?: (uid: string) => Promise<ReadonlySet<string>>;
   /** Opaque Exam Stage Token (`stg_<16-hex>`) resolver injected by Portal app wiring. */
   private examStageTokenResolver?: (
     uid: string,
@@ -839,8 +839,8 @@ export class LabsService {
     return out;
   }
 
-  setActiveExamLabCheck(fn: (uid: string, labId: string) => boolean | Promise<boolean>): void {
-    this.activeExamLabCheck = fn;
+  setActiveExamLabsResolver(fn: (uid: string) => Promise<ReadonlySet<string>>): void {
+    this.activeExamLabsResolver = fn;
   }
 
   setExamStageTokenResolver(
@@ -872,8 +872,21 @@ export class LabsService {
   }
 
   async isLabInActiveExam(uid: string, labId: string): Promise<boolean> {
-    if (!this.activeExamLabCheck) return false;
-    return Boolean(await this.activeExamLabCheck(uid, labId));
+    return (await this.activeExamLabIds(uid)).has(labId);
+  }
+
+  private async activeExamLabIds(uid: string): Promise<ReadonlySet<string>> {
+    return this.activeExamLabsResolver ? this.activeExamLabsResolver(uid) : new Set();
+  }
+
+  /** Chapter and prerequisite locks, or an all-open map when progression gating is off. */
+  private progressionLocks(
+    labs: ReadonlyArray<LabSpec>,
+    solvedIds: ReadonlySet<string>,
+  ): Map<string, boolean> {
+    return this.cfg.labProgression
+      ? computeLabLocks(labs, solvedIds)
+      : new Map(labs.map((l) => [l.id, false]));
   }
 
   private async assertNotInActiveExam(uid: string, labId: string, resource: string): Promise<void> {
@@ -983,15 +996,13 @@ export class LabsService {
   healthSnapshot() {
     const raw = this.readRawHealth();
     const ids = this.catalogOverride ? this.catalogOverride().map((l) => l.id) : listLabIds();
-    const catalogById = this.catalogOverride
-      ? new Map(this.catalogOverride().map((l) => [l.id, l]))
-      : null;
+    const catalogById = new Map(this.allCatalogSpecs().map((l) => [l.id, l]));
     const labs = ids.map((id) => {
       const rec = raw[id];
       let title = id;
       let chapter = 0;
       try {
-        const spec = catalogById?.get(id) ?? loadLab(id);
+        const spec = catalogById.get(id) ?? loadLab(id);
         title = spec.title;
         chapter = spec.chapter;
       } catch {
@@ -1038,7 +1049,9 @@ export class LabsService {
       }
     }
     const sorted = sortLabs(out);
-    this.catalogCache = { specs: sorted, expiresAt: now + 2_000 };
+    // Deployed manifests never change while the process runs; re-parsing them blocks every request.
+    const ttlMs = process.env.NODE_ENV === 'production' ? Number.POSITIVE_INFINITY : 2_000;
+    this.catalogCache = { specs: sorted, expiresAt: now + ttlMs };
     return [...sorted];
   }
 
@@ -1162,6 +1175,7 @@ export class LabsService {
       if (caller?.role === 'staff') return;
       throw new HttpError(404, 'Lab not found.', 'not_found');
     }
+    if (!this.cfg.labProgression) return;
     if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
     if (await this.isLabInActiveExam(uid, target.id)) return;
     const caller = await this.store.getUser(uid);
@@ -1279,7 +1293,7 @@ export class LabsService {
     const isStaff = caller?.role === 'staff';
     const hasProAccess = requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
-    const locks = computeLabLocks(labs, solvedIds);
+    const locks = this.progressionLocks(labs, solvedIds);
     return pairs.map(({ l, p }) => {
       const locked =
         isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
@@ -1306,7 +1320,7 @@ export class LabsService {
     const isStaff = caller?.role === 'staff';
     const hasProAccess = requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
     const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
-    const locks = computeLabLocks(labs, solvedIds);
+    const locks = this.progressionLocks(labs, solvedIds);
     const items = pairs.map(({ l, p }) => {
       const locked =
         isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
@@ -1369,7 +1383,11 @@ export class LabsService {
   ): Promise<Map<string, boolean>> {
     await this.ensurePlatformStateLoaded();
     const ordered = sortLabs(visibleLabs ?? this.visible());
-    const caller = await this.store.getUser(uid);
+    if (!this.cfg.labProgression) return new Map(ordered.map((l) => [l.id, false]));
+    const [caller, examLabIds] = await Promise.all([
+      this.store.getUser(uid),
+      this.activeExamLabIds(uid),
+    ]);
     if (caller?.role === 'staff') {
       return new Map(ordered.map((l) => [l.id, false]));
     }
@@ -1383,14 +1401,11 @@ export class LabsService {
       }
       solved = set;
     }
-    const baseLocks = computeLabLocks(ordered, solved);
+    const baseLocks = this.progressionLocks(ordered, solved);
     const locks = new Map<string, boolean>();
     for (const l of ordered) {
       const hasOverride = Boolean(this.capstoneUnlockOverrides.get(`${uid}_${l.id}`));
-      const isLocked =
-        hasOverride || (await this.isLabInActiveExam(uid, l.id))
-          ? false
-          : (baseLocks.get(l.id) ?? false);
+      const isLocked = hasOverride || examLabIds.has(l.id) ? false : (baseLocks.get(l.id) ?? false);
       locks.set(l.id, isLocked);
     }
     return locks;

@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { emptyProgress } from '../../../core/hints.ts';
+import { SharedReads } from '../../../core/shared-reads.ts';
 import type { Certificate, PortalStore, TopicProgressData } from '../../../core/store.ts';
 import {
   buildActivityTimeline,
@@ -431,9 +432,18 @@ export function academyRoutes(
   auth: RequestHandler,
   missionsService?: MissionsService,
   cfg?: Config,
+  shared: SharedReads = new SharedReads(store, 0),
 ) {
   const r = Router();
   const missions = missionsService ?? new MissionsService(store, labs);
+  /** Everyone's mission XP, with the caller's own total read fresh so a claim shows immediately. */
+  const bonusXpByUser = async (uid: string): Promise<Map<string, number>> => {
+    const [totals, own] = await Promise.all([
+      shared.cached('missionXp', () => missions.getAllBonusXp()),
+      missions.getBonusXp(uid),
+    ]);
+    return new Map(totals).set(uid, own);
+  };
   const publicBaseUrl = (
     cfg?.webOrigin ||
     process.env.NEXT_PUBLIC_APP_URL ||
@@ -500,7 +510,8 @@ export function academyRoutes(
     '/leaderboard',
     auth,
     wrap(async (req, res) => {
-      const meUid = (req as Authed).user.id;
+      const me = (req as Authed).user;
+      const meUid = me.id;
       const windowMode = normalizeWindowParam(req.query.window);
       const topicFilter = typeof req.query.topic === 'string' ? req.query.topic.trim() : '';
       const leagueFilter = normalizeLeagueParam(req.query.league);
@@ -514,11 +525,11 @@ export function academyRoutes(
       const visible = labs.visible();
       const [users, allProgress, allEvents, allSubmissions, missionBonusXpByUser, seasons] =
         await Promise.all([
-          store.listUsers(),
-          store.listAllProgress(),
-          store.listEvents(500),
-          store.listSubmissions({ limit: 500 }),
-          missions.getAllBonusXp(),
+          shared.users(me),
+          shared.allProgress(meUid),
+          shared.recentEvents(500),
+          shared.recentSubmissions(500),
+          bonusXpByUser(meUid),
           loadOrSeedSeasons(store, nowMs),
         ]);
 
@@ -553,8 +564,8 @@ export function academyRoutes(
       const visible = labs.visible();
       const visibleIds = new Set(visible.map((l) => l.id));
       const [users, allProgress, seasonDefs] = await Promise.all([
-        store.listUsers(),
-        store.listAllProgress(),
+        shared.users(),
+        shared.allProgress(),
         loadOrSeedSeasons(store, nowMs),
       ]);
       const rankedIds = new Set(users.filter((u) => isUserRanked(u)).map((u) => u.id));
@@ -599,7 +610,7 @@ export function academyRoutes(
       const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, rawLimit) : 25;
 
       const visible = labs.visible();
-      const [users, allProgress] = await Promise.all([store.listUsers(), store.listAllProgress()]);
+      const [users, allProgress] = await Promise.all([shared.users(), shared.allProgress()]);
       const fbMap = computeFirstBloodMap(users, allProgress, visible);
 
       let items = [...fbMap.values()].sort((a, b) => b.solvedAt - a.solvedAt);
@@ -629,6 +640,7 @@ export function academyRoutes(
         submissions,
         allSubmissions,
         events,
+        allEvents,
         allUsers,
         allProgress,
         missionBonusXpByUser,
@@ -637,11 +649,12 @@ export function academyRoutes(
         store.listBookmarks(uid),
         store.listCertificates(uid),
         store.listSubmissions({ uid, limit: 200 }),
-        store.listSubmissions({ limit: 500 }),
-        store.listEvents(500),
-        store.listUsers(),
-        store.listAllProgress(),
-        missions.getAllBonusXp(),
+        shared.recentSubmissions(500),
+        store.listEvents(500, uid),
+        shared.recentEvents(500),
+        shared.users((req as Authed).user),
+        shared.allProgress(uid),
+        bonusXpByUser(uid),
         store.getEntitlement(uid),
       ]);
 
@@ -813,7 +826,7 @@ export function academyRoutes(
         window: 'all',
         nowMs: now,
         missionBonusXpByUser,
-        allEvents: events,
+        allEvents,
         allSubmissions,
       });
       const rankPosition = lb.myEntry?.rank ?? null;
@@ -916,7 +929,7 @@ export function academyRoutes(
       const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, rawLimit) : 50;
 
       const visible = labs.visible();
-      const events = await store.listEvents(500);
+      const events = await store.listEvents(500, uid);
       res.json(buildActivityTimeline({ uid, events, visibleLabs: visible, type, limit }));
     }),
   );
@@ -1080,14 +1093,18 @@ export function academyRoutes(
         userSubmissions,
         allSubmissions,
         events,
+        allEvents,
+        missionBonusXpByUser,
       ] = await Promise.all([
-        store.listUsers(),
-        store.listAllProgress(),
+        shared.users(user),
+        shared.allProgress(user.id),
         store.listUserProgress(user.id),
         store.listCertificates(user.id),
         store.listSubmissions({ uid: user.id, limit: 200 }),
-        store.listSubmissions({ limit: 500 }),
-        store.listEvents(500),
+        shared.recentSubmissions(500),
+        store.listEvents(500, user.id),
+        shared.recentEvents(500),
+        bonusXpByUser(user.id),
       ]);
 
       const firstBloodMap = computeFirstBloodMap(allUsers, allProgress, visible);
@@ -1149,7 +1166,6 @@ export function academyRoutes(
 
       recentSolves.sort((a, b) => b.solvedAt - a.solvedAt);
 
-      const missionBonusXpByUser = await missions.getAllBonusXp();
       const missionBonusXp = missionBonusXpByUser.get(user.id) ?? 0;
       xp += missionBonusXp;
 
@@ -1169,7 +1185,7 @@ export function academyRoutes(
         window: 'all',
         nowMs: now,
         missionBonusXpByUser,
-        allEvents: events,
+        allEvents,
         allSubmissions,
       });
 
