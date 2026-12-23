@@ -22,7 +22,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: npm i -g firebase-tools
+      # Same pin as ci.yml: newer firebase-tools releases need a newer Java than the one set up above.
+      - run: npm i -g firebase-tools@13.35.1
       - run: npm run typecheck
       - run: npm run check:flags
       - run: npm run preflight
