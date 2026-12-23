@@ -1,4 +1,11 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+
+// Exam targets (ch90-*) are hidden from the public catalog and its count.
+const PUBLIC_LAB_COUNT = readdirSync('labs').filter(
+  (id) => !id.startsWith('ch90-') && existsSync(join('labs', id, 'lab.yaml')),
+).length;
 
 const DEMO_CODE = process.env.E2E_INVITE_CODE ?? 'DEMO-HOCVIEN';
 
@@ -73,7 +80,9 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     const tracker = attachErrorTracker(page);
     await page.goto('/');
 
-    await expect(page.getByText(/18 verified live labs/i).first()).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(`\\b${PUBLIC_LAB_COUNT} verified live labs`, 'i')).first(),
+    ).toBeVisible();
 
     // Verify Dark/Light theme toggle updates html[data-theme] cleanly
     const initialTheme = await page.evaluate(

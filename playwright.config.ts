@@ -4,6 +4,8 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3001';
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // Journeys cross many routes that `next dev` compiles on first visit, which is slow on CI runners.
+  timeout: 90_000,
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
