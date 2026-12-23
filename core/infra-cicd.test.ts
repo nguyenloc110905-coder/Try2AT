@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
+import { build } from 'esbuild';
 import { parse as parseYaml } from 'yaml';
 import { assertSafeEnvironment, loadConfig } from '../apps/portal/config.ts';
 import { runPreflightChecks } from '../deploy/scripts/preflight-check.ts';
@@ -191,6 +193,56 @@ describe('CID-001..CID-045: GitHub Actions CI/CD Workflows Validation', () => {
       raw,
       /hosting:rollback/,
       'deploy-production.yml must provide rollback instructions on failure',
+    );
+  });
+
+  it('every package installed with `npm --prefix <dir> ci` has a lockfile matching its package.json', () => {
+    const dirs = new Set<string>();
+    for (const file of readdirSync(workflowDir)) {
+      const raw = readFileSync(join(workflowDir, file), 'utf8');
+      for (const m of raw.matchAll(/npm --prefix (\S+) ci\b/g)) dirs.add(m[1]!);
+    }
+    assert.ok(dirs.has('functions'));
+    for (const dir of dirs) {
+      assert.ok(
+        existsSync(join(ROOT, dir, 'package-lock.json')),
+        `Missing ${dir}/package-lock.json`,
+      );
+      const pkg = JSON.parse(readRoot(`${dir}/package.json`));
+      const locked = JSON.parse(readRoot(`${dir}/package-lock.json`)).packages[''];
+      assert.deepEqual(locked.dependencies, pkg.dependencies, `${dir}: lockfile is out of date`);
+      assert.deepEqual(
+        locked.devDependencies,
+        pkg.devDependencies,
+        `${dir}: lockfile is out of date`,
+      );
+    }
+  });
+
+  it('functions/package.json declares every package its bundle leaves external', async () => {
+    const { metafile } = await build({
+      entryPoints: [join(ROOT, 'functions/src/index.ts')],
+      tsconfig: join(ROOT, 'functions/tsconfig.json'),
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      packages: 'external',
+      outfile: join(ROOT, 'functions/lib/index.mjs'),
+      write: false,
+      metafile: true,
+      logLevel: 'silent',
+    });
+    const used = new Set<string>();
+    for (const input of Object.values(metafile.inputs)) {
+      for (const { path, external } of input.imports) {
+        if (!external || isBuiltin(path)) continue;
+        used.add(path.split('/', path.startsWith('@') ? 2 : 1).join('/'));
+      }
+    }
+    const declared = Object.keys(JSON.parse(readRoot('functions/package.json')).dependencies);
+    assert.deepEqual(
+      [...used].filter((name) => !declared.includes(name)),
+      [],
     );
   });
 
