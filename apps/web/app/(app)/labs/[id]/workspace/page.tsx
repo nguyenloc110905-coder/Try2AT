@@ -4,7 +4,6 @@ import { useParams } from 'next/navigation';
 import { useCallback, useRef, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InlineError from '@/components/InlineError';
-import ProPaywallCard from '@/components/ProPaywallCard';
 import Skeleton from '@/components/Skeleton';
 import BriefHintsPanel from '@/components/workspace/BriefHintsPanel';
 import DecoderJwtPanel from '@/components/workspace/DecoderJwtPanel';
@@ -45,18 +44,15 @@ export default function LabWorkspacePage() {
     ui.examContext.attemptId && ui.examContext.stageIndex !== null,
   );
   const isExamMode = Boolean(lab.data?.examMode) || hasExamSubmitContext || id.startsWith('stg_');
-  const isProLocked = Boolean(lab.data?.proLocked && !effectiveSolved && !isExamMode);
   const isFreePlan = Boolean(
     me.data && me.data.role !== 'staff' && billing.data && billing.data.plan === 'free',
   );
-  const hints = useApi<Hints>(
-    lab.data && !isCapstone && !isExamMode && !isProLocked ? `/labs/${id}/hints` : null,
-  );
+  const hints = useApi<Hints>(lab.data && !isCapstone && !isExamMode ? `/labs/${id}/hints` : null);
 
   const setPathRef = useRef<(path: string) => void>(() => {});
   const traffic = useTrafficStream({
     labId: id,
-    launchable: Boolean(lab.data?.launchable) && !examClosed && !isProLocked,
+    launchable: Boolean(lab.data?.launchable) && !examClosed,
     isExamMode,
     onIframePathChange: useCallback((p: string) => setPathRef.current(p), []),
   });
@@ -71,7 +67,7 @@ export default function LabWorkspacePage() {
 
   const ctrl = useWorkspaceController({
     labId: id,
-    launchable: Boolean(lab.data?.launchable) && !examClosed && !isProLocked,
+    launchable: Boolean(lab.data?.launchable) && !examClosed,
     solved: effectiveSolved,
     defaultXp,
     activeTab: ui.activeTab,
@@ -110,16 +106,6 @@ export default function LabWorkspacePage() {
     );
   }
 
-  if (lab.error?.status === 403 && lab.error?.code === 'pro_required') {
-    return (
-      <div className={styles.shell}>
-        <div className={styles.paywallCenter}>
-          <ProPaywallCard />
-        </div>
-      </div>
-    );
-  }
-
   if (lab.error || !lab.data) {
     const actionable = formatActionableError({
       status: lab.error?.status ?? 404,
@@ -153,16 +139,6 @@ export default function LabWorkspacePage() {
     : isCapstone
       ? `Capstone: ${titleEn ?? d.title}`
       : (titleEn ?? d.title);
-
-  if (isProLocked) {
-    return (
-      <div className={styles.shell}>
-        <div className={styles.paywallCenter}>
-          <ProPaywallCard labTitle={displayTitle} />
-        </div>
-      </div>
-    );
-  }
 
   const showLeft = ui.isMobile ? ui.mobilePane !== 'target' : ui.layoutMode !== 'app';
   const showRight = ui.isMobile ? ui.mobilePane === 'target' : ui.layoutMode !== 'tools';
@@ -400,8 +376,6 @@ export default function LabWorkspacePage() {
           iframePathLabel={ctrl.iframePathLabel}
           launching={ctrl.launching}
           launchError={ctrl.launchError}
-          launchErrorCode={ctrl.launchErrorCode}
-          launchProRequired={ctrl.launchProRequired}
           isDragging={ui.isDragging}
           onNavigateCompanion={ctrl.navigateIframe}
           onNavigatePath={ctrl.navigateToPath}

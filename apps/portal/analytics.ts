@@ -70,7 +70,6 @@ export interface AdaptiveStudyPlan {
   goalMet: boolean;
   weakestDomain: { key: SkillDomainKey; label: string; score: number } | null;
   recommendations: StudyRecommendation[];
-  proLockedRemaining: number;
 }
 
 export interface LabProgressPair {
@@ -85,8 +84,6 @@ export interface ProcessingAnalyticsInput {
   events: ActivityEvent[];
   learningPaths: LearningPathCatalogItem[];
   firstBloodMap?: Map<string, FirstBloodAchievement>;
-  lockedLabIds?: ReadonlySet<string>;
-  proLockedLabIds?: ReadonlySet<string>;
   nowMs?: number;
 }
 
@@ -175,7 +172,14 @@ export const SKILL_DOMAINS: SkillDomainDef[] = [
     key: 'auth-logic',
     label: 'Authentication & Logic',
     shortLabel: 'Auth & Logic',
-    topicSlugs: ['authentication', 'business-logic', 'jwt', 'oauth', 'race-conditions'],
+    topicSlugs: [
+      'authentication',
+      'business-logic',
+      'jwt',
+      'oauth',
+      'race-conditions',
+      'cryptography',
+    ],
   },
   {
     key: 'injection-data',
@@ -188,26 +192,35 @@ export const SKILL_DOMAINS: SkillDomainDef[] = [
       'file-upload',
       'ssrf',
       'xxe',
-      'command-injection',
+      'os-command-injection',
+      'ssti',
+      'insecure-deserialization',
     ],
   },
   {
     key: 'client-side',
     label: 'Client-Side Defense',
     shortLabel: 'Client-Side',
-    topicSlugs: ['xss', 'cross-site-scripting', 'csrf', 'cors', 'clickjacking', 'dom-based'],
+    topicSlugs: ['xss', 'csrf', 'cors', 'clickjacking', 'dom-based', 'prototype-pollution'],
   },
   {
     key: 'api-cloud',
     label: 'API & Cloud',
     shortLabel: 'API & Cloud',
-    topicSlugs: ['graphql', 'api-testing', 'cloud-security', 'container-security'],
+    topicSlugs: [
+      'graphql',
+      'api-testing',
+      'websockets',
+      'request-smuggling',
+      'host-header',
+      'web-cache',
+    ],
   },
   {
     key: 'ai-emerging',
     label: 'AI & Emerging',
     shortLabel: 'AI & MCP',
-    topicSlugs: ['web-llm-attacks', 'mcp-security', 'ai-security'],
+    topicSlugs: ['llm-security', 'mcp-security'],
   },
 ];
 
@@ -479,8 +492,6 @@ export function computeAdaptiveStudyPlan(
   skillRadar: SkillRadarAxis[],
   learningPaths: LearningPathCatalogItem[],
   nowMs = Date.now(),
-  lockedLabIds?: ReadonlySet<string>,
-  proLockedLabIds?: ReadonlySet<string>,
 ): AdaptiveStudyPlan {
   const rawGoal = user?.preferences?.weeklyGoalLabs;
   const weeklyGoalLabs =
@@ -505,8 +516,9 @@ export function computeAdaptiveStudyPlan(
   }
 
   const availableDomains = skillRadar.filter((d) => d.total > 0);
+  // Ties keep the curriculum order, so a new learner starts where Home sends them.
   const sortedDomains = [...availableDomains].sort(
-    (a, b) => a.score - b.score || a.solved - b.solved || b.total - a.total,
+    (a, b) => a.score - b.score || a.solved - b.solved,
   );
   const weakestDomainAxis = sortedDomains[0] ?? null;
 
@@ -514,14 +526,7 @@ export function computeAdaptiveStudyPlan(
   const diffDistance = (d: Difficulty) =>
     Math.abs(DIFFICULTY_ORDER[d] - DIFFICULTY_ORDER[preferredDiff]);
 
-  const isUnavailable = (labId: string) =>
-    Boolean(lockedLabIds?.has(labId) || proLockedLabIds?.has(labId));
-
-  const proLockedRemaining = pairs.filter(
-    (x) => !x.progress.solvedAt && Boolean(proLockedLabIds?.has(x.lab.id)),
-  ).length;
-
-  const unsolved = pairs.filter((x) => !x.progress.solvedAt && !isUnavailable(x.lab.id));
+  const unsolved = pairs.filter((x) => !x.progress.solvedAt);
   const picked = new Map<string, StudyRecommendation>();
 
   const toRec = (pair: LabProgressPair, reasonTag: string): StudyRecommendation => {
@@ -590,12 +595,7 @@ export function computeAdaptiveStudyPlan(
       for (const labId of path.labIds) {
         if (picked.size >= 3) break;
         const candidate = pairById.get(labId);
-        if (
-          candidate &&
-          !candidate.progress.solvedAt &&
-          !isUnavailable(labId) &&
-          !picked.has(labId)
-        ) {
+        if (candidate && !candidate.progress.solvedAt && !picked.has(labId)) {
           picked.set(labId, toRec(candidate, `Next step in ${path.title}`));
           break;
         }
@@ -635,7 +635,6 @@ export function computeAdaptiveStudyPlan(
         }
       : null,
     recommendations: [...picked.values()].slice(0, 3),
-    proLockedRemaining,
   };
 }
 
@@ -654,8 +653,6 @@ export function computeProcessingAnalytics(
     skillRadar,
     input.learningPaths,
     nowMs,
-    input.lockedLabIds,
-    input.proLockedLabIds,
   );
 
   return {

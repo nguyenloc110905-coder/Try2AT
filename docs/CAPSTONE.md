@@ -110,30 +110,9 @@ Response payload:
 
 ---
 
-## 4. Prerequisite Gating, Chapter Progression & Staff Override
+## 4. Access & Completion
 
-### Prerequisite & Chapter Unlock Rules (`computeLabLocks`)
-
-1. **Within-Chapter Prerequisites:** If a lab declares `prerequisites: [...]` in `lab.yaml`, every visible prerequisite lab must be solved (`solvedAt` present) before the target lab unlocks. For `ch01-capstone`, learners complete all five Chapter 1 guided labs first.
-2. **Cross-Chapter Gating:** Once a chapter includes one or more `mode: capstone` labs, all labs in subsequent chapters (`chapter > N`) remain locked until every capstone in earlier chapters is solved.
-3. **Enforcement Across All Endpoints:** Calling `GET /api/labs/:id`, `POST /api/labs/:id/open`, `POST /api/labs/:id/launch`, `POST /api/labs/:id/submit`, `GET /api/labs/:id/steps`, or hint/note routes on a locked lab returns `403` with `code: "lab_locked"` and structured `requiredPrerequisites` / `requiredCapstones` metadata.
-
-### Staff Override & Auditability
-
-- Accounts with `role === 'staff'` automatically bypass prerequisite and chapter locks for testing and live classroom demonstrations.
-- Staff can grant or revoke a per-learner unlock override for any gated lab or capstone:
-
-```http
-POST /api/admin/labs/:id/unlock-override
-Content-Type: application/json
-
-{
-  "uid": "u_student",
-  "unlocked": true
-}
-```
-
-- Every override change writes an `admin_capstone_unlock_override` entry to the audit log recording the staff actor, target `labId`, `learnerUid`, and `unlocked` boolean.
+Capstones are open to every account from the start, like every other practice lab. `prerequisites: [...]` in `lab.yaml` only documents the recommended order; it never blocks a learner.
 
 ### Completion Recognition
 

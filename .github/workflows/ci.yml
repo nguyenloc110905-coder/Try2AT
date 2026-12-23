@@ -171,6 +171,8 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run web:build
+      # The command Render builds the portal and the lab hub with.
+      - run: npm run build:server
       - name: Post-build client bundle secret scan (CID-011 / CID-012)
         run: npm run check:flags
       - name: Run portal E2E suite

@@ -110,7 +110,7 @@ To unlock `L3`, the learner must articulate what they observed and tested. All c
 
 - Locked hint levels in `GET /api/labs/:id/hints` return **only** `{ level, title, unlocked: false, condition }`. They **never** include `text`, `content`, byte length, or content hash.
 - Direct requests to `GET /api/labs/:id/hints/:level` or `POST /api/labs/:id/hints/:level` for a locked level return `403 hint_locked` (or `403 capstone_no_hints` for capstone L0–L3).
-- `GET /api/labs/:id/writeup` returns `403 lab_locked` if the lab's chapter is locked, and `403 writeup_locked` if the learner is not yet eligible for L4.
+- `GET /api/labs/:id/writeup` returns `403 writeup_locked` if the learner is not yet eligible for L4.
 - **Learner community writeups (`HNT-042`..`HNT-044`):**
   - Only learners who have solved the lab can submit (`POST /api/labs/:id/community-writeups`); unsolved callers receive `403 solve_required`.
   - New writeups start in `status: 'pending'` and are hidden from other students until staff approves them via `PATCH /api/admin/writeups/:id`.

@@ -1368,7 +1368,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
   });
 
   describe('5. Batch V3-1 — Route×Tier Entitlement Matrix, Anti-Enumeration, OPEN_SIGNUP & Platform Hardening', () => {
-    it('enforces unified assertLabAccess across EVERY /api/labs/:id/* route for Free, Pro and Staff (all allowed), exposes requiresPro/proLocked, and hides examOnly as 404', async () => {
+    it('enforces unified assertLabAccess across EVERY /api/labs/:id/* route for Free, Pro and Staff (all allowed), and hides examOnly as 404', async () => {
       const prevBypass = process.env.DEV_BYPASS_ENTITLEMENTS;
       process.env.DEV_BYPASS_ENTITLEMENTS = '0';
 
@@ -1402,40 +1402,23 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         const PRO_LAB = 'ch01-admin-access'; // Practitioner lab (no prerequisites)
         const APPRENTICE_LAB = 'ch01-orders-idor';
 
-        // 1. Catalog list includes requiresPro & proLocked accurately per caller tier
-        const freeCatalog = (await (
-          await fetch(`${mBase}/api/labs`, { headers: { cookie: freeCookie } })
-        ).json()) as Array<{ id: string; requiresPro: boolean; proLocked: boolean }>;
-        const freeApprenticeItem = freeCatalog.find((l) => l.id === APPRENTICE_LAB);
-        const freeProItem = freeCatalog.find((l) => l.id === PRO_LAB);
-        assert.equal(freeApprenticeItem?.requiresPro, false);
-        assert.equal(freeApprenticeItem?.proLocked, false);
-        assert.equal(freeProItem?.requiresPro, false);
-        assert.equal(freeProItem?.proLocked, false);
-
-        const proCatalog = (await (
-          await fetch(`${mBase}/api/labs`, { headers: { cookie: proCookie } })
-        ).json()) as Array<{ id: string; requiresPro: boolean; proLocked: boolean }>;
-        assert.equal(proCatalog.find((l) => l.id === PRO_LAB)?.requiresPro, false);
-        assert.equal(proCatalog.find((l) => l.id === PRO_LAB)?.proLocked, false);
-
-        const staffCatalog = (await (
-          await fetch(`${mBase}/api/labs`, { headers: { cookie: staffCookie } })
-        ).json()) as Array<{ id: string; requiresPro: boolean; proLocked: boolean }>;
-        assert.equal(staffCatalog.find((l) => l.id === PRO_LAB)?.proLocked, false);
+        // 1. Every plan sees the same catalog
+        const catalogIds = async (cookie: string) =>
+          (
+            (await (await fetch(`${mBase}/api/labs`, { headers: { cookie } })).json()) as Array<{
+              id: string;
+            }>
+          ).map((l) => l.id);
+        const freeIds = await catalogIds(freeCookie);
+        assert.ok(freeIds.includes(PRO_LAB) && freeIds.includes(APPRENTICE_LAB));
+        assert.deepEqual(await catalogIds(proCookie), freeIds);
+        assert.deepEqual(await catalogIds(staffCookie), freeIds);
 
         // 2. Detail page GET /api/labs/:id returns 200 unlocked for Free on a Practitioner lab
         const freeDetailRes = await fetch(`${mBase}/api/labs/${PRO_LAB}`, {
           headers: { cookie: freeCookie },
         });
         assert.equal(freeDetailRes.status, 200);
-        const freeDetail = (await freeDetailRes.json()) as {
-          requiresPro: boolean;
-          proLocked: boolean;
-        };
-        assert.equal(freeDetail.requiresPro, false);
-        assert.equal(freeDetail.proLocked, false);
-
         // 3. Anti-enumeration: non-staff GET/POST on ch90-exam-catalog MUST return 404 (not 403)
         for (const cookie of [freeCookie, proCookie]) {
           const examDetail = await fetch(`${mBase}/api/labs/ch90-exam-catalog`, {

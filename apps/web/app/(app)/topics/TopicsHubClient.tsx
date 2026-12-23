@@ -232,7 +232,7 @@ export default function TopicsHubClient({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search topics, CWE IDs (e.g. CWE-89), OWASP refs, or controls..."
+              placeholder="Search topics or CWE-89"
               aria-label="Search learning topics"
               className={styles.searchInput}
             />

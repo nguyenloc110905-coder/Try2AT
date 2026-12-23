@@ -619,19 +619,6 @@
   border-color: rgba(248, 113, 113, 0.38);
 }
 
-.proBadge {
-  padding: 2px 7px;
-  border-radius: 7px;
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  background: var(--reward-soft);
-  color: var(--reward);
-  border: 1px solid rgba(255, 176, 32, 0.45);
-}
-
 .livePill {
   padding: 2px 8px;
   border-radius: 7px;

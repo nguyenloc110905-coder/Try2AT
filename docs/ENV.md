@@ -12,7 +12,9 @@ Tài liệu phân loại toàn bộ biến môi trường dùng cho Portal, Web,
 | `STORE_FILE`               | Không (`data/portal.json`)      | Không  | Đường dẫn file JSON khi `STORE=memory`                                                  |
 | `INVITES`                  | Có (nếu bật mã mời)             | **Có** | Danh sách `code:uid:name[:staff]` cách nhau bằng dấu phẩy                               |
 | `CODE_LOGIN`               | Không (`1`)                     | Không  | `1` cho phép đăng nhập bằng mã mời; `0` tắt                                             |
-| `SOCIAL_LOGIN`             | Không (`0`)                     | Không  | `1` bật đăng nhập Google/Facebook qua Firebase Auth                                     |
+| `SOCIAL_LOGIN`             | Không (`0`)                     | Không  | `1` bật đăng nhập Google/GitHub/Facebook/Email qua Firebase Auth                        |
+| `GITHUB_LOGIN`             | Không (`1`)                     | Không  | `0` ẩn nút GitHub; nút cũng tự ẩn khi Firebase chưa bật GitHub                          |
+| `FACEBOOK_LOGIN`           | Không (`1`)                     | Không  | `0` ẩn nút Facebook; nút cũng tự ẩn khi Firebase chưa bật Facebook                      |
 | `WEB_ORIGIN`               | Không (`http://localhost:3001`) | Không  | Origin hợp lệ để kiểm tra CSRF                                                          |
 | `LAB_URL_TEMPLATE`         | Không (`http://127.0.0.1:4100`) | Không  | Mẫu URL mở lab (`{lab}` thay bằng `labId`)                                              |
 | `ALLOW_UNVERIFIED`         | Không (`0`)                     | Không  | `1` cho phép hiện lab chưa có trong `data/health.json` (chỉ dùng dev)                   |

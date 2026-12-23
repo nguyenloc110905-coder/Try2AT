@@ -102,81 +102,28 @@ describe('Chapter 1 catalog ordering, theme distinctness & contract integrity', 
   });
 });
 
-describe('CAPSTONE prerequisite gating, staff override & cross-chapter unlock', () => {
-  it('locks ch01-capstone until all 5 Chapter 1 guided prerequisites are solved and supports staff override', async () => {
+describe('CAPSTONE is open to every learner', () => {
+  it('opens ch01-capstone and later chapters for a learner who has solved nothing', async () => {
     const s1 = await login('s1');
-    const s2 = await login('s2');
-    const staff = await login('t1');
-
-    // Fresh learner sees ch01-capstone and later chapter lab as locked.
-    const listBefore = await s1.get('/api/labs');
-    assert.equal(listBefore.status, 200);
-    const itemsBefore = listBefore.json() as Array<{
+    const items = (await s1.get('/api/labs')).json() as Array<{
       id: string;
-      mode: string;
-      locked: boolean;
       tags: string[];
       class?: string;
     }>;
-    const capItem = itemsBefore.find((x) => x.id === CAPSTONE_ID);
-    const ch05Item = itemsBefore.find((x) => x.id === LATER_CHAPTER_LAB);
+    const capItem = items.find((x) => x.id === CAPSTONE_ID);
     assert.ok(capItem);
-    assert.ok(ch05Item);
-    assert.equal(capItem.locked, true);
-    assert.equal(ch05Item.locked, true);
-
-    // Capstone summary hides class and exposes zero tags even while locked.
     assert.equal('class' in capItem, false, 'capstone list item must omit class');
     assert.deepEqual(capItem.tags, []);
 
-    // Direct access to locked capstone returns 403 lab_locked with all 5 prerequisites listed.
-    const lockedDetail = await s1.get(`/api/labs/${CAPSTONE_ID}`);
-    assert.equal(lockedDetail.status, 403);
-    const lockedBody = lockedDetail.json() as {
-      code: string;
-      requiredPrerequisites?: Array<{ id: string }>;
-    };
-    assert.equal(lockedBody.code, 'lab_locked');
-    assert.deepEqual(
-      (lockedBody.requiredPrerequisites ?? []).map((p) => p.id),
-      [...CH01_GUIDED_IDS],
-    );
-
-    // Staff automatically bypasses prerequisite and chapter locks.
-    const staffDetail = await staff.get(`/api/labs/${CAPSTONE_ID}`);
-    assert.equal(staffDetail.status, 200);
-
-    // Staff can grant a temporary unlock override for learner s2 without affecting s1.
-    const grantRes = await staff.post(`/api/admin/labs/${CAPSTONE_ID}/unlock-override`, {
-      uid: 'u_s2',
-      unlocked: true,
-    });
-    assert.equal(grantRes.status, 200);
-    assert.deepEqual(grantRes.json(), { uid: 'u_s2', labId: CAPSTONE_ID, unlocked: true });
-
-    const s2Detail = await s2.get(`/api/labs/${CAPSTONE_ID}`);
-    assert.equal(s2Detail.status, 200);
-    const s1StillLocked = await s1.get(`/api/labs/${CAPSTONE_ID}`);
-    assert.equal(s1StillLocked.status, 403);
-
-    // Revoking override re-locks s2 immediately.
-    const revokeRes = await staff.post(`/api/admin/labs/${CAPSTONE_ID}/unlock-override`, {
-      uid: 'u_s2',
-      unlocked: false,
-    });
-    assert.equal(revokeRes.status, 200);
-    assert.equal((await s2.get(`/api/labs/${CAPSTONE_ID}`)).status, 403);
-
-    // Audit log captured staff unlock override actions.
-    const auditLogs = (await store.listAuditLogs?.(50))?.filter(
-      (entry) => entry.action === 'admin_capstone_unlock_override',
-    );
-    assert.ok((auditLogs?.length ?? 0) >= 2);
+    for (const id of [CAPSTONE_ID, LATER_CHAPTER_LAB]) {
+      assert.equal((await s1.get(`/api/labs/${id}`)).status, 200);
+      assert.equal((await s1.post(`/api/labs/${id}/launch`, {})).status, 200);
+    }
   });
 });
 
 describe('CAPSTONE zero-tags, zero-class, zero-hints & numeric step counter (0/3 -> 3/3)', () => {
-  it('omits class/tags/hints, enforces numeric-only steps with anti-spoofing, and unlocks writeup & next chapter on solve', async () => {
+  it('omits class/tags/hints, enforces numeric-only steps with anti-spoofing, and unlocks the writeup on solve', async () => {
     const s1 = await login('s1');
     await store.saveEntitlement({
       uid: 'u_s1',
@@ -194,7 +141,6 @@ describe('CAPSTONE zero-tags, zero-class, zero-hints & numeric step counter (0/3
       assert.equal((sub.json() as { correct: boolean; solved: boolean }).solved, true);
     }
 
-    // Capstone is now unlocked for s1, while Chapter 5 remains locked until capstone is solved.
     const detailRes = await s1.get(`/api/labs/${CAPSTONE_ID}`);
     assert.equal(detailRes.status, 200);
     const detail = detailRes.json() as Record<string, unknown>;
@@ -203,10 +149,6 @@ describe('CAPSTONE zero-tags, zero-class, zero-hints & numeric step counter (0/3
     assert.equal('class' in detail, false, 'capstone detail must omit class');
     assert.deepEqual(detail.tags, []);
     assert.equal(detail.unlockedHintLevel, -1);
-
-    const ch05Locked = await s1.get(`/api/labs/${LATER_CHAPTER_LAB}`);
-    assert.equal(ch05Locked.status, 403);
-    assert.equal((ch05Locked.json() as { code: string }).code, 'lab_locked');
 
     // Zero guided hints enforced across GET /hints, GET/POST /hints/0..3, and GET /writeup before solve.
     const hintsRes = await s1.get(`/api/labs/${CAPSTONE_ID}/hints`);
@@ -312,10 +254,6 @@ describe('CAPSTONE zero-tags, zero-class, zero-hints & numeric step counter (0/3
     const l4Res = await s1.post(`/api/labs/${CAPSTONE_ID}/hints/4`, {});
     assert.equal(l4Res.status, 200);
     assert.ok(((l4Res.json() as { text: string }).text ?? '').length > 100);
-
-    // Later chapter lab (ch05-api-docs) unlocks after solving ch01-capstone.
-    const ch05Unlocked = await s1.get(`/api/labs/${LATER_CHAPTER_LAB}`);
-    assert.equal(ch05Unlocked.status, 200);
 
     // Analytics awards Capstone Completion Certificate & capstone-champion badge.
     const analyticsRes = await s1.get('/api/me/analytics');

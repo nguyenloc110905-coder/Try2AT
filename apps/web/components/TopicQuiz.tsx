@@ -190,6 +190,8 @@ export default function TopicQuiz({
                         alignItems: 'flex-start',
                         gap: 10,
                         width: '100%',
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
                         textAlign: 'left',
                         padding: '10px 12px',
                         borderRadius: 'var(--radius-sm)',
@@ -226,7 +228,7 @@ export default function TopicQuiz({
                       >
                         {OPTION_LETTERS[optIdx] ?? optIdx + 1}
                       </span>
-                      <span>{opt}</span>
+                      <span style={{ minWidth: 0 }}>{opt}</span>
                     </button>
                   );
                 })}

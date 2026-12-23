@@ -15,12 +15,12 @@ Browser (HTTPS)
    │
    ▼
 Vercel Free (`apps/web` · Next.js 15 · region sin1)
-   ├── Static & SSR Academy UI (31 topics, 248 curated scenarios, 11 live labs)
+   ├── Static & SSR Academy UI (31 topics, 248 curated scenarios, 141 live labs)
    └── Same-origin rewrite `/api/*` ──▶ Render Free: `try2at-portal`
                                             ├── Express API (`apps/portal/server.ts`)
                                             ├── Firebase Spark Auth + Firestore (`try2at-18d1b`)
                                             └── Signed tenant launch ──▶ Render Free: `try2at-lab-hub`
-                                                                           └── 11 isolated Class A labs (`MULTI_LAB=1`, `LAB_STORAGE=memory`)
+                                                                           └── 147 isolated Class A labs (`MULTI_LAB=1`, `LAB_STORAGE=memory`)
 ```
 
 ### Nguyên tắc bảo mật bắt buộc / Mandatory Security Boundaries
@@ -38,8 +38,12 @@ Vercel Free (`apps/web` · Next.js 15 · region sin1)
    - Tạo database ở chế độ Production (khuyên dùng region `asia-southeast1` gần Việt Nam).
    - Xác nhận `firestore.rules` từ chối toàn bộ truy cập trực tiếp từ trình duyệt (xem [FIREBASE-SETUP.md](FIREBASE-SETUP.md)).
 3. **Firebase Authentication**:
-   - Bật nhà cung cấp **Google** (và/hoặc Email/Password, GitHub tùy nhu cầu).
+   - Bật nhà cung cấp **Google** và **Email/Password**.
    - Thêm domain Vercel của bạn (ví dụ `try2at.vercel.app`) vào **Authentication → Settings → Authorized domains**.
+   - Bật **GitHub** (nút GitHub trên trang đăng nhập chỉ hiện sau khi làm xong ba bước này):
+     1. Mở [GitHub → Settings → Developer settings → OAuth Apps → New OAuth App](https://github.com/settings/developers). **Homepage URL** là domain của web (ví dụ `https://try2at.online`); **Authorization callback URL** là `https://try2at-18d1b.firebaseapp.com/__/auth/handler`.
+     2. Tạo **Client secret** trong OAuth App vừa tạo.
+     3. Vào **Firebase Authentication → Sign-in method → Add new provider → GitHub**, bật lên, dán Client ID và Client secret rồi lưu. Secret chỉ nằm trong Firebase, không đưa vào Render, Vercel hay Git.
 4. **Web App Config (dành cho Vercel)**:
    - Vào **Project Settings → General → Your apps → Web app** và ghi lại:
      - `NEXT_PUBLIC_FIREBASE_API_KEY`
@@ -61,7 +65,7 @@ node -e "console.log('MASTER_SECRET=' + require('crypto').randomBytes(32).toStri
 node -e "console.log('INTERNAL_API_KEY=' + require('crypto').randomBytes(24).toString('hex'))"
 ```
 
-Sau khi có `MASTER_SECRET`, sinh `LAB_SECRETS_JSON` cho toàn bộ 11 lab đang hoạt động mà không lộ `MASTER_SECRET` sang `try2at-lab-hub`:
+Sau khi có `MASTER_SECRET`, sinh `LAB_SECRETS_JSON` cho toàn bộ 147 lab đang hoạt động mà không lộ `MASTER_SECRET` sang `try2at-lab-hub`:
 
 ```bash
 # 2. Sinh LAB_SECRETS_JSON bằng hàm dẫn xuất HMAC chuẩn của dự án
@@ -80,8 +84,9 @@ console.log(JSON.stringify(out));
 1. Đăng nhập [Render Dashboard](https://dashboard.render.com/) bằng tài khoản GitHub (gói Free không cần thẻ tín dụng).
 2. Chọn **New → Blueprint** và kết nối tới repository Try2AT.
 3. Render sẽ tự đọc file `render.yaml` ở thư mục gốc và đề xuất tạo 2 dịch vụ Free (region `singapore`):
-   - **`try2at-portal`** (`apps/portal/server.ts`, `STORE=firestore`, `OPEN_SIGNUP=1`, `SOCIAL_LOGIN=1`)
-   - **`try2at-lab-hub`** (`apps/lab-shop/server.ts`, `MULTI_LAB=1`, `LAB_STORAGE=memory`, `DATA_ROOT=:memory:`)
+   - **`try2at-portal`** (`dist/apps/portal/server.mjs`, `STORE=firestore`, `OPEN_SIGNUP=1`, `SOCIAL_LOGIN=1`)
+   - **`try2at-lab-hub`** (`dist/apps/lab-shop/server.mjs`, `MULTI_LAB=1`, `LAB_STORAGE=memory`, `DATA_ROOT=:memory:`)
+   - Cả hai dùng **Build Command** `npm ci --include=dev && npm run build:server`. Bản dựng sẵn khởi động nhanh hơn khoảng một nửa so với chạy TypeScript trực tiếp. Nếu dịch vụ được tạo tay trước đây, hãy đối chiếu **Settings → Build & Deploy** với `render.yaml`.
 4. Điền các biến `sync: false` trong quá trình khởi tạo Blueprint (hoặc tại tab **Environment** của từng dịch vụ):
 
 ### Biến cần nhập cho `try2at-portal`
@@ -104,7 +109,7 @@ console.log(JSON.stringify(out));
 5. Nhấn **Apply** và đợi cả 2 dịch vụ đạt trạng thái **Live** (`/healthz` trả về HTTP 200).
    - Kiểm tra nhanh:
      - `https://<your-portal>.onrender.com/api/healthz`
-     - `https://<your-lab-hub>.onrender.com/healthz` (phải hiển thị `{"ok":true,"labs":11}`)
+     - `https://<your-lab-hub>.onrender.com/healthz` (phải hiển thị `{"ok":true,"labs":147}`)
 
 ---
 
@@ -136,8 +141,10 @@ console.log(JSON.stringify(out));
 
 ## 6. Kiểm tra sau triển khai / Post-Deploy Verification Checklist
 
-- [ ] Mở trang chủ Vercel: giao diện Academy hiển thị đầy đủ **31 chủ đề**, **248 kịch bản thực hành**, và **11 live labs**.
+- [ ] Mở trang chủ Vercel: giao diện Academy hiển thị đầy đủ **31 chủ đề**, **248 kịch bản thực hành**, và **141 live labs** (6 lab còn lại chỉ dùng trong bài thi).
 - [ ] Đăng nhập bằng Google (Firebase Auth): phiên cookie `psess` (`HttpOnly`, `Secure`, `SameSite=Lax`) được cấp qua rewrite `/api/*` cùng origin.
+- [ ] Đăng nhập bằng GitHub, nếu đã bật ở Bước 1.
+- [ ] Dùng một tài khoản free mới, xác nhận không lab nào bị khóa ở trang Labs.
 - [ ] Chấp nhận `/rules` (Rules of Engagement), sau đó mở thử một lab (ví dụ `ch01-orders-idor` hoặc `ch03-file-viewer`).
 - [ ] Xác nhận lab khởi chạy ổn định trên `try2at-lab-hub` với bộ nhớ riêng theo từng người học (`LAB_STORAGE=memory`, `DATA_ROOT=:memory:`).
 - [ ] Nộp flag động từ lab về Portal và kiểm tra tiến độ được lưu bền vững trên Firestore.
@@ -146,6 +153,6 @@ console.log(JSON.stringify(out));
 
 ## 7. Lưu ý vận hành gói miễn phí / Free-Tier Operational Notes
 
-- **Cold start trên Render Free**: Dịch vụ Render Free tự ngủ sau 15 phút không có lưu lượng; request đầu tiên sau khi ngủ mất khoảng 20–45 giây để khởi động lại. Đây là hành vi bình thường của gói 0 USD.
+- **Cold start trên Render Free**: Dịch vụ Render Free tự ngủ sau 15 phút không có lưu lượng; request đầu tiên sau khi ngủ mất khoảng 40–50 giây để khởi động lại (đo ngày 2026-12-24, trước khi có bản dựng sẵn). Trang chủ gọi đánh thức Portal, trang Home và Labs gọi đánh thức Lab Hub, và web hiện thông báo khi phải chờ. Không giữ cả hai dịch vụ thức 24/7: hai dịch vụ sẽ vượt 750 giờ miễn phí mỗi tháng.
 - **Bộ nhớ tạm của Lab Hub (`:memory:`)**: Khi `try2at-lab-hub` restart, trạng thái phiên lab in-memory sẽ tự làm mới sạch sẽ; toàn bộ tiến độ giải bài, điểm số, và chứng chỉ của học viên vẫn an toàn tuyệt đối trong **Firestore** của `try2at-portal`.
 - **Nâng cấp sau này**: Khi lượng người học tăng cao, bạn có thể chuyển đổi trơn tru sang Cloud Run hoặc VPS theo [INFRASTRUCTURE.md](INFRASTRUCTURE.md) và [runbooks/DEPLOYMENT.md](runbooks/DEPLOYMENT.md) mà không cần thay đổi mã nguồn.

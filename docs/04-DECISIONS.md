@@ -160,6 +160,19 @@ _Đánh đổi:_ Cho phép bên thứ ba tái sử dụng thương mại mà kh�
 
 ---
 
+## QĐ-17 · Mở mọi lab cho mọi tài khoản và chạy máy chủ từ bản dựng sẵn
+
+- **Ngày:** 2026-12-24
+- **Trạng thái:** Đã chốt
+- **Bối cảnh:** Tài khoản free bị khóa 136/141 lab do điều kiện capstone của chương trước. Trên Render Free, mỗi lần dịch vụ thức dậy phải biên dịch lại TypeScript nên khởi động chậm.
+- **Quyết định:**
+  1. Bỏ hẳn cơ chế khóa lab: không còn khóa theo chương, theo bài tiên quyết hay theo gói Pro, cũng không còn API mở khóa thủ công. Sáu lab `examOnly` là đề thi nên vẫn ẩn khỏi danh sách.
+  2. Portal và Lab Hub trên Render chạy từ `dist/` do `npm run build:server` tạo ra.
+  3. Các nhà cung cấp đăng nhập của cùng một tài khoản Firebase mở cùng một người học, dựa trên danh sách trong token đã ký.
+- **Đánh đổi:** Người học có thể vào bài khó trước bài nền tảng. Lệnh build và start trên Render phải khớp `render.yaml`. Người đã lỡ có hai tài khoản từ trước không được tự gộp.
+
+---
+
 ## Quy trình bổ sung quyết định mới (`DOC-005` / `TEA-032`)
 
 - **Bất biến (Append-Only):** Không sửa nội dung các quyết định đã chốt trong quá khứ. Khi thay đổi hướng đi, thêm một mục mới ở cuối tệp và ghi rõ `Thay thế cho: <mã quyết định cũ>`.

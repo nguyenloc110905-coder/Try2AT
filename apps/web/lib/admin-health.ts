@@ -11,7 +11,7 @@ export interface LabHealthRecord {
   reportUrl?: string | null;
 }
 
-const DEFAULT_REPORT_BASE = '/admin/labs/health';
+const DEFAULT_REPORT_BASE = '/admin/lab-checks';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

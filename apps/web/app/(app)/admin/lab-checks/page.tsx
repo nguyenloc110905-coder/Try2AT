@@ -69,6 +69,14 @@ export default function AdminLabChecksPage() {
     void loadHealth();
   }, [loadHealth]);
 
+  // "View report" links point at one lab; the browser looked for it before the rows arrived.
+  useEffect(() => {
+    if (items.length === 0 || !window.location.hash) return;
+    document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView({
+      block: 'center',
+    });
+  }, [items]);
+
   const summary = summarizeLabChecks(items);
   const filtered = filterLabChecks(items, statusFilter);
 
@@ -77,7 +85,7 @@ export default function AdminLabChecksPage() {
       key: 'lab',
       header: 'Lab',
       render: (row) => (
-        <div className="lab-check-name">
+        <div className="lab-check-name" id={row.labId}>
           <span>
             {row.chapter !== undefined ? `C${row.chapter} · ` : ''}
             {row.title}

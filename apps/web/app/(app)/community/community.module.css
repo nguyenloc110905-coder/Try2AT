@@ -60,6 +60,8 @@
 
 .select {
   flex: 0 1 260px;
+  min-width: 0;
+  max-width: 100%;
   padding: 0.55rem 0.75rem;
   border-radius: 8px;
   border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
@@ -166,7 +168,7 @@
   border-radius: 7px;
   border: 1px solid rgba(56, 189, 248, 0.35);
   background: rgba(56, 189, 248, 0.1);
-  color: #7dd3fc;
+  color: var(--info);
   text-decoration: none;
 }
 
@@ -185,19 +187,19 @@
 
 .diffApprentice {
   background: rgba(74, 222, 128, 0.12);
-  color: #4ade80;
+  color: var(--diff-apprentice);
   border: 1px solid rgba(74, 222, 128, 0.3);
 }
 
 .diffPractitioner {
   background: rgba(251, 191, 36, 0.12);
-  color: #fbbf24;
+  color: var(--diff-practitioner);
   border: 1px solid rgba(251, 191, 36, 0.3);
 }
 
 .diffExpert {
   background: rgba(248, 113, 113, 0.14);
-  color: #f87171;
+  color: var(--danger);
   border: 1px solid rgba(248, 113, 113, 0.32);
 }
 

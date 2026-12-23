@@ -163,7 +163,6 @@ export default function TopicDetailClient({
           live: true,
           solved: live.solved,
           started: live.started,
-          requiresPro: Boolean(live.requiresPro),
         };
       }
       return {
@@ -174,7 +173,6 @@ export default function TopicDetailClient({
         live: false,
         solved: false,
         started: false,
-        requiresPro: false,
       };
     });
 
@@ -191,7 +189,6 @@ export default function TopicDetailClient({
         live: true,
         solved: live.solved,
         started: live.started,
-        requiresPro: Boolean(live.requiresPro),
       });
     }
 
@@ -466,7 +463,6 @@ export default function TopicDetailClient({
                     <span className={difficultyClass(lab.difficulty)}>
                       {DIFFICULTY_LABEL[lab.difficulty]}
                     </span>
-                    {lab.requiresPro && <span className={styles.proBadge}>PRO</span>}
                     {lab.live ? (
                       <span className={styles.livePill}>LIVE LAB</span>
                     ) : (

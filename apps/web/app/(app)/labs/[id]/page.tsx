@@ -9,7 +9,6 @@ import Countdown from '@/components/Countdown';
 import HintConfirmModal from '@/components/HintConfirmModal';
 import InlineError from '@/components/InlineError';
 import Markdown from '@/components/Markdown';
-import ProPaywallCard from '@/components/ProPaywallCard';
 import Skeleton from '@/components/Skeleton';
 import {
   type ConfirmableHintLevel,
@@ -69,25 +68,24 @@ export default function LabPage() {
 
   const lab = useApi<LabDetail>(`/labs/${id}`);
   const isCapstone = lab.data?.mode === 'capstone';
-  const isProLocked = Boolean(lab.data?.proLocked && !lab.data?.solved);
-  const hints = useApi<Hints>(lab.data && !isCapstone && !isProLocked ? `/labs/${id}/hints` : null);
+  const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
   const analytics = useApi<AnalyticsResponse>('/me/analytics');
   const solved = lab.data?.solved;
 
   // Heartbeat every 60s while active & unsolved
   useEffect(() => {
-    if (solved || !lab.data || isProLocked) return;
+    if (solved || !lab.data) return;
     const t = setInterval(() => {
       if (document.visibilityState === 'visible')
         void api(`/labs/${id}/heartbeat`, { method: 'POST', body: {} }).catch(() => {});
     }, 60_000);
     return () => clearInterval(t);
-  }, [id, solved, lab.data, isProLocked]);
+  }, [id, solved, lab.data]);
 
   // PAG-044 / PAG-045 / PAG-046: Numeric-only capstone step meter polled every 5s
   const [steps, setSteps] = useState<CapstoneStepsResponse | null>(null);
   useEffect(() => {
-    if (!isCapstone || !lab.data || isProLocked) return;
+    if (!isCapstone || !lab.data) return;
     let active = true;
     const poll = () => {
       void fetchCapstoneSteps(id)
@@ -106,7 +104,7 @@ export default function LabPage() {
       active = false;
       clearInterval(interval);
     };
-  }, [id, isCapstone, lab.data, solved, isProLocked]);
+  }, [id, isCapstone, lab.data, solved]);
 
   if (lab.loading) {
     return (
@@ -115,14 +113,6 @@ export default function LabPage() {
         <div style={{ marginTop: 20 }}>
           <Skeleton lines={6} />
         </div>
-      </div>
-    );
-  }
-
-  if (lab.error?.status === 403 && lab.error?.code === 'pro_required') {
-    return (
-      <div className={styles.container}>
-        <ProPaywallCard />
       </div>
     );
   }
@@ -206,7 +196,6 @@ export default function LabPage() {
           </span>
         )}
         <span className={d.solved ? 'pill on' : 'pill'}>{d.solved ? 'Solved' : 'Not solved'}</span>
-        {d.requiresPro && <span className="pill-pro">PRO</span>}
         {!isCapstone && !hideSpoilers && d.class && <span className="pill">Class {d.class}</span>}
       </div>
 
@@ -238,25 +227,19 @@ export default function LabPage() {
         </section>
       )}
 
-      {isProLocked ? (
-        <div style={{ marginBottom: '1.25rem' }}>
-          <ProPaywallCard labTitle={displayTitle} />
-        </div>
-      ) : (
-        <LaunchAndSubmit
-          id={d.id}
-          enabled={d.launchable}
-          solved={d.solved}
-          solvedAt={d.progress.solvedAt}
-          isCapstone={isCapstone}
-          nextLab={
-            nextRecommendation
-              ? { id: nextRecommendation.labId, title: nextRecommendation.title }
-              : null
-          }
-          onChange={refresh}
-        />
-      )}
+      <LaunchAndSubmit
+        id={d.id}
+        enabled={d.launchable}
+        solved={d.solved}
+        solvedAt={d.progress.solvedAt}
+        isCapstone={isCapstone}
+        nextLab={
+          nextRecommendation
+            ? { id: nextRecommendation.labId, title: nextRecommendation.title }
+            : null
+        }
+        onChange={refresh}
+      />
 
       <ul className={styles.metaStrip} aria-label="Session stats">
         {!hideSpoilers && <li>Topic: {topic.title}</li>}
@@ -350,7 +333,6 @@ function LaunchAndSubmit({
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [launchErr, setLaunchErr] = useState<ActionableError | null>(null);
-  const [launchProRequired, setLaunchProRequired] = useState(false);
 
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [busyReset, setBusyReset] = useState(false);
@@ -398,7 +380,6 @@ function LaunchAndSubmit({
   async function launch(isRenew = false) {
     setBusyLaunch(true);
     setLaunchErr(null);
-    setLaunchProRequired(false);
     setResetNotice(null);
     try {
       const r = await api<{ url: string; expiresAt?: number }>(`/labs/${id}/launch`, {
@@ -414,19 +395,15 @@ function LaunchAndSubmit({
       onChange();
     } catch (e) {
       const err = e as ApiError;
-      if (err.status === 403 && err.code === 'pro_required') {
-        setLaunchProRequired(true);
-      } else {
-        setLaunchErr(
-          formatActionableError({
-            status: err.status,
-            code: err.code,
-            message: err.message,
-            retryAfterSec: err.retryAfterSec,
-            traceId: err.traceId,
-          }),
-        );
-      }
+      setLaunchErr(
+        formatActionableError({
+          status: err.status,
+          code: err.code,
+          message: err.message,
+          retryAfterSec: err.retryAfterSec,
+          traceId: err.traceId,
+        }),
+      );
     } finally {
       setBusyLaunch(false);
     }
@@ -632,9 +609,7 @@ function LaunchAndSubmit({
         </p>
       )}
 
-      {launchProRequired ? (
-        <ProPaywallCard compact />
-      ) : launchErr ? (
+      {launchErr ? (
         <InlineError
           message={launchErr.what}
           actionable={launchErr}
@@ -655,7 +630,7 @@ function LaunchAndSubmit({
           </div>
           <p className="small muted" style={{ margin: 0 }}>
             {isCapstone
-              ? 'Capstone assessment complete. Any dependent next-chapter labs are now unlocked.'
+              ? 'Capstone assessment complete.'
               : 'Your solve is recorded and the official Solution (L4) writeup is now unlocked.'}
           </p>
           <div className="row">
@@ -691,7 +666,7 @@ function LaunchAndSubmit({
                 setFlag(pasted.trim());
               }
             }}
-            placeholder="Paste FLAG{…} to solve (extra spaces trimmed automatically)"
+            placeholder="Paste FLAG{…}"
             autoComplete="off"
             spellCheck={false}
             required

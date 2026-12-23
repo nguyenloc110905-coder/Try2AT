@@ -166,7 +166,7 @@ export class MissionsService {
     const [userProgress, submissions, events, userClaims] = await Promise.all([
       this.store.listUserProgress(uid),
       this.store.listSubmissions({ uid, limit: 500 }),
-      this.store.listEvents(1000),
+      this.store.listEvents(1000, uid),
       this.store.listMissionClaims(uid),
     ]);
 

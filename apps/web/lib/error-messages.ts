@@ -52,15 +52,6 @@ export function formatActionableError(input: ErrorFormatInput): ActionableError 
     };
   }
 
-  if (status === 403 && code === 'lab_locked') {
-    return {
-      what: 'This lab is currently locked.',
-      why: 'An earlier chapter capstone must be completed before accessing this module.',
-      nextStep: 'Complete the required capstone lab first, then return here to unlock this lab.',
-      traceId,
-    };
-  }
-
   if (status === 403 && code === 'pro_required') {
     return {
       what: 'Pro plan required.',

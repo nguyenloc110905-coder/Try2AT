@@ -69,6 +69,8 @@
 
 .catalogTabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-md);
@@ -123,7 +125,9 @@
 }
 
 .topicSelect {
-  min-width: 220px;
+  min-width: 0;
+  width: 240px;
+  max-width: 100%;
   padding: 0.5rem 0.85rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
@@ -202,6 +206,10 @@
 .topicSection {
   margin-bottom: 1.9rem;
   scroll-margin-top: 5rem;
+  /* The list is long: skip layout and paint of topics that are not on screen. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
+  overflow-clip-margin: 10px;
 }
 
 .topicHead {
@@ -337,7 +345,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 102px;
+  min-width: 112px;
   padding: 0.22rem 0.62rem;
   border-radius: var(--radius-pill);
   font-size: 0.7rem;
@@ -382,23 +390,6 @@
   color: var(--fg);
 }
 
-.proBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.12rem 0.5rem;
-  border-radius: var(--radius-pill);
-  font-family: var(--mono);
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  background: var(--reward-soft);
-  color: var(--reward);
-  border: 1px solid color-mix(in srgb, var(--reward) 44%, transparent);
-  white-space: nowrap;
-}
-
 .xpBadge {
   display: inline-flex;
   align-items: center;
@@ -419,10 +410,6 @@
   margin: 0.22rem 0 0;
   font-size: 0.84rem;
   color: var(--muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .statusPill {
@@ -462,26 +449,6 @@
   background: var(--bg2);
   color: var(--muted);
   border: 1px solid var(--line);
-}
-
-.statusPro {
-  background: var(--reward-soft);
-  color: var(--reward);
-  border: 1px solid color-mix(in srgb, var(--reward) 44%, transparent);
-}
-
-.statusStack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.22rem;
-}
-
-.upgradeHint {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--accent);
-  white-space: nowrap;
 }
 
 .bookmarkBtn {
@@ -525,10 +492,17 @@
     grid-template-columns: 1fr;
     gap: 0.55rem;
   }
-  .statusStack {
-    align-items: flex-start;
-  }
   .topicProgressTrack {
     width: 72px;
+  }
+  .labRowInteractive {
+    align-items: flex-start;
+  }
+  .diffPill,
+  .statusPill {
+    justify-self: start;
+  }
+  .topicSection {
+    contain-intrinsic-size: auto 1100px;
   }
 }

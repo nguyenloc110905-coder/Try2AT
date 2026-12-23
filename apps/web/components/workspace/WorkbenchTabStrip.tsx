@@ -94,7 +94,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
             </button>
           ))}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        <div className={styles.tabMeta}>
           {capturePaused ? (
             <span className={styles.pausedPill}>⏸ Paused</span>
           ) : (

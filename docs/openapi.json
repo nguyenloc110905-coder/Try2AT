@@ -206,7 +206,6 @@
         ],
         "responses": {
           "200": { "description": "Lab detail" },
-          "403": { "description": "Lab locked by prior chapter capstone (lab_locked)" },
           "404": { "description": "Lab not found or unpublished (not_found)" }
         }
       }

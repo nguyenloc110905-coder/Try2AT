@@ -26,6 +26,9 @@ function buildHealthErrorMessage(error: ApiError): string {
   return 'Could not load failing lab checks. The server returned an unexpected response. Try again in a moment.';
 }
 
+/** The overview shows the first few; the full list has its own page. */
+const MAX_ROWS = 8;
+
 /** ADM-003: List of labs currently failing automated verification checks with timestamps and report links. */
 export default function FailingLabsList() {
   const { data, loading, error, reload } = useApi<unknown>('/admin/health');
@@ -78,7 +81,7 @@ export default function FailingLabsList() {
         />
       ) : (
         <ul className="labs">
-          {failingLabs.map((lab) => {
+          {failingLabs.slice(0, MAX_ROWS).map((lab) => {
             const reportHref = buildHealthReportUrl(lab.labId, lab.reportUrl);
             const failedSinceText = formatFailedDuration(lab.failedSince ?? lab.checkedAt);
             const stepLabel = formatFailedStep(lab.failedStep);
@@ -116,6 +119,13 @@ export default function FailingLabsList() {
             );
           })}
         </ul>
+      )}
+      {failingLabs.length > MAX_ROWS && (
+        <p style={{ margin: '14px 0 0' }}>
+          <Link href="/admin/lab-checks" className="link-arrow">
+            See all {failingLabs.length} failing labs →
+          </Link>
+        </p>
       )}
     </section>
   );

@@ -193,7 +193,7 @@
   justify-content: center;
   border: 2px solid #f1be36;
   background: linear-gradient(145deg, rgba(241, 190, 54, 0.28), rgba(241, 190, 54, 0.08));
-  color: #f1be36;
+  color: var(--diff-practitioner);
   font-weight: 800;
   font-size: 0.66rem;
   letter-spacing: 0.08em;
@@ -280,7 +280,7 @@
 
 .stageGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 20px;
 }
 

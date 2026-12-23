@@ -9,6 +9,7 @@ import {
   LandingWorkbench,
   RevealBlock,
 } from '../components/LandingInteractive';
+import WakeServer from '../components/WakeServer';
 import { BRAND, TAGLINE } from '../lib';
 import { LIVE_PRACTICE_LAB_COUNT } from '../lib/topics';
 import styles from './landing.module.css';
@@ -35,6 +36,7 @@ const architecturePillars = [
 export default function LandingPage() {
   return (
     <div className={styles.page}>
+      <WakeServer />
       <LandingHeader />
 
       <main id="main-content" tabIndex={-1}>

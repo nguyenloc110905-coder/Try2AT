@@ -146,7 +146,7 @@ a:hover .topic-icon {
 
 /* entrances: rows fall into place, cards grow */
 .drop-in > * {
-  animation: blade-fall 0.45s both cubic-bezier(0.22, 1, 0.36, 1);
+  animation: blade-fall 0.45s backwards cubic-bezier(0.22, 1, 0.36, 1);
 }
 .drop-in > *:nth-child(2) {
   animation-delay: 45ms;
@@ -265,6 +265,11 @@ a:hover .topic-icon {
 *::after {
   corner-shape: square bevel;
 }
+/* A status dot is only a few pixels wide: the cut would leave a sliver of it. */
+[class*='Dot'],
+[class*='-dot'] {
+  corner-shape: round;
+}
 
 body {
   background-image:
@@ -307,7 +312,8 @@ select:focus {
   border-color: var(--success) !important;
   box-shadow: 0 0 0 1px var(--success);
 }
-[role='tab'][aria-selected='true'] {
+/* :where() keeps this weaker than any tab that fills itself with the accent colour. */
+:where([role='tab'][aria-selected='true']) {
   color: var(--success);
 }
 tbody tr:hover {
@@ -332,9 +338,14 @@ a[href]:not(.btn):not(.logo):hover {
     transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
     border-color 0.18s;
 }
+/* "backwards", not "both": a kept end state leaves every block in its own layer, which hides
+   menus and dialogs behind the next block. Blocks inside a block arrive with their parent. */
 main section,
 main article {
-  animation: blade-fall 0.45s both cubic-bezier(0.22, 1, 0.36, 1);
+  animation: blade-fall 0.35s backwards cubic-bezier(0.22, 1, 0.36, 1);
+}
+main :is(section, article) :is(section, article) {
+  animation: none;
 }
 
 /* blade page titles */

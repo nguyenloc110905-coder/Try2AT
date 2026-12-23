@@ -11,6 +11,7 @@ import {
 import { deleteFirebaseAuthUser, revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
 import {
   mapPortalRoleToFirebaseClaim,
+  siblingIdentityKeys,
   validatePasswordPolicy,
   type IdentityVerifier,
 } from '@core/identity.ts';
@@ -354,7 +355,7 @@ export function authRoutes(
       openSignup,
       providers: {
         google: socialEnabled,
-        github: socialEnabled,
+        github: socialEnabled && process.env.GITHUB_LOGIN !== '0',
         facebook: socialEnabled && process.env.FACEBOOK_LOGIN !== '0',
         emailPassword: socialEnabled,
         inviteCode: cfg.codeLogin,
@@ -672,12 +673,28 @@ export function authRoutes(
         );
       }
 
-      const linked = await store.getIdentity(ident.key);
+      // One Firebase account can hold several providers (Google + GitHub). They must all open the
+      // same learner instead of a second, empty account.
+      const siblings = await Promise.all(
+        siblingIdentityKeys(ident).map(async (key) => ({
+          key,
+          owner: await store.getIdentity(key),
+        })),
+      );
+      const linkSignIns = async (userId: string, ownKeyLinked: boolean) => {
+        const missing = siblings.filter((s) => !s.owner).map((s) => s.key);
+        if (!ownKeyLinked) missing.push(ident.key);
+        await Promise.all(missing.map((key) => store.linkIdentity(key, userId)));
+      };
+
+      const ownLink = await store.getIdentity(ident.key);
+      const linked = ownLink ?? siblings.find((s) => s.owner)?.owner;
       if (linked) {
         const u = await store.getUser(linked);
         if (u) {
           if (u.disabled)
             throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
+          await linkSignIns(u.id, Boolean(ownLink));
           const nextUser = ident.email && !u.email ? { ...u, email: ident.email.toLowerCase() } : u;
           return startSession(req, res, nextUser, ident.provider);
         }
@@ -702,7 +719,7 @@ export function authRoutes(
             showOnLeaderboard: existing?.showOnLeaderboard ?? true,
           };
           await store.putUser(user);
-          await store.linkIdentity(ident.key, user.id);
+          await linkSignIns(user.id, false);
           if (ident.firebaseUid) {
             await syncUserRoleClaim(ident.firebaseUid, mapPortalRoleToFirebaseClaim(user.role));
           }
@@ -747,7 +764,7 @@ export function authRoutes(
         ...(inv.invitedBy && !existing?.invitedBy ? { invitedBy: inv.invitedBy } : {}),
       };
       await store.putUser(user);
-      await store.linkIdentity(ident.key, user.id);
+      await linkSignIns(user.id, false);
       if (ident.firebaseUid) {
         await syncUserRoleClaim(ident.firebaseUid, mapPortalRoleToFirebaseClaim(user.role));
       }
@@ -1208,12 +1225,12 @@ export function authRoutes(
       const uid = authed.user.id;
       const [identities, events, sessions, tokens] = await Promise.all([
         store.listUserIdentities ? store.listUserIdentities(uid) : Promise.resolve([]),
-        store.listEvents(300),
+        store.listEvents(300, uid),
         store.listSessions(uid),
         store.listApiTokens(uid),
       ]);
 
-      const userEvents = events.filter((e) => e.uid === uid);
+      const userEvents = events;
       const loginEvents = userEvents.filter((e) => e.type === 'login');
 
       const linkedSet = new Set(identities.map(providerFromIdentityKey));

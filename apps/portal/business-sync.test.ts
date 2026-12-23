@@ -157,43 +157,22 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
     assert.equal(topicForLab({ id: 'ch04-xss-test', tags: ['xss'] }).slug, 'xss');
   });
 
-  it('P0-6: home(), dailyFeaturedLab, and studyPlan never recommend a locked lab or capstone to a brand-new learner', async () => {
+  it('P0-6: home(), dailyFeaturedLab, and studyPlan recommend real labs to a brand-new learner', async () => {
     const env = await startEnv();
     try {
       const login = await env.req('/api/login', { body: { code: 'alice-c' } });
       assert.equal(login.status, 200);
       const cookie = login.cookie;
-
-      const catalog = (await env.req('/api/labs', { cookie })).json as Array<{
-        id: string;
-        locked: boolean;
-      }>;
-      const lockedIds = new Set(catalog.filter((l) => l.locked).map((l) => l.id));
-      assert.ok(
-        lockedIds.has('ch01-capstone'),
-        'ch01-capstone must be locked for a brand-new user',
-      );
+      const catalog = (await env.req('/api/labs', { cookie })).json as Array<{ id: string }>;
+      const ids = new Set(catalog.map((l) => l.id));
 
       const home = (await env.req('/api/home', { cookie })).json;
-      assert.ok(home.next, 'home() must recommend a next lab');
-      assert.equal(home.next.id, 'ch01-orders-idor', 'home() must follow sortLabs() order');
-      assert.equal(lockedIds.has(home.next.id), false, 'home().next must never be locked');
+      assert.equal(home.next?.id, 'ch01-orders-idor', 'home() must follow sortLabs() order');
 
       const analytics = (await env.req('/api/me/analytics', { cookie })).json;
-      assert.ok(analytics.dailyFeaturedLab?.id);
-      assert.equal(
-        lockedIds.has(analytics.dailyFeaturedLab.id),
-        false,
-        'dailyFeaturedLab must never be a locked lab',
-      );
+      assert.ok(ids.has(analytics.dailyFeaturedLab?.id));
       assert.ok(analytics.studyPlan.recommendations.length > 0);
-      for (const rec of analytics.studyPlan.recommendations) {
-        assert.equal(
-          lockedIds.has(rec.labId),
-          false,
-          `studyPlan recommendation ${rec.labId} must not be locked`,
-        );
-      }
+      for (const rec of analytics.studyPlan.recommendations) assert.ok(ids.has(rec.labId));
     } finally {
       await env.close();
     }
@@ -471,73 +450,34 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
     }
   });
 
-  it('V3-3A: Free learner /api/home and /api/me/analytics exclude proLocked labs and stay in sync', async () => {
+  it('V3-3A: Free learner /api/home and /api/me/analytics stay in sync until every lab is solved', async () => {
     const env = await startEnv();
     try {
       const login = await env.req('/api/login', { body: { code: 'alice-c' } });
       assert.equal(login.status, 200);
       const cookie = login.cookie;
 
-      const catalog = (await env.req('/api/labs', { cookie })).json as Array<{
-        id: string;
-        locked: boolean;
-        proLocked: boolean;
-      }>;
-      const unavailableIds = new Set(
-        catalog.filter((l) => l.locked || l.proLocked).map((l) => l.id),
-      );
-      const accessibleFree = catalog.filter((l) => !l.locked && !l.proLocked);
-      assert.ok(accessibleFree.length > 0, 'Free learner must have accessible Apprentice labs');
-
+      const catalog = (await env.req('/api/labs', { cookie })).json as Array<{ id: string }>;
+      assert.ok(catalog.length > 0);
       const home = (await env.req('/api/home', { cookie })).json;
       const analytics = (await env.req('/api/me/analytics', { cookie })).json;
-
-      assert.ok(home.next, 'home() must recommend a next accessible Free lab');
-      assert.equal(unavailableIds.has(home.next.id), false);
+      assert.ok(home.next, 'home() must recommend a next lab');
       assert.equal(analytics.studyPlan.recommendations[0]?.labId, home.next.id);
-      for (const rec of analytics.studyPlan.recommendations) {
-        assert.equal(
-          unavailableIds.has(rec.labId),
-          false,
-          `studyPlan recommendation ${rec.labId} must not be locked or proLocked`,
-        );
-      }
-      assert.equal(
-        unavailableIds.has(analytics.dailyFeaturedLab.id),
-        false,
-        'dailyFeaturedLab must not be locked or proLocked for Free learner',
-      );
 
-      // Solve every lab (chapters unlock as capstones fall) -> nothing left, nothing paywalled
-      let pending = accessibleFree;
-      while (pending.length > 0) {
-        for (const lab of pending) {
-          const sub = await env.req(`/api/labs/${lab.id}/submit`, {
-            cookie,
-            body: { flag: flagFor(labSecret(MASTER, lab.id), 'u_alice') },
-          });
-          assert.equal(sub.status, 200);
-          assert.equal(sub.json.correct, true);
-        }
-        const next = (await env.req('/api/labs', { cookie })).json as Array<{
-          id: string;
-          locked: boolean;
-          proLocked: boolean;
-          solved: boolean;
-        }>;
-        assert.equal(
-          next.some((l) => l.proLocked),
-          false,
-        );
-        pending = next.filter((l) => !l.locked && !l.solved);
+      // Any order works: solve the catalog backwards, capstones and last chapters first.
+      for (const lab of [...catalog].reverse()) {
+        const sub = await env.req(`/api/labs/${lab.id}/submit`, {
+          cookie,
+          body: { flag: flagFor(labSecret(MASTER, lab.id), 'u_alice') },
+        });
+        assert.equal(sub.status, 200);
+        assert.equal(sub.json.correct, true);
       }
 
       const homeAfter = (await env.req('/api/home', { cookie })).json;
       const analyticsAfter = (await env.req('/api/me/analytics', { cookie })).json;
       assert.equal(homeAfter.next, null);
-      assert.equal(homeAfter.proLockedRemaining, 0);
       assert.equal(analyticsAfter.studyPlan.recommendations.length, 0);
-      assert.equal(analyticsAfter.studyPlan.proLockedRemaining, 0);
     } finally {
       await env.close();
     }
