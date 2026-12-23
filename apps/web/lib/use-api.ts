@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from './api';
-import { fetchShared, readApiCache } from './api-cache';
+import { fetchShared, forgetKeptPages, readApiCache, readKeptPage } from './api-cache';
 
 /** Tải dữ liệu; 401 thì về trang đăng nhập. Trang đã xem hiện ngay bản cũ rồi tự làm mới. */
 export function useApi<T>(path: string | null) {
@@ -23,8 +23,10 @@ export function useApi<T>(path: string | null) {
     } catch (e) {
       if (latestPath.current !== path) return;
       const err = e as ApiError;
-      if (err.status === 401) router.replace('/login');
-      else setError(err);
+      if (err.status === 401) {
+        forgetKeptPages();
+        router.replace('/login');
+      } else setError(err);
     } finally {
       if (latestPath.current === path) setLoading(false);
     }
@@ -32,7 +34,7 @@ export function useApi<T>(path: string | null) {
 
   useEffect(() => {
     latestPath.current = path;
-    const cached = readApiCache<T>(path);
+    const cached = readApiCache<T>(path) ?? readKeptPage<T>(path);
     if (cached !== null) setData(cached);
     setLoading(cached === null);
     void load();

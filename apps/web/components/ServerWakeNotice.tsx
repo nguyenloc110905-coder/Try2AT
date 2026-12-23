@@ -12,7 +12,7 @@ export default function ServerWakeNotice() {
           <span className="wake-notice-dot" aria-hidden="true" />
           <span>
             <strong>Waking the server up.</strong> The first visit after a quiet period can take up
-            to a minute.
+            to a minute; until then you may see your last visit.
           </span>
         </div>
       )}

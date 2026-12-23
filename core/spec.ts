@@ -519,12 +519,27 @@ export function validateAllLabs(labsDir?: string): ValidateAllResult {
   return { ok, results, globalErrors };
 }
 
+let builtManifests: Record<string, Omit<LabSpec, 'dir'>> | undefined;
+
+/**
+ * `npm run build:server` saves every checked manifest in dist/labs.json: parsing 147 YAML files
+ * costs a small server over a second, which the first visitor would wait for.
+ */
+function builtManifest(id: string): Omit<LabSpec, 'dir'> | undefined {
+  if (process.env.BUILT_SERVER !== '1' || process.env.LABS_DIR) return undefined;
+  const file = resolve('dist/labs.json');
+  builtManifests ??= existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  return structuredClone(builtManifests?.[id]);
+}
+
 /**
  * Runtime loader for a single lab directory.
  * Preserves backward compatibility for legacy fixtures lacking `version` or `chNN-` prefix.
  */
 export function loadLab(id: string): LabSpec {
   const dir = join(getLabsDir(), id);
+  const built = builtManifest(id);
+  if (built) return { ...built, dir };
   const rawYaml = readFileSync(join(dir, 'lab.yaml'), 'utf8');
   const parsed = validateLabYaml(rawYaml, id, { strictId: false });
   if (!parsed.ok) {

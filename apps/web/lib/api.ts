@@ -1,4 +1,4 @@
-import { clearApiCache } from './api-cache';
+import { clearApiCache, forgetKeptPages } from './api-cache';
 import type {
   ActivityFilterType,
   ActivityTimelineResponse,
@@ -81,6 +81,9 @@ function parseRetryAfter(res: Response): number | undefined {
   return undefined;
 }
 
+/** Requests after which the browser may belong to someone else. */
+const CHANGES_ACCOUNT = /^\/(login|logout|register|auth\/|me$)/;
+
 const SLOW_AFTER_MS = 4_000;
 const WAKE_RETRY_MS = 3_000;
 const WAKE_LIMIT_MS = 75_000;
@@ -142,7 +145,10 @@ export async function api<T>(
     clearTimeout(slowTimer);
     if (reportedSlow) changeSlowRequests(-1);
     // A heartbeat only adds practice minutes; it must not throw away every saved page.
-    if (method !== 'GET' && !path.endsWith('/heartbeat')) clearApiCache();
+    if (method !== 'GET' && !path.endsWith('/heartbeat')) {
+      clearApiCache();
+      if (CHANGES_ACCOUNT.test(path)) forgetKeptPages();
+    }
   }
   if (isSleepingServer(res)) {
     throw new ApiError(

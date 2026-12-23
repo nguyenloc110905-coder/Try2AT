@@ -2,7 +2,7 @@
 // Compiling TypeScript at every start costs several CPU seconds, which small instances that sleep
 // (Render free) spend while a learner waits for the first page.
 import { build, type Plugin } from 'esbuild';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { listLabIds, loadLab } from '../core/spec.ts';
 
@@ -25,8 +25,8 @@ const keepSourceDirname: Plugin = {
   },
 };
 
-const labModules = listLabIds()
-  .map(loadLab)
+const labs = listLabIds().map(loadLab);
+const labModules = labs
   .flatMap((lab) => [join(lab.dir, lab.seed), join(lab.dir, 'routes.ts')])
   .filter((file) => existsSync(file));
 
@@ -50,4 +50,10 @@ const result = await build({
   metafile: true,
   logLevel: 'warning',
 });
+writeFileSync(
+  join(outdir, 'labs.json'),
+  JSON.stringify(
+    Object.fromEntries(labs.map(({ dir: _dir, ...manifest }) => [manifest.id, manifest])),
+  ),
+);
 console.log(`dist/: ${Object.keys(result.metafile.outputs).length} files`);
