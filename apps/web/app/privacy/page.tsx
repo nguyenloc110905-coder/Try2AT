@@ -1,6 +1,9 @@
+import type { Metadata } from 'next';
 import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import Logo from '../../components/Logo';
+
+export const metadata: Metadata = { title: 'Privacy Policy' };
 
 export default function PrivacyPage() {
   return (

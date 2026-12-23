@@ -1,6 +1,9 @@
+import type { Metadata } from 'next';
 import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import Logo from '../../components/Logo';
+
+export const metadata: Metadata = { title: 'Terms of Service' };
 
 export default function TermsPage() {
   return (

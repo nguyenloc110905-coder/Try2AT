@@ -16,6 +16,7 @@ import {
   rotateOrganizationScimToken,
   updateOrganizationSso,
 } from '../../../lib/api';
+import { SITE_URL } from '../../../lib';
 import type { OrgDetailResponse, OrgInviteItem, OrgSummaryItem } from '../../../lib/types';
 import styles from './org.module.css';
 
@@ -305,8 +306,7 @@ export default function OrganizationsPage() {
 
   const canManage = detail?.myRole === 'owner' || detail?.myRole === 'manager';
   const isOwner = detail?.myRole === 'owner';
-  const publicOrigin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://try2at.dev';
+  const publicOrigin = typeof window !== 'undefined' ? window.location.origin : SITE_URL;
   const orgSlugEncoded = detail ? encodeURIComponent(detail.organization.slug) : '';
   const samlAcsUrl = detail ? `${publicOrigin}/api/auth/saml/${orgSlugEncoded}/acs` : '';
   const samlMetadataUrl = detail ? `${publicOrigin}/api/auth/saml/${orgSlugEncoded}/metadata` : '';

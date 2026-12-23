@@ -1,8 +1,11 @@
+import type { Metadata } from 'next';
 import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import LoginPanel from '../../components/LoginPanel';
 import Logo from '../../components/Logo';
 import ThemeToggle from '../../components/ThemeToggle';
+
+export const metadata: Metadata = { title: 'Sign in' };
 
 export default function LoginPage() {
   return (

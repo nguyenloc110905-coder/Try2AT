@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import { SITE_URL } from '../../../lib';
 import { fetchPublicCertificateServer } from '../../../lib/portal-server';
 
 export const alt = 'Try2AT Verified Security Credential';
@@ -324,7 +325,7 @@ export default async function CertificateOpenGraphImage({ params }: OgImageProps
               fontFamily: 'monospace',
             }}
           >
-            Verify at academy.try2at.dev/verify/{certId}
+            {`Verify at ${new URL(SITE_URL).host}/verify/${certId}`}
           </div>
         </div>
       </div>

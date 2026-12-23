@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import robots from './app/robots.ts';
+import sitemap from './app/sitemap.ts';
+import { PUBLIC_PAGES } from './lib.ts';
 import { formatActionableError, formatWrongFlagMessage } from './lib/error-messages.ts';
 import { parseInlineMarkdown, parseMarkdownBlocks } from './lib/markdown.ts';
 import {
@@ -801,7 +804,25 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
     assert.match(ogSrc, /#ffb020/);
     assert.match(ogSrc, /REVOKED/);
     assert.match(ogSrc, /Try2AT Web Security Academy/);
-    assert.match(ogSrc, /Verify at academy\.try2at\.dev\/verify\//);
+    assert.match(ogSrc, /Verify at \$\{new URL\(SITE_URL\)\.host\}\/verify\//);
     assert.doesNotMatch(ogSrc, /from\s+['"](?:\.\.\/)*(?:core|apps\/portal)\//);
+  });
+});
+
+describe('search engines', () => {
+  it('lists the public pages of the live site in the sitemap and points robots.txt to it', () => {
+    assert.deepEqual(
+      sitemap().map((entry) => entry.url),
+      ['', 'login', 'rules', 'privacy', 'terms'].map((page) => `https://try2at.online/${page}`),
+    );
+    assert.equal(robots().sitemap, 'https://try2at.online/sitemap.xml');
+  });
+
+  it('only lists pages that exist and open without signing in', () => {
+    const needsSignIn = readWeb('middleware.ts').split('matcher:')[1]!;
+    for (const page of PUBLIC_PAGES.slice(1)) {
+      assert.ok(fs.existsSync(path.join(WEB_ROOT, 'app', page, 'page.tsx')), `${page} is missing`);
+      assert.ok(!needsSignIn.includes(`'${page}`), `${page} asks visitors to sign in`);
+    }
   });
 });
