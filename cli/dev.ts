@@ -11,7 +11,7 @@ if (!existsSync('.env')) {
   process.exit(1);
 }
 process.loadEnvFile('.env');
-const env = { ...process.env, ALLOW_UNVERIFIED: process.env.ALLOW_UNVERIFIED ?? '1' } as Record<
+const env = { ...process.env, ALLOW_UNVERIFIED: process.env.ALLOW_UNVERIFIED || '1' } as Record<
   string,
   string
 >;
