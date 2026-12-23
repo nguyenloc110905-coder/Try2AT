@@ -30,16 +30,16 @@ Mục đích: để người mới vào dự án tìm đúng chỗ, và để c�
 
 Lõi nghiệp vụ, **không** import framework web. Dùng chung cho portal, lab-shop, cli.
 
-| File | Vai trò |
-| --- | --- |
-| `crypto.ts` | Flag HMAC, ký/verify token có hạn |
-| `spec.ts` | Nạp `lab.yaml`, kiểu `LabSpec` (re-export từ `@try2at/lab-contract`) |
-| `store.ts` | `PortalStore` (Memory \| Firestore) |
-| `identity.ts` | Xác minh danh tính (Google/Facebook) |
-| `firebase.ts` | Khởi tạo Firestore |
-| `hints.ts` | Thang gợi ý |
-| `schema.ts` | Schema/validation dùng chung |
-| `*.test.ts` | Test đơn vị cho lõi |
+| File          | Vai trò                                                              |
+| ------------- | -------------------------------------------------------------------- |
+| `crypto.ts`   | Flag HMAC, ký/verify token có hạn                                    |
+| `spec.ts`     | Nạp `lab.yaml`, kiểu `LabSpec` (re-export từ `@try2at/lab-contract`) |
+| `store.ts`    | `PortalStore` (Memory \| Firestore)                                  |
+| `identity.ts` | Xác minh danh tính (Google/Facebook)                                 |
+| `firebase.ts` | Khởi tạo Firestore                                                   |
+| `hints.ts`    | Thang gợi ý                                                          |
+| `schema.ts`   | Schema/validation dùng chung                                         |
+| `*.test.ts`   | Test đơn vị cho lõi                                                  |
 
 ### `apps/portal/`
 

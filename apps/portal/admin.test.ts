@@ -31,7 +31,12 @@ describe('API-057..060: /api/admin/*', () => {
   it('học viên bị chặn 403 trên mọi route /api/admin/*', async () => {
     const a = new Client(base);
     assert.equal((await a.post('/api/login', { code: 'a' })).status, 200);
-    for (const p of ['/api/admin/users', '/api/admin/users/u_a', '/api/admin/suspicious', '/api/admin/stats']) {
+    for (const p of [
+      '/api/admin/users',
+      '/api/admin/users/u_a',
+      '/api/admin/suspicious',
+      '/api/admin/stats',
+    ]) {
       assert.equal((await a.get(p)).status, 403);
     }
   });

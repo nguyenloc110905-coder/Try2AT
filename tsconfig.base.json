@@ -10,18 +10,10 @@
     "esModuleInterop": true,
     "baseUrl": ".",
     "paths": {
-      "@core/*": [
-        "core/*"
-      ],
-      "@try2at/lab-contract": [
-        "packages/lab-contract/src/index.ts"
-      ],
-      "@try2at/shared": [
-        "packages/shared/src/index.ts"
-      ]
+      "@core/*": ["core/*"],
+      "@try2at/lab-contract": ["packages/lab-contract/src/index.ts"],
+      "@try2at/shared": ["packages/shared/src/index.ts"]
     },
-    "types": [
-      "node"
-    ]
+    "types": ["node"]
   }
 }
