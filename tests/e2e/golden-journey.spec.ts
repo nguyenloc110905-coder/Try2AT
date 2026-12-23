@@ -35,12 +35,14 @@ async function signInWithAccessCode(page: Page, code = DEMO_CODE): Promise<void>
   await expect(accessCodeTab).toBeVisible();
   await accessCodeTab.click();
   await page.getByLabel('Access / Invite Code').fill(code);
-  await page.getByRole('button', { name: 'Sign in with Access Code' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15_000 });
 }
 
 async function ensureRulesAccepted(page: Page): Promise<void> {
-  await page.goto('/rules');
+  // The form renders before /api/me resolves and is then replaced for users who already accepted,
+  // so let requests settle before deciding which state we are in.
+  await page.goto('/rules', { waitUntil: 'networkidle' });
   const alreadyRecorded = page.getByText(/Agreement recorded:/i);
   const acceptBtn = page.getByRole('button', { name: 'Accept Rules of Engagement' });
   await expect(alreadyRecorded.or(acceptBtn)).toBeVisible();
@@ -61,7 +63,7 @@ async function ensureRulesAccepted(page: Page): Promise<void> {
   await checkbox.check();
   await expect(acceptBtn).toBeEnabled();
   await acceptBtn.click();
-  await expect(page.getByText(/Agreement recorded:|Rules accepted/i)).toBeVisible();
+  await expect(page.getByText(/Agreement recorded:/i)).toBeVisible();
 }
 
 test.describe('Golden Browser E2E Journeys (Round 4)', () => {
@@ -71,7 +73,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     const tracker = attachErrorTracker(page);
     await page.goto('/');
 
-    await expect(page.getByText(/18 verified live labs/i)).toBeVisible();
+    await expect(page.getByText(/18 verified live labs/i).first()).toBeVisible();
 
     // Verify Dark/Light theme toggle updates html[data-theme] cleanly
     const initialTheme = await page.evaluate(
@@ -87,8 +89,8 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     expect(restoredTheme).toBe(initialTheme);
 
     // Interactive HTTP workbench: GraphQL schema + Apply server fix -> 403 Forbidden
-    await page.getByRole('button', { name: /GraphQL schema/i }).click();
-    await page.getByRole('button', { name: /Apply server fix/i }).click();
+    await page.getByRole('tab', { name: /GraphQL schema/i }).click();
+    await page.getByRole('switch', { name: /Apply server fix/i }).check();
     await expect(page.getByText(/403 Forbidden/i).first()).toBeVisible();
 
     expect(tracker.consoleErrors).toEqual([]);
@@ -131,6 +133,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     });
 
     // Verify Sync Cookies control is present in Repeater
+    await page.getByRole('tab', { name: 'Repeater', exact: true }).click();
     const syncCookiesBtn = page.getByRole('button', { name: 'Sync Cookies' });
     await expect(syncCookiesBtn).toBeVisible();
     await syncCookiesBtn.click();
@@ -226,7 +229,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     await expect(page.getByText(/Pending Invitations \(/i)).toBeVisible();
     await expect(page.getByText(invitedEmail)).toBeVisible();
 
-    const memberTableBodyText = await membersSection.locator('tbody').innerText();
+    const memberTableBodyText = await membersSection.locator('tbody').first().innerText();
     expect(memberTableBodyText).not.toContain(invitedEmail);
   });
 
@@ -272,23 +275,23 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     const firstStageCard = page.locator('#exam-stage-0');
     await expect(firstStageCard).toBeVisible();
 
-    const popupPromise = page.waitForEvent('popup', { timeout: 10_000 }).catch(() => null);
+    const popupPromise = page.waitForEvent('popup', { timeout: 10_000 });
     await firstStageCard.getByRole('button', { name: /Launch Target App/i }).click();
     const popup = await popupPromise;
 
     const openTargetLink = firstStageCard.getByRole('link', { name: /Open Target/i });
     await expect(openTargetLink).toBeVisible({ timeout: 15_000 });
     const stageUrl = await openTargetLink.getAttribute('href');
-    if (popup) {
-      await popup.close();
-    }
+    // The popup consumes the single-use launch token and leaves the lab session cookie in this context.
+    await popup.waitForURL((url) => !url.pathname.endsWith('/enter'), { timeout: 15_000 });
+    await popup.close();
 
     expect(stageUrl).toBeTruthy();
     expect(stageUrl).toMatch(/\/stage\/s_[a-zA-Z0-9_-]+/);
     expect(stageUrl).not.toContain('ch90-exam-');
 
     // Verify target /account page exposes candidate / candidate123 and zero ch90-exam- strings
-    const accountUrl = `${String(stageUrl).replace(/\/$/, '')}/account`;
+    const accountUrl = new URL('account', String(stageUrl)).toString();
     const accountRes = await page.request.get(accountUrl);
     expect(accountRes.ok()).toBe(true);
     const accountHtml = await accountRes.text();
@@ -334,19 +337,18 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
       localStorage.setItem('try2at_theme', 'light');
       document.documentElement.dataset.theme = 'light';
     });
-    const topbarBg = await page.evaluate(() => {
+    // Paint the color to a canvas: color-mix() backgrounds do not serialize as rgb().
+    const topbarRgb = await page.evaluate(() => {
       const header = document.querySelector('header');
-      return header ? getComputedStyle(header).backgroundColor : '';
+      const ctx = document.createElement('canvas').getContext('2d');
+      if (!header || !ctx) return null;
+      ctx.fillStyle = getComputedStyle(header).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
     });
-    const rgbMatch = topbarBg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-    expect(rgbMatch).not.toBeNull();
-    if (rgbMatch) {
-      const r = Number(rgbMatch[1]);
-      const g = Number(rgbMatch[2]);
-      const b = Number(rgbMatch[3]);
-      expect(r).toBeGreaterThan(200);
-      expect(g).toBeGreaterThan(200);
-      expect(b).toBeGreaterThan(200);
+    expect(topbarRgb).not.toBeNull();
+    for (const channel of topbarRgb ?? []) {
+      expect(channel).toBeGreaterThan(200);
     }
   });
 });
