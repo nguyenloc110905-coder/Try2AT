@@ -1,3 +1,4 @@
+import { clearApiCache } from './api-cache';
 import type {
   ActivityFilterType,
   ActivityTimelineResponse,
@@ -80,15 +81,39 @@ function parseRetryAfter(res: Response): number | undefined {
   return undefined;
 }
 
+const SLOW_AFTER_MS = 4_000;
+const WAKE_RETRY_MS = 3_000;
+const WAKE_LIMIT_MS = 75_000;
+
+let slowRequests = 0;
+const slowListeners = new Set<() => void>();
+function changeSlowRequests(by: number) {
+  slowRequests += by;
+  for (const listener of slowListeners) listener();
+}
+export const isServerSlow = () => slowRequests > 0;
+export function subscribeServerSlow(listener: () => void): () => void {
+  slowListeners.add(listener);
+  return () => void slowListeners.delete(listener);
+}
+
+/** The host answers for a sleeping server with its own HTML error page, never with our JSON. */
+function isSleepingServer(res: Response): boolean {
+  return (
+    (res.status === 502 || res.status === 503 || res.status === 504) &&
+    !(res.headers.get('content-type') ?? '').includes('json')
+  );
+}
+
 /** Mọi lời gọi đi qua đây: cùng origin (rewrite sang portal), kèm header chống CSRF. */
 export async function api<T>(
   path: string,
   init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`/api${path}`, {
-      method: init.method ?? 'GET',
+  const method = init.method ?? 'GET';
+  const send = () =>
+    fetch(`/api${path}`, {
+      method,
       headers: {
         'x-requested-with': 'fetch',
         ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
@@ -96,8 +121,35 @@ export async function api<T>(
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: 'no-store',
     });
+
+  let res: Response;
+  let reportedSlow = false;
+  const startedAt = Date.now();
+  const slowTimer = setTimeout(() => {
+    reportedSlow = true;
+    changeSlowRequests(1);
+  }, SLOW_AFTER_MS);
+  try {
+    res = await send();
+    // Reads are safe to repeat until the server is up; a write is never sent twice.
+    while (method === 'GET' && isSleepingServer(res) && Date.now() - startedAt < WAKE_LIMIT_MS) {
+      await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_MS));
+      res = await send();
+    }
   } catch {
     throw new ApiError(0, 'Unable to connect to the academy server.', 'network_error');
+  } finally {
+    clearTimeout(slowTimer);
+    if (reportedSlow) changeSlowRequests(-1);
+    // A heartbeat only adds practice minutes; it must not throw away every saved page.
+    if (method !== 'GET' && !path.endsWith('/heartbeat')) clearApiCache();
+  }
+  if (isSleepingServer(res)) {
+    throw new ApiError(
+      res.status,
+      'The academy server is still starting. Please try again in a moment.',
+      'server_starting',
+    );
   }
   const traceId = res.headers.get('x-request-id') ?? undefined;
   const retryAfterSec = res.status === 429 ? parseRetryAfter(res) : undefined;

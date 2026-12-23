@@ -276,8 +276,8 @@
 }
 
 .layoutBtnActive {
-  background: rgba(94, 234, 212, 0.16);
-  color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
 }
 
 /* Status / Celebration Strip */
@@ -382,6 +382,7 @@
 
 /* Workbench Tabs (38px aligned with right-pane bar) */
 .tabBar {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -401,6 +402,20 @@
   align-items: center;
   gap: 2px;
   height: 100%;
+}
+
+.tabMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* The history toolbar repeats this status, so a narrow pane gives the room to the tabs. */
+@container (max-width: 640px) {
+  .tabMeta {
+    display: none;
+  }
 }
 
 .tab {
@@ -696,6 +711,13 @@
   background: var(--bg);
 }
 
+/* In the history inspector the viewer fills its pane instead of stopping mid-line. */
+.inspectorPaneBox .codeViewer {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
 .htmlPreviewFrame {
   width: 100%;
   min-height: 440px;
@@ -799,6 +821,7 @@
 }
 
 .liveDot {
+  flex-shrink: 0;
   width: 7px;
   height: 7px;
   border-radius: 7px;
@@ -884,7 +907,7 @@
 }
 
 .colSize {
-  width: 66px;
+  width: 78px;
 }
 
 .colTime {
@@ -1014,6 +1037,10 @@
   color: var(--accent);
 }
 
+.historyRowSelected .methodGet {
+  color: var(--accent-hover);
+}
+
 .methodPost {
   color: var(--warn);
 }
@@ -1042,7 +1069,7 @@
   border-bottom: 1px solid var(--line);
   font-size: 0.75rem;
   font-weight: 600;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-height: 34px;
 }
 
@@ -1066,9 +1093,10 @@
 
 .inspectorActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .inspectorSubHead {
@@ -1141,8 +1169,8 @@
 }
 
 .modeBtnActive {
-  background: rgba(94, 234, 212, 0.16);
-  color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
 }
 
 .rawEditorArea {
@@ -1294,8 +1322,8 @@
 }
 
 .browserSwitchBtnActive {
-  background: rgba(94, 234, 212, 0.16);
-  color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
 }
 
 .browserActions {
@@ -1779,12 +1807,19 @@
 
 @media (max-width: 767px) {
   .browserBar {
-    padding: 0 6px;
-    gap: 4px;
+    height: auto;
+    padding: 6px 10px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .browserSwitch {
+    flex: 1 1 100%;
+    height: 32px;
   }
   .browserSwitchBtn {
+    flex: 1;
     padding: 0 6px;
-    font-size: 0.69rem;
+    font-size: 0.75rem;
   }
   .addressChip {
     display: none;

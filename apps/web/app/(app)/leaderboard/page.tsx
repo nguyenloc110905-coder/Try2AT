@@ -79,7 +79,12 @@ function LeagueBadge({ league }: { league: LeagueName }) {
   return (
     <span
       className={styles.leaguePill}
-      style={{ color: st.color, background: st.bg, borderColor: st.border }}
+      style={{
+        // League colours are mid tones: pull the text towards the page text so it reads on both themes.
+        color: `color-mix(in srgb, ${st.color} 55%, var(--fg))`,
+        background: st.bg,
+        borderColor: st.border,
+      }}
     >
       <span className={styles.leagueDot} style={{ background: st.color }} />
       {league}
@@ -393,7 +398,7 @@ export default function LeaderboardPage() {
               <input
                 type="search"
                 className={styles.searchInput}
-                placeholder="Search researcher or @handle…"
+                placeholder="Name or @handle"
                 aria-label="Search researcher or handle"
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}

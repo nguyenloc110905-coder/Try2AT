@@ -691,7 +691,7 @@ function LaunchAndSubmit({
                 setFlag(pasted.trim());
               }
             }}
-            placeholder="Paste FLAG{…} to solve (extra spaces trimmed automatically)"
+            placeholder="Paste FLAG{…}"
             autoComplete="off"
             spellCheck={false}
             required

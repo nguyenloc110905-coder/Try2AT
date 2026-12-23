@@ -129,7 +129,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     await expect(accountLink).toBeVisible({ timeout: 15_000 });
     await accountLink.click();
 
-    await expect(targetFrame.getByText(/alice/i).first()).toBeVisible();
+    await expect(targetFrame.getByRole('main').getByText(/alice/i).first()).toBeVisible();
     await targetFrame.getByRole('button', { name: 'Sign In' }).click();
     await expect(targetFrame.getByRole('button', { name: /Sign Out/i })).toBeVisible({
       timeout: 15_000,

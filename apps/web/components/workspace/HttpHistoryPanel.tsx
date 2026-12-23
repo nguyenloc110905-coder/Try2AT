@@ -107,7 +107,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
           className={styles.pathInput}
           value={historySearch}
           onChange={(e) => setHistorySearch(e.target.value)}
-          placeholder="Filter path, method, status, headers, or body…"
+          placeholder="Filter requests…"
         />
         <div className={styles.modeSwitch} role="group" aria-label="Filter traffic source">
           {(

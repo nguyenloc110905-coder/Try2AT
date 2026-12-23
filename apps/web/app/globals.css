@@ -122,7 +122,7 @@
   --accent-soft: rgba(122, 34, 214, 0.1);
 
   /* Reward Accent — Exploit Amber */
-  --reward: #d97706;
+  --reward: #964a04;
   --reward-ink: #ffffff;
   --reward-soft: rgba(217, 119, 6, 0.12);
 
@@ -131,14 +131,14 @@
   --success-bg: rgba(59, 112, 0, 0.1);
 
   /* Status & Difficulty Tokens */
-  --warn: #b45309;
+  --warn: #92400e;
   --warn-ink: #ffffff;
   --danger: #b91c1c;
   --danger-bg: rgba(185, 28, 28, 0.08);
   --info: #1d4ed8;
   --info-bg: rgba(29, 78, 216, 0.08);
-  --diff-apprentice: #15803d;
-  --diff-practitioner: #b45309;
+  --diff-apprentice: #166534;
+  --diff-practitioner: #92400e;
   --diff-expert: #b91c1c;
 
   /* Raycast Depth & Elevation Shadows — Light Mode */
@@ -465,7 +465,7 @@ p {
 }
 .grid4 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 16px;
 }
 .card {
@@ -497,7 +497,7 @@ p {
   padding: 0;
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 40px;
 }
 .step-n {
@@ -1233,7 +1233,7 @@ td.mono {
   padding: 0;
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 20px;
   counter-reset: l;
 }
@@ -1331,6 +1331,8 @@ td.mono {
 }
 .home-head .h-page {
   font-size: clamp(1.9rem, 4vw, 2.6rem);
+  /* Room for stacked Vietnamese accents (Ễ, Ả) in learner names. */
+  line-height: 1.25;
 }
 .home-stats {
   margin: 22px 0 28px;
@@ -1490,7 +1492,7 @@ td.mono {
 /* ===== Admin & Commercial Grid Utilities ===== */
 .grid-4 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 16px;
 }
 .grid-4 > a,
@@ -1509,7 +1511,7 @@ td.mono {
 
 /* ===== Design System Primitives & Portal States (DSN / PAG / UXP) ===== */
 .btn-danger {
-  background: var(--danger);
+  background: #b91c1c;
   color: #fff;
   border-color: transparent;
 }
@@ -2083,6 +2085,7 @@ td.mono {
 /* ===== Admin & Instructor Command Center (SCR-10..13 / ADM-001..050) ===== */
 .admin-shell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   min-width: 0;
 }
@@ -2153,7 +2156,7 @@ td.mono {
 }
 .admin-grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 16px;
 }
 .admin-tabs {
@@ -2232,6 +2235,7 @@ td.mono {
 }
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   min-width: 0;
 }
@@ -2244,7 +2248,7 @@ td.mono {
 }
 .side-by-side {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 12px;
 }
 .progress-wrap {
@@ -2288,8 +2292,71 @@ td.mono {
 @media (max-width: 640px) {
   .cohort-chart {
     gap: 3px;
+    grid-template-columns: repeat(14, minmax(0, 1fr));
   }
   .cohort-label {
-    font-size: 0.62rem;
+    font-size: 0.68rem;
+  }
+  .cohort-col:nth-child(even) .cohort-label {
+    visibility: hidden;
+  }
+}
+
+/* Labelled fields (TextInput, Select, TextArea) */
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.field-label {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.field :is(input:not([type='checkbox'], [type='radio']), select, textarea):not([class]) {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg2);
+  color: var(--fg);
+  font: 0.95rem var(--sans);
+}
+.field textarea:not([class]) {
+  resize: vertical;
+}
+input::placeholder {
+  text-overflow: ellipsis;
+}
+
+/* Long-wait notice. In the page flow on purpose: it must never cover a button. */
+.wake-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--accent);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.wake-notice-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: wake-pulse 1.4s ease-in-out infinite;
+}
+@keyframes wake-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wake-notice-dot {
+    animation: none;
   }
 }

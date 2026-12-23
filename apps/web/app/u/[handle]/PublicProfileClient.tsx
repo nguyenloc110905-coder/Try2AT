@@ -3,6 +3,7 @@ import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Badge from '../../../components/Badge';
+import Logo from '../../../components/Logo';
 import Skeleton from '../../../components/Skeleton';
 import { fetchPublicProfile } from '../../../lib/api';
 import { formatDays, formatDifficulty } from '../../../lib/format';
@@ -108,12 +109,16 @@ export default function PublicProfileClient({ handle, initialProfile }: PublicPr
     <div className={styles.page}>
       <header className={styles.topbar}>
         <div className={styles.topbarInner}>
-          <Link href="/" className={styles.brand}>
-            <span className={styles.brandDot} aria-hidden="true" />
-            <span>Try2AT Web Security Academy</span>
-          </Link>
+          <span className={styles.brand}>
+            <Logo href="/" />
+            <span className={styles.brandName}>Web Security Academy</span>
+          </span>
           <div className="row" style={{ gap: '0.6rem' }}>
-            <Link href="/leaderboard" className="btn btn-ghost" style={{ padding: '8px 14px' }}>
+            <Link
+              href="/leaderboard"
+              className={`btn btn-ghost ${styles.topbarHall}`}
+              style={{ padding: '8px 14px' }}
+            >
               Hall of Fame
             </Link>
             <Link href="/login" className="btn btn-primary" style={{ padding: '8px 14px' }}>
@@ -237,7 +242,10 @@ export default function PublicProfileClient({ handle, initialProfile }: PublicPr
 
               <div className={styles.leagueCard}>
                 <LeagueShield league={profile.league} color={profile.leagueColor} />
-                <div className={styles.leagueTitle} style={{ color: profile.leagueColor }}>
+                <div
+                  className={styles.leagueTitle}
+                  style={{ color: `color-mix(in srgb, ${profile.leagueColor} 45%, var(--fg))` }}
+                >
                   {profile.league} League
                 </div>
                 <div style={{ fontWeight: 700, fontSize: '1.15rem' }}>{profile.elo} ELO</div>
@@ -275,7 +283,7 @@ export default function PublicProfileClient({ handle, initialProfile }: PublicPr
               </div>
               <div className={styles.kpiCard}>
                 <div className={styles.kpiLabel}>First Bloods</div>
-                <div className={styles.kpiValue} style={{ color: '#fbbf24' }}>
+                <div className={styles.kpiValue} style={{ color: 'var(--diff-practitioner)' }}>
                   {profile.firstBloods}
                 </div>
                 <div className={styles.kpiSub}>Earliest verified solves</div>

@@ -317,7 +317,7 @@ function LabsCatalogInner() {
             setQuery(val);
             updateUrlParams({ q: val });
           }}
-          placeholder="Search labs or topics (press /, e.g. SQLi, IDOR, SSRF, JWT)"
+          placeholder="Search labs or topics ( / )"
           aria-label="Search topics or labs"
         />
 

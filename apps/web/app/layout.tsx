@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Chakra_Petch, Geist, JetBrains_Mono } from 'next/font/google';
 import type { ReactNode } from 'react';
+import ServerWakeNotice from '../components/ServerWakeNotice';
 import ThemeSync from '../components/ThemeSync';
 import { BRAND, DESCRIPTION, TAGLINE } from '../lib';
 import './globals.css';
@@ -64,6 +65,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <a href="#main-content" className="skip">
           Skip to main content
         </a>
+        <ServerWakeNotice />
         {children}
       </body>
     </html>

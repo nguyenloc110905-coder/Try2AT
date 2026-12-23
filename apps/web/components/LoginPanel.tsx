@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, lookupOrgSso } from '../lib/api';
 import {
   clientSignOut,
@@ -9,6 +9,7 @@ import {
   emailSignUpIdToken,
   firebaseConfigured,
   friendlyAuthError,
+  isProviderEnabled,
   popupIdToken,
   type Provider,
 } from '../lib/firebase';
@@ -143,10 +144,17 @@ function defaultAuthConfig(raw?: Partial<AuthConfig>): AuthConfig {
   };
 }
 
+/** Shown until `/auth/config` answers, which can take a minute when the server was asleep. */
+const OPTIMISTIC_CONFIG = defaultAuthConfig({ social: true, codeLogin: false, openSignup: true });
+
 export default function LoginPanel() {
   const router = useRouter();
-  const [cfg, setCfg] = useState<AuthConfig | null>(null);
-  const [mode, setMode] = useState<AuthMode>('open');
+  // Google and email always work once Firebase is set up, so offer them before the server answers.
+  const [cfg, setCfg] = useState<AuthConfig | null>(firebaseConfigured ? OPTIMISTIC_CONFIG : null);
+  const [mode, setMode] = useState<AuthMode>(firebaseConfigured ? 'signin' : 'open');
+  const [githubReady, setGithubReady] = useState(false);
+  const [facebookReady, setFacebookReady] = useState(false);
+  const serverReady = useRef<Promise<void> | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -161,24 +169,22 @@ export default function LoginPanel() {
   const [ssoInfo, setSsoInfo] = useState<SsoLookupResponse | null>(null);
 
   useEffect(() => {
-    api<AuthConfig>('/auth/config')
+    serverReady.current = api<AuthConfig>('/auth/config')
       .then((c) => {
         const normalized = defaultAuthConfig(c);
         setCfg(normalized);
         const hasFirebaseEmail = normalized.providers.emailPassword && firebaseConfigured;
-        if (hasFirebaseEmail) {
-          setMode('signin');
-        } else if (normalized.openSignup) {
-          setMode('open');
-        } else {
-          setMode('code');
-        }
+        if (hasFirebaseEmail) return; // Keep the form the learner may already be filling in.
+        setMode(normalized.openSignup ? 'open' : 'code');
       })
       .catch(() => {
+        if (firebaseConfigured) return;
         const fallback = defaultAuthConfig({ social: false, codeLogin: true, openSignup: true });
         setCfg(fallback);
         setMode('open');
       });
+    void isProviderEnabled('github.com').then(setGithubReady);
+    void isProviderEnabled('facebook.com').then(setFacebookReady);
   }, []);
 
   const done = () => {
@@ -208,6 +214,7 @@ export default function LoginPanel() {
 
   async function exchangeFirebaseToken(idToken: string, label: string) {
     try {
+      await serverReady.current;
       await api('/auth/social', { method: 'POST', body: { idToken } });
       done();
     } catch (e) {
@@ -377,8 +384,8 @@ export default function LoginPanel() {
   }
 
   const showGoogle = cfg.providers.google && firebaseConfigured;
-  const showGitHub = cfg.providers.github && firebaseConfigured;
-  const showFacebook = cfg.providers.facebook && firebaseConfigured;
+  const showGitHub = cfg.providers.github && githubReady;
+  const showFacebook = cfg.providers.facebook && facebookReady;
   const showAnyOAuth = showGoogle || showGitHub || showFacebook;
   const showFirebaseEmail = cfg.providers.emailPassword && firebaseConfigured;
   const showInviteCode = cfg.providers.inviteCode;

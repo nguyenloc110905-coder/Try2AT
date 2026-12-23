@@ -3,6 +3,7 @@ import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import Logo from '../../components/Logo';
+import Skeleton from '../../components/Skeleton';
 import { ApiError, acceptRules, api } from '../../lib/api';
 import type { Me } from '../../lib/types';
 
@@ -17,6 +18,8 @@ export default function RulesPage() {
   const [scrolledToBottom, setScrolledToBottom] = useState(false);
   const [checked, setChecked] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
+  // Until the account is known, offering the form would ask people who already agreed.
+  const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -31,7 +34,8 @@ export default function RulesPage() {
       })
       .catch(() => {
         setMe(null);
-      });
+      })
+      .finally(() => setChecking(false));
   }, []);
 
   useEffect(() => {
@@ -147,7 +151,9 @@ export default function RulesPage() {
         </div>
 
         <form onSubmit={handleAccept} style={{ marginTop: 16, display: 'grid', gap: 12 }}>
-          {me?.rulesAcceptedAt ? (
+          {checking ? (
+            <Skeleton lines={2} />
+          ) : me?.rulesAcceptedAt ? (
             <div className="notice" role="status">
               <strong>Agreement recorded:</strong> Accepted v{me.rulesVersion ?? RULES_VERSION} on{' '}
               {new Date(me.rulesAcceptedAt).toLocaleString('en-US')}.

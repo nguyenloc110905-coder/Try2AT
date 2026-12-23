@@ -3,6 +3,7 @@ import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import MissionsCard from '@/components/MissionsCard';
+import Skeleton from '@/components/Skeleton';
 import { formatDays, formatDifficulty } from '@/lib/format';
 import { getTopicForLab } from '@/lib/topics';
 import type { AnalyticsResponse, Home } from '@/lib/types';
@@ -30,9 +31,9 @@ export default function HomePage() {
 
   if (loading)
     return (
-      <p className="muted" role="status">
-        Loading dashboard…
-      </p>
+      <div role="status" aria-label="Loading dashboard">
+        <Skeleton lines={9} />
+      </div>
     );
   if (error || !data)
     return (

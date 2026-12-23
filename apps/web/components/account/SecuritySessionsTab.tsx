@@ -302,7 +302,7 @@ export default function SecuritySessionsTab() {
                 <button
                   type="submit"
                   className="btn btn-ghost"
-                  style={{ borderColor: 'rgba(248,113,113,0.5)', color: '#f87171' }}
+                  style={{ borderColor: 'rgba(248,113,113,0.5)', color: 'var(--danger)' }}
                   disabled={mfaBusy}
                 >
                   {mfaBusy ? 'Verifying…' : 'Disable 2FA'}
@@ -564,7 +564,7 @@ export default function SecuritySessionsTab() {
             <button
               type="button"
               className="btn btn-ghost"
-              style={{ borderColor: 'rgba(248,113,113,0.5)', color: '#f87171' }}
+              style={{ borderColor: 'rgba(248,113,113,0.5)', color: 'var(--danger)' }}
               onClick={() => setConfirmDeleteStep(true)}
             >
               Delete Account
@@ -574,7 +574,7 @@ export default function SecuritySessionsTab() {
 
         {confirmDeleteStep && (
           <div style={{ marginTop: '1rem', display: 'grid', gap: '0.65rem', maxWidth: '460px' }}>
-            <p className="small" style={{ color: '#f87171', margin: 0 }}>
+            <p className="small" style={{ color: 'var(--danger)', margin: 0 }}>
               Step 2 of 2: Type <code>DELETE</code> below to permanently erase your account,
               certificates, API tokens, and progress. This cannot be undone.
             </p>

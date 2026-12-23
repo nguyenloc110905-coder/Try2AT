@@ -77,9 +77,10 @@
 }
 
 .modeTab {
+  min-width: 0;
   border: 0;
   border-radius: 7px;
-  padding: 8px 10px;
+  padding: 8px 4px;
   background: transparent;
   color: var(--muted);
   font-weight: 600;
@@ -152,7 +153,7 @@
   border-radius: 10px;
   background: rgba(74, 222, 128, 0.1);
   border: 1px solid rgba(74, 222, 128, 0.35);
-  color: #4ade80;
+  color: var(--diff-apprentice);
   font-size: 0.88rem;
   margin: 0;
 }
@@ -162,7 +163,7 @@
   border-radius: 10px;
   background: rgba(248, 113, 113, 0.1);
   border: 1px solid rgba(248, 113, 113, 0.35);
-  color: #f87171;
+  color: var(--danger);
   font-size: 0.88rem;
   margin: 0;
 }
@@ -227,15 +228,15 @@
 }
 
 .strengthWeak {
-  color: #f87171;
+  color: var(--danger);
 }
 
 .strengthFair {
-  color: #fbbf24;
+  color: var(--diff-practitioner);
 }
 
 .strengthStrong {
-  color: #4ade80;
+  color: var(--diff-apprentice);
 }
 
 .strengthBars {
@@ -274,7 +275,7 @@
 }
 
 .reqMet {
-  color: #4ade80;
+  color: var(--diff-apprentice);
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -285,4 +286,11 @@
   display: flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+@media (max-width: 360px) {
+  .modeTab {
+    font-size: 0.75rem;
+    letter-spacing: 0;
+  }
 }

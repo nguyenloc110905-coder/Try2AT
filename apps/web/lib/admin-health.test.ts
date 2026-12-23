@@ -19,7 +19,7 @@ const SAMPLE: readonly LabHealthRecord[] = [
     ok: true,
     failedSince: null,
     checkedAt: '2026-12-16T09:00:00Z',
-    reportUrl: '/admin/labs/health#ch01-orders-idor',
+    reportUrl: '/admin/lab-checks#ch01-orders-idor',
   },
   {
     labId: 'ch03-stored-xss',
@@ -29,7 +29,7 @@ const SAMPLE: readonly LabHealthRecord[] = [
     error: 'negative: vẫn lấy được flag khi bỏ qua bước khai thác',
     failedSince: '2026-12-16T08:00:00Z',
     checkedAt: '2026-12-16T09:00:00Z',
-    reportUrl: '/admin/labs/health#ch03-stored-xss',
+    reportUrl: '/admin/lab-checks#ch03-stored-xss',
   },
   {
     labId: 'ch02-login-sqli',
@@ -83,7 +83,7 @@ test('formatRelativeDuration & formatFailedDuration: hiển thị giờ địa p
 });
 
 test('buildHealthReportUrl: chấp nhận đường dẫn nội bộ / https hợp lệ và chặn javascript: hay open redirect', () => {
-  assert.equal(buildHealthReportUrl('ch01-orders-idor'), '/admin/labs/health#ch01-orders-idor');
+  assert.equal(buildHealthReportUrl('ch01-orders-idor'), '/admin/lab-checks#ch01-orders-idor');
   assert.equal(
     buildHealthReportUrl('ch01-orders-idor', '/admin/verify#ch01-orders-idor'),
     '/admin/verify#ch01-orders-idor',
@@ -96,31 +96,31 @@ test('buildHealthReportUrl: chấp nhận đường dẫn nội bộ / https h�
   // Chặn các URL nguy hiểm hoặc không an toàn.
   assert.equal(
     buildHealthReportUrl('ch01-orders-idor', 'javascript:alert(1)'),
-    '/admin/labs/health#ch01-orders-idor',
+    '/admin/lab-checks#ch01-orders-idor',
   );
   assert.equal(
     buildHealthReportUrl('ch01-orders-idor', '  JaVaScRiPt:void(0) '),
-    '/admin/labs/health#ch01-orders-idor',
+    '/admin/lab-checks#ch01-orders-idor',
   );
   assert.equal(
     buildHealthReportUrl('ch01-orders-idor', 'data:text/html,<script>alert(1)</script>'),
-    '/admin/labs/health#ch01-orders-idor',
+    '/admin/lab-checks#ch01-orders-idor',
   );
   assert.equal(
     buildHealthReportUrl('ch01-orders-idor', 'http://insecure.example.test/report'),
-    '/admin/labs/health#ch01-orders-idor',
+    '/admin/lab-checks#ch01-orders-idor',
   );
   assert.equal(
     buildHealthReportUrl('ch01-orders-idor', '//evil.example.test/phish'),
-    '/admin/labs/health#ch01-orders-idor',
+    '/admin/lab-checks#ch01-orders-idor',
   );
   assert.equal(
     buildHealthReportUrl('ch01-orders-idor', '/admin/labs\n/evil'),
-    '/admin/labs/health#ch01-orders-idor',
+    '/admin/lab-checks#ch01-orders-idor',
   );
 
   assert.equal(isExternalUrl('https://ci.example.test/run/1'), true);
-  assert.equal(isExternalUrl('/admin/labs/health#ch01'), false);
+  assert.equal(isExternalUrl('/admin/lab-checks#ch01'), false);
 });
 
 test('normalizeHealthResponse: hỗ trợ mảng chuẩn và định dạng map data/health.json', () => {
