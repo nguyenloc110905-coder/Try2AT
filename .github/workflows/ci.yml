@@ -231,6 +231,7 @@ jobs:
             const secret = crypto.randomBytes(32).toString('hex');
             const env = fs.readFileSync('.env.example', 'utf8')
               .replace(/^MASTER_SECRET=.*$/m, 'MASTER_SECRET=' + secret)
+              .replace(/^ALLOW_UNVERIFIED=.*$/m, 'ALLOW_UNVERIFIED=1')
               .replace(/^INVITES=.*$/m, 'INVITES=\"DEMO-HOCVIEN:u_demo_hocvien:Demo Learner,DEMO-STAFF:u_demo_staff:Demo Staff:staff\"');
             fs.writeFileSync('.env', env, { mode: 0o600 });
           "
