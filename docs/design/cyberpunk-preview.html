@@ -1,335 +1,1163 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Try2AT, bản mẫu cyberpunk</title>
-<style>
-:root{
-  --bg:#14131d; --panel:#1b1a27; --raise:#252338; --line:#35324f;
-  --fg:#e9ecff; --muted:#9298bd;
-  --volt:#a855ff; --cyan:#a6ff3d; --pink:#a6ff3d; --green:#a6ff3d;
-  --display:'Bahnschrift','DIN Alternate','Oswald',system-ui,sans-serif;
-  --mono:'Cascadia Code','JetBrains Mono',Consolas,monospace;
-  --h:1.5rem; --b:.9375rem; --s:.8125rem;
-  --cut:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px));
-}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--fg);font:var(--b)/1.5 var(--display);letter-spacing:.01em}
-button,input{font:inherit;color:inherit}
-button{cursor:pointer;background:none;border:0}
-:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
-.mono{font-family:var(--mono);font-size:var(--s)}
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Try2AT, bản mẫu cyberpunk</title>
+    <style>
+      :root {
+        --bg: #14131d;
+        --panel: #1b1a27;
+        --raise: #252338;
+        --line: #35324f;
+        --fg: #e9ecff;
+        --muted: #9298bd;
+        --volt: #a855ff;
+        --cyan: #a6ff3d;
+        --pink: #a6ff3d;
+        --green: #a6ff3d;
+        --display: 'Bahnschrift', 'DIN Alternate', 'Oswald', system-ui, sans-serif;
+        --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+        --h: 1.5rem;
+        --b: 0.9375rem;
+        --s: 0.8125rem;
+        --cut: polygon(
+          0 0,
+          calc(100% - 12px) 0,
+          100% 12px,
+          100% 100%,
+          12px 100%,
+          0 calc(100% - 12px)
+        );
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font: var(--b)/1.5 var(--display);
+        letter-spacing: 0.01em;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        background: none;
+        border: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--cyan);
+        outline-offset: 2px;
+      }
+      .mono {
+        font-family: var(--mono);
+        font-size: var(--s);
+      }
 
-/* preview switcher, not part of the product */
-.switch{display:flex;gap:4px;align-items:center;justify-content:center;padding:6px;background:#000;border-bottom:1px dashed var(--line);color:var(--muted);font-size:var(--s);flex-wrap:wrap}
-.switch button{padding:4px 12px;color:var(--muted)}
-.switch button[aria-pressed=true]{background:var(--volt);color:#fff}
+      /* preview switcher, not part of the product */
+      .switch {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+        justify-content: center;
+        padding: 6px;
+        background: #000;
+        border-bottom: 1px dashed var(--line);
+        color: var(--muted);
+        font-size: var(--s);
+        flex-wrap: wrap;
+      }
+      .switch button {
+        padding: 4px 12px;
+        color: var(--muted);
+      }
+      .switch button[aria-pressed='true'] {
+        background: var(--volt);
+        color: #fff;
+      }
 
-header{display:flex;align-items:center;gap:28px;padding:14px 32px;border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:10px;font-size:1.75rem;font-weight:700;letter-spacing:.06em}
-.brand b{color:var(--volt)}
-header nav{display:flex;gap:22px;color:var(--muted);flex:1}
-header nav span[aria-current]{color:var(--fg);box-shadow:0 2px 0 var(--pink)}
-.btn{display:inline-block;background:var(--volt);color:#fff;font-weight:700;padding:11px 26px;clip-path:var(--cut);transition:background-color .16s}
-.btn:hover{background:var(--cyan)}
-.btn.small{padding:6px 16px;font-size:var(--s)}
+      header {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        padding: 14px 32px;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 1.75rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+      }
+      .brand b {
+        color: var(--volt);
+      }
+      header nav {
+        display: flex;
+        gap: 22px;
+        color: var(--muted);
+        flex: 1;
+      }
+      header nav span[aria-current] {
+        color: var(--fg);
+        box-shadow: 0 2px 0 var(--pink);
+      }
+      .btn {
+        display: inline-block;
+        background: var(--volt);
+        color: #fff;
+        font-weight: 700;
+        padding: 11px 26px;
+        clip-path: var(--cut);
+        transition: background-color 0.16s;
+      }
+      .btn:hover {
+        background: var(--cyan);
+      }
+      .btn.small {
+        padding: 6px 16px;
+        font-size: var(--s);
+      }
 
-.view{display:none}.view.on{display:block}
+      .view {
+        display: none;
+      }
+      .view.on {
+        display: block;
+      }
 
-/* home */
-.hero{position:relative;text-align:center;padding:clamp(48px,9vh,110px) 20px 40px;overflow:hidden}
-.hero::before{content:"";position:absolute;inset:40% -30% 0;background:
-  repeating-linear-gradient(90deg,transparent 0 59px,rgba(166,255,61,.14) 59px 60px),
-  repeating-linear-gradient(0deg,transparent 0 35px,rgba(168,85,255,.32) 35px 36px);
-  transform:perspective(420px) rotateX(58deg);transform-origin:top;
-  -webkit-mask:linear-gradient(transparent,#000 70%);mask:linear-gradient(transparent,#000 70%)}
-.hero>*{position:relative}
-h1{font-size:clamp(3rem,8.5vw,7.5rem);line-height:1;letter-spacing:-.02em;font-weight:700;text-transform:uppercase}
-h1 em{font-style:normal;color:var(--volt);text-shadow:-3px 0 var(--cyan),3px 0 var(--pink)}
-.hero p{color:var(--muted);margin:18px auto 26px;max-width:46ch}
-.stage{max-width:1040px;margin:48px auto 0;background:var(--panel);border:1px solid var(--line);text-align:left;clip-path:var(--cut)}
-.stage div{display:grid;grid-template-columns:1fr 130px 90px;gap:16px;padding:12px 20px;border-top:1px solid var(--line)}
-.stage div:first-child{border:0;background:var(--raise);color:var(--muted);font-size:var(--s)}
-.d-a{color:var(--green)}.d-p{color:#c79bff}.d-e{color:#ff5d73}
-section{max-width:1040px;margin:0 auto;padding:56px 20px}
-h2{font-size:var(--h);margin-bottom:8px}
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:32px;margin-top:24px}
-.steps div{border-top:3px solid var(--cyan);padding-top:14px}
-.steps div:nth-child(2){border-color:var(--pink)}.steps div:nth-child(3){border-color:var(--volt)}
-.steps p{color:var(--muted)}
+      /* home */
+      .hero {
+        position: relative;
+        text-align: center;
+        padding: clamp(48px, 9vh, 110px) 20px 40px;
+        overflow: hidden;
+      }
+      .hero::before {
+        content: '';
+        position: absolute;
+        inset: 40% -30% 0;
+        background:
+          repeating-linear-gradient(90deg, transparent 0 59px, rgba(166, 255, 61, 0.14) 59px 60px),
+          repeating-linear-gradient(0deg, transparent 0 35px, rgba(168, 85, 255, 0.32) 35px 36px);
+        transform: perspective(420px) rotateX(58deg);
+        transform-origin: top;
+        -webkit-mask: linear-gradient(transparent, #000 70%);
+        mask: linear-gradient(transparent, #000 70%);
+      }
+      .hero > * {
+        position: relative;
+      }
+      h1 {
+        font-size: clamp(3rem, 8.5vw, 7.5rem);
+        line-height: 1;
+        letter-spacing: -0.02em;
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--volt);
+        text-shadow:
+          -3px 0 var(--cyan),
+          3px 0 var(--pink);
+      }
+      .hero p {
+        color: var(--muted);
+        margin: 18px auto 26px;
+        max-width: 46ch;
+      }
+      .stage {
+        max-width: 1040px;
+        margin: 48px auto 0;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        text-align: left;
+        clip-path: var(--cut);
+      }
+      .stage div {
+        display: grid;
+        grid-template-columns: 1fr 130px 90px;
+        gap: 16px;
+        padding: 12px 20px;
+        border-top: 1px solid var(--line);
+      }
+      .stage div:first-child {
+        border: 0;
+        background: var(--raise);
+        color: var(--muted);
+        font-size: var(--s);
+      }
+      .d-a {
+        color: var(--green);
+      }
+      .d-p {
+        color: #c79bff;
+      }
+      .d-e {
+        color: #ff5d73;
+      }
+      section {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 56px 20px;
+      }
+      h2 {
+        font-size: var(--h);
+        margin-bottom: 8px;
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 32px;
+        margin-top: 24px;
+      }
+      .steps div {
+        border-top: 3px solid var(--cyan);
+        padding-top: 14px;
+      }
+      .steps div:nth-child(2) {
+        border-color: var(--pink);
+      }
+      .steps div:nth-child(3) {
+        border-color: var(--volt);
+      }
+      .steps p {
+        color: var(--muted);
+      }
 
-/* catalog */
-.cat{display:grid;grid-template-columns:230px 1fr;gap:32px;max-width:1240px;margin:0 auto;padding:32px}
-.cat aside button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:8px 12px;color:var(--muted);border-left:2px solid var(--line)}
-.cat aside button[aria-pressed=true]{color:var(--fg);border-color:var(--volt);background:var(--raise)}
-.cat input{width:100%;background:var(--panel);border:1px solid var(--line);padding:11px 14px;margin:14px 0 18px}
-.row{display:grid;grid-template-columns:1fr 150px 110px;gap:14px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);transition:background-color .16s}
-.row:hover{background:var(--panel);box-shadow:inset 3px 0 var(--cyan)}
-.row strong{font-weight:600}
-.row small{display:block;color:var(--muted);font-size:var(--s)}
+      /* catalog */
+      .cat {
+        display: grid;
+        grid-template-columns: 230px 1fr;
+        gap: 32px;
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 32px;
+      }
+      .cat aside button {
+        display: flex;
+        justify-content: space-between;
+        width: 100%;
+        text-align: left;
+        padding: 8px 12px;
+        color: var(--muted);
+        border-left: 2px solid var(--line);
+      }
+      .cat aside button[aria-pressed='true'] {
+        color: var(--fg);
+        border-color: var(--volt);
+        background: var(--raise);
+      }
+      .cat input {
+        width: 100%;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        padding: 11px 14px;
+        margin: 14px 0 18px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 150px 110px;
+        gap: 14px;
+        align-items: center;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--line);
+        transition: background-color 0.16s;
+      }
+      .row:hover {
+        background: var(--panel);
+        box-shadow: inset 3px 0 var(--cyan);
+      }
+      .row strong {
+        font-weight: 600;
+      }
+      .row small {
+        display: block;
+        color: var(--muted);
+        font-size: var(--s);
+      }
 
-/* workspace: same regions and order as today */
-.ws{height:calc(100vh - 42px);min-height:640px;display:flex;flex-direction:column}
-.top{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.top .title{font-weight:700;flex:1;min-width:200px}
-.ghost{border:1px solid var(--line);padding:4px 12px;font-size:var(--s)}
-.state{color:var(--volt);border:1px solid var(--volt);padding:2px 10px;font-size:var(--s)}
-.seg{display:flex;border:1px solid var(--line)}
-.seg button{padding:4px 12px;font-size:var(--s);color:var(--muted)}
-.seg button[aria-pressed=true]{background:var(--volt);color:#fff}
-.flag{background:var(--panel);border:1px solid var(--line);padding:5px 10px;width:190px}
-.split{flex:1;display:grid;grid-template-columns:1fr 1fr;min-height:0}
-.pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto}
-.pane+.pane{border-left:3px solid var(--line)}
-.tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap}
-.tabs button{padding:10px 14px;color:var(--muted);font-size:var(--s)}
-.tabs button[aria-selected=true]{color:var(--fg);box-shadow:inset 0 -2px var(--pink)}
-.tabs .right{margin-left:auto;color:var(--green);font-size:var(--s)}
-.bar{display:flex;gap:8px;padding:8px 10px;align-items:center}
-.bar .flag{flex:1;width:auto}
-table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--s)}
-th{text-align:left;color:var(--muted);font-weight:400;background:var(--raise)}
-th,td{padding:8px 10px;border-bottom:1px solid var(--line)}
-tr.sel{background:var(--raise);box-shadow:inset 3px 0 var(--volt)}
-pre{font:var(--s)/1.65 var(--mono);padding:14px;background:#04040a;flex:1;overflow:auto}
-pre i{font-style:normal;color:var(--cyan)}
-.target{flex:1;background:#fdf8f3;color:#2c1d12;padding:28px;font-family:Georgia,serif}
-.target .tn{display:flex;gap:20px;border-bottom:1px solid #e8dccf;padding-bottom:12px;margin-bottom:28px}
+      /* workspace: same regions and order as today */
+      .ws {
+        height: calc(100vh - 42px);
+        min-height: 640px;
+        display: flex;
+        flex-direction: column;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
+      .top .title {
+        font-weight: 700;
+        flex: 1;
+        min-width: 200px;
+      }
+      .ghost {
+        border: 1px solid var(--line);
+        padding: 4px 12px;
+        font-size: var(--s);
+      }
+      .state {
+        color: var(--volt);
+        border: 1px solid var(--volt);
+        padding: 2px 10px;
+        font-size: var(--s);
+      }
+      .seg {
+        display: flex;
+        border: 1px solid var(--line);
+      }
+      .seg button {
+        padding: 4px 12px;
+        font-size: var(--s);
+        color: var(--muted);
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--volt);
+        color: #fff;
+      }
+      .flag {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        padding: 5px 10px;
+        width: 190px;
+      }
+      .split {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        min-height: 0;
+      }
+      .pane {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+      }
+      .pane + .pane {
+        border-left: 3px solid var(--line);
+      }
+      .tabs {
+        display: flex;
+        gap: 2px;
+        padding: 0 10px;
+        border-bottom: 1px solid var(--line);
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .tabs button {
+        padding: 10px 14px;
+        color: var(--muted);
+        font-size: var(--s);
+      }
+      .tabs button[aria-selected='true'] {
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--pink);
+      }
+      .tabs .right {
+        margin-left: auto;
+        color: var(--green);
+        font-size: var(--s);
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        padding: 8px 10px;
+        align-items: center;
+      }
+      .bar .flag {
+        flex: 1;
+        width: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-family: var(--mono);
+        font-size: var(--s);
+      }
+      th {
+        text-align: left;
+        color: var(--muted);
+        font-weight: 400;
+        background: var(--raise);
+      }
+      th,
+      td {
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      tr.sel {
+        background: var(--raise);
+        box-shadow: inset 3px 0 var(--volt);
+      }
+      pre {
+        font: var(--s)/1.65 var(--mono);
+        padding: 14px;
+        background: #04040a;
+        flex: 1;
+        overflow: auto;
+      }
+      pre i {
+        font-style: normal;
+        color: var(--cyan);
+      }
+      .target {
+        flex: 1;
+        background: #fdf8f3;
+        color: #2c1d12;
+        padding: 28px;
+        font-family: Georgia, serif;
+      }
+      .target .tn {
+        display: flex;
+        gap: 20px;
+        border-bottom: 1px solid #e8dccf;
+        padding-bottom: 12px;
+        margin-bottom: 28px;
+      }
 
-@media(max-width:800px){
-  header{padding:12px 16px;gap:14px}header nav{display:none}header .btn{margin-left:auto}
-  .cat{grid-template-columns:1fr;padding:16px}.cat aside{display:none}
-  .row,.stage div{grid-template-columns:1fr 92px}.row span:last-child,.stage span:last-child{display:none}
-  .steps{grid-template-columns:1fr}
-  .split{grid-template-columns:1fr}.pane+.pane{border-left:0;border-top:3px solid var(--line)}.ws{height:auto}
-}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+      @media (max-width: 800px) {
+        header {
+          padding: 12px 16px;
+          gap: 14px;
+        }
+        header nav {
+          display: none;
+        }
+        header .btn {
+          margin-left: auto;
+        }
+        .cat {
+          grid-template-columns: 1fr;
+          padding: 16px;
+        }
+        .cat aside {
+          display: none;
+        }
+        .row,
+        .stage div {
+          grid-template-columns: 1fr 92px;
+        }
+        .row span:last-child,
+        .stage span:last-child {
+          display: none;
+        }
+        .steps {
+          grid-template-columns: 1fr;
+        }
+        .split {
+          grid-template-columns: 1fr;
+        }
+        .pane + .pane {
+          border-left: 0;
+          border-top: 3px solid var(--line);
+        }
+        .ws {
+          height: auto;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
 
-/* lettering */
-svg.word{display:block;overflow:visible;fill:currentColor}
-.brand{color:#fff;gap:12px}.brand svg.word{height:30px;width:auto}
-.brand svg.mark{width:48px;height:48px;display:block}
-.gr{fill:var(--green)}
-.cut{stroke:var(--bg);stroke-width:4;fill:none}
-.spark{stroke:var(--green);stroke-width:1.5;fill:none;stroke-dasharray:1600;animation:draw 1.6s .9s both cubic-bezier(.22,1,.36,1)}
-h1{font-size:inherit}
-h1 span,h1 em{display:block;margin:0 auto}
-h1 span{max-width:900px;color:#fff}h1 em{max-width:760px;margin-top:14px;color:var(--volt);text-shadow:none;filter:drop-shadow(3px 3px 0 rgba(166,255,61,.55))}
-h1 svg.word{width:100%;height:auto}
+      /* lettering */
+      svg.word {
+        display: block;
+        overflow: visible;
+        fill: currentColor;
+      }
+      .brand {
+        color: #fff;
+        gap: 12px;
+      }
+      .brand svg.word {
+        height: 30px;
+        width: auto;
+      }
+      .brand svg.mark {
+        width: 48px;
+        height: 48px;
+        display: block;
+      }
+      .gr {
+        fill: var(--green);
+      }
+      .cut {
+        stroke: var(--bg);
+        stroke-width: 4;
+        fill: none;
+      }
+      .spark {
+        stroke: var(--green);
+        stroke-width: 1.5;
+        fill: none;
+        stroke-dasharray: 1600;
+        animation: draw 1.6s 0.9s both cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      h1 {
+        font-size: inherit;
+      }
+      h1 span,
+      h1 em {
+        display: block;
+        margin: 0 auto;
+      }
+      h1 span {
+        max-width: 900px;
+        color: #fff;
+      }
+      h1 em {
+        max-width: 760px;
+        margin-top: 14px;
+        color: var(--volt);
+        text-shadow: none;
+        filter: drop-shadow(3px 3px 0 rgba(166, 255, 61, 0.55));
+      }
+      h1 svg.word {
+        width: 100%;
+        height: auto;
+      }
 
-/* HUD frame around the headline */
-.hud{position:relative;max-width:1040px;margin:0 auto;padding:44px 56px}
-.hud::before,.hud::after{content:"";position:absolute;top:8px;bottom:8px;width:34px;border:5px solid #fff;border-radius:14px}
-.hud::before{left:0;border-right:0;animation:bracket-l .8s .2s both cubic-bezier(.22,1,.36,1)}
-.hud::after{right:0;border-left:0;animation:bracket-r .8s .2s both cubic-bezier(.22,1,.36,1)}
-.hud i{position:absolute;left:52px;right:52px;height:7px;background:repeating-linear-gradient(115deg,var(--line) 0 3px,transparent 3px 8px);animation:wipe 1s .3s both}
-.hud i:first-child{top:4px}.hud i:nth-child(2){bottom:4px}
+      /* HUD frame around the headline */
+      .hud {
+        position: relative;
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 44px 56px;
+      }
+      .hud::before,
+      .hud::after {
+        content: '';
+        position: absolute;
+        top: 8px;
+        bottom: 8px;
+        width: 34px;
+        border: 5px solid #fff;
+        border-radius: 14px;
+      }
+      .hud::before {
+        left: 0;
+        border-right: 0;
+        animation: bracket-l 0.8s 0.2s both cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .hud::after {
+        right: 0;
+        border-left: 0;
+        animation: bracket-r 0.8s 0.2s both cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .hud i {
+        position: absolute;
+        left: 52px;
+        right: 52px;
+        height: 7px;
+        background: repeating-linear-gradient(115deg, var(--line) 0 3px, transparent 3px 8px);
+        animation: wipe 1s 0.3s both;
+      }
+      .hud i:first-child {
+        top: 4px;
+      }
+      .hud i:nth-child(2) {
+        bottom: 4px;
+      }
 
-/* topic icons */
-.ic{width:34px;height:34px;flex:none;fill:var(--volt);transition:transform .2s cubic-bezier(.34,1.56,.64,1)}
-.ic .g{fill:var(--green)}
-.row>span:first-child{display:flex;align-items:center;gap:14px}
-.row:hover .ic{transform:scale(1.28) rotate(-8deg)}
+      /* topic icons */
+      .ic {
+        width: 34px;
+        height: 34px;
+        flex: none;
+        fill: var(--volt);
+        transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+      .ic .g {
+        fill: var(--green);
+      }
+      .row > span:first-child {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .row:hover .ic {
+        transform: scale(1.28) rotate(-8deg);
+      }
 
-/* motion */
-@keyframes drop{0%{transform:translateY(-150px) scale(1.6);opacity:0}60%{transform:translateY(10px) scale(.96);opacity:1}80%{transform:translateY(-4px)}100%{transform:none}}
-@keyframes fall{from{transform:translateY(-34px) scale(1.04);opacity:0}to{transform:none;opacity:1}}
-@keyframes zoom{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
-@keyframes draw{from{stroke-dashoffset:1600}to{stroke-dashoffset:0}}
-@keyframes bracket-l{from{transform:translateX(220px) scaleY(.3);opacity:0}to{transform:none;opacity:1}}
-@keyframes bracket-r{from{transform:translateX(-220px) scaleY(.3);opacity:0}to{transform:none;opacity:1}}
-@keyframes wipe{from{clip-path:inset(0 50%)}to{clip-path:inset(0)}}
-@keyframes slice{0%,100%{transform:none;clip-path:inset(0)}20%{transform:translateX(-7px);clip-path:inset(0 0 58% 0)}40%{transform:translateX(8px);clip-path:inset(52% 0 0 0)}60%{transform:translateX(-4px);clip-path:inset(30% 0 34% 0)}}
-@keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.45) rotate(-4deg)}100%{transform:scale(1)}}
-.gl{animation:drop .7s calc(var(--i) * 55ms) both cubic-bezier(.22,1,.36,1);transform-box:fill-box;transform-origin:50% 100%}
-.letter{transition:transform .16s cubic-bezier(.34,1.56,.64,1);transform-box:fill-box;transform-origin:50% 100%}
-.letter:hover{transform:scale(1.14) translateY(-4px)}
-.brand:hover svg.word,h1:hover em{animation:slice .45s steps(2,end)}
-.hero p,.hero .btn{animation:fall .6s .8s both}
-.row{animation:fall .45s calc(var(--i,0) * 45ms) both}
-.reveal{opacity:0;transform:scale(.86) translateY(30px);transition:opacity .5s,transform .5s cubic-bezier(.34,1.56,.64,1)}
-.reveal.in{opacity:1;transform:none}
-.btn{transition:background-color .16s,transform .16s cubic-bezier(.34,1.56,.64,1)}
-.btn:hover{background:#7b2be0;transform:scale(1.08)}.btn:active{transform:scale(.94)}
-.pane>table,.pane>pre,.target{animation:zoom .4s both}
-.state.done{color:#14131d;background:var(--green);border-color:var(--green);animation:pop .6s}
-.state{display:inline-block}
-@media(max-width:800px){.hud{padding:30px 22px}.hud::before,.hud::after{width:16px;border-width:3px}.hud i{left:24px;right:24px}.brand svg.word{height:22px}.brand svg.mark{width:36px;height:36px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
-</style>
-</head>
-<body>
-
-<div class="switch">Bản mẫu, chọn màn hình:
-  <button data-v="home" aria-pressed="true">Trang chủ</button>
-  <button data-v="cat" aria-pressed="false">Danh sách lab</button>
-  <button data-v="ws" aria-pressed="false">Trong lab</button>
-</div>
-
-<header id="top">
-  <span class="brand" role="img" aria-label="Try2AT"><span data-mark></span><span data-word="TRY2AT" data-green="3"></span></span>
-  <nav><span aria-current="page">Labs</span><span>Paths</span><span>Exam</span><span>Leaderboard</span></nav>
-  <button class="btn small" data-go="ws">Sign in</button>
-</header>
-
-<main>
-<div class="view on" id="home">
-  <div class="hero">
-    <div class="hud"><i></i><i></i><h1 aria-label="Break real apps. Learn the fix."><span data-word="BREAK REAL APPS"></span><em data-word="LEARN THE FIX"></em></h1></div>
-    <p>141 web security labs that run in your browser. Every player gets their own flag.</p>
-    <button class="btn" data-go="cat">Start the first lab</button>
-    <div class="stage">
-      <div><span>Question</span><span>Topic</span><span>Difficulty</span></div>
-      <div><span>What is a UNION attack?</span><span>SQL injection</span><span class="d-p">Practitioner</span></div>
-      <div><span>Who decides the price?</span><span>Business logic</span><span class="d-a">Apprentice</span></div>
-      <div><span>A valid signature, but on which part?</span><span>OAuth</span><span class="d-e">Expert</span></div>
-      <div><span>One message, two readings?</span><span>API testing</span><span class="d-p">Practitioner</span></div>
+      /* motion */
+      @keyframes drop {
+        0% {
+          transform: translateY(-150px) scale(1.6);
+          opacity: 0;
+        }
+        60% {
+          transform: translateY(10px) scale(0.96);
+          opacity: 1;
+        }
+        80% {
+          transform: translateY(-4px);
+        }
+        100% {
+          transform: none;
+        }
+      }
+      @keyframes fall {
+        from {
+          transform: translateY(-34px) scale(1.04);
+          opacity: 0;
+        }
+        to {
+          transform: none;
+          opacity: 1;
+        }
+      }
+      @keyframes zoom {
+        from {
+          transform: scale(0.9);
+          opacity: 0;
+        }
+        to {
+          transform: none;
+          opacity: 1;
+        }
+      }
+      @keyframes draw {
+        from {
+          stroke-dashoffset: 1600;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes bracket-l {
+        from {
+          transform: translateX(220px) scaleY(0.3);
+          opacity: 0;
+        }
+        to {
+          transform: none;
+          opacity: 1;
+        }
+      }
+      @keyframes bracket-r {
+        from {
+          transform: translateX(-220px) scaleY(0.3);
+          opacity: 0;
+        }
+        to {
+          transform: none;
+          opacity: 1;
+        }
+      }
+      @keyframes wipe {
+        from {
+          clip-path: inset(0 50%);
+        }
+        to {
+          clip-path: inset(0);
+        }
+      }
+      @keyframes slice {
+        0%,
+        100% {
+          transform: none;
+          clip-path: inset(0);
+        }
+        20% {
+          transform: translateX(-7px);
+          clip-path: inset(0 0 58% 0);
+        }
+        40% {
+          transform: translateX(8px);
+          clip-path: inset(52% 0 0 0);
+        }
+        60% {
+          transform: translateX(-4px);
+          clip-path: inset(30% 0 34% 0);
+        }
+      }
+      @keyframes pop {
+        0% {
+          transform: scale(1);
+        }
+        45% {
+          transform: scale(1.45) rotate(-4deg);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+      .gl {
+        animation: drop 0.7s calc(var(--i) * 55ms) both cubic-bezier(0.22, 1, 0.36, 1);
+        transform-box: fill-box;
+        transform-origin: 50% 100%;
+      }
+      .letter {
+        transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+        transform-box: fill-box;
+        transform-origin: 50% 100%;
+      }
+      .letter:hover {
+        transform: scale(1.14) translateY(-4px);
+      }
+      .brand:hover svg.word,
+      h1:hover em {
+        animation: slice 0.45s steps(2, end);
+      }
+      .hero p,
+      .hero .btn {
+        animation: fall 0.6s 0.8s both;
+      }
+      .row {
+        animation: fall 0.45s calc(var(--i, 0) * 45ms) both;
+      }
+      .reveal {
+        opacity: 0;
+        transform: scale(0.86) translateY(30px);
+        transition:
+          opacity 0.5s,
+          transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+      .reveal.in {
+        opacity: 1;
+        transform: none;
+      }
+      .btn {
+        transition:
+          background-color 0.16s,
+          transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+      .btn:hover {
+        background: #7b2be0;
+        transform: scale(1.08);
+      }
+      .btn:active {
+        transform: scale(0.94);
+      }
+      .pane > table,
+      .pane > pre,
+      .target {
+        animation: zoom 0.4s both;
+      }
+      .state.done {
+        color: #14131d;
+        background: var(--green);
+        border-color: var(--green);
+        animation: pop 0.6s;
+      }
+      .state {
+        display: inline-block;
+      }
+      @media (max-width: 800px) {
+        .hud {
+          padding: 30px 22px;
+        }
+        .hud::before,
+        .hud::after {
+          width: 16px;
+          border-width: 3px;
+        }
+        .hud i {
+          left: 24px;
+          right: 24px;
+        }
+        .brand svg.word {
+          height: 22px;
+        }
+        .brand svg.mark {
+          width: 36px;
+          height: 36px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+        .reveal {
+          opacity: 1;
+          transform: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="switch">
+      Bản mẫu, chọn màn hình:
+      <button data-v="home" aria-pressed="true">Trang chủ</button>
+      <button data-v="cat" aria-pressed="false">Danh sách lab</button>
+      <button data-v="ws" aria-pressed="false">Trong lab</button>
     </div>
-  </div>
-  <section>
-    <h2>Every lab closes the loop</h2>
-    <div class="steps">
-      <div><strong>Exploit</strong><p>Find the flaw in a running app, with hints when you are stuck.</p></div>
-      <div><strong>Submit the flag</strong><p>Your flag is generated for your account, so copying one will not work.</p></div>
-      <div><strong>Read the fix</strong><p>After solving, compare the vulnerable code with the patched code.</p></div>
-    </div>
-  </section>
-</div>
 
-<div class="view" id="cat">
-  <div class="cat">
-    <aside>
-      <h2>Topics</h2>
-      <button aria-pressed="true"><span>All</span><span>141</span></button>
-      <button aria-pressed="false"><span>SQL injection</span><span>5</span></button>
-      <button aria-pressed="false"><span>XSS</span><span>4</span></button>
-      <button aria-pressed="false"><span>Authentication</span><span>6</span></button>
-      <button aria-pressed="false"><span>Business logic</span><span>5</span></button>
-      <button aria-pressed="false"><span>LLM security</span><span>4</span></button>
-    </aside>
-    <div>
-      <h2>Which question will you answer?</h2>
-      <input id="q" placeholder="Search questions or topics" aria-label="Search labs">
-      <div id="list"></div>
-    </div>
-  </div>
-</div>
+    <header id="top">
+      <span class="brand" role="img" aria-label="Try2AT"
+        ><span data-mark></span><span data-word="TRY2AT" data-green="3"></span
+      ></span>
+      <nav>
+        <span aria-current="page">Labs</span><span>Paths</span><span>Exam</span
+        ><span>Leaderboard</span>
+      </nav>
+      <button class="btn small" data-go="ws">Sign in</button>
+    </header>
 
-<div class="view" id="ws">
-  <div class="ws">
-    <div class="top">
-      <button class="ghost" data-go="cat">← Lab</button>
-      <span class="title">What is IDOR?</span>
-      <span class="state">NOT SOLVED</span>
-      <div class="seg"><button aria-pressed="true">Split</button><button aria-pressed="false">Bottom</button><button aria-pressed="false">Tools</button><button aria-pressed="false">App</button></div>
-      <button class="ghost">Reset</button><button class="ghost" aria-label="Open in new tab">↗</button>
-      <input class="flag mono" placeholder="Paste FLAG{...}" aria-label="Flag">
-      <button class="btn small">Submit</button>
-    </div>
-    <div class="split">
-      <div class="pane">
-        <div class="tabs"><button aria-selected="true">HTTP History 3</button><button aria-selected="false">Repeater</button><button aria-selected="false">Decoder &amp; JWT</button><button aria-selected="false">Brief &amp; Hints</button><span class="right">● SSE Live · Cookies: 2</span></div>
-        <div class="bar"><input class="flag mono" placeholder="Filter path, method, status, headers, or body…" aria-label="Filter"><div class="seg"><button aria-pressed="true">All</button><button aria-pressed="false">Target</button><button aria-pressed="false">Repeater</button></div><button class="ghost">Pause</button><button class="ghost">Clear</button></div>
-        <table>
-          <tr><th>#</th><th>Method</th><th>Path</th><th>Status</th><th>Size</th><th>Time</th></tr>
-          <tr class="sel"><td>3</td><td style="color:var(--cyan)">GET</td><td>/api/orders/1002</td><td style="color:var(--green)">200</td><td>412 B</td><td>3ms</td></tr>
-          <tr><td>2</td><td style="color:var(--pink)">POST</td><td>/api/login</td><td style="color:var(--green)">200</td><td>45 B</td><td>8ms</td></tr>
-          <tr><td>1</td><td style="color:var(--cyan)">GET</td><td>/orders</td><td style="color:var(--green)">200</td><td>9.1 KB</td><td>4ms</td></tr>
-        </table>
-        <div class="bar"><span class="mono" style="flex:1">#3 GET /api/orders/1002</span><div class="seg"><button aria-pressed="true">Request</button><button aria-pressed="false">Response</button><button aria-pressed="false">Split</button></div><button class="btn small">↗ Repeater</button><button class="ghost">Diff</button><button class="ghost">Decoder</button></div>
-        <pre><i>GET</i> /api/orders/1002 HTTP/1.1
+    <main>
+      <div class="view on" id="home">
+        <div class="hero">
+          <div class="hud">
+            <i></i><i></i>
+            <h1 aria-label="Break real apps. Learn the fix.">
+              <span data-word="BREAK REAL APPS"></span><em data-word="LEARN THE FIX"></em>
+            </h1>
+          </div>
+          <p>141 web security labs that run in your browser. Every player gets their own flag.</p>
+          <button class="btn" data-go="cat">Start the first lab</button>
+          <div class="stage">
+            <div><span>Question</span><span>Topic</span><span>Difficulty</span></div>
+            <div>
+              <span>What is a UNION attack?</span><span>SQL injection</span
+              ><span class="d-p">Practitioner</span>
+            </div>
+            <div>
+              <span>Who decides the price?</span><span>Business logic</span
+              ><span class="d-a">Apprentice</span>
+            </div>
+            <div>
+              <span>A valid signature, but on which part?</span><span>OAuth</span
+              ><span class="d-e">Expert</span>
+            </div>
+            <div>
+              <span>One message, two readings?</span><span>API testing</span
+              ><span class="d-p">Practitioner</span>
+            </div>
+          </div>
+        </div>
+        <section>
+          <h2>Every lab closes the loop</h2>
+          <div class="steps">
+            <div>
+              <strong>Exploit</strong>
+              <p>Find the flaw in a running app, with hints when you are stuck.</p>
+            </div>
+            <div>
+              <strong>Submit the flag</strong>
+              <p>Your flag is generated for your account, so copying one will not work.</p>
+            </div>
+            <div>
+              <strong>Read the fix</strong>
+              <p>After solving, compare the vulnerable code with the patched code.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="view" id="cat">
+        <div class="cat">
+          <aside>
+            <h2>Topics</h2>
+            <button aria-pressed="true"><span>All</span><span>141</span></button>
+            <button aria-pressed="false"><span>SQL injection</span><span>5</span></button>
+            <button aria-pressed="false"><span>XSS</span><span>4</span></button>
+            <button aria-pressed="false"><span>Authentication</span><span>6</span></button>
+            <button aria-pressed="false"><span>Business logic</span><span>5</span></button>
+            <button aria-pressed="false"><span>LLM security</span><span>4</span></button>
+          </aside>
+          <div>
+            <h2>Which question will you answer?</h2>
+            <input id="q" placeholder="Search questions or topics" aria-label="Search labs" />
+            <div id="list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="view" id="ws">
+        <div class="ws">
+          <div class="top">
+            <button class="ghost" data-go="cat">← Lab</button>
+            <span class="title">What is IDOR?</span>
+            <span class="state">NOT SOLVED</span>
+            <div class="seg">
+              <button aria-pressed="true">Split</button><button aria-pressed="false">Bottom</button
+              ><button aria-pressed="false">Tools</button><button aria-pressed="false">App</button>
+            </div>
+            <button class="ghost">Reset</button
+            ><button class="ghost" aria-label="Open in new tab">↗</button>
+            <input class="flag mono" placeholder="Paste FLAG{...}" aria-label="Flag" />
+            <button class="btn small">Submit</button>
+          </div>
+          <div class="split">
+            <div class="pane">
+              <div class="tabs">
+                <button aria-selected="true">HTTP History 3</button
+                ><button aria-selected="false">Repeater</button
+                ><button aria-selected="false">Decoder &amp; JWT</button
+                ><button aria-selected="false">Brief &amp; Hints</button
+                ><span class="right">● SSE Live · Cookies: 2</span>
+              </div>
+              <div class="bar">
+                <input
+                  class="flag mono"
+                  placeholder="Filter path, method, status, headers, or body…"
+                  aria-label="Filter"
+                />
+                <div class="seg">
+                  <button aria-pressed="true">All</button
+                  ><button aria-pressed="false">Target</button
+                  ><button aria-pressed="false">Repeater</button>
+                </div>
+                <button class="ghost">Pause</button><button class="ghost">Clear</button>
+              </div>
+              <table>
+                <tr>
+                  <th>#</th>
+                  <th>Method</th>
+                  <th>Path</th>
+                  <th>Status</th>
+                  <th>Size</th>
+                  <th>Time</th>
+                </tr>
+                <tr class="sel">
+                  <td>3</td>
+                  <td style="color: var(--cyan)">GET</td>
+                  <td>/api/orders/1002</td>
+                  <td style="color: var(--green)">200</td>
+                  <td>412 B</td>
+                  <td>3ms</td>
+                </tr>
+                <tr>
+                  <td>2</td>
+                  <td style="color: var(--pink)">POST</td>
+                  <td>/api/login</td>
+                  <td style="color: var(--green)">200</td>
+                  <td>45 B</td>
+                  <td>8ms</td>
+                </tr>
+                <tr>
+                  <td>1</td>
+                  <td style="color: var(--cyan)">GET</td>
+                  <td>/orders</td>
+                  <td style="color: var(--green)">200</td>
+                  <td>9.1 KB</td>
+                  <td>4ms</td>
+                </tr>
+              </table>
+              <div class="bar">
+                <span class="mono" style="flex: 1">#3 GET /api/orders/1002</span>
+                <div class="seg">
+                  <button aria-pressed="true">Request</button
+                  ><button aria-pressed="false">Response</button
+                  ><button aria-pressed="false">Split</button>
+                </div>
+                <button class="btn small">↗ Repeater</button><button class="ghost">Diff</button
+                ><button class="ghost">Decoder</button>
+              </div>
+              <pre><i>GET</i> /api/orders/1002 HTTP/1.1
 <i>Host:</i> 127.0.0.1:4100
 <i>Accept:</i> application/json
 <i>Cookie:</i> sess=••••••••</pre>
-      </div>
-      <div class="pane">
-        <div class="tabs"><button aria-selected="true">Target</button><button aria-selected="false">Mail</button><button aria-selected="false">Sandbox</button><button aria-selected="false">Webhooks</button></div>
-        <div class="bar"><input class="flag mono" value="/orders" aria-label="Path"><button class="ghost">Go</button><button class="ghost">→ Repeater</button><button class="ghost" aria-label="Reload">↻</button></div>
-        <div class="target">
-          <div class="tn"><strong>MiniMart</strong><span>Home</span><span>Cart</span><span>Orders</span></div>
-          <h2>Your orders</h2>
-          <p>The target app keeps its own theme per lab; the cyberpunk style stops at the frame.</p>
+            </div>
+            <div class="pane">
+              <div class="tabs">
+                <button aria-selected="true">Target</button
+                ><button aria-selected="false">Mail</button
+                ><button aria-selected="false">Sandbox</button
+                ><button aria-selected="false">Webhooks</button>
+              </div>
+              <div class="bar">
+                <input class="flag mono" value="/orders" aria-label="Path" /><button class="ghost">
+                  Go</button
+                ><button class="ghost">→ Repeater</button
+                ><button class="ghost" aria-label="Reload">↻</button>
+              </div>
+              <div class="target">
+                <div class="tn">
+                  <strong>MiniMart</strong><span>Home</span><span>Cart</span><span>Orders</span>
+                </div>
+                <h2>Your orders</h2>
+                <p>
+                  The target app keeps its own theme per lab; the cyberpunk style stops at the
+                  frame.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
-  </div>
-</div>
-</main>
+    </main>
 
-<script>
-// Every letter is drawn here: angular blocks, with T and I forged as knives.
-const G={
- A:[62,'M0 100V18L18 0H46L62 16V100H44V70H18V100ZM18 22V52H44V22Z'],
- B:[62,'M0 0H46L60 14V38L50 48L62 58V86L48 100H0ZM18 18V40H42V18ZM18 58V82H44V58Z'],
- E:[60,'M0 0H60L52 18H18V40H48L42 58H18V82H60L48 100H0Z'],
- F:[62,'M0 0H62L52 18H18V42H48L42 60H18V100H0Z'],
- H:[62,'M0 0H18V40H44V0H62V100H44V58H18V100H0Z'],
- I:[40,'M20-16L28-7L20 2L12-7ZM15 2H25V19H15ZM-2 19H42L34 33H6ZM9 35H31V68L20 116L9 68Z','M20 40V92'],
- K:[64,'M0 0H18V38L42 0H64L38 46L64 100H44L24 58L18 66V100H0Z'],
- L:[58,'M0 0H18V82H58L46 100H0Z'],
- N:[62,'M0 100V0H18L44 58V0H62V100H46L18 38V100Z'],
- P:[62,'M0 0H48L62 14V52L48 64H18V100H0ZM18 18V46H44V18Z'],
- R:[64,'M0 0H48L62 14V46L48 60L64 100H42L30 62H18V100H0ZM18 18V44H44V18Z'],
- S:[62,'M14 0H62L54 18H18V40H48L62 54V86L48 100H0L8 82H44V60H14L0 46V14Z'],
- T:[68,'M-2-6L18 0H50L70-6L60 23H43V72L34 118L25 72V23H8Z','M34 30V94'],
- X:[64,'M0 0H20L32 30L44 0H64L43 49L64 100H44L32 68L20 100H0L21 49Z'],
- Y:[64,'M0 0H19L32 32L45 0H64L41 54V100H23V54Z'],
- 2:[62,'M0 0H48L62 14V46L48 60H18V82H60L50 100H0V56L14 42H44V18H6Z']};
-function word(el){
-  const text=el.dataset.word;let x=0,out='',i=0;
-  [...text].forEach((ch,n)=>{
-    if(ch===' '){x+=36;return}
-    const [w,d,fuller]=G[ch];
-    out+='<g transform="translate('+x+' 0)"><g class="gl" style="--i:'+(i++)+'"><g class="letter"><path fill-rule="evenodd" '+(el.dataset.green==n?'class="gr" ':'')+'d="'+d+'"/>'+(fuller?'<path class="cut" d="'+fuller+'"/>':'')+'</g></g></g>';
-    x+=w+12;
-  });
-  const w=x-12;
-  const slash=text.length>6?'<path class="cut" d="M-20 72L'+(w+20)+' 40"/><path class="spark" d="M-30 76L'+w*.3+' 64L'+w*.34+' 50L'+w*.38+' 70L'+w*.43+' 58L'+(w+30)+' 36"/>':'';
-  el.innerHTML='<svg class="word" aria-hidden="true" viewBox="-6 -20 '+(w+42)+' 142"><g transform="skewX(-12) translate(22 0)">'+out+slash+'</g></svg>';
-}
-document.querySelectorAll('[data-word]').forEach(word);
-document.querySelectorAll('[data-mark]').forEach(el=>el.innerHTML='<svg class="mark" aria-hidden="true" viewBox="0 0 100 100"><path fill="#a855ff" d="M12 10H70L88 28V44L44 74H70L98 66L84 92H10V72L66 36V30H22Z"/><path fill="#a6ff3d" d="M70 74L98 66L84 92H62Z"/></svg>');
+    <script>
+      // Every letter is drawn here: angular blocks, with T and I forged as knives.
+      const G = {
+        A: [62, 'M0 100V18L18 0H46L62 16V100H44V70H18V100ZM18 22V52H44V22Z'],
+        B: [62, 'M0 0H46L60 14V38L50 48L62 58V86L48 100H0ZM18 18V40H42V18ZM18 58V82H44V58Z'],
+        E: [60, 'M0 0H60L52 18H18V40H48L42 58H18V82H60L48 100H0Z'],
+        F: [62, 'M0 0H62L52 18H18V42H48L42 60H18V100H0Z'],
+        H: [62, 'M0 0H18V40H44V0H62V100H44V58H18V100H0Z'],
+        I: [
+          40,
+          'M20-16L28-7L20 2L12-7ZM15 2H25V19H15ZM-2 19H42L34 33H6ZM9 35H31V68L20 116L9 68Z',
+          'M20 40V92',
+        ],
+        K: [64, 'M0 0H18V38L42 0H64L38 46L64 100H44L24 58L18 66V100H0Z'],
+        L: [58, 'M0 0H18V82H58L46 100H0Z'],
+        N: [62, 'M0 100V0H18L44 58V0H62V100H46L18 38V100Z'],
+        P: [62, 'M0 0H48L62 14V52L48 64H18V100H0ZM18 18V46H44V18Z'],
+        R: [64, 'M0 0H48L62 14V46L48 60L64 100H42L30 62H18V100H0ZM18 18V44H44V18Z'],
+        S: [62, 'M14 0H62L54 18H18V40H48L62 54V86L48 100H0L8 82H44V60H14L0 46V14Z'],
+        T: [68, 'M-2-6L18 0H50L70-6L60 23H43V72L34 118L25 72V23H8Z', 'M34 30V94'],
+        X: [64, 'M0 0H20L32 30L44 0H64L43 49L64 100H44L32 68L20 100H0L21 49Z'],
+        Y: [64, 'M0 0H19L32 32L45 0H64L41 54V100H23V54Z'],
+        2: [62, 'M0 0H48L62 14V46L48 60H18V82H60L50 100H0V56L14 42H44V18H6Z'],
+      };
+      function word(el) {
+        const text = el.dataset.word;
+        let x = 0,
+          out = '',
+          i = 0;
+        [...text].forEach((ch, n) => {
+          if (ch === ' ') {
+            x += 36;
+            return;
+          }
+          const [w, d, fuller] = G[ch];
+          out +=
+            '<g transform="translate(' +
+            x +
+            ' 0)"><g class="gl" style="--i:' +
+            i++ +
+            '"><g class="letter"><path fill-rule="evenodd" ' +
+            (el.dataset.green == n ? 'class="gr" ' : '') +
+            'd="' +
+            d +
+            '"/>' +
+            (fuller ? '<path class="cut" d="' + fuller + '"/>' : '') +
+            '</g></g></g>';
+          x += w + 12;
+        });
+        const w = x - 12;
+        const slash =
+          text.length > 6
+            ? '<path class="cut" d="M-20 72L' +
+              (w + 20) +
+              ' 40"/><path class="spark" d="M-30 76L' +
+              w * 0.3 +
+              ' 64L' +
+              w * 0.34 +
+              ' 50L' +
+              w * 0.38 +
+              ' 70L' +
+              w * 0.43 +
+              ' 58L' +
+              (w + 30) +
+              ' 36"/>'
+            : '';
+        el.innerHTML =
+          '<svg class="word" aria-hidden="true" viewBox="-6 -20 ' +
+          (w + 42) +
+          ' 142"><g transform="skewX(-12) translate(22 0)">' +
+          out +
+          slash +
+          '</g></svg>';
+      }
+      document.querySelectorAll('[data-word]').forEach(word);
+      document
+        .querySelectorAll('[data-mark]')
+        .forEach(
+          (el) =>
+            (el.innerHTML =
+              '<svg class="mark" aria-hidden="true" viewBox="0 0 100 100"><path fill="#a855ff" d="M12 10H70L88 28V44L44 74H70L98 66L84 92H10V72L66 36V30H22Z"/><path fill="#a6ff3d" d="M70 74L98 66L84 92H62Z"/></svg>'),
+        );
 
-// One blade-cut icon per topic.
-const ICON={
- 'SQL injection':'<path d="M6 8c0-6 22-6 22 0v4c0 6-22 6-22 0ZM6 16c3 4 19 4 22 0v5c-3 4-19 4-22 0Z"/><path class="g" d="M33 14L20 28l-2 6 7-3Z"/>',
- 'XSS':'<path d="M3 3l8 3 18 19-4 4L6 11Z"/><path class="g" d="M31 3l-8 3L5 25l4 4 19-18Z"/><path d="M3 29l4-4 4 4-4 4ZM23 29l4-4 4 4-4 4Z"/>',
- 'Authentication':'<path d="M11 2l9 9-9 9-9-9Zm0 6-3 3 3 3 3-3Z"/><path class="g" d="M15 17l3-3 15 15-2 5-5-1-1-4-4-1Z"/>',
- 'Business logic':'<path d="M17 2l15 9v12l-15 9-15-9V11Zm0 8-7 4v7l7 4 7-4v-7Z"/><path class="g" d="M33 1L4 34l-2-2L28 2Z"/>',
- 'Race conditions':'<path d="M2 9h18V3l13 9-13 9v-6H2Z"/><path class="g" d="M32 23H18v-4L5 26l13 8v-5h14Z"/>',
- 'LLM security':'<path d="M1 17L17 5l16 12-16 12Zm9 0 7 7 7-7-7-7Z"/><path class="g" d="M17 10l3 7-3 7-3-7Z"/>',
- 'OAuth':'<path d="M17 1l14 5v12L17 33 3 18V6Zm0 6L9 10v7l8 9 8-9v-7Z"/><path class="g" d="M15 10h4v10l-2 5-2-5Z"/>',
- 'API testing':'<path d="M11 3L1 17l10 14 3-3-7-11 7-11ZM23 3l10 14-10 14-3-3 7-11-7-11Z"/><path class="g" d="M21 6L17 28l-4 4 3-22Z"/>'};
-const icon=t=>'<svg class="ic" viewBox="0 0 34 34" aria-hidden="true">'+(ICON[t]||ICON.XSS)+'</svg>';
-const labs=[
- ['What is SQL injection?','SQL injection','Apprentice'],['What is a UNION attack?','SQL injection','Practitioner'],
- ['Can you log in without a password?','SQL injection','Apprentice'],['What is stored XSS?','XSS','Practitioner'],
- ['Does banning script tags end XSS?','XSS','Apprentice'],['What is a race condition?','Race conditions','Apprentice'],
- ['Signed out, but are you really gone?','Authentication','Practitioner'],['Who gets the half cent?','Business logic','Practitioner'],
- ['Whose words does the assistant remember?','LLM security','Practitioner'],['A valid signature, but on which part?','OAuth','Expert']];
-const list=document.getElementById('list');
-function draw(q=''){
-  const hit=labs.filter(l=>(l[0]+' '+l[1]).toLowerCase().includes(q.toLowerCase()));
-  list.innerHTML=hit.map((l,n)=>`<div class="row" style="--i:${n}"><span>${icon(l[1])}<span><strong>${l[0]}</strong><small>${l[1]}</small></span></span><span class="d-${l[2][0].toLowerCase()}">${l[2]}</span><span><button class="btn small" data-go="ws">Open lab</button></span></div>`).join('')||'<p style="color:var(--muted)">No lab matches. Try another word.</p>';
-}
-draw();
-document.getElementById('q').oninput=e=>draw(e.target.value);
-function show(v){
-  document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id===v));
-  document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
-  document.getElementById('top').style.display=v==='ws'?'none':'';
-  scrollTo(0,0);
-}
-document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-v],[data-go]');
-  if(t)show(t.dataset.v||t.dataset.go);
-});
-const seen=new IntersectionObserver(es=>es.forEach(e=>e.target.classList.toggle('in',e.isIntersecting)),{threshold:.2});
-document.querySelectorAll('.stage,.steps div,section h2').forEach((e,i)=>{e.classList.add('reveal');e.style.transitionDelay=(i%3)*90+'ms';seen.observe(e)});
-const state=document.querySelector('.state');
-document.querySelector('.top .btn').addEventListener('click',()=>{state.textContent='SOLVED ✓';state.classList.remove('done');void state.offsetWidth;state.classList.add('done')});
-if(location.hash)show(location.hash.slice(1));
-</script>
-</body>
+      // One blade-cut icon per topic.
+      const ICON = {
+        'SQL injection':
+          '<path d="M6 8c0-6 22-6 22 0v4c0 6-22 6-22 0ZM6 16c3 4 19 4 22 0v5c-3 4-19 4-22 0Z"/><path class="g" d="M33 14L20 28l-2 6 7-3Z"/>',
+        XSS: '<path d="M3 3l8 3 18 19-4 4L6 11Z"/><path class="g" d="M31 3l-8 3L5 25l4 4 19-18Z"/><path d="M3 29l4-4 4 4-4 4ZM23 29l4-4 4 4-4 4Z"/>',
+        Authentication:
+          '<path d="M11 2l9 9-9 9-9-9Zm0 6-3 3 3 3 3-3Z"/><path class="g" d="M15 17l3-3 15 15-2 5-5-1-1-4-4-1Z"/>',
+        'Business logic':
+          '<path d="M17 2l15 9v12l-15 9-15-9V11Zm0 8-7 4v7l7 4 7-4v-7Z"/><path class="g" d="M33 1L4 34l-2-2L28 2Z"/>',
+        'Race conditions':
+          '<path d="M2 9h18V3l13 9-13 9v-6H2Z"/><path class="g" d="M32 23H18v-4L5 26l13 8v-5h14Z"/>',
+        'LLM security':
+          '<path d="M1 17L17 5l16 12-16 12Zm9 0 7 7 7-7-7-7Z"/><path class="g" d="M17 10l3 7-3 7-3-7Z"/>',
+        OAuth:
+          '<path d="M17 1l14 5v12L17 33 3 18V6Zm0 6L9 10v7l8 9 8-9v-7Z"/><path class="g" d="M15 10h4v10l-2 5-2-5Z"/>',
+        'API testing':
+          '<path d="M11 3L1 17l10 14 3-3-7-11 7-11ZM23 3l10 14-10 14-3-3 7-11-7-11Z"/><path class="g" d="M21 6L17 28l-4 4 3-22Z"/>',
+      };
+      const icon = (t) =>
+        '<svg class="ic" viewBox="0 0 34 34" aria-hidden="true">' +
+        (ICON[t] || ICON.XSS) +
+        '</svg>';
+      const labs = [
+        ['What is SQL injection?', 'SQL injection', 'Apprentice'],
+        ['What is a UNION attack?', 'SQL injection', 'Practitioner'],
+        ['Can you log in without a password?', 'SQL injection', 'Apprentice'],
+        ['What is stored XSS?', 'XSS', 'Practitioner'],
+        ['Does banning script tags end XSS?', 'XSS', 'Apprentice'],
+        ['What is a race condition?', 'Race conditions', 'Apprentice'],
+        ['Signed out, but are you really gone?', 'Authentication', 'Practitioner'],
+        ['Who gets the half cent?', 'Business logic', 'Practitioner'],
+        ['Whose words does the assistant remember?', 'LLM security', 'Practitioner'],
+        ['A valid signature, but on which part?', 'OAuth', 'Expert'],
+      ];
+      const list = document.getElementById('list');
+      function draw(q = '') {
+        const hit = labs.filter((l) => (l[0] + ' ' + l[1]).toLowerCase().includes(q.toLowerCase()));
+        list.innerHTML =
+          hit
+            .map(
+              (l, n) =>
+                `<div class="row" style="--i:${n}"><span>${icon(l[1])}<span><strong>${l[0]}</strong><small>${l[1]}</small></span></span><span class="d-${l[2][0].toLowerCase()}">${l[2]}</span><span><button class="btn small" data-go="ws">Open lab</button></span></div>`,
+            )
+            .join('') || '<p style="color:var(--muted)">No lab matches. Try another word.</p>';
+      }
+      draw();
+      document.getElementById('q').oninput = (e) => draw(e.target.value);
+      function show(v) {
+        document.querySelectorAll('.view').forEach((e) => e.classList.toggle('on', e.id === v));
+        document
+          .querySelectorAll('[data-v]')
+          .forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v));
+        document.getElementById('top').style.display = v === 'ws' ? 'none' : '';
+        scrollTo(0, 0);
+      }
+      document.addEventListener('click', (e) => {
+        const t = e.target.closest('[data-v],[data-go]');
+        if (t) show(t.dataset.v || t.dataset.go);
+      });
+      const seen = new IntersectionObserver(
+        (es) => es.forEach((e) => e.target.classList.toggle('in', e.isIntersecting)),
+        { threshold: 0.2 },
+      );
+      document.querySelectorAll('.stage,.steps div,section h2').forEach((e, i) => {
+        e.classList.add('reveal');
+        e.style.transitionDelay = (i % 3) * 90 + 'ms';
+        seen.observe(e);
+      });
+      const state = document.querySelector('.state');
+      document.querySelector('.top .btn').addEventListener('click', () => {
+        state.textContent = 'SOLVED ✓';
+        state.classList.remove('done');
+        void state.offsetWidth;
+        state.classList.add('done');
+      });
+      if (location.hash) show(location.hash.slice(1));
+    </script>
+  </body>
 </html>

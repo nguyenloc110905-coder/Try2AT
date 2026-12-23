@@ -133,7 +133,7 @@ describe('CID-001..CID-045: GitHub Actions CI/CD Workflows Validation', () => {
     }
 
     assert.match(raw, /cache:\s*['"]?npm['"]?/, 'ci.yml must enable npm dependency cache');
-    assert.match(raw, /actions\/upload-artifact@v4/, 'ci.yml must upload verifier report artifact');
+    assert.match(raw, /actions\/upload-artifact@v6/, 'ci.yml must upload verifier report artifact');
   });
 
   it('deploy-staging.yml gates deploy behind verification and isolates fork PRs from secrets', () => {
@@ -201,7 +201,7 @@ describe('CID-001..CID-045: GitHub Actions CI/CD Workflows Validation', () => {
     assert.ok(doc.on && 'schedule' in doc.on, 'nightly-verify.yml must define a cron schedule');
     assert.match(raw, /npm run verify -- --json --report verify-report\.json/);
     assert.match(raw, /npm audit --audit-level=high/);
-    assert.match(raw, /actions\/upload-artifact@v4/);
+    assert.match(raw, /actions\/upload-artifact@v6/);
   });
 });
 

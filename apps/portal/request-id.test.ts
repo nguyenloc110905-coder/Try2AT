@@ -31,7 +31,9 @@ describe('API-015: X-Request-Id tracing', () => {
     const id1 = r1.headers.get('x-request-id');
     assert.ok(id1 && id1.length >= 16);
 
-    const r2 = await fetch(`${base}/api/auth/config`, { headers: { 'x-request-id': 'trace-abc-123' } });
+    const r2 = await fetch(`${base}/api/auth/config`, {
+      headers: { 'x-request-id': 'trace-abc-123' },
+    });
     assert.equal(r2.status, 200);
     assert.equal(r2.headers.get('x-request-id'), 'trace-abc-123');
   });

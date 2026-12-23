@@ -8,7 +8,13 @@ const nextSeq = () => ++seq;
 /** Tạo User giả bằng một dòng, hỗ trợ ghi đè từng trường. */
 export function makeUser(over: Partial<User> = {}): User {
   const n = nextSeq();
-  return { id: `u_test_${n}`, name: `Người dùng thử ${n}`, role: 'student', createdAt: 1_700_000_000_000, ...over };
+  return {
+    id: `u_test_${n}`,
+    name: `Người dùng thử ${n}`,
+    role: 'student',
+    createdAt: 1_700_000_000_000,
+    ...over,
+  };
 }
 
 /** Tạo LabSpec giả bằng một dòng cho unit test. */
@@ -37,11 +43,19 @@ export function makeLabSpec(over: Partial<LabSpec> = {}): LabSpec {
 
 /** Tạo Progress giả bằng một dòng. */
 export function makeProgress(over: Partial<Progress> = {}): Progress {
-  return { firstOpenAt: 1_700_000_000_000, lastActivityAt: 1_700_000_060_000, activeMinutes: 1, wrongSubmits: 0, ...over };
+  return {
+    firstOpenAt: 1_700_000_000_000,
+    lastActivityAt: 1_700_000_060_000,
+    activeMinutes: 1,
+    wrongSubmits: 0,
+    ...over,
+  };
 }
 
 /** Khởi tạo nhanh MemoryStore có sẵn 1 user + 1 progress cho 1 lab bằng một dòng. */
-export async function seedFixtureStore(opts: { user?: Partial<User>; labId?: string; progress?: Partial<Progress> } = {}) {
+export async function seedFixtureStore(
+  opts: { user?: Partial<User>; labId?: string; progress?: Partial<Progress> } = {},
+) {
   const store = new MemoryStore();
   const user = makeUser(opts.user);
   const lab = makeLabSpec(opts.labId ? { id: opts.labId } : {});

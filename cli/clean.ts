@@ -22,5 +22,9 @@ const isMain =
 if (isMain) {
   const dry = process.argv.includes('--dry-run');
   const list = cleanBuildArtifacts(process.cwd(), dry);
-  console.log(list.length ? `${dry ? '[dry-run] ' : ''}Đã dọn: ${list.join(', ')}` : 'Không có sản phẩm build cần dọn.');
+  console.log(
+    list.length
+      ? `${dry ? '[dry-run] ' : ''}Đã dọn: ${list.join(', ')}`
+      : 'Không có sản phẩm build cần dọn.',
+  );
 }
