@@ -54,6 +54,11 @@
     "yaml": "^2.6.0",
     "zod": "^4.6.7"
   },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.23"
+    }
+  },
   "optionalDependencies": {
     "firebase-admin": "^13.0.0"
   },
