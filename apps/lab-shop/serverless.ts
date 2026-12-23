@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { LabSpec } from '@try2at/lab-contract';
 import { examStageAlias, redactFlags } from '../../core/crypto.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
+import { labHostGate } from '../../core/lab-host.ts';
 import { createLabRouter } from './lab-router.ts';
 import type { Tenants, TenantsOptions } from './tenant.ts';
 import { escHtml } from './ui.ts';
@@ -131,6 +132,7 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
 
         const app = express();
         app.disable('x-powered-by');
+        app.use(labHostGate(process.env.LAB_BASE_DOMAIN));
         const defaultJson = express.json({ limit: '64kb' });
         app.use((req, res, next) => {
           if (req.path.endsWith('/api/uploads')) return next();

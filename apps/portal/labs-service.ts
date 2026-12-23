@@ -49,6 +49,7 @@ import {
   type InstanceStateResponse,
 } from '../../core/internal-contract.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
+import { fillLabHost } from '../../core/lab-host.ts';
 import type { LabSpec } from '@try2at/lab-contract';
 import type { PortalStore, ProgressEntry, User } from '../../core/store.ts';
 import { buildOutboundTraceHeaders, startSpan } from '../../core/telemetry.ts';
@@ -1471,7 +1472,7 @@ export class LabsService {
         const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
         return `${base}/stage/${encodeURIComponent(alias)}`;
       }
-      const tpl = this.cfg.labUrlTemplate.replace(/\/+$/, '');
+      const tpl = fillLabHost(this.cfg.labUrlTemplate, alias).replace(/\/+$/, '');
       if (tpl.includes('/lab/{lab}')) {
         return tpl.replace('/lab/{lab}', `/stage/${alias}`);
       }
@@ -1484,7 +1485,7 @@ export class LabsService {
       const base = this.cfg.orchestratorUrl.replace(/\/+$/, '');
       return `${base}/lab/${encodeURIComponent(l.id)}`;
     }
-    return this.cfg.labUrlTemplate.replace('{lab}', l.id).replace(/\/+$/, '');
+    return fillLabHost(this.cfg.labUrlTemplate, l.id).replace('{lab}', l.id).replace(/\/+$/, '');
   }
 
   private buildLaunchUrl(

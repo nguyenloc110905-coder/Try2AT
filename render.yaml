@@ -58,6 +58,9 @@ services:
         value: '1'
       - key: LAB_STORAGE
         value: memory
+      # Đặt khi đã trỏ *.<domain> vào hub, xem docs/runbooks/LAB-SUBDOMAINS.md
+      - key: LAB_BASE_DOMAIN
+        sync: false
       - key: DATA_ROOT
         value: ':memory:'
       - key: WEB_ORIGIN
