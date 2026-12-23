@@ -25,8 +25,6 @@ export interface Config {
   openSignup?: boolean;
   requireRulesAcceptance?: boolean;
   writeupUnlockDays?: number;
-  /** Gate later chapters behind earlier capstones. Off by default: every lab is open to every account. */
-  labProgression?: boolean;
   stripeSecretKey?: string;
   stripeWebhookSecret?: string;
   payosClientId?: string;
@@ -108,7 +106,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env.SOCIAL_LOGIN !== '0' && !!(env.FIREBASE_PROJECT_ID || env.FIREBASE_AUTH_EMULATOR_HOST),
     openSignup: env.OPEN_SIGNUP !== '0',
     requireRulesAcceptance: env.REQUIRE_RULES_ACCEPTANCE === '1',
-    labProgression: env.LAB_PROGRESSION === '1',
     ...(env.STRIPE_SECRET_KEY?.trim() ? { stripeSecretKey: env.STRIPE_SECRET_KEY.trim() } : {}),
     ...(env.STRIPE_WEBHOOK_SECRET?.trim()
       ? { stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET.trim() }

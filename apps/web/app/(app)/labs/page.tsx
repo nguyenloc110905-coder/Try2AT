@@ -90,7 +90,6 @@ function LabsCatalogInner() {
   );
 
   const liveLabs = useMemo(() => data ?? [], [data]);
-  const liveLabById = useMemo(() => new Map(liveLabs.map((l) => [l.id, l])), [liveLabs]);
 
   const bookmarkedSet = useMemo(() => {
     if (localBookmarks) return localBookmarks;
@@ -158,12 +157,8 @@ function LabsCatalogInner() {
 
   function launchMysteryLab() {
     if (liveLabs.length === 0) return;
-    const freePool = liveLabs.filter((l) => !l.solved && !l.locked && !l.proLocked);
-    const accessiblePool =
-      freePool.length > 0 ? freePool : liveLabs.filter((l) => !l.locked && !l.proLocked);
-    const candidates =
-      accessiblePool.length > 0 ? accessiblePool : liveLabs.filter((l) => !l.locked);
-    if (candidates.length === 0) return;
+    const unsolved = liveLabs.filter((l) => !l.solved);
+    const candidates = unsolved.length > 0 ? unsolved : liveLabs;
     const pick = candidates[Math.floor(Math.random() * candidates.length)]!;
     router.push(`/labs/${pick.id}?mystery=1`);
   }
@@ -406,48 +401,6 @@ function LabsCatalogInner() {
               {sec.labs.map((lab) => {
                 const diffClass = DIFF_CLASS[lab.difficulty];
                 const xpReward = DIFFICULTY_XP[lab.difficulty];
-                const liveMeta = liveLabById.get(lab.id);
-                const isLocked = Boolean(liveMeta?.locked);
-                const requiresPro = Boolean(liveMeta?.requiresPro);
-                const isProLocked = Boolean(liveMeta?.proLocked);
-
-                if (lab.live && isLocked) {
-                  const lockText =
-                    liveMeta?.lockReason ??
-                    (liveMeta?.mode === 'capstone'
-                      ? `Complete all Chapter ${liveMeta.chapter} guided labs to unlock this Capstone assessment`
-                      : liveMeta && liveMeta.chapter > 1
-                        ? `Complete Chapter 1 Capstone to unlock Chapter ${liveMeta.chapter} labs`
-                        : 'Complete the prerequisite labs to unlock this lab');
-                  return (
-                    <li key={lab.id}>
-                      <div
-                        className={`${styles.labRow} ${styles.labRowUpcoming}`}
-                        aria-disabled="true"
-                      >
-                        <span className={`${styles.diffPill} ${diffClass}`}>
-                          {DIFFICULTY_LABEL[lab.difficulty]}
-                        </span>
-                        <div className={styles.labBody}>
-                          <div className={styles.labTitleRow}>
-                            <strong className={styles.labTitle}>{lab.title}</strong>
-                            <span className={styles.xpBadge}>+{xpReward} XP</span>
-                            {requiresPro && (
-                              <span className={styles.proBadge} aria-label="Pro plan lab">
-                                PRO
-                              </span>
-                            )}
-                          </div>
-                          <p className={styles.labDesc}>Locked: {lockText}</p>
-                        </div>
-                        <span className={`${styles.statusPill} ${styles.statusUpcoming}`}>
-                          Locked
-                        </span>
-                      </div>
-                    </li>
-                  );
-                }
-
                 if (lab.live) {
                   const saved = bookmarkedSet.has(lab.id);
                   return (
@@ -461,30 +414,16 @@ function LabsCatalogInner() {
                             <div className={styles.labTitleRow}>
                               <strong className={styles.labTitle}>{lab.title}</strong>
                               <span className={styles.xpBadge}>+{xpReward} XP</span>
-                              {requiresPro && (
-                                <span className={styles.proBadge} aria-label="Pro plan lab">
-                                  PRO
-                                </span>
-                              )}
                             </div>
                             <p className={styles.labDesc}>{lab.summary}</p>
                           </div>
-                          {isProLocked && !lab.solved ? (
-                            <div className={styles.statusStack}>
-                              <span className={`${styles.statusPill} ${styles.statusPro}`}>
-                                Pro plan required
-                              </span>
-                              <span className={styles.upgradeHint}>Upgrade to Pro →</span>
-                            </div>
-                          ) : (
-                            <span
-                              className={`${styles.statusPill} ${
-                                lab.solved ? styles.statusSolved : styles.statusReady
-                              }`}
-                            >
-                              {lab.solved ? 'Pwned' : lab.started ? 'In progress' : 'Try it!'}
-                            </span>
-                          )}
+                          <span
+                            className={`${styles.statusPill} ${
+                              lab.solved ? styles.statusSolved : styles.statusReady
+                            }`}
+                          >
+                            {lab.solved ? 'Pwned' : lab.started ? 'In progress' : 'Try it!'}
+                          </span>
                         </Link>
                         <button
                           type="button"

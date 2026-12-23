@@ -60,7 +60,7 @@ import {
   sanitizeTrafficHeaders,
 } from '../lab-shop/traffic.ts';
 import type { Config } from './config.ts';
-import { assertPlan, requirePlan } from './entitlements.ts';
+import { assertPlan } from './entitlements.ts';
 import { HttpError, checkRateLimit } from './http.ts';
 import { difficultyForLab } from './ranking.ts';
 import { scrubFlagTokens } from './routes/community.ts';
@@ -73,16 +73,6 @@ const LEVEL_TITLES = [
   'Solution',
 ];
 
-/**
- * Determine whether a lab requires a Pro (or higher) subscription plan.
- * Every lab is free: Pro only sells extra tooling (Intruder-Lite, certificates, ...).
- */
-export function labRequiresPro(
-  _l: Pick<LabSpec, 'id' | 'mode' | 'tags' | 'class'> & { difficulty?: LabSpec['difficulty'] },
-): boolean {
-  return false;
-}
-
 /** Sắp xếp lab theo chương tăng dần, guided trước capstone, rồi theo order và id. */
 export function sortLabs<T extends Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { order?: number }>(
   labs: ReadonlyArray<T>,
@@ -94,69 +84,6 @@ export function sortLabs<T extends Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { 
       (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
       a.id.localeCompare(b.id),
   );
-}
-
-/**
- * Tính trạng thái khoá cho từng lab:
- * - Lab ở chương sau bị khoá tới khi qua hết các capstone của chương trước.
- * - Lab có khai báo `prerequisites` bị khoá tới khi qua hết các bài tiên quyết đang hiển thị.
- */
-export function computeLabLocks(
-  labs: ReadonlyArray<Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] }>,
-  solvedIds: ReadonlySet<string>,
-): Map<string, boolean> {
-  const chapters = [...new Set(labs.map((l) => l.chapter))].sort((a, b) => a - b);
-  const visibleIds = new Set(labs.map((l) => l.id));
-  const locks = new Map<string, boolean>();
-  let chapterUnlocked = true;
-  for (const ch of chapters) {
-    const inChapter = labs.filter((l) => l.chapter === ch);
-    for (const l of inChapter) {
-      const prereqs = (l.prerequisites ?? []).filter((pid) => visibleIds.has(pid));
-      const prereqsMet = prereqs.every((pid) => solvedIds.has(pid));
-      locks.set(l.id, !chapterUnlocked || !prereqsMet);
-    }
-    const capstones = inChapter.filter((l) => l.mode === 'capstone');
-    if (capstones.length > 0) {
-      chapterUnlocked = chapterUnlocked && capstones.every((l) => solvedIds.has(l.id));
-    }
-  }
-  return locks;
-}
-
-/**
- * Compute an accurate human-readable lock explanation for a gated lab or capstone:
- * - Earlier chapter capstone gate -> "Complete Chapter 1 Capstone to unlock Chapter N labs"
- * - Capstone with guided prerequisites -> "Complete all Chapter N guided labs to unlock this Capstone assessment"
- */
-export function computeLabLockReason(
-  target: Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] },
-  labs: ReadonlyArray<Pick<LabSpec, 'id' | 'chapter' | 'mode'> & { prerequisites?: string[] }>,
-  solvedIds: ReadonlySet<string>,
-): string | null {
-  const visibleIds = new Set(labs.map((l) => l.id));
-  const missingCapstones = labs.filter(
-    (l) => l.mode === 'capstone' && l.chapter < target.chapter && !solvedIds.has(l.id),
-  );
-  if (missingCapstones.length > 0) {
-    const chapters = [...new Set(missingCapstones.map((c) => c.chapter))].sort((a, b) => a - b);
-    if (chapters.length === 1) {
-      return `Complete Chapter ${chapters[0]} Capstone to unlock Chapter ${target.chapter} labs`;
-    }
-    return `Complete Chapters ${chapters.join(', ')} Capstones to unlock Chapter ${target.chapter} labs`;
-  }
-
-  const missingPrereqs = (target.prerequisites ?? []).filter(
-    (pid) => visibleIds.has(pid) && !solvedIds.has(pid),
-  );
-  if (missingPrereqs.length > 0) {
-    if (target.mode === 'capstone') {
-      return `Complete all Chapter ${target.chapter} guided labs to unlock this Capstone assessment`;
-    }
-    return `Complete prerequisite labs to unlock this lab (${missingPrereqs.length} remaining)`;
-  }
-
-  return null;
 }
 
 export interface StoredInstanceState {
@@ -680,8 +607,6 @@ export class LabsService {
   private instanceStates = new Map<string, StoredInstanceState>();
   /** ADM-030: Manual instructor publish/unpublish overrides per labId. */
   private publishOverrides = new Map<string, boolean>();
-  /** Staff-controlled per-(uid, labId) prerequisite/capstone unlock overrides. */
-  private capstoneUnlockOverrides = new Map<string, boolean>();
   /** ADM-033: On-demand refreshed verifier results per labId (merges over health.json). */
   private liveHealthChecks = new Map<string, VerifierCheckRecord>();
   /** Platform maintenance banner & mode toggle managed by staff. */
@@ -741,7 +666,6 @@ export class LabsService {
   private static readonly STATE_KEYS = {
     maintenance: 'maintenance_state',
     publishOverrides: 'publish_overrides',
-    capstoneUnlockOverrides: 'capstone_unlock_overrides',
     capstoneSteps: 'capstone_steps',
     feedbackItems: 'feedback_items',
   } as const;
@@ -756,16 +680,6 @@ export class LabsService {
     const pub = readSync<Record<string, boolean>>(LabsService.STATE_KEYS.publishOverrides);
     if (pub && typeof pub === 'object') {
       this.publishOverrides = new Map(Object.entries(pub).map(([k, v]) => [k, Boolean(v)]));
-    }
-    const unlocks = readSync<Record<string, boolean>>(
-      LabsService.STATE_KEYS.capstoneUnlockOverrides,
-    );
-    if (unlocks && typeof unlocks === 'object') {
-      this.capstoneUnlockOverrides = new Map(
-        Object.entries(unlocks)
-          .filter(([, v]) => Boolean(v))
-          .map(([k]) => [k, true]),
-      );
     }
     const steps = readSync<Record<string, { steps: number[]; totalSteps: number }>>(
       LabsService.STATE_KEYS.capstoneSteps,
@@ -787,13 +701,10 @@ export class LabsService {
   private async ensurePlatformStateLoaded(): Promise<void> {
     if (this.platformStateLoaded) return this.platformStateLoaded;
     this.platformStateLoaded = (async () => {
-      const [maint, pub, unlocks, steps, fb] = await Promise.all([
+      const [maint, pub, steps, fb] = await Promise.all([
         this.store.getPlatformState<MaintenanceState>(LabsService.STATE_KEYS.maintenance),
         this.store.getPlatformState<Record<string, boolean>>(
           LabsService.STATE_KEYS.publishOverrides,
-        ),
-        this.store.getPlatformState<Record<string, boolean>>(
-          LabsService.STATE_KEYS.capstoneUnlockOverrides,
         ),
         this.store.getPlatformState<Record<string, { steps: number[]; totalSteps: number }>>(
           LabsService.STATE_KEYS.capstoneSteps,
@@ -805,13 +716,6 @@ export class LabsService {
       }
       if (pub && typeof pub === 'object') {
         this.publishOverrides = new Map(Object.entries(pub).map(([k, v]) => [k, Boolean(v)]));
-      }
-      if (unlocks && typeof unlocks === 'object') {
-        this.capstoneUnlockOverrides = new Map(
-          Object.entries(unlocks)
-            .filter(([, v]) => Boolean(v))
-            .map(([k]) => [k, true]),
-        );
       }
       if (steps && typeof steps === 'object') {
         this.capstoneSteps = new Map(
@@ -877,16 +781,6 @@ export class LabsService {
 
   private async activeExamLabIds(uid: string): Promise<ReadonlySet<string>> {
     return this.activeExamLabsResolver ? this.activeExamLabsResolver(uid) : new Set();
-  }
-
-  /** Chapter and prerequisite locks, or an all-open map when progression gating is off. */
-  private progressionLocks(
-    labs: ReadonlyArray<LabSpec>,
-    solvedIds: ReadonlySet<string>,
-  ): Map<string, boolean> {
-    return this.cfg.labProgression
-      ? computeLabLocks(labs, solvedIds)
-      : new Map(labs.map((l) => [l.id, false]));
   }
 
   private async assertNotInActiveExam(uid: string, labId: string, resource: string): Promise<void> {
@@ -1093,138 +987,17 @@ export class LabsService {
     return l;
   }
 
-  /** Staff override to manually unlock or re-lock a gated lab/capstone for a specific learner. */
-  async setCapstoneUnlockOverride(uid: string, labId: string, unlocked: boolean) {
-    await this.ensurePlatformStateLoaded();
-    const key = `${uid}_${labId}`;
-    if (unlocked) {
-      this.capstoneUnlockOverrides.set(key, true);
-    } else {
-      this.capstoneUnlockOverrides.delete(key);
-    }
-    await this.store.setPlatformState(
-      LabsService.STATE_KEYS.capstoneUnlockOverrides,
-      Object.fromEntries(this.capstoneUnlockOverrides),
-    );
-    return { uid, labId, unlocked };
-  }
-
   /**
-   * Anti-enumeration check for `examOnly` targets: returns 404 (not 403) so non-staff
-   * learners cannot enumerate `ch90-exam-*` slugs outside an active exam.
+   * Every practice lab is open to every account. `examOnly` targets answer 404 (not 403) outside an
+   * active exam, so learners cannot enumerate `ch90-exam-*` slugs.
    */
-  async assertExamOnlyVisible(uid: string, target: LabSpec): Promise<void> {
-    if (!target.examOnly) return;
-    if (await this.isLabInActiveExam(uid, target.id)) return;
+  async assertLabAccess(uid: string, lab: LabSpec): Promise<void> {
+    await this.ensurePlatformStateLoaded();
+    if (!lab.examOnly) return;
+    if (await this.isLabInActiveExam(uid, lab.id)) return;
     const caller = await this.store.getUser(uid);
     if (caller?.role === 'staff') return;
     throw new HttpError(404, 'Lab not found.', 'not_found');
-  }
-
-  /**
-   * Unified centralized lab access gate enforced across EVERY `/api/labs/:id/*` route.
-   * Enforces in exact order:
-   *  1. Anti-enumeration for `examOnly` targets (`404 not_found` for non-staff outside active exam).
-   *  2. Chapter / Capstone prerequisite lock (`403 lab_locked`).
-   *  3. Pro Plan entitlement gate (`403 pro_required` with `upgradeUrl: '/billing'`) for Practitioner,
-   *     Expert, and Class B labs (bypassed for staff, active exams, or already-solved reads when `allowSolvedRead`).
-   */
-  async assertLabAccess(
-    uid: string,
-    lab: LabSpec,
-    opts?: { allowSolvedRead?: boolean },
-  ): Promise<void> {
-    await this.ensurePlatformStateLoaded();
-    const [caller, inActiveExam] = await Promise.all([
-      this.store.getUser(uid),
-      this.isLabInActiveExam(uid, lab.id),
-    ]);
-    const isStaff = caller?.role === 'staff';
-
-    // 1. Anti-enumeration for examOnly targets (404, never 403)
-    if (lab.examOnly && !isStaff && !inActiveExam) {
-      throw new HttpError(404, 'Lab not found.', 'not_found');
-    }
-
-    // 2. Chapter / Capstone prerequisite lock (403 lab_locked)
-    await this.assertLabUnlocked(uid, lab);
-
-    // 3. Pro Plan entitlement gate (403 pro_required)
-    if (labRequiresPro(lab) && !isStaff && !inActiveExam) {
-      let allowDueToSolved = false;
-      if (opts?.allowSolvedRead) {
-        const prog = await this.store.getProgress(uid, lab.id);
-        allowDueToSolved = Boolean(prog.solvedAt);
-      }
-      if (!allowDueToSolved) {
-        const entitlement = await this.store.getEntitlement(uid);
-        assertPlan(entitlement, 'pro', {
-          userRole: caller?.role,
-          errorMessage: 'Pro plan required for Practitioner and Expert labs.',
-        });
-      }
-    }
-  }
-
-  /** API-026 / CAP-045: Returns 404 for hidden examOnly targets or 403 `lab_locked` when gated (staff/override/active-exam bypasses). */
-  async assertLabUnlocked(uid: string, target: LabSpec): Promise<void> {
-    await this.ensurePlatformStateLoaded();
-    if (target.examOnly) {
-      if (await this.isLabInActiveExam(uid, target.id)) return;
-      const caller = await this.store.getUser(uid);
-      if (caller?.role === 'staff') return;
-      throw new HttpError(404, 'Lab not found.', 'not_found');
-    }
-    if (!this.cfg.labProgression) return;
-    if (this.capstoneUnlockOverrides.get(`${uid}_${target.id}`)) return;
-    if (await this.isLabInActiveExam(uid, target.id)) return;
-    const caller = await this.store.getUser(uid);
-    if (caller?.role === 'staff') return;
-
-    const all = sortLabs(this.visible());
-    const visibleIds = new Set(all.map((l) => l.id));
-    const hasEarlierCapstones = all.some(
-      (l) => l.mode === 'capstone' && l.chapter < target.chapter,
-    );
-    const activePrereqs = (target.prerequisites ?? []).filter((pid) => visibleIds.has(pid));
-    if (!hasEarlierCapstones && activePrereqs.length === 0) return;
-
-    // Batch fetch ONCE via listUserProgress(uid) — eliminates N+1 per-lab getProgress() read storm.
-    const progressEntries = await this.store.listUserProgress(uid);
-    const solvedIds = new Set<string>();
-    for (const entry of progressEntries) {
-      if (entry.progress.solvedAt) solvedIds.add(entry.labId);
-    }
-    const locks = computeLabLocks(all, solvedIds);
-    if (locks.get(target.id)) {
-      const requiredCapstones = all
-        .filter((l) => l.mode === 'capstone' && l.chapter < target.chapter && !solvedIds.has(l.id))
-        .map((l) => ({ id: l.id, chapter: l.chapter, title: l.title }));
-      const requiredPrerequisites = activePrereqs
-        .filter((pid) => !solvedIds.has(pid))
-        .map((pid) => {
-          const dep = all.find((x) => x.id === pid);
-          return { id: pid, chapter: dep?.chapter ?? target.chapter, title: dep?.title ?? pid };
-        });
-      if (requiredCapstones.length > 0) {
-        const chapters = [...new Set(requiredCapstones.map((c) => c.chapter))].sort(
-          (a, b) => a - b,
-        );
-        const message =
-          chapters.length === 1
-            ? `Complete Chapter ${chapters[0]} Capstone to unlock Chapter ${target.chapter} labs.`
-            : `Complete Chapters ${chapters.join(', ')} Capstones to unlock Chapter ${target.chapter} labs.`;
-        throw new HttpError(403, message, 'lab_locked', {
-          requiredCapstones,
-          ...(requiredPrerequisites.length ? { requiredPrerequisites } : {}),
-        });
-      }
-      const prereqMessage =
-        target.mode === 'capstone'
-          ? `Complete all Chapter ${target.chapter} guided labs to unlock this Capstone assessment (${requiredPrerequisites.length} remaining).`
-          : `Complete prerequisite labs to unlock this lab (${requiredPrerequisites.length} remaining).`;
-      throw new HttpError(403, prereqMessage, 'lab_locked', { requiredPrerequisites });
-    }
   }
 
   private hintThresholds(): HintThresholds {
@@ -1253,15 +1026,7 @@ export class LabsService {
     }
   }
 
-  private summary(
-    l: LabSpec,
-    p: Progress,
-    locked = false,
-    lockReason: string | null = null,
-    proMeta?: { requiresPro: boolean; proLocked: boolean },
-  ) {
-    const requiresPro = proMeta?.requiresPro ?? labRequiresPro(l);
-    const proLocked = proMeta?.proLocked ?? false;
+  private summary(l: LabSpec, p: Progress) {
     return {
       id: l.id,
       chapter: l.chapter,
@@ -1273,64 +1038,28 @@ export class LabsService {
       tags: l.mode === 'capstone' ? [] : l.tags,
       solved: !!p.solvedAt,
       started: !!p.firstOpenAt,
-      locked,
-      lockReason: locked ? lockReason : null,
-      requiresPro,
-      proLocked,
     };
   }
 
   async list(uid: string) {
     await this.ensurePlatformStateLoaded();
-    const labs = sortLabs(this.visible());
-    const [caller, progressEntries, entitlement] = await Promise.all([
-      this.store.getUser(uid),
-      this.store.listUserProgress(uid),
-      this.store.getEntitlement(uid),
-    ]);
+    const progressEntries = await this.store.listUserProgress(uid);
     const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
-    const pairs = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
-    const isStaff = caller?.role === 'staff';
-    const hasProAccess = requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
-    const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
-    const locks = this.progressionLocks(labs, solvedIds);
-    return pairs.map(({ l, p }) => {
-      const locked =
-        isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
-          ? false
-          : (locks.get(l.id) ?? false);
-      const lockReason = locked ? computeLabLockReason(l, labs, solvedIds) : null;
-      const requiresPro = labRequiresPro(l);
-      const proLocked = requiresPro && !hasProAccess;
-      return this.summary(l, p, locked, lockReason, { requiresPro, proLocked });
-    });
+    return sortLabs(this.visible()).map((l) =>
+      this.summary(l, progressByLab.get(l.id) ?? emptyProgress()),
+    );
   }
 
   /** Tiến độ chi tiết của chính người gọi cho mọi lab hiển thị. */
   async myProgress(uid: string) {
     await this.ensurePlatformStateLoaded();
     const labs = this.visible().sort((a, b) => a.chapter - b.chapter || a.id.localeCompare(b.id));
-    const [caller, progressEntries, entitlement] = await Promise.all([
-      this.store.getUser(uid),
-      this.store.listUserProgress(uid),
-      this.store.getEntitlement(uid),
-    ]);
+    const progressEntries = await this.store.listUserProgress(uid);
     const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
-    const pairs = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
-    const isStaff = caller?.role === 'staff';
-    const hasProAccess = requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
-    const solvedIds = new Set(pairs.filter((x) => x.p.solvedAt).map((x) => x.l.id));
-    const locks = this.progressionLocks(labs, solvedIds);
-    const items = pairs.map(({ l, p }) => {
-      const locked =
-        isStaff || this.capstoneUnlockOverrides.get(`${uid}_${l.id}`)
-          ? false
-          : (locks.get(l.id) ?? false);
-      const lockReason = locked ? computeLabLockReason(l, labs, solvedIds) : null;
-      const requiresPro = labRequiresPro(l);
-      const proLocked = requiresPro && !hasProAccess;
+    const items = labs.map((l) => {
+      const p = progressByLab.get(l.id) ?? emptyProgress();
       return {
-        ...this.summary(l, p, locked, lockReason, { requiresPro, proLocked }),
+        ...this.summary(l, p),
         activeMinutes: p.activeMinutes,
         wrongSubmits: p.wrongSubmits,
         solvedAt: p.solvedAt ?? null,
@@ -1375,69 +1104,21 @@ export class LabsService {
     };
   }
 
-  /** Compute per-lab lock map for a user (respecting staff role, overrides, and active exams). */
-  async computeLocksForUser(
-    uid: string,
-    visibleLabs?: LabSpec[],
-    solvedIds?: ReadonlySet<string>,
-  ): Promise<Map<string, boolean>> {
-    await this.ensurePlatformStateLoaded();
-    const ordered = sortLabs(visibleLabs ?? this.visible());
-    if (!this.cfg.labProgression) return new Map(ordered.map((l) => [l.id, false]));
-    const [caller, examLabIds] = await Promise.all([
-      this.store.getUser(uid),
-      this.activeExamLabIds(uid),
-    ]);
-    if (caller?.role === 'staff') {
-      return new Map(ordered.map((l) => [l.id, false]));
-    }
-    let solved = solvedIds;
-    if (!solved) {
-      // Single batch query via listUserProgress(uid) — zero N+1 per-lab getProgress() calls.
-      const entries = await this.store.listUserProgress(uid);
-      const set = new Set<string>();
-      for (const entry of entries) {
-        if (entry.progress.solvedAt) set.add(entry.labId);
-      }
-      solved = set;
-    }
-    const baseLocks = this.progressionLocks(ordered, solved);
-    const locks = new Map<string, boolean>();
-    for (const l of ordered) {
-      const hasOverride = Boolean(this.capstoneUnlockOverrides.get(`${uid}_${l.id}`));
-      const isLocked = hasOverride || examLabIds.has(l.id) ? false : (baseLocks.get(l.id) ?? false);
-      locks.set(l.id, isLocked);
-    }
-    return locks;
-  }
-
   /** Dữ liệu cho trang chủ sau đăng nhập: tiến độ tổng, tiến độ từng chương, bài nên làm tiếp. */
   async home(uid: string) {
     await this.ensurePlatformStateLoaded();
     const labs = sortLabs(this.visible());
-    const [caller, progressEntries, entitlement] = await Promise.all([
-      this.store.getUser(uid),
-      this.store.listUserProgress(uid),
-      this.store.getEntitlement(uid),
-    ]);
+    const progressEntries = await this.store.listUserProgress(uid);
     const progressByLab = new Map(progressEntries.map((e) => [e.labId, e.progress]));
     const rows = labs.map((l) => ({ l, p: progressByLab.get(l.id) ?? emptyProgress() }));
-    const solvedIds = new Set(rows.filter((r) => r.p.solvedAt).map((r) => r.l.id));
-    const solved = solvedIds.size;
-    const locks = await this.computeLocksForUser(uid, labs, solvedIds);
-    const hasProAccess = requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
+    const solved = rows.filter((r) => r.p.solvedAt).length;
     const chapters = [...new Set(labs.map((l) => l.chapter))].map((c) => ({
       chapter: c,
       total: rows.filter((r) => r.l.chapter === c).length,
       solved: rows.filter((r) => r.l.chapter === c && r.p.solvedAt).length,
     }));
-    // Prioritize most recently active accessible lab (not chapter-locked and not Pro-locked).
-    const open = rows.filter(
-      (r) => !r.p.solvedAt && !locks.get(r.l.id) && !(labRequiresPro(r.l) && !hasProAccess),
-    );
-    const proLockedRemaining = rows.filter(
-      (r) => !r.p.solvedAt && labRequiresPro(r.l) && !hasProAccess,
-    ).length;
+    // Prefer the most recently active unsolved lab.
+    const open = rows.filter((r) => !r.p.solvedAt);
     const started = open
       .filter((r) => r.p.firstOpenAt)
       .sort((a, b) => (b.p.lastActivityAt ?? 0) - (a.p.lastActivityAt ?? 0));
@@ -1460,7 +1141,6 @@ export class LabsService {
           }
         : null,
       allSolved: labs.length > 0 && solved === labs.length,
-      proLockedRemaining,
     };
   }
 
@@ -2042,27 +1722,23 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken) {
-      await this.assertLabUnlocked(uid, l);
+      await this.assertLabAccess(uid, l);
     }
     const inExam = Boolean(opaqueToken) || (await this.isLabInActiveExam(uid, id));
-    const [caller, p, notesList, entitlement] = await Promise.all([
+    const [caller, p, notesList] = await Promise.all([
       this.store.getUser(uid),
       this.store.getProgress(uid, id),
       this.store.listNotes(uid, id),
-      this.store.getEntitlement(uid),
     ]);
     const valid = notesList.filter(noteIsValid).length;
     const mysteryActive = Boolean(caller?.preferences?.mysteryMode && !p.solvedAt && !inExam);
-    const requiresPro = labRequiresPro(l);
-    const hasProAccess = inExam || requirePlan(entitlement, 'pro', { userRole: caller?.role }).ok;
-    const proLocked = requiresPro && !hasProAccess;
     const brief =
       !inExam && l.brief && existsSync(join(l.dir, l.brief))
         ? readFileSync(join(l.dir, l.brief), 'utf8')
         : inExam
           ? 'Active Practical Certification Exam Target. Exploit the live target application to retrieve your unique tenant flag and submit it in the Exam Command Room. Hints, vulnerability tags, and writeups are disabled during exam mode.'
           : '';
-    const baseSummary = this.summary(l, p, false, null, { requiresPro, proLocked });
+    const baseSummary = this.summary(l, p);
     if (inExam) {
       return {
         ...baseSummary,
@@ -2978,7 +2654,7 @@ export class LabsService {
     const { labId: id } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Official writeups');
-    await this.assertLabAccess(uid, l, { allowSolvedRead: true });
+    await this.assertLabAccess(uid, l);
     const thresholds = this.hintThresholds();
     const p = await this.store.getProgress(uid, id);
     const valid = (await this.store.listNotes(uid, id)).filter(noteIsValid).length;
@@ -3088,7 +2764,7 @@ export class LabsService {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken) {
-      await this.assertLabAccess(uid, l, { allowSolvedRead: true });
+      await this.assertLabAccess(uid, l);
     }
     if (this.store.listNoteEntries) {
       return (await this.store.listNoteEntries(uid, id)).map((entry) => {
@@ -3113,7 +2789,7 @@ export class LabsService {
   /** HNT-042: Learners who have solved a lab can submit their own writeup for instructor moderation (unified store + flag redaction). */
   async submitCommunityWriteup(uid: string, id: string, title: string, content: string) {
     const l = this.get(id);
-    await this.assertLabAccess(uid, l, { allowSolvedRead: true });
+    await this.assertLabAccess(uid, l);
     const p = await this.store.getProgress(uid, id);
     if (!p.solvedAt) {
       throw new HttpError(
@@ -3149,7 +2825,7 @@ export class LabsService {
   async listCommunityWriteups(uid: string, role: 'student' | 'staff', id: string) {
     const l = this.get(id);
     await this.assertNotInActiveExam(uid, id, 'Community writeups');
-    await this.assertLabAccess(uid, l, { allowSolvedRead: true });
+    await this.assertLabAccess(uid, l);
     const p = await this.store.getProgress(uid, id);
     if (l.mode === 'capstone' && role !== 'staff' && !p.solvedAt) {
       throw new HttpError(
@@ -3581,7 +3257,7 @@ export class LabsService {
   ): Promise<LabFeedbackItem> {
     await this.ensurePlatformStateLoaded();
     const l = this.get(labId);
-    await this.assertExamOnlyVisible(uid, l);
+    await this.assertLabAccess(uid, l);
     const now = Date.now();
     const item: LabFeedbackItem = {
       id: `fb_${now}_${Math.random().toString(36).slice(2, 8)}`,

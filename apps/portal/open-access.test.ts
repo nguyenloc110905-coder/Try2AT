@@ -57,16 +57,8 @@ describe('Free accounts can use the whole practice catalog', () => {
     const practice = listLabIds()
       .map(loadLab)
       .filter((l) => !l.examOnly);
-    const list = (await c.get('/api/labs')).json() as {
-      id: string;
-      locked: boolean;
-      proLocked: boolean;
-    }[];
+    const list = (await c.get('/api/labs')).json() as { id: string }[];
     assert.equal(list.length, practice.length);
-    assert.deepEqual(
-      list.filter((l) => l.locked || l.proLocked).map((l) => l.id),
-      [],
-    );
     for (const lab of list) {
       const res = await c.get(`/api/labs/${lab.id}`);
       assert.equal(res.status, 200, `${lab.id} must open for a free learner`);

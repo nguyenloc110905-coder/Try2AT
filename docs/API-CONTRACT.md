@@ -70,7 +70,6 @@ Every error returns a uniform JSON envelope without stack traces, database colle
 | `forbidden`             | 403  | Insufficient role (`requireRole`)                                                       |
 | `csrf`                  | 403  | Missing `X-Requested-With: fetch` or disallowed Origin/Referer                          |
 | `account_disabled`      | 403  | Account disabled by staff                                                               |
-| `lab_locked`            | 403  | Only with `LAB_PROGRESSION=1`: unsolved prior-chapter capstone (`requiredCapstones`)    |
 | `hint_locked`           | 403  | Hint unlock condition not met (`condition` included; text never leaked)                 |
 | `capstone_no_hints`     | 403  | Hints disabled for capstone labs                                                        |
 | `writeup_locked`        | 403  | Writeup requires solve or 7 days elapsed                                                |

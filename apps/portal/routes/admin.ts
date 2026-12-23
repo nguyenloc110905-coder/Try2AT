@@ -1101,31 +1101,6 @@ export function adminRoutes(
     }),
   );
 
-  /** Staff override: grant or revoke capstone/prerequisite unlock for a specific learner. */
-  r.post(
-    '/labs/:id/unlock-override',
-    wrap(async (req, res) => {
-      const actor = (req as Authed).user;
-      const body = parse(
-        z.object({
-          uid: z.string().trim().min(1).max(64),
-          unlocked: z.boolean(),
-        }),
-        req.body ?? {},
-      );
-      const labId = String(req.params.id);
-      const result = await labs.setCapstoneUnlockOverride(body.uid, labId, body.unlocked);
-      await store.addAuditLog?.({
-        uid: actor.id,
-        action: 'admin_capstone_unlock_override',
-        targetId: labId,
-        metadata: { learnerUid: body.uid, unlocked: body.unlocked },
-        createdAt: Date.now(),
-      });
-      res.json(result);
-    }),
-  );
-
   /** Staff certificate revocation: durably marks credential revoked and logs an immutable audit event. */
   r.post(
     '/certificates/:certId/revoke',

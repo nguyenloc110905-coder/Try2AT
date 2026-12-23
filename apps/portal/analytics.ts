@@ -70,7 +70,6 @@ export interface AdaptiveStudyPlan {
   goalMet: boolean;
   weakestDomain: { key: SkillDomainKey; label: string; score: number } | null;
   recommendations: StudyRecommendation[];
-  proLockedRemaining: number;
 }
 
 export interface LabProgressPair {
@@ -85,8 +84,6 @@ export interface ProcessingAnalyticsInput {
   events: ActivityEvent[];
   learningPaths: LearningPathCatalogItem[];
   firstBloodMap?: Map<string, FirstBloodAchievement>;
-  lockedLabIds?: ReadonlySet<string>;
-  proLockedLabIds?: ReadonlySet<string>;
   nowMs?: number;
 }
 
@@ -495,8 +492,6 @@ export function computeAdaptiveStudyPlan(
   skillRadar: SkillRadarAxis[],
   learningPaths: LearningPathCatalogItem[],
   nowMs = Date.now(),
-  lockedLabIds?: ReadonlySet<string>,
-  proLockedLabIds?: ReadonlySet<string>,
 ): AdaptiveStudyPlan {
   const rawGoal = user?.preferences?.weeklyGoalLabs;
   const weeklyGoalLabs =
@@ -531,14 +526,7 @@ export function computeAdaptiveStudyPlan(
   const diffDistance = (d: Difficulty) =>
     Math.abs(DIFFICULTY_ORDER[d] - DIFFICULTY_ORDER[preferredDiff]);
 
-  const isUnavailable = (labId: string) =>
-    Boolean(lockedLabIds?.has(labId) || proLockedLabIds?.has(labId));
-
-  const proLockedRemaining = pairs.filter(
-    (x) => !x.progress.solvedAt && Boolean(proLockedLabIds?.has(x.lab.id)),
-  ).length;
-
-  const unsolved = pairs.filter((x) => !x.progress.solvedAt && !isUnavailable(x.lab.id));
+  const unsolved = pairs.filter((x) => !x.progress.solvedAt);
   const picked = new Map<string, StudyRecommendation>();
 
   const toRec = (pair: LabProgressPair, reasonTag: string): StudyRecommendation => {
@@ -607,12 +595,7 @@ export function computeAdaptiveStudyPlan(
       for (const labId of path.labIds) {
         if (picked.size >= 3) break;
         const candidate = pairById.get(labId);
-        if (
-          candidate &&
-          !candidate.progress.solvedAt &&
-          !isUnavailable(labId) &&
-          !picked.has(labId)
-        ) {
+        if (candidate && !candidate.progress.solvedAt && !picked.has(labId)) {
           picked.set(labId, toRec(candidate, `Next step in ${path.title}`));
           break;
         }
@@ -652,7 +635,6 @@ export function computeAdaptiveStudyPlan(
         }
       : null,
     recommendations: [...picked.values()].slice(0, 3),
-    proLockedRemaining,
   };
 }
 
@@ -671,8 +653,6 @@ export function computeProcessingAnalytics(
     skillRadar,
     input.learningPaths,
     nowMs,
-    input.lockedLabIds,
-    input.proLockedLabIds,
   );
 
   return {

@@ -35,7 +35,6 @@ const OTHER_LAB = 'ch01-admin-access';
 const baseEnv = {
   MASTER_SECRET: MASTER,
   ALLOW_UNVERIFIED: '1',
-  LAB_PROGRESSION: '1',
   HEALTH_FILE: '/nonexistent',
   LAB_URL_TEMPLATE: 'http://lab.test',
   INVITES: 'a:u_a:An,b:u_b:Bình,c:u_c:Chi,d:u_d:Dũng,t:u_t:Thầy:staff',
@@ -568,10 +567,10 @@ describe('HNT-023 / HNT-040 / HNT-044 / CHT-028 / CHT-030: Capstone zero-hints &
     assert.equal((await a.get('/api/labs/ch01-capstone-zero-hints/writeup')).status, 403);
     assert.equal((await a.post('/api/labs/ch01-capstone-zero-hints/hints/4', {})).status, 403);
 
-    // Locked chapter 2 lab writeup returns 403 lab_locked (HNT-040 / CHT-028)
+    // An open lab still keeps its writeup until it is solved (HNT-040 / CHT-028)
     const ch2Writeup = await a.get('/api/labs/ch02-next-chapter/writeup');
     assert.equal(ch2Writeup.status, 403);
-    assert.equal(ch2Writeup.json().code, 'lab_locked');
+    assert.equal(ch2Writeup.json().code, 'writeup_locked');
 
     // Solve capstone as u_a -> u_a can read L4 writeup & submit community writeup, while unsolved u_b is blocked from community writeups!
     const capFlagA = flagFor(labSecret(MASTER, 'ch01-capstone-zero-hints'), 'u_a');

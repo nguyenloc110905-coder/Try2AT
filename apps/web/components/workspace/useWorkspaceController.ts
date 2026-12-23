@@ -88,8 +88,6 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const [iframePathLabel, setIframePathLabel] = useState('/');
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
-  const [launchErrorCode, setLaunchErrorCode] = useState<string | null>(null);
-  const [launchErrorStatus, setLaunchErrorStatus] = useState<number | null>(null);
   const initializedLabRef = useRef<string | null>(null);
   const launchingRef = useRef(false);
 
@@ -253,8 +251,6 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       launchingRef.current = true;
       setLaunching(true);
       setLaunchError(null);
-      setLaunchErrorCode(null);
-      setLaunchErrorStatus(null);
       try {
         const res = await api<{ url: string }>(`/labs/${labId}/launch`, {
           method: 'POST',
@@ -280,8 +276,6 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       } catch (e) {
         const err = e as ApiError;
         setLaunchError(err.message || 'Unable to launch target lab environment.');
-        setLaunchErrorCode(err.code ?? null);
-        setLaunchErrorStatus(typeof err.status === 'number' ? err.status : null);
       } finally {
         launchingRef.current = false;
         setLaunching(false);
@@ -789,10 +783,6 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     [activeCookies, repeaterMode, rawRequestText, headerRows, history],
   );
 
-  const launchProRequired =
-    launchErrorCode === 'pro_required' ||
-    (launchErrorStatus === 403 && /pro plan required/i.test(launchError ?? ''));
-
   return {
     launchUrl,
     iframeSrc,
@@ -803,8 +793,6 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     setIframePathLabel,
     launching,
     launchError,
-    launchErrorCode,
-    launchProRequired,
     initializeLabFrame,
     navigateIframe,
     navigateToPath,

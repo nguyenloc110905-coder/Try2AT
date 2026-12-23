@@ -103,11 +103,6 @@ export const API_ERROR_CODES = {
   },
   code_login_disabled: { status: 403, message: 'Access code sign-in is disabled.' },
   invite_required: { status: 403, message: 'Account is not linked to an invite code.' },
-  lab_locked: {
-    status: 403,
-    message:
-      'This lab is locked. Complete the prerequisite labs or previous chapter capstone first.',
-  },
   hint_locked: {
     status: 403,
     message: 'You have not met the requirements to unlock this hint level yet.',

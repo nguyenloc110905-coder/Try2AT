@@ -485,9 +485,6 @@ describe('UXP — Accessibility attributes, keyboard shortcuts & 3-part error me
     assert.equal(serverErr.traceId, 'trc-abc123');
     assert.match(serverErr.nextStep, /trc-abc123/);
 
-    const locked = formatActionableError({ status: 403, code: 'lab_locked' });
-    assert.match(locked.why, /capstone/i);
-
     const wrongFlag = formatWrongFlagMessage();
     assert.ok(wrongFlag.what && wrongFlag.why && wrongFlag.nextStep);
     assert.doesNotMatch(
@@ -570,25 +567,15 @@ describe('VIS — Visual Brand Identity, SVG Asset System & Contrast Verificatio
 });
 
 describe('V3-3A — Transparent Pro paywall, honest copy, /account consolidation & 860px breakpoint', () => {
-  it('renders transparent Pro badges and paywall without Retry Launch on 403 pro_required', () => {
-    const labsPage = readWeb('app/(app)/labs/page.tsx');
-    assert.match(labsPage, /requiresPro/);
-    assert.match(labsPage, /proLocked/);
-    assert.match(labsPage, /Pro plan required/);
-    assert.match(labsPage, /Upgrade to Pro/);
-
-    const detailPage = readWeb('app/(app)/labs/[id]/page.tsx');
-    assert.match(detailPage, /ProPaywallCard/);
-    assert.match(detailPage, /pro_required/);
-
-    const workspacePage = readWeb('app/(app)/labs/[id]/workspace/page.tsx');
-    assert.match(workspacePage, /ProPaywallCard/);
-    assert.match(workspacePage, /isProLocked/);
-    assert.match(workspacePage, /isFreePlan/);
-
-    const targetPane = readWeb('components/workspace/TargetFramePane.tsx');
-    assert.match(targetPane, /launchProRequired/);
-    assert.match(targetPane, /ProPaywallCard/);
+  it('never locks a lab in the UI and keeps the Pro notice on the Range Runner only', () => {
+    for (const page of [
+      'app/(app)/labs/page.tsx',
+      'app/(app)/labs/[id]/page.tsx',
+      'app/(app)/labs/[id]/workspace/page.tsx',
+      'components/workspace/TargetFramePane.tsx',
+    ])
+      assert.doesNotMatch(readWeb(page), /proLocked|requiresPro|lockReason|Paywall/i);
+    assert.match(readWeb('app/(app)/labs/[id]/workspace/page.tsx'), /isFreePlan/);
 
     const repeater = readWeb('components/workspace/RepeaterWorkbench.tsx');
     assert.match(repeater, /isFreePlan/);
@@ -778,7 +765,7 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
     assert.match(wsCss, /@media\s*\(max-width:\s*1099px\)/);
   });
 
-  it('applies Editorial Paper Reading Theme (--paper-bg, 68ch, 17px/1.72) on /topics/[slug] & /labs/[id]/writeup with Launch Lab CTA & PRO badges', () => {
+  it('applies Editorial Paper Reading Theme (--paper-bg, 68ch, 17px/1.72) on /topics/[slug] & /labs/[id]/writeup with Launch Lab CTA', () => {
     const topicCss = readWeb('app/(app)/topics/[slug]/topic-detail.module.css');
     const topicClient = readWeb('app/(app)/topics/[slug]/TopicDetailClient.tsx');
     const writeupCss = readWeb('app/(app)/labs/[id]/writeup/writeup.module.css');
@@ -798,7 +785,7 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
     assert.match(topicCss, /var\(--diff-practitioner\)/);
     assert.match(topicCss, /var\(--diff-expert\)/);
     assert.match(topicClient, /Launch Lab →/);
-    assert.match(topicClient, /styles\.proBadge/);
+    assert.doesNotMatch(topicClient, /proBadge/);
     assert.match(writeupPage, /styles\.readingSheet/);
   });
 

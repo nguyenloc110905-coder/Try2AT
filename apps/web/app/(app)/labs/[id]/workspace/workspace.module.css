@@ -1636,15 +1636,6 @@
   font-family: inherit;
 }
 
-.paywallCenter {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  overflow-y: auto;
-}
-
 .proTagInline {
   display: inline-flex;
   align-items: center;

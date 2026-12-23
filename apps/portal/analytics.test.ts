@@ -205,60 +205,6 @@ describe('Pure Processing Analytics Engine (analytics.ts)', () => {
     assert.equal(res.skillRadar.length, 6);
     assert.equal(res.weeklyVelocity.length, 8);
   });
-
-  it('excludes proLockedLabIds from studyPlan recommendations and reports proLockedRemaining', () => {
-    const freeLab = {
-      ...mockLab('ch01-orders-idor', 1, ['idor', 'apprentice'], 'Orders IDOR'),
-      order: 1,
-    } as unknown as LabSpec;
-    const freeLab2 = {
-      ...mockLab('ch01-admin-access', 1, ['access-control', 'apprentice'], 'Admin Access'),
-      order: 3,
-    } as unknown as LabSpec;
-    const proLab = mockLab(
-      'ch01-checkout-workflow',
-      1,
-      ['business-logic', 'practitioner'],
-      'Checkout Workflow',
-    );
-
-    const resWithFreeLeft = computeProcessingAnalytics({
-      user: { id: 'u_free', name: 'Free Learner', role: 'student' },
-      pairs: [
-        { lab: freeLab, progress: { activeMinutes: 0, wrongSubmits: 0 } },
-        { lab: freeLab2, progress: { activeMinutes: 0, wrongSubmits: 0 } },
-        { lab: proLab, progress: { activeMinutes: 0, wrongSubmits: 0 } },
-      ],
-      submissions: [],
-      events: [],
-      learningPaths: LEARNING_PATHS,
-      proLockedLabIds: new Set(['ch01-checkout-workflow']),
-    });
-
-    assert.equal(resWithFreeLeft.studyPlan.recommendations[0]?.labId, 'ch01-orders-idor');
-    assert.equal(
-      resWithFreeLeft.studyPlan.recommendations.some((r) => r.labId === 'ch01-checkout-workflow'),
-      false,
-    );
-    assert.equal(resWithFreeLeft.studyPlan.proLockedRemaining, 1);
-
-    // When all Free labs are solved, recommendations is empty and proLockedRemaining signals upgrade prompt
-    const resAllFreeSolved = computeProcessingAnalytics({
-      user: { id: 'u_free', name: 'Free Learner', role: 'student' },
-      pairs: [
-        { lab: freeLab, progress: { activeMinutes: 5, wrongSubmits: 0, solvedAt: Date.now() } },
-        { lab: freeLab2, progress: { activeMinutes: 5, wrongSubmits: 0, solvedAt: Date.now() } },
-        { lab: proLab, progress: { activeMinutes: 0, wrongSubmits: 0 } },
-      ],
-      submissions: [],
-      events: [],
-      learningPaths: LEARNING_PATHS,
-      proLockedLabIds: new Set(['ch01-checkout-workflow']),
-    });
-
-    assert.equal(resAllFreeSolved.studyPlan.recommendations.length, 0);
-    assert.equal(resAllFreeSolved.studyPlan.proLockedRemaining, 1);
-  });
 });
 
 describe('Zero-Dependency PDF 1.4 Certificate Generator (pdf-cert.ts)', () => {

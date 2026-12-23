@@ -300,14 +300,12 @@ describe('trang chủ (/api/home)', () => {
     const labs = (await c.get('/api/labs')).json() as {
       id: string;
       chapter: number;
-      locked?: boolean;
     }[];
-    const expectedFirst = labs.find((l) => !l.locked) ?? labs[0];
     const h = (await c.get('/api/home')).json();
     assert.equal(h.stats.solved, 0);
     assert.equal(h.stats.total, labs.length);
     assert.ok(h.stats.total >= 1);
-    assert.equal(h.next.id, expectedFirst.id);
+    assert.equal(h.next.id, labs[0]!.id);
     assert.equal(h.next.inProgress, false);
     assert.equal(h.allSolved, false);
     assert.equal(h.pendingReviews, null);

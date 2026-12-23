@@ -29,7 +29,6 @@ const baseEnv = {
   INTERNAL_API_KEY: INTERNAL_KEY,
   PREVIOUS_INTERNAL_API_KEYS: PREV_INTERNAL_KEY,
   ALLOW_UNVERIFIED: '1',
-  LAB_PROGRESSION: '1',
   HEALTH_FILE: '/nonexistent',
   LAB_URL_TEMPLATE: 'http://lab.test',
   INVITES: 'a:u_a:An,b:u_b:Bình,t:u_t:Thầy:staff',
@@ -109,7 +108,7 @@ describe('API standards: healthz, X-Request-Id, security headers, logging, body 
   it('API-007: exports canonical error code catalog', () => {
     assert.equal(API_ERROR_CODES.payload_too_large.status, 413);
     assert.equal(API_ERROR_CODES.rate_limited.status, 429);
-    assert.equal(API_ERROR_CODES.lab_locked.status, 403);
+    assert.equal(API_ERROR_CODES.writeup_locked.status, 403);
     assert.equal(API_ERROR_CODES.missing_internal_key.status, 401);
   });
 
@@ -321,7 +320,7 @@ describe('API cursor pagination, hints/writeup, summary & idempotency', () => {
     assert.equal(adminDetail.hintLevels[LAB], 4);
   });
 
-  it('API-024 / API-025 / API-026: unpublished lab returns 404, locked chapter lab returns 403 with requirement, capstone hides tags', async () => {
+  it('API-024 / API-025 / API-026: unpublished lab returns 404, later chapters are open, capstone hides tags', async () => {
     const baseSpec = loadLab(LAB);
     const cap1: LabSpec = {
       ...baseSpec,
@@ -332,7 +331,7 @@ describe('API cursor pagination, hints/writeup, summary & idempotency', () => {
     };
     const ch2Lab: LabSpec = {
       ...baseSpec,
-      id: 'ch02-locked-demo',
+      id: 'ch02-later-demo',
       chapter: 2,
       mode: 'guided',
       tags: ['auth'],
@@ -355,22 +354,10 @@ describe('API cursor pagination, hints/writeup, summary & idempotency', () => {
       assert.equal(rUnpub.status, 404);
       assert.equal(rMissing.json().code, rUnpub.json().code);
 
-      // Published chapter 2 lab gated by unsolved chapter 1 capstone -> 403 lab_locked
-      const rLocked = await a.get('/api/labs/ch02-locked-demo');
-      assert.equal(rLocked.status, 403);
-      assert.equal(rLocked.json().code, 'lab_locked');
-      assert.ok(Array.isArray(rLocked.json().requiredCapstones));
-      assert.equal(rLocked.json().requiredCapstones[0].id, 'ch01-capstone-demo');
-
-      // Solve chapter 1 capstone -> chapter 2 lab unlocks!
-      const capFlag = flagFor(labSecret(MASTER, 'ch01-capstone-demo'), 'u_a');
-      assert.equal(
-        (await a.post('/api/labs/ch01-capstone-demo/submit', { flag: capFlag })).json().correct,
-        true,
-      );
-      const rUnlocked = await a.get('/api/labs/ch02-locked-demo');
-      assert.equal(rUnlocked.status, 200);
-      assert.equal(rUnlocked.json().id, 'ch02-locked-demo');
+      // A chapter 2 lab opens although the chapter 1 capstone is unsolved.
+      const rLater = await a.get('/api/labs/ch02-later-demo');
+      assert.equal(rLater.status, 200);
+      assert.equal(rLater.json().id, 'ch02-later-demo');
     } finally {
       lockSrv.close();
     }

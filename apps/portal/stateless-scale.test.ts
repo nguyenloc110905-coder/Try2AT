@@ -43,7 +43,6 @@ function makeTestConfig() {
     MASTER_SECRET: MASTER,
     INTERNAL_API_KEY: INTERNAL_KEY,
     ALLOW_UNVERIFIED: '1',
-    LAB_PROGRESSION: '1',
     HEALTH_FILE: '/nonexistent',
     WEB_ORIGIN: ORIGIN,
     LAB_URL_TEMPLATE: 'http://127.0.0.1:4199/lab/{lab}',
@@ -239,7 +238,7 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
         assert.equal(putTopic.status, 200);
         assert.equal(putTopic.json.topics['access-control'].quizMastered, true);
 
-        // 6. Persist ALL platform_state controls: maintenance, publishOverride, capstoneUnlockOverride, capstoneSteps, feedback
+        // 6. Persist ALL platform_state controls: maintenance, publishOverride, capstoneSteps, feedback
         const maintRes = await inst1.req('/api/admin/maintenance', {
           cookie: staffCookie,
           body: { enabled: true, message: 'Scheduled DB upgrade', eta: '15m' },
@@ -252,12 +251,6 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
           body: { published: false },
         });
         assert.equal(unpubRes.status, 200);
-
-        const unlockRes = await inst1.req('/api/admin/labs/ch01-capstone/unlock-override', {
-          cookie: staffCookie,
-          body: { uid: 'u_alice', unlocked: true },
-        });
-        assert.equal(unlockRes.status, 200);
 
         const stepRes = await inst1.req('/api/labs/ch01-capstone/steps', {
           headers: { 'x-internal-key': INTERNAL_KEY },
@@ -362,7 +355,7 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
     }
   });
 
-  it('eliminates N+1 getProgress() storms in assertLabUnlocked, computeLocksForUser, admin overview & hints-analytics', async () => {
+  it('eliminates N+1 getProgress() storms in the lab list, admin overview & hints-analytics', async () => {
     const store = new MemoryStore();
     const cfg = makeTestConfig();
     const catalog = makeTestCatalog();
@@ -406,26 +399,13 @@ describe('Phase 0B (Schema v5): 100% Stateless Persistence, Distributed Cache, O
 
     const labs = new LabsService(store, cfg, () => catalog);
 
-    // 1. assertLabUnlocked on gated Chapter 2 lab -> <= 1 listUserProgress call, 0 getProgress calls
-    const ch2Spec = catalog.find((l) => l.id === 'ch02-mfa-step')!;
-    await assert.rejects(() => labs.assertLabUnlocked('u_alice', ch2Spec), {
-      code: 'lab_locked',
-    });
-    assert.equal(getProgressCalls, 0, 'assertLabUnlocked must execute 0 per-lab getProgress calls');
-    assert.ok(
-      listUserProgressCalls <= 1,
-      `assertLabUnlocked must execute <= 1 listUserProgress call (got ${listUserProgressCalls})`,
-    );
-
-    // 2. computeLocksForUser -> <= 1 listUserProgress call, 0 getProgress calls
-    getProgressCalls = 0;
-    listUserProgressCalls = 0;
-    const locks = await labs.computeLocksForUser('u_alice', catalog);
-    assert.equal(locks.get('ch02-mfa-step'), true);
-    assert.equal(getProgressCalls, 0, 'computeLocksForUser must execute 0 getProgress calls');
+    // 1. Lab list -> 1 listUserProgress call, 0 getProgress calls
+    const list = await labs.list('u_alice');
+    assert.equal(list.find((l) => l.id === 'ch01-orders-idor')?.solved, true);
+    assert.equal(getProgressCalls, 0, 'list must execute 0 per-lab getProgress calls');
     assert.equal(listUserProgressCalls, 1);
 
-    // 3. GET /api/admin/overview & GET /api/admin/hints-analytics -> 0 getProgress calls, 1 listAllProgress + 1 listUsers!
+    // 2. GET /api/admin/overview & GET /api/admin/hints-analytics -> 0 getProgress calls, 1 listAllProgress + 1 listUsers!
     const inst = await createPortalInstance(store);
     try {
       const staffLogin = await inst.req('/api/login', { body: { code: 'staff-c' } });

@@ -11,10 +11,9 @@ import {
   normalizeActivityFilter,
 } from '../analytics.ts';
 import type { Config } from '../config.ts';
-import { requirePlan } from '../entitlements.ts';
 import { maskCertificateLabId } from '../exams.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
-import { labRequiresPro, type LabsService } from '../labs-service.ts';
+import type { LabsService } from '../labs-service.ts';
 import { MissionsService } from '../missions.ts';
 import { computeCertificateSignature, generateCertificatePdf } from '../pdf-cert.ts';
 import {
@@ -644,7 +643,6 @@ export function academyRoutes(
         allUsers,
         allProgress,
         missionBonusXpByUser,
-        entitlement,
       ] = await Promise.all([
         store.listBookmarks(uid),
         store.listCertificates(uid),
@@ -655,7 +653,6 @@ export function academyRoutes(
         shared.users((req as Authed).user),
         shared.allProgress(uid),
         bonusXpByUser(uid),
-        store.getEntitlement(uid),
       ]);
 
       const myProgressByLab = new Map(
@@ -832,31 +829,9 @@ export function academyRoutes(
       const rankPosition = lb.myEntry?.rank ?? null;
 
       const meUser = allUsers.find((u) => u.id === uid) ?? (req as Authed).user;
-      const hasProAccess = requirePlan(entitlement, 'pro', { userRole: meUser?.role }).ok;
-
-      // Filter chapter-locked & Pro-locked labs before choosing Daily Featured Lab and Adaptive Study Plan recommendations
-      const locks = await labs.computeLocksForUser(uid, visible, solvedSet);
-      const lockedLabIds = new Set(
-        [...locks.entries()].filter(([, isLocked]) => isLocked).map(([id]) => id),
-      );
-      const proLockedLabIds = new Set(
-        visible.filter((l) => labRequiresPro(l) && !hasProAccess).map((l) => l.id),
-      );
-      const accessibleVisible = visible.filter(
-        (l) => !lockedLabIds.has(l.id) && !proLockedLabIds.has(l.id),
-      );
-      const unlockedVisible = visible.filter((l) => !lockedLabIds.has(l.id));
-      const featuredPool =
-        accessibleVisible.length > 0
-          ? accessibleVisible
-          : unlockedVisible.length > 0
-            ? unlockedVisible
-            : visible;
-
-      // Deterministic Daily Featured Lab (rotates daily across accessible unlocked live labs)
+      // Deterministic Daily Featured Lab (rotates daily across live labs)
       const dayNum = Math.floor(now / 86_400_000);
-      const dailyFeaturedLab =
-        featuredPool.length > 0 ? featuredPool[dayNum % featuredPool.length] : null;
+      const dailyFeaturedLab = visible.length > 0 ? visible[dayNum % visible.length] : null;
 
       const missionBonusXp = missionBonusXpByUser.get(uid) ?? 0;
       totalPoints += missionBonusXp;
@@ -871,8 +846,6 @@ export function academyRoutes(
         events,
         learningPaths: LEARNING_PATHS,
         firstBloodMap,
-        lockedLabIds,
-        proLockedLabIds,
         nowMs: now,
       });
 
@@ -1054,7 +1027,7 @@ export function academyRoutes(
       const uid = (req as Authed).user.id;
       const labId = String(req.params.id);
       const spec = labs.get(labId);
-      await labs.assertExamOnlyVisible(uid, spec);
+      await labs.assertLabAccess(uid, spec);
       const item = await store.addBookmark(uid, labId);
       res.status(201).json(item);
     }),

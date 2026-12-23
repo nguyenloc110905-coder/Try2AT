@@ -21,7 +21,6 @@ Tài liệu phân loại toàn bộ biến môi trường dùng cho Portal, Web,
 | `SECURE_COOKIES`           | Không (`0`)                     | Không  | `1` đặt cờ `Secure` cho cookie (bật sau HTTPS)                                          |
 | `TRUST_PROXY`              | Không (`0`)                     | Không  | `1` tin header `X-Forwarded-*` sau reverse proxy                                        |
 | `REQUIRE_RULES_ACCEPTANCE` | Không (`0`)                     | Không  | `1` bắt buộc người học đồng ý `/rules` (`rulesAcceptedAt`) trước khi mở lab (`LEG-017`) |
-| `LAB_PROGRESSION`          | Không (`0`)                     | Không  | `1` khóa lab theo thứ tự chương; mặc định mọi lab mở cho mọi tài khoản                  |
 
 ## 2. Biến Firebase / Firestore
 

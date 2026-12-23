@@ -58,7 +58,6 @@ async function createE2EHarness(): Promise<E2EHarness> {
     MASTER_SECRET,
     INTERNAL_API_KEY,
     ALLOW_UNVERIFIED: '1',
-    LAB_PROGRESSION: '1',
     LAB_URL_TEMPLATE: `${labBase}/lab/{lab}`,
     WEB_ORIGIN: 'http://127.0.0.1:3001',
     INVITES: [
@@ -538,30 +537,6 @@ test('QAT E2E Journey 4: Capstone Step Telemetry, Zero Hints & Expired Token Han
       vouchers: { tcwa: 0, tcwp: 0, tcae: 0 },
       updatedAt: Date.now(),
     });
-
-    // Before prerequisites are solved, capstone is locked (403 lab_locked).
-    const lockedRes = await alice.get('/api/labs/ch01-capstone/hints');
-    assert.equal(lockedRes.status, 403);
-    assert.equal(lockedRes.json().code, 'lab_locked');
-
-    // Complete all Chapter 1 prerequisites so ch01-capstone unlocks.
-    const prereqs = [
-      'ch01-orders-idor',
-      'ch01-info-errors',
-      'ch01-admin-access',
-      'ch01-checkout-workflow',
-      'ch01-price-trust',
-    ];
-    const now = Date.now();
-    for (const labId of prereqs) {
-      await env.store.putProgress('u_e2e_alice', labId, {
-        firstOpenAt: now - 600_000,
-        lastActivityAt: now - 60_000,
-        activeMinutes: 10,
-        wrongSubmits: 0,
-        solvedAt: now - 30_000,
-      });
-    }
 
     // Capstone strictly disallows hints (hints endpoint returns capstone: true, level: -1; direct unlock returns 403).
     const capHints = await alice.get('/api/labs/ch01-capstone/hints');

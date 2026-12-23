@@ -1,7 +1,6 @@
 'use client';
 import { memo, useEffect, useState } from 'react';
 import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
-import ProPaywallCard from '@/components/ProPaywallCard';
 import { COMPANION_TARGETS, sanitizeTargetNavigationPath, type CompanionTarget } from './types';
 
 export interface TargetFramePaneProps {
@@ -14,8 +13,6 @@ export interface TargetFramePaneProps {
   iframePathLabel: string;
   launching: boolean;
   launchError: string | null;
-  launchErrorCode?: string | null;
-  launchProRequired?: boolean;
   isDragging: boolean;
   onNavigateCompanion: (target: CompanionTarget) => void;
   onNavigatePath: (rawPath: string) => { ok: boolean; error?: string } | void;
@@ -34,8 +31,6 @@ const TargetFramePane = memo(function TargetFramePane({
   iframePathLabel,
   launching,
   launchError,
-  launchErrorCode,
-  launchProRequired = false,
   isDragging,
   onNavigateCompanion,
   onNavigatePath,
@@ -145,10 +140,6 @@ const TargetFramePane = memo(function TargetFramePane({
           <div className={styles.iframePlaceholder}>
             <strong>Launching isolated lab environment…</strong>
             <span>Provisioning per-tenant SQLite database and session token.</span>
-          </div>
-        ) : launchProRequired || launchErrorCode === 'pro_required' ? (
-          <div className={styles.iframePlaceholder}>
-            <ProPaywallCard labTitle={displayTitle} compact />
           </div>
         ) : launchError ? (
           <div className={styles.iframePlaceholder}>

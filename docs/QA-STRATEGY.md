@@ -64,17 +64,16 @@ We enforce strict coverage thresholds **only** on security-critical core modules
 
 ### 3.1 Layer 1 — Unit Tests (`QAT-009`–`QAT-017`)
 
-| Capability                                          | Verification Coverage                                                                | Test Suite(s)                                                     |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Secret derivation (`labSecret`)                     | Fixed test vectors, key-version rotation, determinism                                | `core/crypto.test.ts`                                             |
-| Flag derivation (`flagFor`)                         | Fixed vectors, distinct per `(lab, uid)`, constant-time verification                 | `core/crypto.test.ts`, `core/flag-system.test.ts`                 |
-| Flag verification branches                          | Valid, wrong, cross-user, cross-lab, normalized whitespace/case                      | `core/flag-system.test.ts`                                        |
-| Hint unlock rules (`unlockedLevel`, `validateNote`) | All L0–L4 transitions, time/wrong-submit/note boundaries, spam rejection             | `core/hints.test.ts`                                              |
-| `lab.yaml` contract parser                          | Valid manifests, missing fields, bad class/mode/tags, duplicate IDs                  | `core/spec.test.ts`, `cli/lab-unique.test.ts`                     |
-| `hints.md` parser & linter                          | Missing levels, empty sections, hardcoded flags, L2 question check, spoiler payloads | `core/hints-parser.test.ts`, `cli/lab-hints-lint.test.ts`         |
-| Lab lock calculation (`computeLabLocks`)            | Chapter gating, capstone completion unlocks, prerequisite chains                     | `apps/portal/capstone-ch01.test.ts`, `apps/portal/portal.test.ts` |
-| Active time calculation (`touch`)                   | Burst pings, idle gaps (>5 min capped), duplicate timestamps                         | `core/hints.test.ts`                                              |
-| Rate limiter window boundaries                      | Exact limit, limit+1 `429`, window expiry reset, `Retry-After` headers               | `core/store.test.ts`, `apps/portal/resilience.test.ts`            |
+| Capability                                          | Verification Coverage                                                                | Test Suite(s)                                             |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| Secret derivation (`labSecret`)                     | Fixed test vectors, key-version rotation, determinism                                | `core/crypto.test.ts`                                     |
+| Flag derivation (`flagFor`)                         | Fixed vectors, distinct per `(lab, uid)`, constant-time verification                 | `core/crypto.test.ts`, `core/flag-system.test.ts`         |
+| Flag verification branches                          | Valid, wrong, cross-user, cross-lab, normalized whitespace/case                      | `core/flag-system.test.ts`                                |
+| Hint unlock rules (`unlockedLevel`, `validateNote`) | All L0–L4 transitions, time/wrong-submit/note boundaries, spam rejection             | `core/hints.test.ts`                                      |
+| `lab.yaml` contract parser                          | Valid manifests, missing fields, bad class/mode/tags, duplicate IDs                  | `core/spec.test.ts`, `cli/lab-unique.test.ts`             |
+| `hints.md` parser & linter                          | Missing levels, empty sections, hardcoded flags, L2 question check, spoiler payloads | `core/hints-parser.test.ts`, `cli/lab-hints-lint.test.ts` |
+| Active time calculation (`touch`)                   | Burst pings, idle gaps (>5 min capped), duplicate timestamps                         | `core/hints.test.ts`                                      |
+| Rate limiter window boundaries                      | Exact limit, limit+1 `429`, window expiry reset, `Retry-After` headers               | `core/store.test.ts`, `apps/portal/resilience.test.ts`    |
 
 ### 3.2 Layer 2 — API, Data Access & Firestore Security Rules (`QAT-018`–`QAT-028`)
 
