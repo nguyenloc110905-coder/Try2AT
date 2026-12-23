@@ -8,4 +8,5 @@ import { parseCookies } from '@try2at/shared';
 ```
 
 Hiện có:
+
 - `parseCookies(header)` — parse chuỗi header `Cookie` thành map; dùng ở portal và lab-shop.

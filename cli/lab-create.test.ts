@@ -21,7 +21,14 @@ test('CON-028: scaffoldLab sinh đủ file và qua kiểm tra định dạng loa
       tags: ['xss'],
       labsDir: root,
     });
-    for (const f of ['lab.yaml', 'seed.ts', 'brief.md', 'hints.md', 'verify.intended.ts', 'verify.negative.ts']) {
+    for (const f of [
+      'lab.yaml',
+      'seed.ts',
+      'brief.md',
+      'hints.md',
+      'verify.intended.ts',
+      'verify.negative.ts',
+    ]) {
       assert.equal(existsSync(join(dir, f)), true, `thiếu file ${f}`);
     }
     const { loadLab } = await import(`../core/spec.ts?t=${Date.now()}`);

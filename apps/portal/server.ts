@@ -6,4 +6,8 @@ import { loadConfig } from './config.ts';
 const cfg = loadConfig();
 const verifier = cfg.socialLogin ? await firebaseVerifier() : undefined;
 const app = createApp(cfg, await openStore(), verifier);
-app.listen(cfg.port, () => console.log(`portal :${cfg.port} store=${process.env.STORE ?? 'memory'} social=${!!verifier} code=${cfg.codeLogin}`));
+app.listen(cfg.port, () =>
+  console.log(
+    `portal :${cfg.port} store=${process.env.STORE ?? 'memory'} social=${!!verifier} code=${cfg.codeLogin}`,
+  ),
+);

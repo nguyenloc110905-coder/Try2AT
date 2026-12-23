@@ -35,33 +35,38 @@ async function signInWithAccessCode(page: Page, code = DEMO_CODE): Promise<void>
   await expect(accessCodeTab).toBeVisible();
   await accessCodeTab.click();
   await page.getByLabel('Access / Invite Code').fill(code);
-  await page.getByRole('button', { name: 'Sign in with Access Code' }).click();
+  await page.getByRole('button', { name: /^Sign in( with Access Code)?$/ }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15_000 });
 }
 
 async function ensureRulesAccepted(page: Page): Promise<void> {
+  const me = page.waitForResponse((res) => res.url().endsWith('/api/me'));
   await page.goto('/rules');
+  await me;
   const alreadyRecorded = page.getByText(/Agreement recorded:/i);
   const acceptBtn = page.getByRole('button', { name: 'Accept Rules of Engagement' });
   await expect(alreadyRecorded.or(acceptBtn)).toBeVisible();
   if (await alreadyRecorded.isVisible()) return;
 
-  await page.evaluate(() => {
-    const box = document.querySelector('.rules-scrollbox');
-    if (box) {
-      box.scrollTop = box.scrollHeight;
-      box.dispatchEvent(new Event('scroll', { bubbles: true }));
-    }
-  });
-
   const checkbox = page.getByRole('checkbox', {
     name: /I have read and agree to follow the Academy Scope/i,
   });
-  await expect(checkbox).toBeEnabled();
+  // The page may not be hydrated yet, so scroll again until React has seen it.
+  await expect(async () => {
+    await page.evaluate(() => {
+      const box = document.querySelector('.rules-scrollbox');
+      if (box) {
+        box.scrollTop = 0;
+        box.scrollTop = box.scrollHeight;
+        box.dispatchEvent(new Event('scroll', { bubbles: true }));
+      }
+    });
+    await expect(checkbox).toBeEnabled({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await checkbox.check();
   await expect(acceptBtn).toBeEnabled();
   await acceptBtn.click();
-  await expect(page.getByText(/Agreement recorded:|Rules accepted/i)).toBeVisible();
+  await expect(page.getByText(/Agreement recorded:|Rules accepted/i).first()).toBeVisible();
 }
 
 test.describe('Golden Browser E2E Journeys (Round 4)', () => {
@@ -71,7 +76,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     const tracker = attachErrorTracker(page);
     await page.goto('/');
 
-    await expect(page.getByText(/18 verified live labs/i)).toBeVisible();
+    await expect(page.getByText(/141 verified live labs/i).first()).toBeVisible();
 
     // Verify Dark/Light theme toggle updates html[data-theme] cleanly
     const initialTheme = await page.evaluate(
@@ -87,8 +92,8 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     expect(restoredTheme).toBe(initialTheme);
 
     // Interactive HTTP workbench: GraphQL schema + Apply server fix -> 403 Forbidden
-    await page.getByRole('button', { name: /GraphQL schema/i }).click();
-    await page.getByRole('button', { name: /Apply server fix/i }).click();
+    await page.getByRole('tab', { name: /GraphQL schema/i }).click();
+    await page.getByRole('switch', { name: /Apply server fix/i }).click();
     await expect(page.getByText(/403 Forbidden/i).first()).toBeVisible();
 
     expect(tracker.consoleErrors).toEqual([]);
@@ -131,6 +136,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     });
 
     // Verify Sync Cookies control is present in Repeater
+    await page.getByRole('tab', { name: 'Repeater' }).click();
     const syncCookiesBtn = page.getByRole('button', { name: 'Sync Cookies' });
     await expect(syncCookiesBtn).toBeVisible();
     await syncCookiesBtn.click();
@@ -226,7 +232,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     await expect(page.getByText(/Pending Invitations \(/i)).toBeVisible();
     await expect(page.getByText(invitedEmail)).toBeVisible();
 
-    const memberTableBodyText = await membersSection.locator('tbody').innerText();
+    const memberTableBodyText = await membersSection.locator('tbody').first().innerText();
     expect(memberTableBodyText).not.toContain(invitedEmail);
   });
 
@@ -288,7 +294,10 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     expect(stageUrl).not.toContain('ch90-exam-');
 
     // Verify target /account page exposes candidate / candidate123 and zero ch90-exam- strings
-    const accountUrl = `${String(stageUrl).replace(/\/$/, '')}/account`;
+    // The link signs in with a one-off token; follow it first, then read a page under the same stage.
+    await page.request.get(String(stageUrl));
+    const stageBase = String(stageUrl).match(/^.*?\/stage\/s_[a-zA-Z0-9_-]+/)?.[0];
+    const accountUrl = `${stageBase}/account`;
     const accountRes = await page.request.get(accountUrl);
     expect(accountRes.ok()).toBe(true);
     const accountHtml = await accountRes.text();
@@ -338,15 +347,10 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
       const header = document.querySelector('header');
       return header ? getComputedStyle(header).backgroundColor : '';
     });
-    const rgbMatch = topbarBg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-    expect(rgbMatch).not.toBeNull();
-    if (rgbMatch) {
-      const r = Number(rgbMatch[1]);
-      const g = Number(rgbMatch[2]);
-      const b = Number(rgbMatch[3]);
-      expect(r).toBeGreaterThan(200);
-      expect(g).toBeGreaterThan(200);
-      expect(b).toBeGreaterThan(200);
-    }
+    // Browsers report color-mix() results as color(srgb 0-1 ...), plain colours as rgb(0-255 ...).
+    const scale = topbarBg.startsWith('color(srgb') ? 255 : 1;
+    const channels = (topbarBg.match(/[\d.]+/g) ?? []).slice(0, 3).map((n) => Number(n) * scale);
+    expect(channels).toHaveLength(3);
+    for (const channel of channels) expect(channel).toBeGreaterThan(200);
   });
 });

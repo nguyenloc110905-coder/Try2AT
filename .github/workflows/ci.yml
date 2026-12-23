@@ -187,6 +187,8 @@ jobs:
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      FIREBASE_CLI_EXPERIMENTS: webframeworks
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -198,7 +200,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
-      - run: npm i -g firebase-tools
+      # Newer firebase-tools releases need a newer Java than the one set up above.
+      - run: npm i -g firebase-tools@13.35.1
       - run: npm run test:firestore
       - run: npm run e2e:firestore
 

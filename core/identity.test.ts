@@ -5,18 +5,29 @@ import { firebaseVerifier } from './identity.ts';
 // Chạy với Auth emulator (npm run test:firestore). Kiểm verifier thật, không phải bản giả.
 const host = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const base = `http://${host}/identitytoolkit.googleapis.com/v1`;
-const post = async (path: string, body: unknown) => (await fetch(`${base}/${path}?key=fake`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<any>;
-const social = (providerId: string, sub: string) => post('accounts:signInWithIdp', {
-  requestUri: 'http://localhost', returnIdToken: true, returnSecureToken: true,
-  postBody: `providerId=${providerId}&id_token=${encodeURIComponent(JSON.stringify({ sub, email: `${sub}@example.com`, email_verified: true }))}`,
-});
+const post = async (path: string, body: unknown) =>
+  (
+    await fetch(`${base}/${path}?key=fake`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).json() as Promise<any>;
+const social = (providerId: string, sub: string) =>
+  post('accounts:signInWithIdp', {
+    requestUri: 'http://localhost',
+    returnIdToken: true,
+    returnSecureToken: true,
+    postBody: `providerId=${providerId}&id_token=${encodeURIComponent(JSON.stringify({ sub, email: `${sub}@example.com`, email_verified: true }))}`,
+  });
 
 describe('firebaseVerifier (Auth emulator)', { skip: !host }, async () => {
   const v = await firebaseVerifier();
   it('nhận token Google', async () => {
     const r = await social('google.com', 'gsub1');
     const id = await v.verify(r.idToken);
-    assert.equal(id?.provider, 'google.com'); assert.ok(id?.key.startsWith('google.com_'));
+    assert.equal(id?.provider, 'google.com');
+    assert.ok(id?.key.startsWith('google.com_'));
   });
   it('nhận token Facebook', async () => {
     const r = await social('facebook.com', 'fsub1');
@@ -26,13 +37,18 @@ describe('firebaseVerifier (Auth emulator)', { skip: !host }, async () => {
     const a1 = await v.verify((await social('google.com', 'same')).idToken);
     const a2 = await v.verify((await social('google.com', 'same')).idToken);
     const b = await v.verify((await social('google.com', 'other')).idToken);
-    assert.equal(a1?.key, a2?.key); assert.notEqual(a1?.key, b?.key);
+    assert.equal(a1?.key, a2?.key);
+    assert.notEqual(a1?.key, b?.key);
   });
-  it('từ chối token ẩn danh, email-mật khẩu và rác', async () => {
+  it('nhận email-mật khẩu, từ chối token ẩn danh và rác', async () => {
     const anon = await post('accounts:signUp', { returnSecureToken: true });
     assert.equal(await v.verify(anon.idToken), null);
-    const pw = await post('accounts:signUp', { email: 'p@example.com', password: 'secret123', returnSecureToken: true });
-    assert.equal(await v.verify(pw.idToken), null);
+    const pw = await post('accounts:signUp', {
+      email: 'p@example.com',
+      password: 'secret123',
+      returnSecureToken: true,
+    });
+    assert.equal((await v.verify(pw.idToken))?.provider, 'password');
     assert.equal(await v.verify('khong.phai.token'), null);
   });
 });

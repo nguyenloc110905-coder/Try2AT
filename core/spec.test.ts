@@ -42,7 +42,10 @@ test('CON-005: lab cũ thiếu version vẫn nạp được với giá trị m�
     const spec = loadIsolated('legacy-lab');
     assert.equal(spec.version, 1);
 
-    writeFileSync(join(dir, 'lab.yaml'), 'version: 0\nid: legacy-lab\nchapter: 1\nclass: A\ntemplate: shop\ntheme: minimart\nmode: guided\ntitle: Legacy\nseed: seed.ts\nflag: hmac\nhints: hints.md\nverify:\n  intended: verify.intended.ts\n  negative: verify.negative.ts\n');
+    writeFileSync(
+      join(dir, 'lab.yaml'),
+      'version: 0\nid: legacy-lab\nchapter: 1\nclass: A\ntemplate: shop\ntheme: minimart\nmode: guided\ntitle: Legacy\nseed: seed.ts\nflag: hmac\nhints: hints.md\nverify:\n  intended: verify.intended.ts\n  negative: verify.negative.ts\n',
+    );
     assert.throws(() => loadIsolated('legacy-lab'), /version/);
   } finally {
     if (prev === undefined) delete process.env.LABS_DIR;
