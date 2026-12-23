@@ -3,7 +3,7 @@ import { Chakra_Petch, Geist, JetBrains_Mono } from 'next/font/google';
 import type { ReactNode } from 'react';
 import ServerWakeNotice from '../components/ServerWakeNotice';
 import ThemeSync from '../components/ThemeSync';
-import { BRAND, DESCRIPTION, TAGLINE } from '../lib';
+import { BRAND, DESCRIPTION, SITE_URL, TAGLINE } from '../lib';
 import './globals.css';
 import './cyber.css';
 
@@ -27,7 +27,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? 'https://academy.try2at.dev'),
+  metadataBase: new URL(SITE_URL),
+  // Relative to the current page, so /login?next=... counts as /login in search results.
+  alternates: { canonical: './' },
   title: { default: `${BRAND} — ${TAGLINE}`, template: `%s · ${BRAND}` },
   description: DESCRIPTION,
   applicationName: BRAND,
