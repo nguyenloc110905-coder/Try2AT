@@ -112,6 +112,8 @@ Response payload:
 
 ## 4. Prerequisite Gating, Chapter Progression & Staff Override
 
+> **Off by default.** Every lab is open to every account, free accounts included. The rules below apply only when the Portal runs with `LAB_PROGRESSION=1`.
+
 ### Prerequisite & Chapter Unlock Rules (`computeLabLocks`)
 
 1. **Within-Chapter Prerequisites:** If a lab declares `prerequisites: [...]` in `lab.yaml`, every visible prerequisite lab must be solved (`solvedAt` present) before the target lab unlocks. For `ch01-capstone`, learners complete all five Chapter 1 guided labs first.
