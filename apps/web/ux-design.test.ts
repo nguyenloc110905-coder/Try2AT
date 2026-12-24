@@ -19,7 +19,7 @@ import {
   getEffectiveCookieNames,
   rewritePreviewHtmlUrls,
 } from './components/workspace/types.ts';
-import { LAB_TOPIC_MAP, LIVE_PRACTICE_LAB_COUNT } from './lib/topics.ts';
+import { LAB_TOPIC_MAP, LIVE_PRACTICE_LAB_COUNT, SECURITY_TOPICS } from './lib/topics.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const WEB_ROOT = path.join(REPO_ROOT, 'apps', 'web');
@@ -811,10 +811,11 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
 
 describe('search engines', () => {
   it('lists the public pages of the live site in the sitemap and points robots.txt to it', () => {
-    assert.deepEqual(
-      sitemap().map((entry) => entry.url),
-      ['', 'login', 'rules', 'privacy', 'terms'].map((page) => `https://try2at.online/${page}`),
-    );
+    const urls = sitemap().map((entry) => entry.url);
+    for (const page of ['', 'guides', 'login', 'guides/sql-injection']) {
+      assert.ok(urls.includes(`https://try2at.online/${page}`), `/${page} is not in the sitemap`);
+    }
+    assert.equal(urls.length, PUBLIC_PAGES.length + SECURITY_TOPICS.length);
     assert.equal(robots().sitemap, 'https://try2at.online/sitemap.xml');
   });
 
@@ -824,5 +825,11 @@ describe('search engines', () => {
       assert.ok(fs.existsSync(path.join(WEB_ROOT, 'app', page, 'page.tsx')), `${page} is missing`);
       assert.ok(!needsSignIn.includes(`'${page}`), `${page} asks visitors to sign in`);
     }
+  });
+
+  it('keeps the quiz, the code comparison and the lab summaries out of the public guides', () => {
+    const guide = readWeb('app/guides/[slug]/page.tsx');
+    assert.doesNotMatch(guide, /\.(?:quiz|codeDiff|defenseChecklist)\b|lab\.summary/);
+    assert.doesNotMatch(guide, /'use client'|TopicDetailClient/);
   });
 });

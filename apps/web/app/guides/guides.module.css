@@ -1,0 +1,87 @@
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding-block: 32px 56px;
+}
+
+.intro {
+  max-width: 68ch;
+  margin: 10px 0 0;
+  line-height: 1.65;
+}
+
+.track {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.trackTitle {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.card:hover {
+  border-color: var(--line-hover);
+}
+
+.cardSummary {
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.list {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.8;
+}
+
+.labs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cta {
+  align-self: flex-start;
+}
