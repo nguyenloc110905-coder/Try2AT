@@ -156,6 +156,9 @@ export default function LandingPage() {
             <Logo href="#" size={24} />
           </div>
           <nav className={styles.footerLinks} aria-label="Footer">
+            <Link href="/guides" className={styles.footerLink}>
+              Guides
+            </Link>
             <Link href="/privacy" className={styles.footerLink}>
               Privacy
             </Link>

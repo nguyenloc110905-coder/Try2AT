@@ -31,6 +31,10 @@ function attachErrorTracker(page: Page): ErrorTracker {
 
 async function signInWithAccessCode(page: Page, code = DEMO_CODE): Promise<void> {
   await page.goto('/login');
+  await submitAccessCode(page, code);
+}
+
+async function submitAccessCode(page: Page, code = DEMO_CODE): Promise<void> {
   const accessCodeTab = page.getByRole('tab', { name: 'Access Code' });
   await expect(accessCodeTab).toBeVisible();
   await accessCodeTab.click();
@@ -352,5 +356,21 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     const channels = (topbarBg.match(/[\d.]+/g) ?? []).slice(0, 3).map((n) => Number(n) * scale);
     expect(channels).toHaveLength(3);
     for (const channel of channels) expect(channel).toBeGreaterThan(200);
+  });
+
+  test('5. A visitor reads a public guide, then signs in to open the full lesson', async ({
+    page,
+  }) => {
+    await page.goto('/guides');
+    await page.getByRole('link', { name: /^SQL injection/ }).click();
+    await expect(page).toHaveURL(/\/guides\/sql-injection$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'SQL injection' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Knowledge Check Quiz' })).toHaveCount(0);
+
+    await page.getByRole('link', { name: 'Continue with a free account' }).click();
+    await page.waitForURL(/\/login\?next=/);
+    await submitAccessCode(page);
+    await expect(page).toHaveURL(/\/topics\/sql-injection$/);
+    await expect(page.getByRole('heading', { name: 'Knowledge Check Quiz' })).toBeVisible();
   });
 });

@@ -797,6 +797,11 @@ export function CurriculumExplorer({ liveCount }: { liveCount: number }) {
               </li>
             ))}
           </ul>
+          <p className={styles.bodyText}>
+            <Link href="/guides" className="link">
+              Read the introductions to all 31 study guides
+            </Link>
+          </p>
         </RevealBlock>
       </div>
     </section>
