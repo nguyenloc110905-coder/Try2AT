@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Chakra_Petch, Geist, JetBrains_Mono } from 'next/font/google';
 import type { ReactNode } from 'react';
+import RulesGate from '../components/RulesGate';
 import ServerWakeNotice from '../components/ServerWakeNotice';
 import ThemeSync from '../components/ThemeSync';
 import { BRAND, DESCRIPTION, SITE_URL, TAGLINE } from '../lib';
@@ -69,6 +70,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </a>
         <ServerWakeNotice />
         {children}
+        <RulesGate />
       </body>
     </html>
   );

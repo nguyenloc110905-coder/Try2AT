@@ -30,7 +30,7 @@ import {
 } from '@core/distributed-cache.ts';
 import type { OrganizationMember, OrganizationRecord, PortalStore, User } from '@core/store.ts';
 import type { Config } from '../config.ts';
-import { HttpError, SESSION_COOKIE, wrap } from '../http.ts';
+import { HttpError, sessionCookieName, wrap } from '../http.ts';
 import { orgSsoSecretContext } from '../orgs.ts';
 
 const OIDC_STATE_TTL_SEC = 600;
@@ -835,7 +835,7 @@ async function createSsoSessionAndCookie(
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id, sid }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
+    `${sessionCookieName(cfg)}=${sign(cfg.master, { uid: user.id, sid }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
   );
   return sid;
 }

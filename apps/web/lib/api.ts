@@ -108,6 +108,13 @@ function isSleepingServer(res: Response): boolean {
   );
 }
 
+let rulesGate: (() => Promise<boolean>) | null = null;
+
+/** Hộp nội quy đăng ký ở đây; trả true khi người học vừa đồng ý. */
+export function setRulesGate(gate: (() => Promise<boolean>) | null): void {
+  rulesGate = gate;
+}
+
 /** Mọi lời gọi đi qua đây: cùng origin (rewrite sang portal), kèm header chống CSRF. */
 export async function api<T>(
   path: string,
@@ -160,6 +167,10 @@ export async function api<T>(
   const traceId = res.headers.get('x-request-id') ?? undefined;
   const retryAfterSec = res.status === 429 ? parseRetryAfter(res) : undefined;
   const data = await res.json().catch(() => ({}));
+  // Chưa đồng ý nội quy: hỏi ngay tại chỗ rồi chạy lại đúng thao tác vừa bị từ chối.
+  if (res.status === 403 && data.code === 'rules_not_accepted' && rulesGate) {
+    if (await rulesGate()) return api<T>(path, init);
+  }
   if (!res.ok) {
     throw new ApiError(
       res.status,

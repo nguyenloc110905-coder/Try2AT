@@ -476,6 +476,13 @@ export function requireInternalKey(cfg: Config): RequestHandler {
 
 export const SESSION_COOKIE = 'psess';
 
+/**
+ * Trên HTTPS dùng tiền tố `__Host-`: trình duyệt không cho tên miền phụ (nơi chạy lab cố ý có
+ * lỗ hổng) ghi đè cookie này. Không đọc lại tên cũ, nếu không việc chặn thành vô nghĩa.
+ */
+export const sessionCookieName = (cfg: { secureCookies?: boolean }): string =>
+  cfg.secureCookies ? `__Host-${SESSION_COOKIE}` : SESSION_COOKIE;
+
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export function requireAuth(
@@ -519,7 +526,7 @@ export function requireAuth(
 
     const s = verify<{ uid: string; sid?: string }>(
       cfg.master,
-      parseCookies(req.headers.cookie)[SESSION_COOKIE],
+      parseCookies(req.headers.cookie)[sessionCookieName(cfg)],
     );
     const u = s && (await getUser(s.uid));
     if (!u) throw new HttpError(401, 'Authentication required.', 'unauthenticated');

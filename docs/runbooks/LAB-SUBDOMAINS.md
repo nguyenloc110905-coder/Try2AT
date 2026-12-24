@@ -4,10 +4,12 @@ Mỗi lab chạy ở `<lab>.<BASE>`, nên script trong lab này không đọc ha
 
 ## Chọn `BASE`
 
-Dùng **một tên miền riêng** (ví dụ mua thêm `try2at-labs.xyz`), không dùng tên miền con của
-portal. `docs/ISOLATION.md` cấm điều đó: lab bị XSS có thể ghi cookie lên tên miền cha và đè
-cookie đăng nhập `psess`. Nếu buộc phải dùng `labs.try2at.online` thì phải đổi cookie portal
-sang tiền tố `__Host-` trước (chưa làm).
+Đang dùng `labs.try2at.online` (không tốn thêm tiền). Lab nằm dưới tên miền của portal nên
+cookie đăng nhập trên HTTPS mang tiền tố `__Host-`: tên miền phụ không ghi đè được. Portal còn
+chặn request ghi có `Origin` khác `WEB_ORIGIN`.
+
+Rủi ro còn lại: script trong lab vẫn ghi được cookie khác lên `try2at.online` (ví dụ nhồi đầy
+để làm đăng xuất). Muốn hết hẳn thì chuyển sang một tên miền riêng chỉ dành cho lab.
 
 ## Các bước (làm liền một lượt)
 

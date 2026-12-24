@@ -104,6 +104,21 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     expect(tracker.pageErrors).toEqual([]);
   });
 
+  test('First lab visit asks for the rules in place, then starts the lab', async ({ page }) => {
+    await signInWithAccessCode(page, process.env.E2E_STAFF_CODE ?? 'DEMO-STAFF');
+    await page.goto('/labs/ch01-orders-idor/workspace');
+
+    const dialog = page.getByRole('dialog', { name: 'Rules of Engagement' });
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await dialog.locator('.rules-scrollbox').evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByRole('button', { name: 'Accept and continue' }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('iframe[title*="Live lab target"]')).toBeVisible({ timeout: 20_000 });
+    expect(page.url()).toContain('/labs/ch01-orders-idor/workspace');
+  });
+
   test('2. Lab solve workspace, Target App login, Sync Cookies & Repeater HTML Preview CSP', async ({
     page,
   }) => {

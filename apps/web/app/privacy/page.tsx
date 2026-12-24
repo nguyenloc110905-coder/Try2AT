@@ -81,7 +81,7 @@ export default function PrivacyPage() {
         </h2>
         <p className="muted small">
           Try2AT sets <strong>strictly essential cookies only</strong>: an <code>HttpOnly</code>{' '}
-          signed session cookie (<code>psess</code>, <code>SameSite=Lax</code>) for portal
+          signed session cookie (<code>__Host-psess</code>, <code>SameSite=Lax</code>) for portal
           authentication and an isolated lab-origin session cookie to bind your private Class A
           SQLite tenant. We use <strong>zero advertising cookies</strong>, zero cross-site trackers,
           and zero third-party behavioral analytics pixels.

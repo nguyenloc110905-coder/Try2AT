@@ -234,6 +234,7 @@ jobs:
             const env = fs.readFileSync('.env.example', 'utf8')
               .replace(/^MASTER_SECRET=.*$/m, 'MASTER_SECRET=' + secret)
               .replace(/^ALLOW_UNVERIFIED=.*$/m, 'ALLOW_UNVERIFIED=1')
+              .concat('\nREQUIRE_RULES_ACCEPTANCE=1\n')
               .replace(/^INVITES=.*$/m, 'INVITES=\"DEMO-HOCVIEN:u_demo_hocvien:Demo Learner,DEMO-STAFF:u_demo_staff:Demo Staff:staff\"');
             fs.writeFileSync('.env', env, { mode: 0o600 });
           "

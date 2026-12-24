@@ -193,7 +193,10 @@ describe('DOC / LEG / TEA — Documentation, Legal & Seed Hygiene Integrity', ()
     assert.match(privacy, /\/api\/me\/export/, 'Privacy page must document GDPR export endpoint');
     assert.match(privacy, /DELETE \/api\/me/, 'Privacy page must document account self-deletion');
 
-    const rules = fs.readFileSync(rulesPath, 'utf8');
+    // Văn bản nội quy nằm trong component dùng chung với hộp xác nhận tại chỗ.
+    const rules =
+      fs.readFileSync(rulesPath, 'utf8') +
+      fs.readFileSync(path.join(ROOT, 'apps', 'web', 'components', 'RulesList.tsx'), 'utf8');
     assert.match(
       rules,
       /Authorized targets only/i,

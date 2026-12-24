@@ -27,7 +27,7 @@ import type { InviteRecord, PortalStore, User, UserSocialLinks } from '@core/sto
 import type { Config, Invite } from '../config.ts';
 import {
   HttpError,
-  SESSION_COOKIE,
+  sessionCookieName,
   type Authed,
   assertNotRateLimited,
   checkRateLimit,
@@ -341,7 +341,7 @@ export function authRoutes(
 
     res.setHeader(
       'Set-Cookie',
-      `${SESSION_COOKIE}=${sign(cfg.master, { uid: user.id, sid }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
+      `${sessionCookieName(cfg)}=${sign(cfg.master, { uid: user.id, sid }, 86400)}; Max-Age=86400; ${cookieAttrs}`,
     );
     res.json(sanitizeUserForClient(saved));
   };
@@ -777,13 +777,13 @@ export function authRoutes(
     wrap(async (req, res) => {
       const s = verify<{ uid: string; sid?: string }>(
         cfg.master,
-        parseCookies(req.headers.cookie)[SESSION_COOKIE],
+        parseCookies(req.headers.cookie)[sessionCookieName(cfg)],
       );
       if (s?.sid) {
         await store.revokeSession(s.uid, s.sid).catch(() => {});
         await sessionCache?.invalidate(s.sid).catch(() => {});
       }
-      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      res.setHeader('Set-Cookie', `${sessionCookieName(cfg)}=; Max-Age=0; ${cookieAttrs}`);
       res.json({ ok: true });
     }),
   );
@@ -811,7 +811,7 @@ export function authRoutes(
         metadata: { revokedCount },
         createdAt: Date.now(),
       });
-      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      res.setHeader('Set-Cookie', `${sessionCookieName(cfg)}=; Max-Age=0; ${cookieAttrs}`);
       res.json({ ok: true, revokedCount });
     }),
   );
@@ -1210,7 +1210,7 @@ export function authRoutes(
       if (!ok) throw new HttpError(404, 'Session not found.', 'not_found');
       await sessionCache?.invalidate(sessionId);
       if (authed.sessionId && authed.sessionId === sessionId) {
-        res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+        res.setHeader('Set-Cookie', `${sessionCookieName(cfg)}=; Max-Age=0; ${cookieAttrs}`);
       }
       res.json({ ok: true, id: sessionId });
     }),
@@ -1376,7 +1376,7 @@ export function authRoutes(
         },
         createdAt: Date.now(),
       });
-      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Max-Age=0; ${cookieAttrs}`);
+      res.setHeader('Set-Cookie', `${sessionCookieName(cfg)}=; Max-Age=0; ${cookieAttrs}`);
       res.json({
         ok: true,
         deleted: true,

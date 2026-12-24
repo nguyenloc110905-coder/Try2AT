@@ -9,7 +9,7 @@ import { NextResponse, type NextRequest } from 'next/server';
  */
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  const hasSession = req.cookies.has('psess');
+  const hasSession = req.cookies.has('__Host-psess') || req.cookies.has('psess');
 
   if (pathname === '/') {
     if (hasSession) {
