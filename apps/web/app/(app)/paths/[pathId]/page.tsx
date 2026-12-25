@@ -282,7 +282,7 @@ export default function LearningPathDetailPage() {
                     <div className={styles.stepMeta}>
                       <span className={styles.pill}>{step.topic}</span>
                       <span className={`${styles.pill} ${diffClass(step.difficulty)}`}>
-                        {step.difficulty.toUpperCase()}
+                        {formatDifficulty(step.difficulty).toUpperCase()}
                       </span>
                       <span>~{step.estimatedMinutes} min</span>
                       <span>+{step.xpValue} XP</span>

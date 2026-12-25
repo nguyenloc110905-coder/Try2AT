@@ -31,8 +31,18 @@ Every Class A lab includes the **Academy Chrome** bar at the top of the storefro
 
 - **Instance Status & Reset:** See the active lab identifier, session timer, and one-click reset.
 - **Webmail Client (`/tools/webmail`):** Captures simulated outbound emails (password resets, email verification links, account notifications) inside your isolated tenant — no real external email is ever sent.
-- **Response Sandbox / Exploit Server (`/tools/sandbox`):** Host controlled HTML/JS/CSS responses with custom headers (`Content-Type`, `Access-Control-Allow-Origin`) to practice CSRF, CORS, clickjacking, and client-side exploits safely inside the lab boundary.
+- **Response Sandbox / Lure server (`/tools/sandbox`):** Host controlled HTML/JS/CSS responses with custom headers (`Content-Type`, `Access-Control-Allow-Origin`) to practice CSRF, CORS, clickjacking, and client-side exploits safely inside the lab boundary.
 - **Webhook Inspector (`/tools/webhook`):** Generates a tenant-scoped callback URL to observe outbound SSRF, blind XSS, or webhook requests in real time without exposing your local machine to the internet.
+
+You do not need a desktop proxy for Try2AT labs: the workspace beside the target app has its own tools. They work only on Try2AT labs, not on other sites. The Gate holds what the page does after it has loaded (links, forms, script calls), not the first page load, images or stylesheets.
+
+- **Traffic:** every request the target made, ready to inspect or reuse.
+- **Gate:** close it to hold the target page's requests, then edit, forward or drop each one (scripts, forms and file uploads included). Tick **Hold answers too** to edit what comes back. Rewrite rules change matching text in every request. Cookies are added by the browser, so edit those in Forge.
+- **Forge:** write one request by hand and replay it as often as you like. One button turns a GET into a POST and back.
+- **Volley (Pro):** mark spots in a request and fire payload lists at them. **Sweep** tries one spot at a time, **Clone** puts the same payload everywhere, **Lockstep** walks several lists together, **Matrix** tries every combination. **All at once** fires them together to race the server.
+- **Radar:** probe every field of the Forge request, read what captured traffic already gives away, and trace where your input lands in the page.
+- **Echo:** your private out-of-band address for blind labs. When the lab looks it up or requests it, the arrival shows here. It is simulated and never leaves the lab.
+- **Cipher:** encode, decode, hash and sign; **Mirror** compares two messages and **Dice** judges how random a set of tokens is. Cipher also builds a cross-site request page for the Lure server.
 
 ---
 

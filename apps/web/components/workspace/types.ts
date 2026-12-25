@@ -5,7 +5,8 @@ import {
 } from '../../lib/decoder';
 import type { LabProxyMethod, LabTrafficEntry } from '../../lib/types';
 
-export type LeftTab = 'history' | 'repeater' | 'decoder' | 'brief';
+export type LeftTab =
+  'history' | 'gate' | 'repeater' | 'volley' | 'echo' | 'radar' | 'decoder' | 'brief';
 export type LayoutMode = 'split' | 'bottom' | 'tools' | 'app';
 export type MobilePane = 'target' | 'tools' | 'brief';
 export type RepeaterEditorMode = 'raw' | 'form';
@@ -52,19 +53,6 @@ export interface FlagBannerState {
   linkLabel?: string;
   external?: boolean;
 }
-
-export interface RangeSweepResult {
-  payload: string;
-  status: number;
-  statusText: string;
-  length: number;
-  durationMs: number;
-  detectedFlag: string | null;
-  entry: HistoryEntry;
-}
-
-export const MAX_RANGE_REQUESTS = 20;
-export const RANGE_PACING_MS = 100;
 
 export const HTTP_METHODS: readonly LabProxyMethod[] = [
   'GET',
@@ -586,39 +574,4 @@ export function getEffectiveCookieNames(opts: {
   }
 
   return [...names];
-}
-
-export interface ParsedRangePlaceholder {
-  token: string;
-  start: number;
-  end: number;
-  values: string[];
-  error?: string;
-}
-
-/**
- * Parse an educational Intruder-Lite numeric range marker `§start-end§` inside a request template.
- * Strictly caps sweeps at MAX_RANGE_REQUESTS (20) to keep lab testing fast and safe.
- */
-export function parseRangePlaceholder(template: string): ParsedRangePlaceholder | null {
-  const match = /§(\d{1,6})-(\d{1,6})§/.exec(template);
-  if (!match) return null;
-  const start = Number.parseInt(match[1], 10);
-  const end = Number.parseInt(match[2], 10);
-  const step = start <= end ? 1 : -1;
-  const count = Math.abs(end - start) + 1;
-  if (count > MAX_RANGE_REQUESTS) {
-    return {
-      token: match[0],
-      start,
-      end,
-      values: [],
-      error: `Range ${match[0]} has ${count} requests, exceeding the educational limit of ${MAX_RANGE_REQUESTS}. Narrow the range (e.g. §${start}-${start + MAX_RANGE_REQUESTS - 1}§).`,
-    };
-  }
-  const values: string[] = [];
-  for (let i = 0; i < count; i++) {
-    values.push(String(start + i * step));
-  }
-  return { token: match[0], start, end, values };
 }

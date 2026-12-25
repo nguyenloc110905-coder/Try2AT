@@ -1,0 +1,127 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
+import { ApiError, sendLabProxyRequest } from '@/lib/api';
+import css from './VolleyPanel.module.css';
+
+interface Ping {
+  kind: 'dns' | 'http';
+  host: string;
+  detail: string;
+  at: number;
+}
+
+const POLL_MS = 8000;
+
+export default function EchoPanel({ labId }: { labId: string }) {
+  const [address, setAddress] = useState<string | null>(null);
+  const [pings, setPings] = useState<Ping[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const poll = useCallback(async () => {
+    try {
+      const res = await sendLabProxyRequest(labId, { method: 'GET', path: '/__echo' });
+      if (res.response.status === 404) return setMissing(true);
+      if (res.response.status !== 200)
+        return setError(`The lab answered ${res.response.status}. Try again in a moment.`);
+      const data = JSON.parse(res.response.body) as { address: string; pings: Ping[] };
+      setAddress(data.address);
+      setPings(data.pings);
+      setError(null);
+    } catch (e) {
+      setError((e as ApiError).message || 'Could not reach the listener.');
+    }
+  }, [labId]);
+
+  useEffect(() => {
+    void poll();
+  }, [poll]);
+
+  useEffect(() => {
+    if (missing) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void poll();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [poll, missing]);
+
+  if (missing) {
+    return (
+      <div className={css.panel}>
+        <strong>Echo</strong>
+        <p className={css.hint}>
+          Nothing in this lab calls out to other servers, so there is nothing to listen for. Echo is
+          used by the blind labs.
+        </p>
+      </div>
+    );
+  }
+
+  const chosen = selected === null ? null : pings[selected];
+  return (
+    <div className={css.panel}>
+      <div className={css.row}>
+        <span className={css.hint}>Your address</span>
+        <code>{address ?? 'loading…'}</code>
+        <button
+          type="button"
+          className={styles.toolBtn}
+          disabled={!address}
+          onClick={() => {
+            void navigator.clipboard?.writeText(address ?? '');
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+        <button type="button" className={styles.toolBtn} onClick={() => void poll()}>
+          Listen now
+        </button>
+      </div>
+      <p className={css.hint}>
+        Make the lab look up or request this address, including any name in front of it. It exists
+        only inside the lab: nothing goes to the internet.
+      </p>
+      {error && (
+        <div className={styles.bannerErr} role="alert">
+          <span>{error}</span>
+        </div>
+      )}
+      {pings.length === 0 ? (
+        <p className={css.hint}>Silence so far. New arrivals show up here on their own.</p>
+      ) : (
+        <div className={css.tableWrap}>
+          <table className={css.table}>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Type</th>
+                <th>Host</th>
+                <th>First line</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pings.map((p, i) => (
+                <tr
+                  key={`${p.at}-${i}`}
+                  className={selected === i ? css.selected : undefined}
+                  onClick={() => setSelected(i)}
+                >
+                  <td>{new Date(p.at).toLocaleTimeString()}</td>
+                  <td>{p.kind.toUpperCase()}</td>
+                  <td title={p.host}>{p.host}</td>
+                  <td title={p.detail}>{p.detail.split('\n')[0]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {chosen && <pre className={css.viewer}>{chosen.detail || `Name lookup: ${chosen.host}`}</pre>}
+    </div>
+  );
+}

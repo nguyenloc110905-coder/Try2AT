@@ -1,19 +1,19 @@
 ## L0
 
-No output does not mean no effect.
+The answer never changes. That does not mean nothing runs.
 
 ## L1
 
-Try labels that should succeed and fail and compare.
+A server that runs your command can also talk to other machines.
 
 ## L2
 
-If you cannot see the output, where could a command put it that you can see?
+Make it look up or call your Echo address and watch what arrives.
 
 ## L3
 
-The web server serves a folder you can write to.
+Command substitution can place a file's content inside the address you call.
 
 ## L4
 
-Append a command that copies the key into the public folder, then download it. Fix: no shell.
+Chain curl after the label with $(cat private/backup.key) in the query string, then read Echo. Fix: no shell.

@@ -109,7 +109,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     setCelebration(null);
   }, []);
 
-  // Repeater state
+  // Forge state
   const [repeaterMode, setRepeaterMode] = useState<RepeaterEditorMode>('raw');
   const [method, setMethod] = useState<LabProxyMethod>('GET');
   const [reqPath, setReqPath] = useState('/');
@@ -127,7 +127,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const [diffBaseEntry, setDiffBaseEntry] = useState<HistoryEntry | null>(null);
   const [responseView, setResponseView] = useState<ResponseViewMode>('raw');
 
-  // Auto-sync latest Target Iframe cookies from captured target HTTP history (SSE / polling)
+  // Auto-sync latest Target Iframe cookies from captured target traffic (SSE / polling)
   const latestTargetCookies = useMemo(() => extractLatestTargetCookies(history), [history]);
   const targetCookiesRef = useRef<Record<string, string>>({});
   const prevTargetCookiesRef = useRef<Record<string, string>>({});
@@ -242,6 +242,25 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     }
     return { count: names.length, names };
   }, [repeaterMode, rawRequestText, headerRows, method, reqPath, reqBody]);
+
+  /** Open a raw request in Forge without sending it. */
+  const openRawInForge = useCallback(
+    (raw: string) => {
+      setRepeaterMode('raw');
+      setRawRequestText(raw);
+      setActiveTab('repeater');
+    },
+    [setActiveTab],
+  );
+
+  /** The request as Forge currently holds it, in raw form. */
+  const getForgeRequest = useCallback(
+    () =>
+      repeaterMode === 'raw'
+        ? rawRequestText
+        : formatRawHttpRequest(method, reqPath.trim() || '/', rowsToHeaderMap(headerRows), reqBody),
+    [repeaterMode, rawRequestText, method, reqPath, headerRows, reqBody],
+  );
 
   const initializeLabFrame = useCallback(
     async (initOpts?: { fresh?: boolean; force?: boolean }) => {
@@ -468,9 +487,9 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         const dedupedCookies = deduplicateCookieList(res.cookies);
         setActiveCookies(dedupedCookies);
 
-        // When Repeater receives Set-Cookie (e.g. POST /login) or resets cookies, sync the
+        // When Forge receives Set-Cookie (e.g. POST /login) or resets cookies, sync the
         // deduplicated cookie map back into the editor Cookie header & target cookie ref so
-        // the very next Repeater request uses the fresh logged-in session immediately.
+        // the very next Forge request uses the fresh logged-in session immediately.
         if (res.response.setCookies.length > 0 || sendOpts?.resetCookies) {
           const nextCookieRecord = cookieListToRecord(dedupedCookies);
           targetCookiesRef.current = sendOpts?.resetCookies
@@ -529,7 +548,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         if (currentEntry) setDiffBaseEntry(currentEntry);
         setCurrentEntry(entry);
 
-        // Auto-sync Target App iframe after mutating Repeater requests (POST/PUT/PATCH/DELETE 2xx/3xx)
+        // Auto-sync Target App iframe after mutating Forge requests (POST/PUT/PATCH/DELETE 2xx/3xx)
         const sentMethod = res.request.method.toUpperCase();
         if (
           (sentMethod === 'POST' ||
@@ -710,7 +729,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       } else {
         setFlagBanner({
           kind: 'ok',
-          text: 'Lab state, traffic history, and Repeater cookies reset cleanly.',
+          text: 'Lab state, traffic history, and Forge cookies reset cleanly.',
         });
       }
       if (!isOpaqueExamStage) reloadLab();
@@ -836,6 +855,8 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     responseView,
     setResponseView,
     loadHistoryIntoRepeater,
+    getForgeRequest,
+    openRawInForge,
     handleSendCurrentTargetToRepeater,
   };
 }

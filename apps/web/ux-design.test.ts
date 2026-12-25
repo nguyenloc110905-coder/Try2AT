@@ -223,7 +223,7 @@ describe('PAG — Required portal routes & global states', () => {
     );
   });
 
-  it('computes initial Repeater cookie count from captured target traffic before first send', () => {
+  it('computes initial Forge cookie count from captured target traffic before first send', () => {
     const names = getEffectiveCookieNames({
       activeCookies: [],
       repeaterMode: 'raw',
@@ -255,7 +255,7 @@ describe('PAG — Required portal routes & global states', () => {
     assert.deepEqual(names, ['sess_ch01_orders_idor', 'prefs']);
   });
 
-  it('extractLatestTargetCookies picks up fresh Set-Cookie after POST /login, deletes Max-Age=0 cookies, ignores Repeater rows, and wires Sync Cookies + Org SSO fields', () => {
+  it('extractLatestTargetCookies picks up fresh Set-Cookie after POST /login, deletes Max-Age=0 cookies, ignores Forge rows, and wires Sync Cookies + Org SSO fields', () => {
     const cookies = extractLatestTargetCookies([
       {
         seq: 3,
@@ -570,7 +570,7 @@ describe('VIS — Visual Brand Identity, SVG Asset System & Contrast Verificatio
 });
 
 describe('V3-3A — Transparent Pro paywall, honest copy, /account consolidation & 860px breakpoint', () => {
-  it('never locks a lab in the UI and keeps the Pro notice on the Range Runner only', () => {
+  it('never locks a lab in the UI and keeps the Pro notice on Volley only', () => {
     for (const page of [
       'app/(app)/labs/page.tsx',
       'app/(app)/labs/[id]/page.tsx',
@@ -580,10 +580,10 @@ describe('V3-3A — Transparent Pro paywall, honest copy, /account consolidation
       assert.doesNotMatch(readWeb(page), /proLocked|requiresPro|lockReason|Paywall/i);
     assert.match(readWeb('app/(app)/labs/[id]/workspace/page.tsx'), /isFreePlan/);
 
-    const repeater = readWeb('components/workspace/RepeaterWorkbench.tsx');
-    assert.match(repeater, /isFreePlan/);
-    assert.match(repeater, /Upgrade to Pro/);
-    assert.match(repeater, /\/billing/);
+    const volley = readWeb('components/workspace/VolleyPanel.tsx');
+    assert.match(volley, /isFreePlan/);
+    assert.match(volley, /Upgrade to Pro/);
+    assert.match(volley, /\/billing/);
   });
 
   it('uses honest billing & timed zero-hint exam copy (no Class B or proctored claims)', () => {
@@ -746,7 +746,7 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
     const layoutHookSrc = readWeb('components/workspace/useWorkspaceLayout.ts');
     const wsCss = readWeb('app/(app)/labs/[id]/workspace/workspace.module.css');
 
-    // Repeater 1px sweep bar & HTTP History row slide-in
+    // Forge 1px sweep bar & Traffic row slide-in
     assert.match(repeaterSrc, /sendPulseId/);
     assert.match(repeaterSrc, /repeaterSweepBar/);
     assert.match(historySrc, /historyRowEnter/);

@@ -130,7 +130,7 @@ const LEARNING_PATH_ITEMS: PaletteItem[] = [
     title: 'OWASP Core — OWASP Web Security Core',
     subtitle: 'Access control, SQL injection, XSS, CSRF, and authentication fundamentals',
     href: '/paths/owasp-core',
-    badge: 'Apprentice',
+    badge: 'Spark',
     keywords: 'owasp core learning path beginner fundamentals',
   },
   {
@@ -139,7 +139,7 @@ const LEARNING_PATH_ITEMS: PaletteItem[] = [
     title: 'Auth & Logic — Authentication & Business Logic',
     subtitle: 'Session handling, MFA, JWT signatures, OAuth state, and checkout flows',
     href: '/paths/auth-business-logic',
-    badge: 'Practitioner',
+    badge: 'Blade',
     keywords: 'auth logic business authentication jwt oauth mfa path',
   },
   {
@@ -148,7 +148,7 @@ const LEARNING_PATH_ITEMS: PaletteItem[] = [
     title: 'API Mastery — API, GraphQL & Injection Mastery',
     subtitle: 'UNION SQLi, NoSQL operators, GraphQL, REST APIs, and path traversal',
     href: '/paths/api-injection',
-    badge: 'Practitioner',
+    badge: 'Blade',
     keywords: 'api mastery graphql injection rest traversal path',
   },
   {
@@ -157,7 +157,7 @@ const LEARNING_PATH_ITEMS: PaletteItem[] = [
     title: 'Client & AI — Client-Side & AI/MCP Security',
     subtitle: 'Stored/DOM XSS, CORS, LLM excessive agency, and MCP authorization',
     href: '/paths/client-ai-frontier',
-    badge: 'Expert',
+    badge: 'Phantom',
     keywords: 'client ai llm mcp xss cors frontier path',
   },
   {
@@ -166,7 +166,7 @@ const LEARNING_PATH_ITEMS: PaletteItem[] = [
     title: 'Injection Frontline',
     subtitle: 'SQL, NoSQL, command, template, XML and prototype pollution',
     href: '/paths/injection-frontline',
-    badge: 'Practitioner',
+    badge: 'Blade',
     keywords: 'injection sqli nosql xxe ssti path',
   },
   {
@@ -175,7 +175,7 @@ const LEARNING_PATH_ITEMS: PaletteItem[] = [
     title: 'Identity & Abuse Resistance',
     subtitle: 'Weak tokens, recovery flows, race windows, method overrides',
     href: '/paths/identity-abuse',
-    badge: 'Practitioner',
+    badge: 'Blade',
     keywords: 'jwt race reset identity path',
   },
 ];

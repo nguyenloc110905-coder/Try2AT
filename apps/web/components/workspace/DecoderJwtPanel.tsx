@@ -24,6 +24,8 @@ export interface DecoderJwtPanelProps {
   onChangeDecoderError: (v: string | null) => void;
   jwtInput: string;
   onChangeJwtInput: (v: string) => void;
+  /** Further bench tools shown under the transforms. */
+  extras?: React.ReactNode;
 }
 
 const DecoderJwtPanel = memo(function DecoderJwtPanel({
@@ -35,6 +37,7 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
   onChangeDecoderError,
   jwtInput,
   onChangeJwtInput,
+  extras,
 }: DecoderJwtPanelProps) {
   const [copiedDecoder, setCopiedDecoder] = useState(false);
 
@@ -184,6 +187,8 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
         </div>
       )}
 
+      {extras}
+
       {/* JWT Visual Inspector */}
       <div className={styles.sectionBox}>
         <div className={styles.sectionHead}>
@@ -194,7 +199,7 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
             onClick={() => onChangeJwtInput(decoderInput.trim())}
             disabled={!decoderInput.trim()}
           >
-            Load from Decoder Input
+            Load from input box
           </button>
         </div>
         <div style={{ padding: 10, borderBottom: '1px solid var(--line)' }}>
@@ -211,8 +216,8 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
 
         {!jwtInspection ? (
           <div style={{ padding: 14, fontSize: '0.82rem' }} className="muted">
-            Paste any JWT above (or into the Decoder input) to inspect Header JSON, Payload claims,
-            expiration timestamps, and security warnings.
+            Paste any JWT above (or into the input box above) to inspect Header JSON, Payload
+            claims, expiration timestamps, and security warnings.
           </div>
         ) : !jwtInspection.valid ? (
           <div style={{ padding: 14, fontSize: '0.82rem', color: 'var(--danger)' }}>

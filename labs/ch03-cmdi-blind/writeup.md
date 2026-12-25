@@ -5,13 +5,13 @@
 - **CWE:** CWE-78 (OS Command Injection)
 - **OWASP Reference:** OWASP A05:2025 Injection
 
-Input reaches a shell; a writable public folder turns blind execution into disclosure.
+Input reaches a shell; unrestricted outbound requests turn blind execution into disclosure.
 
 ## Verification Walkthrough
 
-1. Confirm injection through the ok flag.
-2. Redirect the key into the public folder.
-3. Download it.
+1. Read your Echo address.
+2. Append a command that calls that address, and confirm the ping arrives.
+3. Put the key file into the request with command substitution and read it from Echo.
 
 ## Vulnerable Pattern
 
@@ -28,3 +28,4 @@ existsSync(join(BACKUPS, basename(label) + '.tar'));
 ## Remediation Checklist
 
 - Use filesystem APIs instead of a shell.
+- Block outbound traffic from workers that never need it.

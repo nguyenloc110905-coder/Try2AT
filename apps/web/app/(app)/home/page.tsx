@@ -62,7 +62,7 @@ export default function HomePage() {
       {errorNotice}
       <header className="home-head">
         <p className="eyebrow">
-          {greeting()} · {a?.rankTier ?? 'Apprentice'}
+          {greeting()} · {a?.rankTier ?? 'Spark'}
         </p>
         <PageTitle className="h-page" text={user.name} />
         <p className="muted">

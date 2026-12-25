@@ -105,9 +105,9 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
               value={preferredDifficulty}
               onChange={(e) => setPreferredDifficulty(e.target.value as Difficulty)}
             >
-              <option value="apprentice">Apprentice</option>
-              <option value="practitioner">Practitioner</option>
-              <option value="expert">Expert</option>
+              <option value="apprentice">Spark</option>
+              <option value="practitioner">Blade</option>
+              <option value="expert">Phantom</option>
             </select>
           </div>
         </div>

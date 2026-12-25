@@ -415,7 +415,7 @@ export default function ExamHallPage() {
                 `Countdown starts immediately: ${confirmTier.durationMinutes} minutes total.`,
                 `Pass requirement: ${confirmTier.stageCount}/${confirmTier.stageCount} flags verified (${confirmTier.passThresholdPct}%).`,
                 'Zero-Hint Exam Guard: hints, vulnerability tags, and writeups are blocked server-side for assigned targets while active.',
-                'You may use the built-in Split-Screen HTTP Repeater workspace or launch targets in new tabs.',
+                'You may use the built-in Split-Screen HTTP Forge workspace or launch targets in new tabs.',
               ]
             : undefined
         }

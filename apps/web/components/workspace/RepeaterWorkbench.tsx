@@ -1,8 +1,6 @@
 'use client';
-import Link from 'next/link';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
-import { ApiError, sendLabProxyRequest } from '@/lib/api';
 import {
   computeLineDiff,
   detectFlagInText,
@@ -10,22 +8,17 @@ import {
   formatRawHttpResponse,
   parseRawHttpRequest,
 } from '@/lib/decoder';
-import type { LabProxyMethod, LabProxyResponse } from '@/lib/types';
+import type { LabProxyMethod } from '@/lib/types';
 import {
   HEADER_PRESETS,
   HTTP_METHODS,
-  MAX_RANGE_REQUESTS,
   QUICK_REPEATER_PATHS,
-  RANGE_PACING_MS,
   buildSandboxedHtmlPreview,
-  extractCookieHeaderFromMap,
   formatPrettyBody,
   headerMapToRows,
-  parseRangePlaceholder,
   rowsToHeaderMap,
   type HeaderRow,
   type HistoryEntry,
-  type RangeSweepResult,
   type RepeaterEditorMode,
   type RequestSubTab,
   type ResponseViewMode,
@@ -39,11 +32,8 @@ function statusToneClass(status: number): string {
 }
 
 export interface RepeaterWorkbenchProps {
-  labId: string;
   launchUrl: string | null;
-  solved?: boolean;
   isExamMode?: boolean;
-  isFreePlan?: boolean;
   repeaterMode: RepeaterEditorMode;
   onSwitchRepeaterMode: (mode: RepeaterEditorMode) => void;
   method: LabProxyMethod;
@@ -58,28 +48,23 @@ export interface RepeaterWorkbenchProps {
   onChangeRawRequestText: (raw: string) => void;
   sending: boolean;
   proxyError: string | null;
-  onClearProxyError?: () => void;
   onSendProxy: (opts?: { resetCookies?: boolean }) => void;
   effectiveCookieNames: string[];
-  onGetSyncedCallerCookies?: (explicitCookieHeader?: string) => Record<string, string>;
   onSyncTargetCookies?: () => { count: number; names: string[] };
   currentEntry: HistoryEntry | null;
   diffBaseEntry: HistoryEntry | null;
-  onSelectEntry: (entry: HistoryEntry) => void;
-  onUpdateActiveCookies: (cookies: Array<{ name: string; value: string }>) => void;
   responseView: ResponseViewMode;
   onChangeResponseView: (mode: ResponseViewMode) => void;
   onSendToDecoder: (body: string) => void;
   submittingFlag: boolean;
   onSubmitDetectedFlag: (flag: string) => void;
+  onOpenVolley: () => void;
+  onFlipMethod: () => void;
 }
 
 const RepeaterWorkbench = memo(function RepeaterWorkbench({
-  labId,
   launchUrl,
-  solved = false,
   isExamMode = false,
-  isFreePlan = false,
   repeaterMode,
   onSwitchRepeaterMode,
   method,
@@ -94,20 +79,18 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   onChangeRawRequestText,
   sending,
   proxyError,
-  onClearProxyError,
   onSendProxy,
   effectiveCookieNames,
-  onGetSyncedCallerCookies,
   onSyncTargetCookies,
   currentEntry,
   diffBaseEntry,
-  onSelectEntry,
-  onUpdateActiveCookies,
   responseView,
   onChangeResponseView,
   onSendToDecoder,
   submittingFlag,
   onSubmitDetectedFlag,
+  onOpenVolley,
+  onFlipMethod,
 }: RepeaterWorkbenchProps) {
   const [reqSubTab, setReqSubTab] = useState<RequestSubTab>('headers');
   const [copiedRepeater, setCopiedRepeater] = useState(false);
@@ -140,28 +123,6 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
     }, 2400);
   }
 
-  // Intruder-Lite Range Runner state (strictly capped at 20 requests, 100ms pacing)
-  const [rangeOpen, setRangeOpen] = useState(false);
-  const [rangeRunning, setRangeRunning] = useState(false);
-  const [rangeProgress, setRangeProgress] = useState({ done: 0, total: 0 });
-  const [rangeError, setRangeError] = useState<string | null>(null);
-  const [rangeProRequired, setRangeProRequired] = useState(false);
-  const [rangeResults, setRangeResults] = useState<RangeSweepResult[]>([]);
-  const rangeAbortRef = useRef(false);
-
-  const effectiveRawTemplate = useMemo(
-    () =>
-      repeaterMode === 'raw'
-        ? rawRequestText
-        : formatRawHttpRequest(method, reqPath.trim() || '/', rowsToHeaderMap(headerRows), reqBody),
-    [repeaterMode, rawRequestText, method, reqPath, headerRows, reqBody],
-  );
-
-  const parsedRange = useMemo(
-    () => parseRangePlaceholder(effectiveRawTemplate),
-    [effectiveRawTemplate],
-  );
-
   const rawRequestPreviewParse = useMemo(
     () => (repeaterMode === 'raw' ? parseRawHttpRequest(rawRequestText) : null),
     [repeaterMode, rawRequestText],
@@ -171,19 +132,6 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
     () => (isExamMode || !currentEntry ? null : detectFlagInText(currentEntry.responseBody)),
     [isExamMode, currentEntry],
   );
-
-  // Auto-clear Range Runner error banner when lab becomes solved or request template changes
-  useEffect(() => {
-    if (solved) {
-      setRangeError(null);
-      setRangeProRequired(false);
-    }
-  }, [solved]);
-
-  useEffect(() => {
-    setRangeError(null);
-    setRangeProRequired(false);
-  }, [effectiveRawTemplate, repeaterMode]);
 
   const responseDiff = useMemo(() => {
     if (!currentEntry || !diffBaseEntry) return null;
@@ -237,134 +185,13 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
     }
   }
 
-  function insertSampleRangeMarker() {
-    if (repeaterMode === 'raw') {
-      if (rawRequestText.includes('§')) return;
-      const lines = rawRequestText.split(/\r?\n/);
-      const first = lines[0] ?? 'GET / HTTP/1.1';
-      const replacedFirst = first.replace(/\/\d+(\b|$)/, '/§1001-1010§');
-      if (replacedFirst !== first) {
-        lines[0] = replacedFirst;
-        onChangeRawRequestText(lines.join('\n'));
-      } else {
-        const parts = first.split(' ');
-        if (parts.length >= 2) {
-          parts[1] = `${parts[1].replace(/\/+$/, '')}/§1001-1010§`;
-          lines[0] = parts.join(' ');
-          onChangeRawRequestText(lines.join('\n'));
-        }
-      }
-    } else {
-      if (reqPath.includes('§')) return;
-      const replaced = reqPath.replace(/\/\d+(\b|$)/, '/§1001-1010§');
-      onChangeReqPath(
-        replaced !== reqPath ? replaced : `${reqPath.replace(/\/+$/, '')}/§1001-1010§`,
-      );
-    }
-  }
-
-  async function runRangeSweep() {
-    setRangeError(null);
-    setRangeProRequired(false);
-    onClearProxyError?.();
-    if (!parsedRange) {
-      setRangeError(
-        'Insert a numeric range placeholder like §1001-1010§ inside the path, header, or body first.',
-      );
-      return;
-    }
-    if (parsedRange.error) {
-      setRangeError(parsedRange.error);
-      return;
-    }
-
-    const values = parsedRange.values.slice(0, MAX_RANGE_REQUESTS);
-    rangeAbortRef.current = false;
-    setRangeRunning(true);
-    setRangeResults([]);
-    setRangeProgress({ done: 0, total: values.length });
-
-    try {
-      for (let i = 0; i < values.length; i++) {
-        if (rangeAbortRef.current) break;
-        const val = values[i];
-        const expandedRaw = effectiveRawTemplate.replace(parsedRange.token, val);
-        const expandedParsed = parseRawHttpRequest(expandedRaw);
-        const explicitCookieHeader = expandedParsed.error
-          ? undefined
-          : extractCookieHeaderFromMap(expandedParsed.headers);
-        const callerCookies = onGetSyncedCallerCookies?.(explicitCookieHeader);
-        const res: LabProxyResponse = await sendLabProxyRequest(labId, {
-          rawRequest: expandedRaw,
-          ...(callerCookies && Object.keys(callerCookies).length > 0 ? { callerCookies } : {}),
-          intruderLite: true,
-        });
-        onUpdateActiveCookies(res.cookies);
-        const entry: HistoryEntry = {
-          key: `rng-${Date.now()}-${i}`,
-          seq: i + 1,
-          ts: Date.now(),
-          source: 'repeater',
-          method: res.request.method,
-          path: res.request.path,
-          requestHeaders: res.requestHeaders ?? res.request.headers ?? {},
-          requestBody: res.request.body ?? '',
-          rawRequest: res.rawRequest ?? res.request.rawRequest ?? '',
-          status: res.response.status,
-          statusText: res.response.statusText,
-          durationMs: res.response.durationMs,
-          sizeBytes: res.response.responseLength ?? res.response.sizeBytes,
-          truncated: res.response.truncated,
-          contentType: res.response.contentType,
-          responseHeaders: res.responseHeaders ?? res.response.headers ?? {},
-          responseBody: res.response.body,
-          rawResponse: res.rawResponse ?? res.response.rawResponse ?? '',
-        };
-        const detected = isExamMode ? null : detectFlagInText(res.response.body);
-        setRangeResults((prev) => [
-          ...prev,
-          {
-            payload: val,
-            status: res.response.status,
-            statusText: res.response.statusText,
-            length: res.response.responseLength ?? res.response.sizeBytes,
-            durationMs: res.response.durationMs,
-            detectedFlag: detected,
-            entry,
-          },
-        ]);
-        setRangeProgress({ done: i + 1, total: values.length });
-        if (i === 0 || detected) {
-          onSelectEntry(entry);
-        }
-        if (i < values.length - 1 && !rangeAbortRef.current) {
-          await new Promise((r) => setTimeout(r, RANGE_PACING_MS));
-        }
-      }
-    } catch (e) {
-      const err = e as ApiError;
-      const isProErr =
-        err.code === 'pro_required' ||
-        (err.status === 403 && /pro plan required|pro_required/i.test(err.message ?? ''));
-      setRangeProRequired(isProErr);
-      setRangeError(
-        err.message ||
-          (isProErr
-            ? 'Pro plan required to run Intruder-Lite Range Runner sweeps.'
-            : 'Range Runner sweep stopped due to a proxy error.'),
-      );
-    } finally {
-      setRangeRunning(false);
-    }
-  }
-
   return (
     <div className={styles.repeaterPanel}>
       {sendPulseId > 0 && (
         <div key={sendPulseId} className={styles.repeaterSweepBar} aria-hidden="true" />
       )}
       <div className={styles.repeaterBar}>
-        <div className={styles.modeSwitch} role="group" aria-label="Repeater editor mode">
+        <div className={styles.modeSwitch} role="group" aria-label="Forge editor mode">
           <button
             type="button"
             className={`${styles.modeBtn} ${repeaterMode === 'raw' ? styles.modeBtnActive : ''}`}
@@ -427,26 +254,28 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
 
         <button
           type="button"
-          className={`${styles.toolBtn} ${rangeOpen ? styles.toolBtnActive : ''}`}
-          onClick={() => setRangeOpen((v) => !v)}
-          title={
-            isFreePlan
-              ? 'Pro feature: Intruder-Lite numeric range sweep (§1001-1010§, max 20 requests)'
-              : 'Educational Intruder-Lite numeric range sweep (§1001-1010§, max 20 requests)'
-          }
+          className={styles.toolBtn}
+          onClick={onOpenVolley}
+          title="Vary this request many times in Volley"
         >
-          <span>⚡ Range Runner</span>
-          {isFreePlan && <span className={styles.proTagInline}>PRO</span>}
+          → Volley
+        </button>
+        <button
+          type="button"
+          className={styles.toolBtn}
+          onClick={onFlipMethod}
+          title="Turn a GET into a form POST, or the other way round"
+        >
+          GET ⇄ POST
         </button>
 
         <button
           type="button"
           className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
           onClick={() => {
-            setRangeError(null);
             triggerSendProxy();
           }}
-          disabled={sending || rangeRunning}
+          disabled={sending}
           title="Send request (Ctrl+Enter)"
         >
           {sending ? 'Sending…' : 'Send (Ctrl+Enter)'}
@@ -454,12 +283,11 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
         <button
           type="button"
           className={styles.toolBtn}
-          title="Reset Repeater lab cookie jar and re-initialize tenant session"
+          title="Reset Forge lab cookie jar and re-initialize tenant session"
           onClick={() => {
-            setRangeError(null);
             triggerSendProxy({ resetCookies: true });
           }}
-          disabled={sending || rangeRunning}
+          disabled={sending}
         >
           Fresh Session
         </button>
@@ -488,7 +316,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
             title={
               effectiveCookieNames.length > 0
                 ? `Active cookies: ${effectiveCookieNames.join(', ')}`
-                : 'No cookies in request header or Repeater jar'
+                : 'No cookies in request header or Forge jar'
             }
           >
             Cookies: {effectiveCookieNames.length}
@@ -498,7 +326,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
               type="button"
               className={styles.quickPill}
               onClick={handleSyncTargetCookies}
-              title="Refresh Cookie header in Repeater from the latest captured Target App traffic"
+              title="Refresh Cookie header in Forge from the latest captured Target App traffic"
             >
               Sync Cookies
             </button>
@@ -640,115 +468,6 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
         )}
       </div>
 
-      {/* Safe Educational Intruder-Lite Range Runner */}
-      {rangeOpen && (
-        <div className={styles.rangePanel} aria-label="Range Runner Intruder-Lite">
-          <div className={styles.rangeControls}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong>⚡ Range Runner (Intruder-Lite)</strong>
-              {isFreePlan && <span className={styles.proTagInline}>PRO</span>}
-              <span className="muted mono">
-                {parsedRange
-                  ? parsedRange.error
-                    ? `Invalid: ${parsedRange.token}`
-                    : `${parsedRange.token} (${parsedRange.values.length} reqs · ${RANGE_PACING_MS}ms pacing)`
-                  : 'Place §1001-1010§ in your request (max 20 reqs)'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {!parsedRange && (
-                <button
-                  type="button"
-                  className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
-                  onClick={insertSampleRangeMarker}
-                >
-                  Insert §1001-1010§
-                </button>
-              )}
-              {rangeRunning ? (
-                <button
-                  type="button"
-                  className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
-                  onClick={() => {
-                    rangeAbortRef.current = true;
-                  }}
-                >
-                  Stop ({rangeProgress.done}/{rangeProgress.total})
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={`${styles.toolBtn} ${styles.toolBtnCompact} ${styles.toolBtnPrimary}`}
-                  disabled={sending || !parsedRange || Boolean(parsedRange.error)}
-                  onClick={() => void runRangeSweep()}
-                >
-                  Run Sweep
-                </button>
-              )}
-            </div>
-          </div>
-
-          {(rangeError || parsedRange?.error) && (
-            <div
-              className={styles.bannerErr}
-              style={{ borderBottom: '1px solid var(--line)' }}
-              role="alert"
-            >
-              <span>{rangeError ?? parsedRange?.error}</span>
-              {(rangeProRequired || /pro_required|pro plan required/i.test(rangeError ?? '')) && (
-                <Link href="/billing" className={styles.upgradeInlineLink}>
-                  Upgrade to Pro →
-                </Link>
-              )}
-            </div>
-          )}
-
-          {rangeResults.length > 0 && (
-            <div className={styles.rangeTableWrap}>
-              <table className={styles.rangeTable}>
-                <thead>
-                  <tr>
-                    <th>Payload</th>
-                    <th>Status</th>
-                    <th>Length</th>
-                    <th>Time</th>
-                    <th>Signal</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rangeResults.map((row) => (
-                    <tr
-                      key={row.entry.key}
-                      className={`${styles.historyRow} ${
-                        currentEntry?.key === row.entry.key ? styles.historyRowSelected : ''
-                      }`}
-                      onClick={() => onSelectEntry(row.entry)}
-                      title="Click to inspect full response below"
-                    >
-                      <td>{row.payload}</td>
-                      <td className={statusToneClass(row.status)}>
-                        {row.status} {row.statusText}
-                      </td>
-                      <td>{row.length} B</td>
-                      <td>{row.durationMs}ms</td>
-                      <td>
-                        {row.detectedFlag ? (
-                          <span style={{ color: 'var(--success)', fontWeight: 700 }}>
-                            FLAG detected ✓
-                          </span>
-                        ) : (
-                          <span className="muted">Inspect</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
       {proxyError && (
         <div className={styles.bannerErr} style={{ borderRadius: 8 }} role="alert">
           <span>{proxyError}</span>
@@ -844,7 +563,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
                 className={styles.toolBtn}
                 onClick={() => onSendToDecoder(currentEntry.responseBody)}
               >
-                → Decoder
+                → Cipher
               </button>
             </div>
           )}
@@ -852,9 +571,9 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
 
         {!currentEntry ? (
           <div style={{ padding: 18, fontSize: '0.84rem' }} className="muted">
-            Tip: Click <strong>→ Repeater</strong> on any captured Target App row in{' '}
-            <strong>HTTP History</strong> to load its exact live Cookie, headers, and payload here —
-            then mutate paths, headers, or JSON/form bodies and press <code>Ctrl+Enter</code>.
+            Tip: Click <strong>→ Forge</strong> on any captured Target App row in{' '}
+            <strong>Traffic</strong> to load its exact live Cookie, headers, and payload here — then
+            mutate paths, headers, or JSON/form bodies and press <code>Ctrl+Enter</code>.
           </div>
         ) : responseView === 'raw' ? (
           <pre className={styles.codeViewer}>
@@ -930,8 +649,8 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           </div>
         ) : (
           <div style={{ padding: 16, fontSize: '0.84rem' }} className="muted">
-            Send at least two requests (or choose a baseline from HTTP History) to view a
-            line-by-line diff.
+            Send at least two requests (or choose a baseline from Traffic) to view a line-by-line
+            diff.
           </div>
         )}
       </div>

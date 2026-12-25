@@ -266,7 +266,7 @@ function parseRawHttpRequestForProxy(raw: string): {
   if (!ALLOWED_PROXY_METHODS.has(method)) {
     throw new HttpError(
       400,
-      `HTTP method "${match[1]}" is not supported by the Repeater proxy.`,
+      `HTTP method "${match[1]}" is not supported by the Forge proxy.`,
       'invalid_raw_http',
     );
   }
@@ -518,7 +518,7 @@ export function validateAndBuildLabTargetUrl(
   if (relativePathname === '/api/internal' || relativePathname.startsWith('/api/internal/')) {
     throw new HttpError(
       403,
-      'Internal lab endpoints cannot be accessed via the Repeater proxy.',
+      'Internal lab endpoints cannot be accessed via the Forge proxy.',
       'proxy_forbidden_path',
     );
   }
@@ -621,7 +621,7 @@ export class LabsService {
   private feedbackItems: LabFeedbackItem[] = [];
   /** Concurrency guard serializing parallel flag submissions per (uid, labId) to guarantee idempotent single solve event. */
   private submitLocks = new Map<string, Promise<unknown>>();
-  /** Distributed cache & lock adapter (Upstash/Redis REST or in-process TTL fallback) for locks & Repeater cookie jars. */
+  /** Distributed cache & lock adapter (Upstash/Redis REST or in-process TTL fallback) for locks & Forge cookie jars. */
   private readonly cache: DistributedCache;
   /** Short-lived in-memory cache of parsed LabSpec manifests to avoid blocking disk/YAML I/O per HTTP request. */
   private catalogCache: { specs: LabSpec[]; expiresAt: number } | null = null;
@@ -1421,7 +1421,7 @@ export class LabsService {
   }
 
   /**
-   * Strict same-origin HTTP Repeater proxy for the Split-Screen Lab Workspace.
+   * Strict same-origin HTTP Forge proxy for the Split-Screen Lab Workspace.
    * Resolves target exclusively from `cfg.labUrlTemplate` + `labId`, enforces strict 8s timeout,
    * 64 KB request/response caps, and per-(uid, labId) scoped lab cookie jars.
    * Accepts both structured `{ method, path, headers, body }` and Burp-style `{ rawRequest }`.
@@ -1455,16 +1455,17 @@ export class LabsService {
       const entitlement = await this.store.getEntitlement(uid);
       assertPlan(entitlement, 'pro', {
         userRole: user?.role,
-        featureLabel: 'Intruder-Lite Range Runner',
+        featureLabel: 'Volley',
       });
     }
     await checkRateLimit(
       this.store,
       res,
-      `proxy_${uid}_${id}`,
-      120,
+      // Volley sends many requests, so it has its own, larger bucket.
+      input.intruderLite ? `volley_${uid}_${id}` : `proxy_${uid}_${id}`,
+      input.intruderLite ? 600 : 120,
       60_000,
-      'Too many Repeater requests. Slow down and retry in a few seconds.',
+      'Too many Forge requests. Slow down and retry in a few seconds.',
     );
     if (!this.isLaunchable(l)) {
       throw new HttpError(503, 'Lab runtime is not configured', 'runtime_unavailable');

@@ -11,7 +11,7 @@ Escaping adds a backslash before quotes without escaping backslashes first, so a
 
 1. Search a word with an apostrophe and read the script source.
 2. Send a backslash followed by a quote to close the string.
-3. Append a request to the exploit server and comment out the rest.
+3. Append a request to the lure server and comment out the rest.
 
 ## Vulnerable Pattern
 

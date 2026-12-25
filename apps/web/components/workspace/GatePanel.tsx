@@ -1,0 +1,214 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
+import { formatRawHttpRequest, parseRawHttpRequest } from '@/lib/decoder';
+import { targetFrame, tellTarget } from './target-frame';
+import css from './VolleyPanel.module.css';
+
+interface Held {
+  id: string;
+  raw: string;
+  answer: boolean;
+}
+
+interface Rule {
+  find: string;
+  replace: string;
+}
+
+export interface GatePanelProps {
+  /** A request has just been held: bring this panel forward. */
+  onHeld: () => void;
+  onCountChange: (count: number) => void;
+  onSendToForge: (raw: string) => void;
+}
+
+export default function GatePanel({ onHeld, onCountChange, onSendToForge }: GatePanelProps) {
+  const [holding, setHolding] = useState(false);
+  const [answers, setAnswers] = useState(false);
+  const [queue, setQueue] = useState<Held[]>([]);
+  const [draft, setDraft] = useState('');
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const state = useRef({ holding, answers, rules, onHeld });
+  state.current = { holding, answers, rules, onHeld };
+
+  const announce = useCallback(() => {
+    const { holding: h, answers: a, rules: r } = state.current;
+    tellTarget({ type: 'try2at:gate', holding: h, answers: a, rules: r });
+  }, []);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      // Only the lab frame may talk to the Gate.
+      if (!e.source || e.source !== targetFrame()?.contentWindow) return;
+      const data = e.data as {
+        type?: string;
+        id?: string;
+        request?: Record<string, unknown>;
+        response?: string;
+      };
+      if (data?.type === 'try2at:gate-hello') {
+        // A new page replaces the old one, so whatever it was holding is gone.
+        setQueue([]);
+        announce();
+      } else if (data?.type === 'try2at:gate-held' && data.id && data.response !== undefined) {
+        setQueue((q) => [
+          ...q,
+          { id: data.id as string, raw: String(data.response), answer: true },
+        ]);
+        state.current.onHeld();
+      } else if (data?.type === 'try2at:gate-held' && data.id && data.request) {
+        const r = data.request as {
+          method: string;
+          path: string;
+          headers: Record<string, string>;
+          body: string;
+        };
+        const raw = formatRawHttpRequest(
+          r.method as Parameters<typeof formatRawHttpRequest>[0],
+          r.path,
+          r.headers,
+          r.body,
+        );
+        setQueue((q) => [...q, { id: data.id as string, raw, answer: false }]);
+        state.current.onHeld();
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [announce]);
+
+  useEffect(() => {
+    announce();
+    if (!holding) setQueue([]);
+  }, [holding, answers, rules, announce]);
+
+  const head = queue[0];
+  useEffect(() => {
+    setDraft(head?.raw ?? '');
+    setError(null);
+  }, [head?.id, head?.raw]);
+  useEffect(() => onCountChange(queue.length), [queue.length, onCountChange]);
+
+  function verdict(drop: boolean) {
+    if (!head) return;
+    let request;
+    let response;
+    if (!drop && head.answer) response = draft;
+    else if (!drop) {
+      const parsed = parseRawHttpRequest(draft);
+      if (parsed.error) return setError(parsed.error);
+      request = {
+        method: parsed.method,
+        path: parsed.path,
+        headers: parsed.headers,
+        body: parsed.body,
+      };
+    }
+    tellTarget({ type: 'try2at:gate-verdict', id: head.id, drop, request, response });
+    setQueue((q) => q.slice(1));
+  }
+
+  return (
+    <div className={css.panel}>
+      <div className={css.row}>
+        <button
+          type="button"
+          aria-pressed={holding}
+          className={`${styles.toolBtn} ${holding ? styles.toolBtnPrimary : ''}`}
+          onClick={() => setHolding((h) => !h)}
+        >
+          {holding ? 'Gate closed: holding requests' : 'Gate open: letting requests through'}
+        </button>
+        <label className={css.field}>
+          <input type="checkbox" checked={answers} onChange={(e) => setAnswers(e.target.checked)} />
+          Hold answers too
+        </label>
+        {queue.length > 0 && <span className={css.hint}>{queue.length} waiting</span>}
+      </div>
+      <p className={css.hint}>
+        With the Gate closed, forms, links and calls made by the target page wait here until you
+        forward them. Cookies are added by the browser: to change one, send the request to Forge.
+      </p>
+
+      {head ? (
+        <>
+          <textarea
+            className={css.area}
+            rows={12}
+            aria-label={head.answer ? 'Held answer' : 'Held request'}
+            spellCheck={false}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          {error && (
+            <div className={styles.bannerErr} role="alert">
+              <span>{error}</span>
+            </div>
+          )}
+          <div className={css.row}>
+            <button
+              type="button"
+              className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+              onClick={() => verdict(false)}
+            >
+              Forward
+            </button>
+            <button type="button" className={styles.toolBtn} onClick={() => verdict(true)}>
+              Drop
+            </button>
+            {!head.answer && (
+              <button type="button" className={styles.toolBtn} onClick={() => onSendToForge(draft)}>
+                Copy to Forge
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className={css.hint}>
+          {holding ? 'Nothing waiting. Use the target app.' : 'Close the Gate to start holding.'}
+        </p>
+      )}
+
+      <details className={css.box}>
+        <summary>Rewrite rules ({rules.length})</summary>
+        <span className={css.hint}>
+          Applied to the path, header values and body of every request, held or not.
+        </span>
+        {rules.map((r, i) => (
+          <div key={i} className={css.row}>
+            {(['find', 'replace'] as const).map((key) => (
+              <input
+                key={key}
+                className={css.input}
+                aria-label={`Rule ${i + 1} ${key}`}
+                placeholder={key}
+                value={r[key]}
+                onChange={(e) =>
+                  setRules(rules.map((x, j) => (j === i ? { ...x, [key]: e.target.value } : x)))
+                }
+              />
+            ))}
+            <button
+              type="button"
+              className={styles.toolBtn}
+              onClick={() => setRules(rules.filter((_, j) => j !== i))}
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+        <div className={css.row}>
+          <button
+            type="button"
+            className={styles.toolBtn}
+            onClick={() => setRules([...rules, { find: '', replace: '' }])}
+          >
+            Add rule
+          </button>
+        </div>
+      </details>
+    </div>
+  );
+}

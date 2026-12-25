@@ -10,7 +10,7 @@ The search term is written into HTML after removing script tags, so any other el
 ## Verification Walkthrough
 
 1. Search for `<b>test</b>` and see the markup survive.
-2. Build an `img` element whose `onerror` sends `document.cookie` to the exploit server.
+2. Build an `img` element whose `onerror` sends `document.cookie` to the lure server.
 3. Send the link to the support agent and read the access log.
 
 ## Vulnerable Pattern

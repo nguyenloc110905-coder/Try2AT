@@ -16,4 +16,4 @@ Browsers treat two leading slashes as a new host.
 
 ## L4
 
-Use a protocol-relative address of the exploit server as next. Fix: resolve the URL and compare origins.
+Use a protocol-relative address of the lure server as next. Fix: resolve the URL and compare origins.

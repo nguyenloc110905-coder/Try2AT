@@ -9,7 +9,7 @@ import type { Hints, LabNoteItem } from '@/lib/types';
 const LAB_TASKS: readonly string[] = [
   'Explore the target application and inspect captured HTTP requests',
   'Identify the broken authorization, scope, or validation boundary',
-  'Reproduce the finding in Repeater and locate your tenant flag',
+  'Reproduce the finding in Forge and locate your tenant flag',
   'Submit your flag and review the engineering remediation writeup',
 ];
 

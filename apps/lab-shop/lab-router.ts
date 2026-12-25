@@ -205,7 +205,9 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   });
 
   const rawDifficulty = spec.difficulty ?? (spec.mode === 'capstone' ? 'expert' : 'practitioner');
-  const difficulty = rawDifficulty.charAt(0).toUpperCase() + rawDifficulty.slice(1);
+  const difficulty =
+    { apprentice: 'Spark', practitioner: 'Blade', expert: 'Phantom' }[rawDifficulty] ??
+    rawDifficulty;
   const briefSummary = spec.examOnly
     ? `Inspect the assigned assessment target (${theme.brand}), authenticate with your candidate account (\`candidate\` / \`candidate123\`), identify the security boundary weakness, and recover your tenant-isolated assessment flag.`
     : loadBriefSummary(spec.dir, spec.title);

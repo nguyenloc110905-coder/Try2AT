@@ -8,7 +8,7 @@ import { visit, type Cookie, type VReq, type VRes } from './victim.ts';
 
 export const APP = 'https://app.northwind.example';
 export const EVIL = 'https://exploit.attacker.example';
-/** Every host under attacker.example is served by the learner's exploit server. */
+/** Every host under attacker.example is served by the learner's lure server. */
 const isEvil = (hostname: string) =>
   hostname === 'attacker.example' || hostname.endsWith('.attacker.example');
 
@@ -29,7 +29,7 @@ export interface ClientLabDef<S> {
   victimCookies: (world: World<S>) => Cookie[];
   learnerCookies?: (world: World<S>) => Cookie[];
   /**
-   * What the victim opens: 'exploit' = the learner's page on the exploit server,
+   * What the victim opens: 'exploit' = the learner's page on the lure server,
    * 'link' = any app URL the learner sends them, or a fixed app path.
    */
   victimOpens: 'exploit' | 'link' | string;
@@ -254,6 +254,33 @@ export function clientLab<S>(router: Router, ctx: LabContext, def: ClientLabDef<
       st.busy = false;
     }
   });
+  // Runs one of the lab's pages in the simulated browser with the learner's own cookies and
+  // reports where the traced text ends up.
+  kit.post('/__trace', async (c) => {
+    const st = session(c);
+    const path = str(c.body.path, 2000);
+    const message = str(c.body.message, 4000);
+    if (!path.startsWith('/site'))
+      return c.res.status(400).json({ error: 'Trace a path under /site.' });
+    if (st.busy) return c.res.status(429).json({ error: 'The simulated browser is busy.' });
+    const target = APP + (path.slice('/site'.length) || '/');
+    const literal = (v: string) => JSON.stringify(v).replace(/</g, '\\u003c');
+    const sender = message
+      ? `<iframe id="t"></iframe><script>var f=document.getElementById("t");f.addEventListener("load",function(){var m=${literal(message)};try{m=JSON.parse(m)}catch(e){}f.contentWindow.postMessage(m,"*")});f.src=${literal(target)};</script>`
+      : '';
+    st.busy = true;
+    try {
+      const result = await visit({
+        net: (req) => evil(sender)(req, st.world),
+        cookies: (st.learnerJar ?? def.learnerCookies?.(st.world) ?? []).map((k) => ({ ...k })),
+        url: message ? EVIL + '/exploit' : target,
+        trace: 't2trace',
+      });
+      c.res.json({ flows: result.flows, scriptErrors: result.errors.length });
+    } finally {
+      st.busy = false;
+    }
+  });
   kit.get('/exploit-server/log', (c) => c.res.json({ accessLog: session(c).hits }));
   if (def.solved)
     kit.get('/objective', (c) => {
@@ -271,7 +298,7 @@ export function clientLab<S>(router: Router, ctx: LabContext, def: ClientLabDef<
     const link = def.victimOpens === 'link';
     const body = `
       <div class="panel">
-        <h2 style="margin:0 0 0.3rem">Exploit server</h2>
+        <h2 style="margin:0 0 0.3rem">Lure server</h2>
         <p style="color:var(--muted)">Your pages are served at <code>${escHtml(EVIL)}/exploit</code>; every request the victim makes to that host appears in the access log. The target application is <code>${escHtml(APP)}</code>.</p>
       </div>
       <div class="panel">
@@ -322,7 +349,7 @@ export function clientLab<S>(router: Router, ctx: LabContext, def: ClientLabDef<
     ...nav,
     extraNav: [
       ...nav.extraNav,
-      { href: ctx.basePath + '/exploit', label: 'Exploit server', key: 'exploit' },
+      { href: ctx.basePath + '/exploit', label: 'Lure server', key: 'exploit' },
     ],
   };
 }

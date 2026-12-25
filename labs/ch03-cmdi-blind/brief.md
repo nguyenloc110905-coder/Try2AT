@@ -1,5 +1,5 @@
-A backup checker runs your label through the shell and only says whether it succeeded. Web files are served from `/srv/app/public`. Read the key in `/srv/app/private/backup.key`.
+A backup checker queues your label for a shell job and answers the same thing every time. Get the key in `/srv/app/private/backup.key` to come to you.
 
-Use the **Workbench** tab inside the lab to send requests.
+Send requests from **Forge** or the lab **Workbench**. The **Echo** tab (or `GET /__echo`) gives you an address and lists everything that reaches it.
 
 **Scope:** Test only within the lab origin opened by clicking _Access the lab_.

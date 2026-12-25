@@ -307,21 +307,21 @@ export default function PublicProfileClient({ handle, initialProfile }: PublicPr
               </div>
               <div className={styles.tierRow}>
                 <div className={styles.tierBox}>
-                  <Badge label="Apprentice" tone="success" />
+                  <Badge label="Spark" tone="success" />
                   <div className={styles.tierCount} style={{ marginTop: '0.4rem' }}>
                     {profile.tierCounts.apprentice}
                   </div>
                   <div className="muted small">Solved</div>
                 </div>
                 <div className={styles.tierBox}>
-                  <Badge label="Practitioner" tone="warning" />
+                  <Badge label="Blade" tone="warning" />
                   <div className={styles.tierCount} style={{ marginTop: '0.4rem' }}>
                     {profile.tierCounts.practitioner}
                   </div>
                   <div className="muted small">Solved</div>
                 </div>
                 <div className={styles.tierBox}>
-                  <Badge label="Expert" tone="danger" />
+                  <Badge label="Phantom" tone="danger" />
                   <div className={styles.tierCount} style={{ marginTop: '0.4rem' }}>
                     {profile.tierCounts.expert}
                   </div>

@@ -11,6 +11,10 @@ export const DOM_PRELUDE = String.raw`
     return out === undefined ? undefined : JSON.parse(out);
   };
   var env = host('env');
+  var plainEval = globalThis.eval;
+  function flow(sink, value) {
+    if (env.trace && String(value).indexOf(env.trace) !== -1) host('log', { sink: sink, value: String(value) });
+  }
   var handlers = { message: [] };
   var timers = [];
 
@@ -63,7 +67,7 @@ export const DOM_PRELUDE = String.raw`
   };
   El.prototype.getAttribute = function (n) { n = n.toLowerCase(); return Object.prototype.hasOwnProperty.call(this.attrs, n) ? this.attrs[n] : null; };
   El.prototype.hasAttribute = function (n) { return this.getAttribute(n) !== null; };
-  El.prototype.setAttribute = function (n, v) { this.attrs[n.toLowerCase()] = String(v); if (n.toLowerCase() === 'style' && this._frame !== undefined) host('frameStyle', { frame: this._frame, style: String(v) }); if (this.isConnected && /^(src|on)/i.test(n)) fireLoad(this); };
+  El.prototype.setAttribute = function (n, v) { if (/^(href|src|action|srcdoc|on)/i.test(n)) flow('attribute ' + n, v); this.attrs[n.toLowerCase()] = String(v); if (n.toLowerCase() === 'style' && this._frame !== undefined) host('frameStyle', { frame: this._frame, style: String(v) }); if (this.isConnected && /^(src|on)/i.test(n)) fireLoad(this); };
   El.prototype.removeAttribute = function (n) { delete this.attrs[n.toLowerCase()]; };
   El.prototype.addEventListener = function (t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); };
   El.prototype.dispatch = function (type, extra) {
@@ -176,6 +180,7 @@ export const DOM_PRELUDE = String.raw`
   }
   prop('outerHTML', function () { return serialize(this); });
   prop('innerHTML', function () { return this.childNodes.map(serialize).join(''); }, function (v) {
+    flow('innerHTML', v);
     var self = this; this.childNodes = [];
     host('parse', { html: String(v) }).forEach(function (j) { self.append(build(j)); });
     if (this.isConnected) { exposeNamed(); this.childNodes.forEach(function (c) { activate(c, true); }); }
@@ -198,7 +203,7 @@ export const DOM_PRELUDE = String.raw`
   function find(tag) { return queryAll(root, tag)[0] || null; }
 
   function run(fn) { try { fn(); } catch (e) { host('log', { error: String(e) }); } }
-  function navigate(u, replace) { host('navigate', { url: String(u), replace: !!replace }); }
+  function navigate(u, replace) { flow('location', u); host('navigate', { url: String(u), replace: !!replace }); }
   function runScript(el) {
     if (el._ran) return; el._ran = true;
     var type = (el.getAttribute('type') || 'text/javascript').toLowerCase();
@@ -207,7 +212,7 @@ export const DOM_PRELUDE = String.raw`
     var code;
     if (src !== null) code = host('script', { src: src, nonce: el.getAttribute('nonce') });
     else code = host('allow', { kind: 'inline', nonce: el.getAttribute('nonce') }) ? el.textContent : null;
-    if (code) run(function () { (0, eval)(code); });
+    if (code) run(function () { plainEval(code); });
   }
   function fireLoad(e) {
     var tag = e.tagName;
@@ -256,6 +261,7 @@ export const DOM_PRELUDE = String.raw`
     createElement: function (t) { return new El(String(t)); },
     createTextNode: function (t) { return new Text(String(t)); },
     write: function (html) {
+      flow('document.write', html);
       var body = find('body') || docEl;
       host('parse', { html: String(html) }).forEach(function (j) { var n = build(j); body.append(n); activate(n); });
     },
@@ -359,7 +365,7 @@ export const DOM_PRELUDE = String.raw`
   globalThis.alert = function (m) { host('log', { alert: String(m) }); };
   globalThis.confirm = function () { return true; };
   globalThis.prompt = function () { return ''; };
-  globalThis.setTimeout = function (f) { var args = [].slice.call(arguments, 2); timers.push(function () { if (typeof f === 'function') f.apply(null, args); else (0, eval)(String(f)); }); return timers.length; };
+  globalThis.setTimeout = function (f) { var args = [].slice.call(arguments, 2); if (typeof f !== 'function') flow('setTimeout with text', f); timers.push(function () { if (typeof f === 'function') f.apply(null, args); else plainEval(String(f)); }); return timers.length; };
   globalThis.setInterval = globalThis.setTimeout;
   globalThis.clearTimeout = globalThis.clearInterval = function () {};
   var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -380,6 +386,7 @@ export const DOM_PRELUDE = String.raw`
   };
 
   var g = globalThis;
+  if (env.trace) g.eval = function (code) { flow('eval', code); return plainEval(code); };
   g.window = g; g.self = g; g.frames = g;
   g.document = document;
   Object.defineProperty(g, 'location', { get: function () { return location; }, set: function (v) { navigate(v); }, configurable: true });

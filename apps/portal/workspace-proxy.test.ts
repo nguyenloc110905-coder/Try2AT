@@ -224,7 +224,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
         'Proxy should persist lab session cookie in tenant jar',
       );
 
-      // 8. Login via Repeater updates cookie jar and authenticates subsequent requests
+      // 8. Login via Forge updates cookie jar and authenticates subsequent requests
       const loginRes = await alice.post(`/api/labs/${spec.id}/proxy`, {
         method: 'POST',
         path: '/api/login',
@@ -234,16 +234,16 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       assert.equal(loginRes.status, 200);
       assert.equal(loginRes.json.response.status, 200);
 
-      // Update Alice's display name inside Alice's isolated tenant via Repeater PATCH
+      // Update Alice's display name inside Alice's isolated tenant via Forge PATCH
       const patchRes = await alice.post(`/api/labs/${spec.id}/proxy`, {
         method: 'PATCH',
         path: '/api/profile',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ display: 'Alice Repeater Updated' }),
+        body: JSON.stringify({ display: 'Alice Forge Updated' }),
       });
       assert.equal(patchRes.status, 200);
       assert.equal(patchRes.json.response.status, 200);
-      assert.ok(patchRes.json.response.body.includes('Alice Repeater Updated'));
+      assert.ok(patchRes.json.response.body.includes('Alice Forge Updated'));
 
       // 9. Tenant isolation: Bob's proxy session MUST have its own isolated tenant DB and cookie jar
       const bobLogin = await bob.post(`/api/labs/${spec.id}/proxy`, {
@@ -255,7 +255,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       assert.equal(bobLogin.status, 200);
       assert.equal(bobLogin.json.response.status, 200);
       assert.ok(
-        !bobLogin.json.response.body.includes('Alice Repeater Updated'),
+        !bobLogin.json.response.body.includes('Alice Forge Updated'),
         'Bob tenant must NOT see Alice tenant mutations',
       );
 
@@ -270,11 +270,11 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       assert.equal(afterResetProfile.json.response.status, 401);
 
       // 11. P1-6: Incoming fresh callerCookies from Target Iframe login override stale unauthenticated cookie in jar!
-      // At this point Alice's server-side Repeater jar holds the stale unauthenticated sess_* cookie from step 10.
+      // At this point Alice's server-side Forge jar holds the stale unauthenticated sess_* cookie from step 10.
       const staleJarCookie = afterResetProfile.json.cookies.find((c: { name: string }) =>
         c.name.startsWith('sess'),
       );
-      assert.ok(staleJarCookie, 'Expected stale unauthenticated session cookie in Repeater jar');
+      assert.ok(staleJarCookie, 'Expected stale unauthenticated session cookie in Forge jar');
 
       // Simulate Alice logging in directly inside the Target Iframe (POST /api/login directly on lab)
       const iframeLoginRes = await fetch(`${labSrv.baseUrl}/lab/${spec.id}/api/login`, {
@@ -297,7 +297,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       const freshCookieVal = freshPair.slice(eqIdx + 1).trim();
       assert.notEqual(freshCookieVal, staleJarCookie.value);
 
-      // Very next Repeater request sends fresh callerCookies (no explicit Cookie header needed) -> MUST return 200 instead of 401!
+      // Very next Forge request sends fresh callerCookies (no explicit Cookie header needed) -> MUST return 200 instead of 401!
       const syncedRepeaterRes = await alice.post(`/api/labs/${spec.id}/proxy`, {
         method: 'GET',
         path: '/api/cart',
@@ -307,10 +307,10 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       assert.equal(
         syncedRepeaterRes.json.response.status,
         200,
-        'Fresh callerCookies must override stale unauthenticated jar entry on the very first Repeater send',
+        'Fresh callerCookies must override stale unauthenticated jar entry on the very first Forge send',
       );
 
-      // Subsequent Repeater request without callerCookies also stays authenticated because the updated jar was persisted!
+      // Subsequent Forge request without callerCookies also stays authenticated because the updated jar was persisted!
       const followUpRes = await alice.post(`/api/labs/${spec.id}/proxy`, {
         method: 'GET',
         path: '/api/cart',
@@ -324,7 +324,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
     }
   });
 
-  it('captures live per-tenant target traffic with full headers/bodies, isolates tenants, and supports Raw HTTP & custom headers in Repeater proxy', async () => {
+  it('captures live per-tenant target traffic with full headers/bodies, isolates tenants, and supports Raw HTTP & custom headers in Forge proxy', async () => {
     const spec = loadLab('ch01-orders-idor');
     const secret = labSecret(MASTER, spec.id);
 
@@ -463,7 +463,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       assert.equal(afterPoll.status, 200);
       assert.equal(afterPoll.json.entries.length, 0);
 
-      // 5. Repeater proxy supports Burp-style rawRequest + custom headers (Origin, Authorization, X-Custom-Header, Cookie)
+      // 5. Forge proxy supports Burp-style rawRequest + custom headers (Origin, Authorization, X-Custom-Header, Cookie)
       const rawReq = [
         'PATCH /api/profile HTTP/1.1',
         'Content-Type: application/json',
@@ -473,7 +473,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
         'X-Forwarded-For: 127.0.0.1',
         `Cookie: ${aliceCookie}`,
         '',
-        JSON.stringify({ display: 'Alice Raw Repeater' }),
+        JSON.stringify({ display: 'Alice Raw Forge' }),
       ].join('\r\n');
 
       // Note: use fresh actor session cookie obtained from aliceLoginRes Set-Cookie so PATCH /api/profile is authenticated!
@@ -490,7 +490,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       assert.equal(proxyRawRes.status, 200);
       assert.equal(proxyRawRes.json.ok, true);
       assert.equal(proxyRawRes.json.status, 200);
-      assert.ok(proxyRawRes.json.body.includes('Alice Raw Repeater'));
+      assert.ok(proxyRawRes.json.body.includes('Alice Raw Forge'));
       assert.ok(proxyRawRes.json.rawRequest.startsWith('PATCH /api/profile HTTP/1.1\r\n'));
       assert.ok(proxyRawRes.json.rawResponse.startsWith('HTTP/1.1 200 OK\r\n'));
       assert.equal(proxyRawRes.json.requestHeaders.Origin, 'https://attacker.example');
@@ -508,13 +508,13 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       const repEntry = afterRepeaterTraffic.json.entries.find(
         (e: any) => e.method === 'PATCH' && e.path === '/api/profile',
       );
-      assert.ok(repEntry, 'Expected Repeater PATCH /api/profile in live traffic');
+      assert.ok(repEntry, 'Expected Forge PATCH /api/profile in live traffic');
       assert.equal(repEntry.source, 'repeater');
       assert.equal(repEntry.requestHeaders.origin, 'https://attacker.example');
       assert.equal(repEntry.requestHeaders.authorization, 'Bearer test-jwt-header');
       assert.equal(repEntry.requestHeaders['x-custom-header'], 'custom-repeater-val');
       assert.equal(repEntry.requestHeaders['x-forwarded-for'], '127.0.0.1');
-      assert.ok(repEntry.requestBody.includes('Alice Raw Repeater'));
+      assert.ok(repEntry.requestBody.includes('Alice Raw Forge'));
 
       // 6. SSRF & traversal still strictly blocked in rawRequest mode!
       const ssrfRaw = await alice.post(`/api/labs/${spec.id}/proxy`, {
@@ -554,7 +554,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
     }
   });
 
-  it('deduplicates cookies on Repeater POST /login when a prior unauthenticated cookie existed and serves GET /orders as 200 logged in', async () => {
+  it('deduplicates cookies on Forge POST /login when a prior unauthenticated cookie existed and serves GET /orders as 200 logged in', async () => {
     const spec = loadLab('ch01-orders-idor');
     const secret = labSecret(MASTER, spec.id);
 
@@ -662,7 +662,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
       assert.equal(
         ordersRes.json.response.status,
         200,
-        'Follow-up GET /orders after Repeater login must return 200 logged in',
+        'Follow-up GET /orders after Forge login must return 200 logged in',
       );
       assert.ok(ordersRes.json.response.body.includes('Order'));
     } finally {

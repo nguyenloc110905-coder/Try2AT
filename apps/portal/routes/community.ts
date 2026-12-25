@@ -125,7 +125,7 @@ function buildSeededWriteups(): CommunityWriteup[] {
         'How multi-step e-commerce workflows break when step completion is tracked only in client navigation rather than persisted server state.',
       content: [
         '## 1. Mapping the Checkout State Machine',
-        'Walk through cart review, payment confirmation, and order fulfillment while watching every POST request in HTTP History. Note which server state transitions are enforced before final order creation.',
+        'Walk through cart review, payment confirmation, and order fulfillment while watching every POST request in Traffic. Note which server state transitions are enforced before final order creation.',
         '',
         '## 2. Root Cause in Business Logic',
         'Multi-step workflows must verify prerequisite server-side states before executing downstream actions. If confirmation or fulfillment accepts a request without validating that payment succeeded on the server, callers can jump straight to the final step.',
@@ -203,7 +203,7 @@ function buildSeededWriteups(): CommunityWriteup[] {
         'Why reflecting arbitrary Origin headers alongside Access-Control-Allow-Credentials exposes authenticated API data cross-origin.',
       content: [
         '## 1. Testing Cross-Origin Preflight & Response Headers',
-        'Send requests with a custom Origin header in the Workspace Repeater and examine Access-Control-Allow-Origin and Access-Control-Allow-Credentials in the response.',
+        'Send requests with a custom Origin header in the Workspace Forge and examine Access-Control-Allow-Origin and Access-Control-Allow-Credentials in the response.',
         '',
         '## 2. Impact of Dynamic Origin Reflection',
         'Combining dynamic Origin reflection with Access-Control-Allow-Credentials: true allows untrusted origins to read authenticated responses from a victim browser session.',

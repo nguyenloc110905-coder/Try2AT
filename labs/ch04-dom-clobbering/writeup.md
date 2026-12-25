@@ -11,7 +11,7 @@ Allowing id and name lets markup stand in for a JavaScript object that the page 
 
 1. See that `id` and `name` survive sanitising.
 2. Post two anchors with `id=siteConfig`, the second `name=stats`.
-3. Host the script on the exploit server and wait.
+3. Host the script on the lure server and wait.
 
 ## Vulnerable Pattern
 

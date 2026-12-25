@@ -73,7 +73,7 @@ describe('lab-shop Academy tools & flag verification (single-lab mode)', () => {
     assert.ok(html.includes('href="/sandbox"') && html.includes('Response Sandbox'));
     assert.ok(html.includes('href="/webhooks"') && html.includes('Webhook Inspector'));
     assert.ok(!html.includes('/exploit'));
-    assert.ok(!html.includes('Go to exploit server'));
+    assert.ok(!html.includes('Go to lure server'));
     assert.ok(!html.includes('/collaborator'));
     assert.ok(!html.includes('FLAG{'));
   });

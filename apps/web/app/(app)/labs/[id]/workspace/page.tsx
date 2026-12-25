@@ -9,6 +9,12 @@ import BriefHintsPanel from '@/components/workspace/BriefHintsPanel';
 import DecoderJwtPanel from '@/components/workspace/DecoderJwtPanel';
 import HttpHistoryPanel from '@/components/workspace/HttpHistoryPanel';
 import RepeaterWorkbench from '@/components/workspace/RepeaterWorkbench';
+import VolleyPanel from '../../../../../components/workspace/VolleyPanel';
+import { flipMethod } from '@/lib/bench';
+import RadarPanel from '../../../../../components/workspace/RadarPanel';
+import GatePanel from '../../../../../components/workspace/GatePanel';
+import EchoPanel from '../../../../../components/workspace/EchoPanel';
+import BenchExtras from '../../../../../components/workspace/BenchExtras';
 import SolveCelebration from '@/components/workspace/SolveCelebration';
 import TargetFramePane from '@/components/workspace/TargetFramePane';
 import { FlagBannerStrip, WorkbenchTabStrip } from '@/components/workspace/WorkbenchTabStrip';
@@ -56,6 +62,13 @@ export default function LabWorkspacePage() {
     isExamMode,
     onIframePathChange: useCallback((p: string) => setPathRef.current(p), []),
   });
+
+  const [gateCount, setGateCount] = useState(0);
+  const { setActiveTab, setMobilePane } = ui;
+  const showGate = useCallback(() => {
+    setActiveTab('gate');
+    setMobilePane('tools');
+  }, [setActiveTab, setMobilePane]);
 
   const handleExamStageSolved = useCallback(({ passed }: { passed: boolean }) => {
     setExamSolvedOverride(true);
@@ -239,6 +252,7 @@ export default function LabWorkspacePage() {
               effectiveCookieNames={ctrl.effectiveCookieNames}
               isMobile={ui.isMobile}
               mobilePane={ui.mobilePane}
+              gateCount={gateCount}
             />
 
             <div className={styles.tabBody}>
@@ -269,13 +283,46 @@ export default function LabWorkspacePage() {
                 />
               )}
 
-              {effectiveLeftTab === 'repeater' && (
-                <RepeaterWorkbench
+              <div hidden={effectiveLeftTab !== 'gate'} style={{ height: '100%', minHeight: 0 }}>
+                <GatePanel
+                  onHeld={showGate}
+                  onCountChange={setGateCount}
+                  onSendToForge={ctrl.openRawInForge}
+                />
+              </div>
+
+              <div hidden={effectiveLeftTab !== 'radar'} style={{ height: '100%', minHeight: 0 }}>
+                <RadarPanel
                   labId={id}
-                  launchUrl={ctrl.launchUrl}
-                  solved={effectiveSolved}
+                  history={traffic.history}
+                  getForgeRequest={ctrl.getForgeRequest}
+                  onSendToForge={ctrl.openRawInForge}
+                />
+              </div>
+
+              {/* Stays mounted so a running volley survives switching tabs. */}
+              <div hidden={effectiveLeftTab !== 'volley'} style={{ height: '100%', minHeight: 0 }}>
+                <VolleyPanel
+                  labId={id}
                   isExamMode={isExamMode}
                   isFreePlan={isFreePlan}
+                  getForgeRequest={ctrl.getForgeRequest}
+                  onGetSyncedCallerCookies={ctrl.getSyncedCallerCookies}
+                  onUpdateActiveCookies={ctrl.setActiveCookies}
+                  onOpenInForge={ctrl.loadHistoryIntoRepeater}
+                  onSubmitDetectedFlag={(flag) => {
+                    ctrl.setFlagInput(flag);
+                    void ctrl.submitFlagToken(flag);
+                  }}
+                />
+              </div>
+
+              {effectiveLeftTab === 'echo' && <EchoPanel labId={id} />}
+
+              {effectiveLeftTab === 'repeater' && (
+                <RepeaterWorkbench
+                  launchUrl={ctrl.launchUrl}
+                  isExamMode={isExamMode}
                   repeaterMode={ctrl.repeaterMode}
                   onSwitchRepeaterMode={ctrl.switchRepeaterMode}
                   method={ctrl.method}
@@ -290,18 +337,11 @@ export default function LabWorkspacePage() {
                   onChangeRawRequestText={ctrl.setRawRequestText}
                   sending={ctrl.sending}
                   proxyError={ctrl.proxyError}
-                  onClearProxyError={ctrl.clearProxyError}
                   onSendProxy={(opts) => void ctrl.handleSendProxy(opts)}
                   effectiveCookieNames={ctrl.effectiveCookieNames}
-                  onGetSyncedCallerCookies={ctrl.getSyncedCallerCookies}
                   onSyncTargetCookies={ctrl.syncTargetCookies}
                   currentEntry={ctrl.currentEntry}
                   diffBaseEntry={ctrl.diffBaseEntry}
-                  onSelectEntry={(entry) => {
-                    if (ctrl.currentEntry) ctrl.setDiffBaseEntry(ctrl.currentEntry);
-                    ctrl.setCurrentEntry(entry);
-                  }}
-                  onUpdateActiveCookies={ctrl.setActiveCookies}
                   responseView={ctrl.responseView}
                   onChangeResponseView={ctrl.setResponseView}
                   onSendToDecoder={ui.sendToDecoder}
@@ -310,6 +350,8 @@ export default function LabWorkspacePage() {
                     ctrl.setFlagInput(flag);
                     void ctrl.submitFlagToken(flag);
                   }}
+                  onOpenVolley={() => ui.setActiveTab('volley')}
+                  onFlipMethod={() => ctrl.openRawInForge(flipMethod(ctrl.getForgeRequest()))}
                 />
               )}
 
@@ -323,6 +365,17 @@ export default function LabWorkspacePage() {
                   onChangeDecoderError={ui.setDecoderError}
                   jwtInput={ui.jwtInput}
                   onChangeJwtInput={ui.setJwtInput}
+                  extras={
+                    <BenchExtras
+                      labId={id}
+                      history={traffic.history}
+                      input={ui.decoderInput}
+                      onOutput={ui.setDecoderOutput}
+                      onError={ui.setDecoderError}
+                      getForgeRequest={ctrl.getForgeRequest}
+                      labBase={(ctrl.launchUrl ?? '').split('/enter')[0]}
+                    />
+                  }
                 />
               )}
 
@@ -388,7 +441,7 @@ export default function LabWorkspacePage() {
       <ConfirmDialog
         open={ctrl.resetOpen}
         title="Reset this lab?"
-        description="Restores a clean starting state and clears your Repeater cookie jar for this lab."
+        description="Restores a clean starting state and clears your Forge cookie jar for this lab."
         bullets={[
           'Resets your current session state and attempt counters for this lab only.',
           'Keeps your account, solved labs, and browser scratchpad draft intact.',

@@ -119,7 +119,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     expect(page.url()).toContain('/labs/ch01-orders-idor/workspace');
   });
 
-  test('2. Lab solve workspace, Target App login, Sync Cookies & Repeater HTML Preview CSP', async ({
+  test('2. Lab solve workspace, Target App login, Sync Cookies & Forge HTML Preview CSP', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -154,13 +154,13 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
       timeout: 15_000,
     });
 
-    // Verify Sync Cookies control is present in Repeater
-    await page.getByRole('tab', { name: 'Repeater' }).click();
+    // Verify Sync Cookies control is present in Forge
+    await page.getByRole('tab', { name: 'Forge' }).click();
     const syncCookiesBtn = page.getByRole('button', { name: 'Sync Cookies' });
     await expect(syncCookiesBtn).toBeVisible();
     await syncCookiesBtn.click();
 
-    // Send a Repeater request and inspect HTML Preview (CSP base-uri 'self' clean)
+    // Send a Forge request and inspect HTML Preview (CSP base-uri 'self' clean)
     await page.getByRole('button', { name: /Send \(Ctrl\+Enter\)/i }).click();
     const htmlTabBtn = page.getByRole('button', { name: 'HTML', exact: true });
     await expect(htmlTabBtn).toBeVisible({ timeout: 15_000 });

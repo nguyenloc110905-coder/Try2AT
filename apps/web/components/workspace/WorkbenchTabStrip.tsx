@@ -58,6 +58,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
   effectiveCookieNames,
   isMobile,
   mobilePane,
+  gateCount,
 }: {
   activeTab: LeftTab;
   effectiveLeftTab: LeftTab;
@@ -68,6 +69,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
   effectiveCookieNames: string[];
   isMobile: boolean;
   mobilePane: MobilePane;
+  gateCount: number;
 }) {
   return (
     <>
@@ -75,9 +77,13 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
         <div className={styles.tabs} role="tablist" aria-label="Workbench tools">
           {(
             [
-              ['history', 'HTTP History', historyCount],
-              ['repeater', 'Repeater', null],
-              ['decoder', 'Decoder & JWT', null],
+              ['history', 'Traffic', historyCount],
+              ['gate', 'Gate', gateCount || null],
+              ['repeater', 'Forge', null],
+              ['volley', 'Volley', null],
+              ['echo', 'Echo', null],
+              ['radar', 'Radar', null],
+              ['decoder', 'Cipher', null],
               ['brief', 'Brief & Hints', null],
             ] as const
           ).map(([tabKey, label, count]) => (
@@ -123,8 +129,12 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
             {(
               [
                 ['history', `History (${historyCount})`],
-                ['repeater', 'Repeater'],
-                ['decoder', 'Decoder'],
+                ['gate', 'Gate'],
+                ['repeater', 'Forge'],
+                ['volley', 'Volley'],
+                ['echo', 'Echo'],
+                ['radar', 'Radar'],
+                ['decoder', 'Cipher'],
               ] as const
             ).map(([tKey, label]) => (
               <button

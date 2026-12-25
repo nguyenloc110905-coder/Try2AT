@@ -16,4 +16,4 @@ The policy says nothing about base-uri, and your bio appears before that trusted
 
 ## L4
 
-Inject a base element pointing to the exploit server and store your JavaScript there. It runs under the trusted nonce; leave by navigating, because connections are restricted. Fix: base-uri none and absolute script paths.
+Inject a base element pointing to the lure server and store your JavaScript there. It runs under the trusted nonce; leave by navigating, because connections are restricted. Fix: base-uri none and absolute script paths.

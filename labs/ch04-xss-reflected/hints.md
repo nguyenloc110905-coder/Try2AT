@@ -16,4 +16,4 @@ Elements that fail to load, or that finish loading, can carry an event handler.
 
 ## L4
 
-Use an image with a broken source and an error handler that sends document.cookie to the exploit server. Fix: encode output.
+Use an image with a broken source and an error handler that sends document.cookie to the lure server. Fix: encode output.

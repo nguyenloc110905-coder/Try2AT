@@ -1,3 +1,4 @@
+import { GATE_SCRIPT } from './gate-script.ts';
 import {
   DEFAULT_FONT_SCALE,
   DEFAULT_RADIUS,
@@ -1294,7 +1295,7 @@ export function renderPage(opts: LayoutOpts): string {
   const solved = Boolean(opts.solved);
   const unreadEmails = opts.unreadEmails ?? 0;
   const webhookCount = opts.webhookCount ?? opts.oobCount ?? 0;
-  const difficulty = opts.difficulty ?? 'Practitioner';
+  const difficulty = opts.difficulty ?? 'Blade';
   const briefSummary =
     opts.briefSummary?.trim() ||
     (isExamOnly
@@ -1388,6 +1389,7 @@ export function renderPage(opts: LayoutOpts): string {
   </script>
 </head>
 <body data-theme-id="${escHtml(opts.theme.id ?? 'custom')}" data-hero-layout="${escHtml(opts.theme.heroLayout ?? 'split')}">
+  <script>${GATE_SCRIPT}</script>
   <div class="academy-bar"${isExamOnly ? '' : ` data-lab-id="${escHtml(opts.labId)}"`} data-solved="${solved ? '1' : '0'}" data-session-exp="${sessionExp}">
     <div class="academy-bar-inner">
       <div class="academy-left">

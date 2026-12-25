@@ -19,7 +19,7 @@ export function useWorkspaceLayout(labId: string, labLoaded: boolean, solved: bo
   const [activeTab, setActiveTab] = useState<LeftTab>('history');
   const [inspectorLayout, setInspectorLayout] = useState<InspectorLayout>('request');
 
-  // Decoder & scratchpad state
+  // Cipher & scratchpad state
   const [decoderInput, setDecoderInput] = useState('');
   const [decoderOutput, setDecoderOutput] = useState('');
   const [decoderError, setDecoderError] = useState<string | null>(null);

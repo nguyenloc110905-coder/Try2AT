@@ -42,6 +42,8 @@ export interface VisitResult {
   finalUrl: string;
   alerts: string[];
   errors: string[];
+  /** Places where the traced text reached a risky sink. */
+  flows: { sink: string; value: string }[];
 }
 
 export interface VisitOptions {
@@ -51,6 +53,7 @@ export interface VisitOptions {
   /** The victim clicks these viewport points on the top page, in order. */
   clicks?: { x: number; y: number }[];
   storage?: Record<string, string>;
+  trace?: string;
 }
 
 const LIMITS = { requests: 80, navigations: 10, windows: 12, deadlineMs: 1500, ticks: 8 };
@@ -143,7 +146,7 @@ export async function visit(opts: VisitOptions): Promise<VisitResult> {
   const quickjs = await getQuickJS();
   const jar = opts.cookies;
   const storage = opts.storage ?? {};
-  const result: VisitResult = { log: [], finalUrl: opts.url, alerts: [], errors: [] };
+  const result: VisitResult = { log: [], finalUrl: opts.url, alerts: [], errors: [], flows: [] };
   const windows: Win[] = [];
   let requests = 0;
   let navigations = 0;
@@ -405,6 +408,7 @@ export async function visit(opts: VisitOptions): Promise<VisitResult> {
           framed: Boolean(win.parent),
           opener: Boolean(win.opener),
           userAgent: 'Mozilla/5.0 (Try2AT victim browser)',
+          trace: opts.trace,
         };
       case 'document':
         return win.dom;
@@ -446,7 +450,10 @@ export async function visit(opts: VisitOptions): Promise<VisitResult> {
           toJson(parseFragment(String(arg.html).slice(0, 100_000)) as unknown as Node5)!.c ?? []
         );
       case 'log':
-        if (arg.alert !== undefined) result.alerts.push(String(arg.alert).slice(0, 500));
+        if (arg.sink !== undefined) {
+          if (result.flows.length < 30)
+            result.flows.push({ sink: String(arg.sink), value: String(arg.value).slice(0, 300) });
+        } else if (arg.alert !== undefined) result.alerts.push(String(arg.alert).slice(0, 500));
         else result.errors.push(String(arg.error).slice(0, 200));
         return null;
       case 'allow': {

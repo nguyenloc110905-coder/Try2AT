@@ -95,7 +95,7 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     features: FREE_FEATURES,
     highlights: [
       '31 OWASP & Web Security Topic Guides',
-      'Every interactive lab, Apprentice to Expert',
+      'Every interactive lab, Spark to Phantom',
       'Split-Screen Burp-Lite Workspace',
       'Community Hub & Verified Writeups',
     ],
@@ -103,8 +103,7 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
   {
     id: 'pro',
     name: 'Pro',
-    tagline:
-      'Full offensive engineering toolkit with Intruder-Lite, Repeater history, and certificates.',
+    tagline: 'Full offensive engineering toolkit with Volley, Forge history, and certificates.',
     priceUsdMonthly: 29,
     priceVndMonthly: 729_000,
     priceLabel: '$29 / mo',
@@ -114,8 +113,8 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
     features: PRO_FEATURES,
     highlights: [
       'Everything in Free, including every lab',
-      'Intruder-Lite Range Runner & batch testing',
-      'Persistent Repeater history & traffic inspection',
+      'Volley & batch testing',
+      'Persistent Forge history & traffic inspection',
       'Verifiable Learning Path Certificates',
       'Priority lab queue & instant state resets',
     ],

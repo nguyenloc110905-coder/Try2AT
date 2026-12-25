@@ -1,0 +1,127 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.input,
+.area {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  padding: 4px 6px;
+  min-width: 0;
+}
+
+.area {
+  width: 100%;
+  resize: vertical;
+}
+
+.num {
+  width: 76px;
+}
+
+.box {
+  border: 1px solid var(--line);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.box summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.box[open] summary {
+  margin-bottom: 6px;
+}
+
+.tableWrap {
+  overflow: auto;
+  max-height: 320px;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.table th,
+.table td {
+  border-bottom: 1px solid var(--line);
+  padding: 3px 8px;
+  text-align: left;
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.table tbody tr {
+  cursor: pointer;
+}
+
+.odd {
+  color: var(--warn);
+}
+
+.flag {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.selected {
+  outline: 1px solid var(--accent);
+}
+
+.viewer {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  border: 1px solid var(--line);
+  padding: 8px;
+  max-height: 260px;
+  overflow: auto;
+  flex-shrink: 0;
+}

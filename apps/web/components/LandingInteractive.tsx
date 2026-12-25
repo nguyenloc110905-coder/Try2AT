@@ -180,14 +180,14 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
   {
     n: '1',
     title: 'Inspect a live, isolated application',
-    body: 'Launch a dedicated storefront, HR portal, GraphQL service, or AI assistant in one click. Every click in the target streams directly into your browser HTTP history.',
+    body: 'Launch a dedicated storefront, HR portal, GraphQL service, or AI assistant in one click. Every click in the target streams directly into your browser traffic.',
     plateNote:
       'Three isolated tenant chambers: every learner runs against a clean database and origin.',
   },
   {
     n: '2',
     title: 'Prove the broken trust boundary',
-    body: 'Send any captured request into the built-in Repeater or Range Runner, manipulate parameters or headers, and verify the exact server flaw without installing local proxy tools.',
+    body: 'Send any captured request into the built-in Forge or Volley, manipulate parameters or headers, and verify the exact server flaw without installing local proxy tools.',
     plateNote:
       'Live SSE request capture connects browser interaction straight to raw HTTP inspection.',
   },
@@ -217,25 +217,25 @@ const TRACKS: readonly CurriculumTrack[] = [
         title: 'Customer order IDOR & tenant ownership',
         summary:
           'Verify why checking record existence without checking ownership leaks sibling customer receipts.',
-        meta: 'Apprentice · MiniMart',
+        meta: 'Spark · MiniMart',
       },
       {
         title: 'Hidden administrative console & role boundaries',
         summary:
           'Discover undocumented operational routes and audit missing server-side admin verification.',
-        meta: 'Practitioner · VoltTech',
+        meta: 'Blade · VoltTech',
       },
       {
         title: 'Multi-step checkout & client price trust',
         summary:
           'Audit express checkout totals, wallet calculations, and skipped payment confirmation states.',
-        meta: 'Apprentice to Practitioner',
+        meta: 'Spark to Blade',
       },
       {
         title: 'How far can a few small bugs take you?',
         summary:
           'Unguided three-stage assessment chaining recon, fulfillment inspection, and settlement verification.',
-        meta: 'Expert · TradeHub B2B',
+        meta: 'Phantom · TradeHub B2B',
       },
     ],
   },
@@ -248,25 +248,25 @@ const TRACKS: readonly CurriculumTrack[] = [
         title: 'OpenAPI 3.1 route discovery',
         summary:
           'Explore exposed API specifications in an interactive Swagger console to uncover internal endpoints.',
-        meta: 'Apprentice · TradeHub B2B',
+        meta: 'Spark · TradeHub B2B',
       },
       {
         title: 'GraphQL schema introspection & alias batching',
         summary:
           'Inspect undocumented internal queries and test unthrottled aliased lookups against HTTP rate limits.',
-        meta: 'Apprentice to Practitioner',
+        meta: 'Spark to Blade',
       },
       {
         title: 'Department & draft visibility scope filters',
         summary:
           'Test query filters across blog feeds and corporate HR directories for missing role checks.',
-        meta: 'Apprentice · PulseBlog & HR',
+        meta: 'Spark · PulseBlog & HR',
       },
       {
         title: 'Credentialed CORS & unkeyed CDN cache headers',
         summary:
           'Audit reflected cross-origin policies and unkeyed proxy host headers in cached edge manifests.',
-        meta: 'Practitioner · TradeHub & Linen',
+        meta: 'Blade · TradeHub & Linen',
       },
     ],
   },
@@ -279,25 +279,25 @@ const TRACKS: readonly CurriculumTrack[] = [
         title: 'Unscoped MCP diagnostic tool registry',
         summary:
           'Inspect AI support assistant tool manifests and enforce per-tool authorization on every invocation.',
-        meta: 'Practitioner · VoltTech AI',
+        meta: 'Blade · VoltTech AI',
       },
       {
         title: 'RAG document clearance filtering',
         summary:
           'Audit enterprise knowledge assistant retrieval endpoints that omit clearance checks on internal chunks.',
-        meta: 'Expert · Meridian People',
+        meta: 'Phantom · Meridian People',
       },
       {
         title: 'Virtual service routing & host allowlists',
         summary:
           'Trace partner feed previewers across an isolated virtual network to enforce private-mesh egress rules.',
-        meta: 'Practitioner · PageTurn',
+        meta: 'Blade · PageTurn',
       },
       {
         title: 'Virtual storage path canonicalization',
         summary:
           'Inspect brochure download handlers for uncontained relative path segments inside isolated storage.',
-        meta: 'Apprentice · PageTurn',
+        meta: 'Spark · PageTurn',
       },
     ],
   },

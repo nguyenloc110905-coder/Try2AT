@@ -10,7 +10,7 @@ The nonce protects which tags run, but the trusted tag loads a relative URL and 
 ## Verification Walkthrough
 
 1. Read the policy and the trusted script tag on the profile.
-2. Host JavaScript on the exploit server.
+2. Host JavaScript on the lure server.
 3. Save a `base` element pointing there and wait for the moderator.
 
 ## Vulnerable Pattern

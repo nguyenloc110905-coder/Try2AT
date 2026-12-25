@@ -38,10 +38,10 @@ export interface RankTier {
 }
 
 export const RANK_TIERS: RankTier[] = [
-  { name: 'Apprentice', minPoints: 0, badge: 'Tier I' },
-  { name: 'Practitioner', minPoints: 300, badge: 'Tier II' },
+  { name: 'Spark', minPoints: 0, badge: 'Tier I' },
+  { name: 'Blade', minPoints: 300, badge: 'Tier II' },
   { name: 'Specialist', minPoints: 900, badge: 'Tier III' },
-  { name: 'Expert', minPoints: 1800, badge: 'Tier IV' },
+  { name: 'Phantom', minPoints: 1800, badge: 'Tier IV' },
   { name: 'Master', minPoints: 3000, badge: 'Tier V' },
   { name: 'Legend', minPoints: 4500, badge: 'Tier VI' },
 ];

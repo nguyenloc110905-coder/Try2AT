@@ -19,9 +19,9 @@ import { useApi } from '../../../../lib/use-api';
 import styles from './topic-detail.module.css';
 
 const DIFFICULTY_LABEL: Record<Difficulty, string> = {
-  apprentice: 'Apprentice',
-  practitioner: 'Practitioner',
-  expert: 'Expert',
+  apprentice: 'Spark',
+  practitioner: 'Blade',
+  expert: 'Phantom',
 };
 
 export interface AdjacentTopicLink {

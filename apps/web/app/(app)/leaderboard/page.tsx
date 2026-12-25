@@ -573,11 +573,11 @@ export default function LeaderboardPage() {
                           <strong className="mono">{e.solvedCount}</strong>{' '}
                           <div
                             className={styles.diffSummary}
-                            title={`Apprentice: ${e.apprenticeSolved}, Practitioner: ${e.practitionerSolved}, Expert: ${e.expertSolved}`}
+                            title={`Spark: ${e.apprenticeSolved}, Blade: ${e.practitionerSolved}, Phantom: ${e.expertSolved}`}
                           >
-                            <span className={styles.diffChip}>{e.apprenticeSolved}A</span>
-                            <span className={styles.diffChip}>{e.practitionerSolved}P</span>
-                            <span className={styles.diffChip}>{e.expertSolved}E</span>
+                            <span className={styles.diffChip}>{e.apprenticeSolved}S</span>
+                            <span className={styles.diffChip}>{e.practitionerSolved}B</span>
+                            <span className={styles.diffChip}>{e.expertSolved}P</span>
                           </div>
                         </div>
                       </td>
@@ -713,15 +713,15 @@ export default function LeaderboardPage() {
         </p>
         <ul className={styles.rulesList}>
           <li>
-            <span className="muted">Apprentice Lab</span>
+            <span className="muted">Spark Lab</span>
             <strong className="mono">+100 XP</strong>
           </li>
           <li>
-            <span className="muted">Practitioner Lab</span>
+            <span className="muted">Blade Lab</span>
             <strong className="mono">+250 XP</strong>
           </li>
           <li>
-            <span className="muted">Expert Capstone</span>
+            <span className="muted">Phantom Capstone</span>
             <strong className="mono">+500 XP</strong>
           </li>
           <li>

@@ -111,7 +111,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
           className={styles.toolBtn}
           onClick={onOpenReset}
           disabled={resetBusy}
-          title="Reset lab state, traffic history, and Repeater cookies"
+          title="Reset lab state, traffic history, and Forge cookies"
         >
           Reset
         </button>

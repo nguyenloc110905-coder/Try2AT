@@ -412,7 +412,7 @@
 }
 
 /* The history toolbar repeats this status, so a narrow pane gives the room to the tabs. */
-@container (max-width: 640px) {
+@container (max-width: 760px) {
   .tabMeta {
     display: none;
   }
@@ -423,7 +423,7 @@
   align-items: center;
   gap: 5px;
   height: 38px;
-  padding: 0 9px;
+  padding: 0 7px;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;

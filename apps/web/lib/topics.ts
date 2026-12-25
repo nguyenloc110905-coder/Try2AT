@@ -3,9 +3,9 @@ import type { LabSummary } from './types';
 export type Difficulty = 'apprentice' | 'practitioner' | 'expert';
 
 export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
-  apprentice: 'Apprentice',
-  practitioner: 'Practitioner',
-  expert: 'Expert',
+  apprentice: 'Spark',
+  practitioner: 'Blade',
+  expert: 'Phantom',
 };
 
 export interface RoadmapLabItem {
@@ -412,7 +412,7 @@ export const LAB_TOPIC_MAP: Record<
     difficulty: 'practitioner',
     titleEn: 'How do you ask when nothing is printed?',
     summary:
-      'A backup checker runs your label through the shell and only says whether it succeeded. Web files are served from /srv/app/public. Read the key in /srv/app/private/backup.key.',
+      'A backup checker queues your label for a shell job and never reports the result. Get the key in /srv/app/private/backup.key to come to you.',
   },
   'ch03-cmdi-filter-bypass': {
     topic: 'os-command-injection',
@@ -663,7 +663,7 @@ export const LAB_TOPIC_MAP: Record<
     difficulty: 'practitioner',
     titleEn: "What is the origin check's pattern missing?",
     summary:
-      'A dashboard obeys navigation messages, but only from its own company. Your exploit server answers on every name under attacker.example. Steal the victim dashboard key.',
+      'A dashboard obeys navigation messages, but only from its own company. Your lure server answers on every name under attacker.example. Steal the victim dashboard key.',
   },
   'ch04-proto-json-patch': {
     topic: 'prototype-pollution',
@@ -1390,7 +1390,7 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
         title: "What is the origin check's pattern missing?",
         difficulty: 'practitioner',
         summary:
-          'A dashboard obeys navigation messages, but only from its own company. Your exploit server answers on every name under attacker.example. Steal the victim dashboard key.',
+          'A dashboard obeys navigation messages, but only from its own company. Your lure server answers on every name under attacker.example. Steal the victim dashboard key.',
       },
       {
         id: 'ch04-dom-cookie-write',
@@ -1961,7 +1961,7 @@ export const SECURITY_TOPICS: SecurityTopic[] = [
         title: 'How do you ask when nothing is printed?',
         difficulty: 'practitioner',
         summary:
-          'A backup checker runs your label through the shell and only says whether it succeeded. Web files are served from /srv/app/public. Read the key in /srv/app/private/backup.key.',
+          'A backup checker queues your label for a shell job and never reports the result. Get the key in /srv/app/private/backup.key to come to you.',
       },
       {
         id: 'ch03-cmdi-filter-bypass',

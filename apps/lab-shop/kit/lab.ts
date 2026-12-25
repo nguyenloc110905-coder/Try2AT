@@ -2,6 +2,7 @@ import express, { type Request, type Response, type Router } from 'express';
 import { derive, flagFor } from '../../../core/crypto.ts';
 import type { LabContext, LabReq } from '../context.ts';
 import type { Db } from '../tenant.ts';
+import { Echo } from './echo.ts';
 import { registerWorkbench, type WorkbenchExample } from '../workbench.ts';
 
 export type Body = Record<string, unknown>;
@@ -53,7 +54,22 @@ export function labKit(router: Router, ctx: LabContext) {
           next(err);
         }
       });
+  const echoes = new WeakMap<Db, Echo>();
+  const echoFor = (c: Call) => {
+    let echo = echoes.get(c.db);
+    if (!echo)
+      echoes.set(c.db, (echo = new Echo(c.secret('echo', 10).toLowerCase() + '.echo.example')));
+    return echo;
+  };
   return {
+    /** Gives the lab an Echo listener and serves it at GET <base>/__echo. */
+    echo() {
+      route('get')('/__echo', (c) => {
+        const echo = echoFor(c);
+        c.res.set('Cache-Control', 'no-store').json({ address: echo.address, pings: echo.pings });
+      });
+      return echoFor;
+    },
     get: route('get'),
     post: route('post'),
     put: route('put'),

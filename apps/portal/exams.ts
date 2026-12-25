@@ -42,11 +42,11 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     shortTitle: 'Certified Web Associate',
     durationMinutes: 45,
     stageCount: 2,
-    difficultyLabel: 'Apprentice – Practitioner',
+    difficultyLabel: 'Spark – Blade',
     difficultyMix: ['apprentice', 'practitioner'],
     passThresholdPct: 100,
     summary:
-      'Prove core web exploitation fluency across 2 live targets drawn from Apprentice and Practitioner modules under strict exam conditions.',
+      'Prove core web exploitation fluency across 2 live targets drawn from Spark and Blade modules under strict exam conditions.',
     rules: [
       '45-minute live countdown timer begins immediately upon launch.',
       '2 randomized live targets — 100% pass threshold (2/2 flags required).',
@@ -62,14 +62,14 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     shortTitle: 'Certified Web Practitioner',
     durationMinutes: 90,
     stageCount: 3,
-    difficultyLabel: 'Practitioner – Expert',
+    difficultyLabel: 'Blade – Phantom',
     difficultyMix: ['practitioner', 'expert'],
     passThresholdPct: 100,
     summary:
-      'Practical certification testing real-world vulnerability discovery and exploitation across 3 live targets drawn from Practitioner and Expert modules.',
+      'Practical certification testing real-world vulnerability discovery and exploitation across 3 live targets drawn from Blade and Phantom modules.',
     rules: [
       '90-minute zero-hint timed exam across 3 distinct randomized targets.',
-      'Practitioner–Expert difficulty mix — 100% pass threshold (3/3 flags).',
+      'Blade–Phantom difficulty mix — 100% pass threshold (3/3 flags).',
       'Hints, tags, and writeups are cryptographically gated until exam ends.',
       'Official Try2AT TCWP PDF credential issued automatically on completion.',
     ],
@@ -82,7 +82,7 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     shortTitle: 'Certified AppSec Expert',
     durationMinutes: 120,
     stageCount: 4,
-    difficultyLabel: 'Multi-Chapter Expert',
+    difficultyLabel: 'Multi-Chapter Phantom',
     difficultyMix: ['expert', 'practitioner'],
     passThresholdPct: 100,
     summary:
@@ -90,7 +90,7 @@ export const EXAM_TIERS: readonly ExamTierDef[] = [
     rules: [
       '120-minute endurance assessment spanning multiple vulnerability domains.',
       '4 randomized live targets across distinct chapters — 100% pass rule (4/4).',
-      'Full Split-Screen HTTP Repeater workspace available with zero hint access.',
+      'Full Split-Screen HTTP Forge workspace available with zero hint access.',
       'Highest Try2AT practical credential with permanent public verification.',
     ],
     badgeTone: 'expert',
@@ -259,11 +259,11 @@ export function selectLabsForTier(tier: ExamTierDef, availableLabs: readonly Lab
   };
 
   if (tier.id === 'tcwa') {
-    // 2 stages: Apprentice + Practitioner mix
+    // 2 stages: Spark + Blade mix
     tryPickFrom(byDiff.apprentice, true);
     tryPickFrom(byDiff.practitioner, true);
   } else if (tier.id === 'tcwp') {
-    // 3 stages: Practitioner–Expert mix
+    // 3 stages: Blade–Phantom mix
     tryPickFrom(byDiff.practitioner, true);
     tryPickFrom(byDiff.expert, true);
     tryPickFrom([...byDiff.practitioner, ...byDiff.expert], true);
@@ -754,7 +754,7 @@ export class ExamService {
     return { attempt, stage, stageToken: this.stageTokenFor(attempt, stage) };
   }
 
-  /** Opaque Repeater proxy scoped to an active exam stage (zero labId exposure). */
+  /** Opaque Forge proxy scoped to an active exam stage (zero labId exposure). */
   async proxyStage(
     uid: string,
     attemptId: string,

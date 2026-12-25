@@ -8,7 +8,7 @@ Open **CDN Preview** (`/cdn-preview`) in Linen & Loom and observe the request se
 
 ## L2
 
-Use the HTTP Repeater against `GET /api/cdn/manifest` and test how the edge origin handles forwarding headers such as `X-Forwarded-Host`. What happens to `cacheStatus` on the initial request, and what does a subsequent clean request without `X-Forwarded-Host` return?
+Use the HTTP Forge against `GET /api/cdn/manifest` and test how the edge origin handles forwarding headers such as `X-Forwarded-Host`. What happens to `cacheStatus` on the initial request, and what does a subsequent clean request without `X-Forwarded-Host` return?
 
 ## L3
 

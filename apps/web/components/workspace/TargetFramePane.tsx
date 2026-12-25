@@ -117,9 +117,9 @@ const TargetFramePane = memo(function TargetFramePane({
             type="button"
             className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
             onClick={onSendCurrentToRepeater}
-            title="Load current target page request into Repeater"
+            title="Load current target page request into Forge"
           >
-            → Repeater
+            → Forge
           </button>
           <button
             type="button"

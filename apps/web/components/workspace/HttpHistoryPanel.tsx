@@ -103,7 +103,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
     <>
       <div className={styles.historyToolbar}>
         <input
-          aria-label="Filter HTTP history"
+          aria-label="Filter traffic"
           className={styles.pathInput}
           value={historySearch}
           onChange={(e) => setHistorySearch(e.target.value)}
@@ -114,7 +114,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
             [
               ['all', 'All'],
               ['target', 'Target'],
-              ['repeater', 'Repeater'],
+              ['repeater', 'Forge'],
             ] as const
           ).map(([src, label]) => (
             <button
@@ -178,7 +178,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                 <th>Status</th>
                 <th>Size</th>
                 <th>Time</th>
-                <th className={styles.actCell} title="Send to Repeater">
+                <th className={styles.actCell} title="Send to Forge">
                   ↗
                 </th>
               </tr>
@@ -188,7 +188,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                 <tr>
                   <td colSpan={7} className="muted" style={{ padding: 14, whiteSpace: 'normal' }}>
                     {history.length === 0
-                      ? 'Click around the Target App — every page load, login, form POST, and API call streams live here. Double-click any row to send to Repeater.'
+                      ? 'Click around the Target App — every page load, login, form POST, and API call streams live here. Double-click any row to send to Forge.'
                       : 'No requests match your current filter.'}
                   </td>
                 </tr>
@@ -203,7 +203,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                       }`}
                       onClick={() => onSelectHistoryKey(h.key)}
                       onDoubleClick={() => onSendToRepeater(h)}
-                      title="Click to inspect · Double-click to send to Repeater"
+                      title="Click to inspect · Double-click to send to Forge"
                     >
                       <td className="mono">{h.seq}</td>
                       <td
@@ -214,7 +214,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                       </td>
                       <td
                         className={styles.pathCell}
-                        title={`${h.source === 'repeater' ? '[Repeater] ' : ''}${h.path}`}
+                        title={`${h.source === 'repeater' ? '[Forge] ' : ''}${h.path}`}
                       >
                         {h.path}
                       </td>
@@ -226,8 +226,8 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                           type="button"
                           className={styles.iconActionBtn}
                           onClick={() => onSendToRepeater(h)}
-                          title="Send to Repeater"
-                          aria-label={`Send request #${h.seq} to Repeater`}
+                          title="Send to Forge"
+                          aria-label={`Send request #${h.seq} to Forge`}
                         >
                           ↗
                         </button>
@@ -263,7 +263,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                     : styles.sourceBadgeTarget
                 }
               >
-                {selectedHistoryEntry.source === 'repeater' ? 'Rep' : 'App'}
+                {selectedHistoryEntry.source === 'repeater' ? 'Forge' : 'App'}
               </span>
             </div>
             <div className={styles.inspectorActions}>
@@ -289,15 +289,15 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                 type="button"
                 className={`${styles.toolBtn} ${styles.toolBtnCompact} ${styles.toolBtnPrimary}`}
                 onClick={() => onSendToRepeater(selectedHistoryEntry)}
-                title="Send full request to Repeater"
+                title="Send full request to Forge"
               >
-                ↗ Repeater
+                ↗ Forge
               </button>
               <button
                 type="button"
                 className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                 onClick={() => onUseAsDiffBaseline(selectedHistoryEntry)}
-                title="Use as Repeater Diff baseline"
+                title="Use as Forge Diff baseline"
               >
                 Diff
               </button>
@@ -305,9 +305,9 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                 type="button"
                 className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
                 onClick={() => onSendToDecoder(selectedHistoryEntry.responseBody)}
-                title="Send response body to Decoder"
+                title="Send response body to Cipher"
               >
-                Decoder
+                Cipher
               </button>
             </div>
           </div>

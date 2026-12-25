@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import InlineError from '../../../components/InlineError';
 import Skeleton from '../../../components/Skeleton';
 import { buildActivityPath, updateWeeklyGoal } from '../../../lib/api';
-import { formatDays } from '../../../lib/format';
+import { formatDays, formatDifficulty } from '../../../lib/format';
 import type {
   ActivityFilterType,
   ActivityTimelineResponse,
@@ -489,8 +489,8 @@ export default function ProgressPage() {
                         </span>
                         <div style={{ fontWeight: 600, fontSize: '0.96rem' }}>{rec.title}</div>
                         <div className="muted small" style={{ marginTop: '0.2rem' }}>
-                          {rec.topic} · {rec.difficulty.toUpperCase()} · ~{rec.estimatedMinutes}m ·
-                          +{rec.xpValue} XP
+                          {rec.topic} · {formatDifficulty(rec.difficulty).toUpperCase()} · ~
+                          {rec.estimatedMinutes}m · +{rec.xpValue} XP
                         </div>
                       </div>
                       <Link href={`/labs/${rec.labId}`} className="btn btn-primary btn-sm">
@@ -627,7 +627,7 @@ export default function ProgressPage() {
             <div className={styles.tierGrid}>
               <div className={styles.tierRow}>
                 <div className={styles.tierHead}>
-                  <strong>Apprentice</strong>
+                  <strong>Spark</strong>
                   <span className="muted mono">
                     {data.tierBreakdown.apprentice.solved} / {data.tierBreakdown.apprentice.total}
                   </span>
@@ -644,7 +644,7 @@ export default function ProgressPage() {
 
               <div className={styles.tierRow}>
                 <div className={styles.tierHead}>
-                  <strong>Practitioner</strong>
+                  <strong>Blade</strong>
                   <span className="muted mono">
                     {data.tierBreakdown.practitioner.solved} /{' '}
                     {data.tierBreakdown.practitioner.total}
@@ -662,7 +662,7 @@ export default function ProgressPage() {
 
               <div className={styles.tierRow}>
                 <div className={styles.tierHead}>
-                  <strong>Expert</strong>
+                  <strong>Phantom</strong>
                   <span className="muted mono">
                     {data.tierBreakdown.expert.solved} / {data.tierBreakdown.expert.total}
                   </span>
@@ -893,7 +893,9 @@ export default function ProgressPage() {
                             : item.provider
                               ? `Provider: ${item.provider}`
                               : 'Academy session'}
-                          {item.difficulty ? ` · ${item.difficulty.toUpperCase()}` : ''}
+                          {item.difficulty
+                            ? ` · ${formatDifficulty(item.difficulty).toUpperCase()}`
+                            : ''}
                           {item.xpAwarded ? ` · +${item.xpAwarded} XP` : ''}
                         </div>
                       </div>

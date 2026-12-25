@@ -171,6 +171,8 @@ export function sanitizeRawHttpMessage(raw: string): string {
 }
 
 export function shouldIgnoreTrafficPath(rawPath: string): boolean {
+  // Polling the Echo listener is not traffic against the lab.
+  if (/\/__(echo|trace)(\?|$)/.test(rawPath)) return true;
   const qIdx = rawPath.indexOf('?');
   const pathname = (qIdx >= 0 ? rawPath.slice(0, qIdx) : rawPath) || '/';
   if (IGNORED_EXACT_PATHS.has(pathname)) return true;

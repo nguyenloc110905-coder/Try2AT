@@ -4,7 +4,7 @@ A parser that returns nothing may still make requests.
 
 ## L1
 
-Reference a DTD on your own server and check its access log.
+Reference the DTD you host. Which address could it call so that you notice?
 
 ## L2
 

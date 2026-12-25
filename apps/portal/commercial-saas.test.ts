@@ -1190,7 +1190,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       }
     });
 
-    it('keeps every lab free but enforces Pro on Range Runner, Exam Vouchers with atomic decrement, and retake cooldown (429)', async () => {
+    it('keeps every lab free but enforces Pro on Volley, Exam Vouchers with atomic decrement, and retake cooldown (429)', async () => {
       const prevBypass = process.env.DEV_BYPASS_ENTITLEMENTS;
       process.env.DEV_BYPASS_ENTITLEMENTS = '0';
       const entStore = new MemoryStore();
@@ -1203,7 +1203,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       try {
         const carolCookie = await loginCookie(entBase, 'CODE-CAROL');
 
-        // 1) Free user CAN launch Apprentice lab (ch01-orders-idor) & run standard Repeater proxy
+        // 1) Free user CAN launch Apprentice lab (ch01-orders-idor) & run standard Forge proxy
         const freeApprenticeLaunch = await fetch(`${entBase}/api/labs/ch01-orders-idor/launch`, {
           method: 'POST',
           headers: authedHeaders(carolCookie),
@@ -1218,7 +1218,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         });
         assert.equal(freeNormalProxy.status, 200);
 
-        // 2) Free user gets 403 pro_required on Range Runner (intruderLite: true)
+        // 2) Free user gets 403 pro_required on Volley (intruderLite: true)
         const freeIntruder = await fetch(`${entBase}/api/labs/ch01-orders-idor/proxy`, {
           method: 'POST',
           headers: authedHeaders(carolCookie),
@@ -1292,7 +1292,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         assert.equal(cooldownRes.status, 429);
         assert.equal(((await cooldownRes.json()) as { code: string }).code, 'retake_cooldown');
 
-        // 6) With Pro plan active, Range Runner now succeeds
+        // 6) With Pro plan active, Volley now succeeds
         const proPractitioner = await fetch(`${entBase}/api/labs/ch01-admin-access/launch`, {
           method: 'POST',
           headers: authedHeaders(carolCookie),
