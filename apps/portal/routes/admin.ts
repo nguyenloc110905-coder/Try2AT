@@ -53,6 +53,7 @@ const ModerateWriteupSchema = z.object({
 });
 const MaintenanceSchema = z.object({
   enabled: z.boolean(),
+  mode: z.enum(['banner', 'lock']).optional(),
   message: z.string().trim().max(500).optional(),
   eta: z.string().trim().max(120).nullable().optional(),
 });

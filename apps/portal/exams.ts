@@ -518,6 +518,14 @@ export class ExamService {
       issuedAt: existing?.issuedAt ?? issuedAt,
       solvedLabIds: attempt.stages.map((s) => s.labId),
       ...(isStaffPractice ? { isStaffPractice: true } : {}),
+      // Only an operator restores a revoked certificate; passing again must not do it silently.
+      ...(existing?.revoked
+        ? {
+            revoked: true,
+            ...(existing.revokedAt ? { revokedAt: existing.revokedAt } : {}),
+            ...(existing.revokedReason ? { revokedReason: existing.revokedReason } : {}),
+          }
+        : {}),
     };
     await this.store.putCertificate(cert);
     return cert;

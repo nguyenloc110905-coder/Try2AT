@@ -295,7 +295,7 @@ export const LEARNING_PATHS: LearningPathDef[] = [
   },
 ];
 
-function certCode(uid: string, pathId: string): string {
+export function certCode(uid: string, pathId: string): string {
   const digest = createHash('sha256').update(`${uid}:${pathId}:try2at-v1`).digest('hex');
   return `T2A-${pathId
     .toUpperCase()

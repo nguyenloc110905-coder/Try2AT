@@ -309,7 +309,7 @@ p {
 }
 .btn-primary:disabled {
   opacity: 0.6;
-  cursor: wait;
+  cursor: not-allowed;
 }
 .btn-ghost {
   border-color: var(--line);
@@ -1100,7 +1100,7 @@ td.mono {
 }
 .btn-social:disabled {
   opacity: 0.6;
-  cursor: wait;
+  cursor: not-allowed;
   transform: none;
 }
 .or {
@@ -1456,6 +1456,11 @@ td.mono {
 }
 .btn-danger:hover {
   filter: brightness(0.92);
+}
+.btn-danger:disabled,
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 .btn-secondary {
   border: 1px solid var(--line);
@@ -2031,12 +2036,35 @@ td.mono {
 .admin-nav {
   display: flex;
   align-items: center;
-  gap: 8px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  gap: 4px 8px;
+  flex-wrap: wrap;
   padding: 6px 4px 10px;
   border-bottom: 1px solid var(--line);
-  scrollbar-width: thin;
+}
+.admin-shell .badge,
+.admin-bar .badge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--bg2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.admin-shell .badge-success,
+.admin-bar .badge-success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.admin-shell .badge-warning,
+.admin-bar .badge-warning {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+.admin-shell .badge-danger,
+.admin-bar .badge-danger {
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 .admin-nav .navlink {
   white-space: nowrap;

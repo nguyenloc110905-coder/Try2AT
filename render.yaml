@@ -19,6 +19,8 @@ services:
         value: '1'
       - key: CODE_LOGIN
         value: '0'
+      - key: ADMIN_API
+        value: 'off'
       - key: TRUST_PROXY
         value: '1'
       - key: REQUIRE_RULES_ACCEPTANCE

@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import LocalAdminShell from '../../components/admin/LocalAdminShell';
 import CommandPalette from '../../components/CommandPalette';
 import KeyboardShortcutsModal from '../../components/KeyboardShortcutsModal';
 import Logo from '../../components/Logo';
@@ -12,6 +13,7 @@ import ThemeSync, {
   readStoredThemePreference,
   resolveEffectiveTheme,
 } from '../../components/ThemeSync';
+import { ADMIN_SURFACE, IS_LOCAL_ADMIN } from '../../lib/admin-surface';
 import { api, fetchVersion } from '../../lib/api';
 import type { Me } from '../../lib/types';
 import { useApi } from '../../lib/use-api';
@@ -41,6 +43,14 @@ function getShortName(name?: string | null): string {
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {
+  return IS_LOCAL_ADMIN ? (
+    <LocalAdminShell>{children}</LocalAdminShell>
+  ) : (
+    <LearnerLayout>{children}</LearnerLayout>
+  );
+}
+
+function LearnerLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const { data: me, reload } = useApi<Me>('/me');
@@ -298,7 +308,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     >
                       <span>Organizations (B2B)</span>
                     </Link>
-                    {me?.role === 'staff' && (
+                    {ADMIN_SURFACE !== 'off' && me?.role === 'staff' && (
                       <Link
                         href="/admin"
                         role="menuitem"
@@ -392,7 +402,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/org" aria-current={cur('/org')}>
               Organizations (B2B)
             </Link>
-            {me?.role === 'staff' && (
+            {ADMIN_SURFACE !== 'off' && me?.role === 'staff' && (
               <Link href="/admin" aria-current={cur('/admin')}>
                 Admin Console
               </Link>

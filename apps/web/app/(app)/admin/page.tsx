@@ -1,25 +1,25 @@
 'use client';
 import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Badge from '../../../components/Badge';
-import Button from '../../../components/Button';
 import Card from '../../../components/Card';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import EmptyState from '../../../components/EmptyState';
 import FailingLabsList from '../../../components/FailingLabsList';
 import InlineError from '../../../components/InlineError';
 import Skeleton from '../../../components/Skeleton';
-import TextInput from '../../../components/TextInput';
 import type { AdminOverviewResponse } from '../../../lib/admin-types';
+import { IS_LOCAL_ADMIN } from '../../../lib/admin-surface';
 import { ApiError, api } from '../../../lib/api';
 import { useApi } from '../../../lib/use-api';
+import { vi } from '../../../lib/admin-vi';
 
 const STATUS_BADGE: Record<string, { label: string; tone: 'warning' | 'success' | 'neutral' }> = {
-  pending: { label: 'Needs review', tone: 'warning' },
-  reviewed: { label: 'Reviewed', tone: 'success' },
-  dismissed: { label: 'Dismissed', tone: 'neutral' },
-  confirmed: { label: 'Confirmed', tone: 'warning' },
+  pending: { label: 'Cần xem xét', tone: 'warning' },
+  reviewed: { label: 'Đã xem xét', tone: 'success' },
+  dismissed: { label: 'Đã bỏ qua', tone: 'neutral' },
+  confirmed: { label: 'Đã xác nhận', tone: 'warning' },
 };
 
 /**
@@ -28,50 +28,12 @@ const STATUS_BADGE: Record<string, { label: string; tone: 'warning' | 'success' 
  */
 export default function AdminOverviewPage() {
   const overview = useApi<AdminOverviewResponse>('/admin/overview');
-  const [maintEnabled, setMaintEnabled] = useState(false);
-  const [maintMessage, setMaintMessage] = useState('');
-  const [maintEta, setMaintEta] = useState('');
-  const [maintBusy, setMaintBusy] = useState(false);
   const [stopAllOpen, setStopAllOpen] = useState(false);
   const [stopAllBusy, setStopAllBusy] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{
     tone: 'ok' | 'err';
     text: string;
   } | null>(null);
-
-  useEffect(() => {
-    if (!overview.data) return;
-    setMaintEnabled(overview.data.maintenance.enabled);
-    setMaintMessage(overview.data.maintenance.message);
-    setMaintEta(overview.data.maintenance.eta ?? '');
-  }, [overview.data]);
-
-  async function saveMaintenance(nextEnabled: boolean) {
-    setMaintBusy(true);
-    setFeedbackBanner(null);
-    try {
-      await api('/admin/maintenance', {
-        method: 'POST',
-        body: {
-          enabled: nextEnabled,
-          message: maintMessage.trim(),
-          eta: maintEta.trim() || null,
-        },
-      });
-      setMaintEnabled(nextEnabled);
-      setFeedbackBanner({
-        tone: 'ok',
-        text: nextEnabled
-          ? 'Maintenance mode enabled. Notice is now visible to learners and recorded in audit logs.'
-          : 'Maintenance mode disabled and recorded in audit logs.',
-      });
-      await overview.reload();
-    } catch (e) {
-      setFeedbackBanner({ tone: 'err', text: (e as ApiError).message });
-    } finally {
-      setMaintBusy(false);
-    }
-  }
 
   async function handleStopAllLabs() {
     setStopAllBusy(true);
@@ -84,7 +46,7 @@ export default function AdminOverviewPage() {
       setStopAllOpen(false);
       setFeedbackBanner({
         tone: 'ok',
-        text: `Emergency stop completed: ${res.stoppedCount} active/queued lab instance(s) stopped.`,
+        text: `Đã dừng khẩn cấp: ${res.stoppedCount} phiên lab đang chạy hoặc đang chờ đã dừng.`,
       });
       await overview.reload();
     } catch (e) {
@@ -100,7 +62,7 @@ export default function AdminOverviewPage() {
       <InlineError
         message={overview.error.message}
         onRetry={() => void overview.reload()}
-        retryLabel="Retry"
+        retryLabel="Thử lại"
       />
     );
   }
@@ -112,18 +74,18 @@ export default function AdminOverviewPage() {
     <section aria-labelledby="adm-title" className="stack">
       <div className="page-head">
         <div>
-          <p className="eyebrow">Instructor &amp; Admin Command Center</p>
-          <PageTitle id="adm-title" className="h-page" text="Platform Overview" />
+          <p className="eyebrow">Trang quản trị</p>
+          <PageTitle id="adm-title" className="h-page" text="Tổng quan hệ thống" />
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <Link href="/admin/invites" className="btn btn-secondary">
-            Invite learners
+            Mời học viên
           </Link>
           <Link href="/admin/labs" className="btn btn-secondary">
-            Lab operations
+            Vận hành lab
           </Link>
           <Link href="/admin/audit" className="btn btn-ghost">
-            Audit trail →
+            Nhật ký →
           </Link>
         </div>
       </div>
@@ -139,35 +101,36 @@ export default function AdminOverviewPage() {
       )}
 
       {/* ADM-002: Platform health KPI cards */}
-      <div className="grid-4" aria-label="Platform health summary">
+      <div className="grid-4" aria-label="Tình trạng hệ thống">
         <Card href="/admin/users">
-          <div className="muted small">Active learners</div>
+          <div className="muted small">Học viên đang hoạt động</div>
           <strong>{m.activeStudents}</strong>
           <span className="muted small">
-            {m.totalStudents} students · {m.disabledUsers} disabled
+            {m.totalStudents} học viên · {m.disabledUsers} bị khóa
           </span>
         </Card>
         <Card href="/admin/labs">
-          <div className="muted small">Published labs &amp; solve rate</div>
+          <div className="muted small">Lab đang mở và tỉ lệ giải</div>
           <strong>
             {m.publishedLabs}/{m.totalLabs}
           </strong>
           <span className="muted small">
-            {Math.round(m.overallSolveRate * 100)}% solve rate · {m.totalSolves} solves
+            {Math.round(m.overallSolveRate * 100)}% tỉ lệ giải · {m.totalSolves} lượt giải
           </span>
         </Card>
         <Card href="/admin/labs">
-          <div className="muted small">Running instances</div>
-          <strong>{m.runningInstances}</strong>
+          <div className="muted small">Phiên lab đang chạy</div>
+          <strong>{IS_LOCAL_ADMIN ? '—' : m.runningInstances}</strong>
           <span className="muted small">
-            {m.queuedInstances} queued · {m.failingVerifiers} failing verifier(s)
+            {IS_LOCAL_ADMIN ? 'Không xem được từ máy này' : `${m.queuedInstances} đang chờ`} ·{' '}
+            {m.failingVerifiers} bộ kiểm lỗi
           </span>
         </Card>
         <Card href="/admin/suspicious">
-          <div className="muted small">Pending verification queue</div>
+          <div className="muted small">Tín hiệu chờ xem xét</div>
           <strong>{m.pendingSuspicious}</strong>
           <span className="muted small">
-            {m.pendingWriteups} writeups · {m.unresolvedFeedback} feedback open
+            {m.pendingWriteups} bài viết · {m.unresolvedFeedback} góp ý chưa xử lý
           </span>
         </Card>
       </div>
@@ -177,87 +140,82 @@ export default function AdminOverviewPage() {
         <section className="panel" aria-labelledby="adm-maint-title">
           <div className="row between" style={{ marginBottom: 12 }}>
             <h2 id="adm-maint-title" className="h-panel" style={{ margin: 0 }}>
-              Maintenance mode
+              Chế độ bảo trì
             </h2>
             <Badge
-              label={maintEnabled ? 'Active' : 'Normal operation'}
-              tone={maintEnabled ? 'warning' : 'success'}
+              label={
+                !data.maintenance.enabled
+                  ? 'Đang mở'
+                  : data.maintenance.mode === 'lock'
+                    ? 'Đã khóa'
+                    : 'Đang hiện thông báo'
+              }
+              tone={
+                !data.maintenance.enabled
+                  ? 'success'
+                  : data.maintenance.mode === 'lock'
+                    ? 'danger'
+                    : 'warning'
+              }
             />
           </div>
           <p className="muted small" style={{ marginTop: 0 }}>
-            Display a platform-wide scheduled maintenance notice with optional ETA. All changes are
-            logged in the security audit trail.
+            {data.maintenance.enabled
+              ? data.maintenance.message
+              : 'Hiện thông báo, khóa trang, hoặc tạm dừng riêng từng phần: đăng ký, lab, bài thi, mua gói.'}
           </p>
-          <div className="stack" style={{ gap: 10 }}>
-            <TextInput
-              id="maint-msg"
-              label="Maintenance notice message"
-              placeholder="e.g. Lab cluster upgrade in progress. Progress is safely preserved."
-              value={maintMessage}
-              onChange={(e) => setMaintMessage(e.target.value)}
-            />
-            <TextInput
-              id="maint-eta"
-              label="Estimated completion (ETA)"
-              placeholder="e.g. 14:30 UTC (20 mins)"
-              value={maintEta}
-              onChange={(e) => setMaintEta(e.target.value)}
-            />
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <Button
-                variant={maintEnabled ? 'secondary' : 'primary'}
-                disabled={maintBusy}
-                onClick={() => void saveMaintenance(!maintEnabled)}
-              >
-                {maintEnabled ? 'Disable maintenance mode' : 'Enable maintenance mode'}
-              </Button>
-              {maintEnabled && (
-                <Button
-                  variant="primary"
-                  disabled={maintBusy}
-                  onClick={() => void saveMaintenance(true)}
-                >
-                  Update notice
-                </Button>
-              )}
-            </div>
-          </div>
+          <Link href="/admin/site" className="btn btn-secondary">
+            Mở điều khiển trang
+          </Link>
         </section>
 
         <section className="panel" aria-labelledby="adm-ops-title">
           <div className="row between" style={{ marginBottom: 12 }}>
             <h2 id="adm-ops-title" className="h-panel" style={{ margin: 0 }}>
-              Emergency operations &amp; quick links
+              Thao tác khẩn cấp và lối tắt
             </h2>
             <Badge
-              label={m.failingVerifiers > 0 ? `${m.failingVerifiers} failing` : 'Verifiers OK'}
+              label={m.failingVerifiers > 0 ? `${m.failingVerifiers} lỗi` : 'Bộ kiểm ổn'}
               tone={m.failingVerifiers > 0 ? 'danger' : 'success'}
             />
           </div>
-          <p className="muted small" style={{ marginTop: 0 }}>
-            Immediately terminate all running and queued learner lab instances during incidents or
-            exam windows. Learner solved progress and reflection notes are never affected.
-          </p>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-            <button type="button" className="btn btn-danger" onClick={() => setStopAllOpen(true)}>
-              Stop all running labs ({m.runningInstances + m.queuedInstances})
-            </button>
-            <Link href="/admin/labs" className="btn btn-secondary">
-              Inspect active instances
-            </Link>
-          </div>
+          {IS_LOCAL_ADMIN ? (
+            <p className="muted small" style={{ marginTop: 0 }}>
+              Lab đang chạy nằm trên máy chủ web thật nên không hiện ở đây. Muốn chặn lab mới, hãy
+              tạm dừng “Mở lab” trong phần Điều khiển trang.
+            </p>
+          ) : (
+            <>
+              <p className="muted small" style={{ marginTop: 0 }}>
+                Dừng ngay mọi phiên lab đang chạy và đang chờ khi có sự cố hoặc trong giờ thi. Tiến
+                độ và ghi chú của học viên không bị ảnh hưởng.
+              </p>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => setStopAllOpen(true)}
+                >
+                  Dừng mọi lab đang chạy ({m.runningInstances + m.queuedInstances})
+                </button>
+                <Link href="/admin/labs" className="btn btn-secondary">
+                  Xem các phiên đang chạy
+                </Link>
+              </div>
+            </>
+          )}
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <Link href="/admin/users" className="link small">
-              Manage learners →
+              Quản lý học viên →
             </Link>
             <Link href="/admin/suspicious" className="link small">
-              Review queue →
+              Cần xem xét →
             </Link>
             <Link href="/admin/lab-checks" className="link small">
-              Verifier checks →
+              Kết quả bộ kiểm →
             </Link>
             <Link href="/admin/stats" className="link small">
-              Difficulty stats →
+              Thống kê độ khó →
             </Link>
           </div>
         </section>
@@ -268,25 +226,24 @@ export default function AdminOverviewPage() {
         <div className="row between" style={{ marginBottom: 8 }}>
           <div>
             <h2 id="adm-cohort-title" className="h-panel" style={{ margin: 0 }}>
-              Cohort solve velocity (last 14 days)
+              Số lab giải được (14 ngày gần nhất)
             </h2>
             <p className="muted small" style={{ margin: '4px 0 0' }}>
-              Daily solved labs across the cohort to spot momentum or slowdowns early.
+              Số lab cả lớp giải được mỗi ngày, để sớm thấy lúc tăng hoặc chậm lại.
             </p>
           </div>
           <span className="muted small">
-            Total solves in window:{' '}
-            <strong>{data.cohortTimeline.reduce((s, d) => s + d.solves, 0)}</strong>
+            Tổng lượt giải: <strong>{data.cohortTimeline.reduce((s, d) => s + d.solves, 0)}</strong>
           </span>
         </div>
-        <div className="cohort-chart" role="img" aria-label="14-day cohort solve velocity chart">
+        <div className="cohort-chart" role="img" aria-label="Biểu đồ lượt giải trong 14 ngày">
           {data.cohortTimeline.map((pt) => {
             const pct = Math.round((pt.solves / maxDaySolves) * 100);
             return (
               <div
                 key={pt.date}
                 className="cohort-col"
-                title={`${pt.date}: ${pt.solves} solves, ${pt.launches} launches, ${pt.activeLearners} active learners`}
+                title={`${pt.date}: ${pt.solves} lượt giải, ${pt.launches} lượt mở lab, ${pt.activeLearners} học viên hoạt động`}
               >
                 <span className="cohort-label">{pt.solves > 0 ? pt.solves : ''}</span>
                 <div className="cohort-bar-track">
@@ -307,16 +264,16 @@ export default function AdminOverviewPage() {
         <section className="panel" aria-labelledby="adm-recent-review-title">
           <div className="row between" style={{ marginBottom: 12 }}>
             <h2 id="adm-recent-review-title" className="h-panel" style={{ margin: 0 }}>
-              Recent verification queue items
+              Tín hiệu gần đây
             </h2>
             <Link href="/admin/suspicious" className="link small">
-              Open queue →
+              Mở danh sách →
             </Link>
           </div>
           {data.recentSuspicious.length === 0 ? (
             <EmptyState
-              title="No verification items"
-              description="All technical verification signals are currently clear."
+              title="Không có mục nào"
+              description="Hiện không có tín hiệu nào cần xem xét."
             />
           ) : (
             <ul className="labs">
@@ -331,15 +288,15 @@ export default function AdminOverviewPage() {
                         <Badge label={badge.label} tone={badge.tone} />
                       </div>
                       <p className="small muted" style={{ margin: '4px 0 0' }}>
-                        {item.summary}
+                        {vi(item.summary)}
                       </p>
                       <span className="small muted">
-                        {new Date(item.ts).toLocaleString()}
-                        {item.owner ? ` · Related account: ${item.owner}` : ''}
+                        {new Date(item.ts).toLocaleString('vi-VN')}
+                        {item.owner ? ` · Tài khoản liên quan: ${item.owner}` : ''}
                       </span>
                     </div>
                     <Link href="/admin/suspicious" className="link-arrow">
-                      Inspect →
+                      Xem →
                     </Link>
                   </li>
                 );
@@ -352,19 +309,19 @@ export default function AdminOverviewPage() {
         <section className="panel" aria-labelledby="adm-l3-title">
           <div className="row between" style={{ marginBottom: 12 }}>
             <h2 id="adm-l3-title" className="h-panel" style={{ margin: 0 }}>
-              Highest L3 hint unlock rates
+              Lab bị mở gợi ý L3 nhiều nhất
             </h2>
             <Link href="/admin/labs" className="link small">
-              All labs →
+              Tất cả lab →
             </Link>
           </div>
           <p className="muted small" style={{ marginTop: 0 }}>
-            High L3 rates signal a lab brief may be unclear or steeper than intended.
+            Tỉ lệ L3 cao cho thấy đề lab có thể chưa rõ hoặc khó hơn dự định.
           </p>
           {data.highL3Labs.length === 0 ? (
             <EmptyState
-              title="No hint telemetry yet"
-              description="Hint progression rates appear once learners open guided labs."
+              title="Chưa có dữ liệu gợi ý"
+              description="Dữ liệu xuất hiện khi học viên bắt đầu làm lab có gợi ý."
             />
           ) : (
             <div className="table-wrap">
@@ -372,9 +329,9 @@ export default function AdminOverviewPage() {
                 <thead>
                   <tr>
                     <th scope="col">Lab</th>
-                    <th scope="col">Started</th>
-                    <th scope="col">Avg level</th>
-                    <th scope="col">L3 rate</th>
+                    <th scope="col">Đã bắt đầu</th>
+                    <th scope="col">Mức TB</th>
+                    <th scope="col">Tỉ lệ L3</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -405,16 +362,16 @@ export default function AdminOverviewPage() {
 
       <ConfirmDialog
         open={stopAllOpen}
-        title="Stop all running lab instances?"
-        description="This emergency action stops every active and queued lab container across all learners immediately."
+        title="Dừng mọi phiên lab đang chạy?"
+        description="Thao tác khẩn cấp này dừng ngay mọi phiên lab đang chạy và đang chờ của tất cả học viên."
         bullets={[
-          `Active running instances: ${m.runningInstances}`,
-          `Queued instances: ${m.queuedInstances}`,
-          'Learner solved flags, progress, and reflection notes remain safely stored.',
-          'This action is recorded in the platform audit log.',
+          `Phiên đang chạy: ${m.runningInstances}`,
+          `Phiên đang chờ: ${m.queuedInstances}`,
+          'Flag đã giải, tiến độ và ghi chú của học viên vẫn được giữ.',
+          'Thao tác được ghi vào nhật ký.',
         ]}
-        confirmLabel="Stop all labs"
-        cancelLabel="Cancel"
+        confirmLabel="Dừng mọi lab"
+        cancelLabel="Hủy"
         tone="danger"
         busy={stopAllBusy}
         onConfirm={() => void handleStopAllLabs()}

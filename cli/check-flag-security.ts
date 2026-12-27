@@ -15,7 +15,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const SKIP_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'data']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.next-admin', 'dist', 'data']);
 const FLAG_LITERAL_RE = /FLAG\{[0-9a-fA-F]{8,64}\}/;
 
 /** Explicit allowlist of unit-test files containing synthetic fixed-vector fixtures (`master-alpha`). */

@@ -32,6 +32,14 @@ import { LabsService } from './labs-service.ts';
 import { ExamService } from './exams.ts';
 import { MissionsService } from './missions.ts';
 import { academyRoutes } from './routes/academy.ts';
+import {
+  AdminLocalGate,
+  attachReasonToAudit,
+  backupUserBeforeDelete,
+  localSurfaceOnly,
+} from './admin-local.ts';
+import { SiteControlsService } from './site-controls.ts';
+import { adminControlRoutes } from './routes/admin-control.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
 import { billingRoutes } from './routes/billing.ts';
@@ -67,6 +75,11 @@ export function createApp(
   app.disable('x-powered-by');
   if (cfg.trustProxy) app.set('trust proxy', 1);
   app.use(createSecurityHeadersMiddleware({ enableHsts: cfg.secureCookies }));
+  const isLocalConsole = cfg.adminSurface === 'local';
+  if (isLocalConsole) {
+    attachReasonToAudit(store);
+    app.use(localSurfaceOnly);
+  }
   app.use(
     requestLogger(opts?.logSink, [
       cfg.master,
@@ -199,6 +212,19 @@ export function createApp(
       ? 'firestore'
       : 'memory';
 
+  const site = new SiteControlsService(store, labs);
+  if (!isLocalConsole) app.use(site.middleware(auth));
+
+  // Everything under /api/admin and /api/staff goes through this instead of plain `auth`.
+  const gate = isLocalConsole ? new AdminLocalGate(cfg, store) : null;
+  const adminAuth: express.RequestHandler = gate
+    ? (req, res, next) =>
+        void auth(req, res, (err?: unknown) =>
+          err ? next(err) : gate.requireUnlocked(req, res, next),
+        )
+    : auth;
+  const adminOn = cfg.adminSurface !== 'off';
+
   app.get('/healthz', (_q, r) => void r.send('ok'));
   app.get(
     ['/api/home', '/api/labs'],
@@ -265,7 +291,13 @@ export function createApp(
     '/api/maintenance',
     wrap(async (_q, r) => {
       const m = await labs.getMaintenanceStateAsync();
-      r.json({ enabled: m.enabled, message: m.message, eta: m.eta, updatedAt: m.updatedAt });
+      r.json({
+        enabled: m.enabled,
+        mode: m.mode ?? 'banner',
+        message: m.message,
+        eta: m.eta,
+        updatedAt: m.updatedAt,
+      });
     }),
   );
 
@@ -283,35 +315,39 @@ export function createApp(
   });
 
   /** OBS-017: Điểm đo hiệu năng nội bộ cho staff. */
-  app.get(
-    '/api/admin/metrics',
-    auth,
-    requireStaff,
-    wrap(async (_req, res) => {
-      const events = await store.listEvents(500);
-      const launches = events.filter((e) => e.type === 'launch').length;
-      const solves = events.filter((e) => e.type === 'solve').length;
-      const snap = platformMetrics.snapshot();
-      res.json({
-        ...metrics.snapshot(),
-        p50Ms: snap.latency.p50Ms,
-        p95Ms: snap.latency.p95Ms,
-        p99Ms: snap.latency.p99Ms,
-        errorRate: snap.requests.errorRate,
-        error5xxRate: snap.slo.error5xxRate,
-        labLaunchSuccessRate: snap.slo.labLaunchSuccessRate,
-        slo: snap.slo,
-        rateLimitHits: snap.rateLimitHits.total,
-        launches,
-        solves,
-      });
-    }),
-  );
+  if (adminOn)
+    app.get(
+      '/api/admin/metrics',
+      adminAuth,
+      requireStaff,
+      wrap(async (_req, res) => {
+        const events = await store.listEvents(500);
+        const launches = events.filter((e) => e.type === 'launch').length;
+        const solves = events.filter((e) => e.type === 'solve').length;
+        const snap = platformMetrics.snapshot();
+        res.json({
+          ...metrics.snapshot(),
+          p50Ms: snap.latency.p50Ms,
+          p95Ms: snap.latency.p95Ms,
+          p99Ms: snap.latency.p99Ms,
+          errorRate: snap.requests.errorRate,
+          error5xxRate: snap.slo.error5xxRate,
+          labLaunchSuccessRate: snap.slo.labLaunchSuccessRate,
+          slo: snap.slo,
+          rateLimitHits: snap.rateLimitHits.total,
+          launches,
+          solves,
+        });
+      }),
+    );
 
   // INT-001..INT-025: Internal service-to-service endpoints (X-Internal-Key only).
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
-  app.use('/api', authRoutes(cfg, store, auth, verifier, sessionCache, cache));
+  app.use(
+    '/api',
+    authRoutes(cfg, store, auth, verifier, sessionCache, cache, () => site.assertOpen('signups')),
+  );
   app.use(
     '/api/auth',
     ssoRoutes(cfg, store, {
@@ -356,8 +392,18 @@ export function createApp(
   app.use('/api/home', homeRoute(labs, store, auth));
   app.use('/api/exams', examRoutes(exams, auth));
   app.use('/api/labs', labRoutes(labs, auth, cfg));
-  app.use('/api/staff', staffRoutes(store, auth, requireStaff));
-  app.use('/api/admin', adminRoutes(store, labs, auth, requireStaff, sessionCache));
+  if (gate) app.use('/api/admin-session', gate.routes(auth));
+  if (adminOn) {
+    app.use('/api/staff', staffRoutes(store, adminAuth, requireStaff));
+    app.use(
+      '/api/admin',
+      adminControlRoutes(store, labs, site, adminAuth, requireStaff, {
+        sessionCache,
+        ...(isLocalConsole ? { beforeDelete: (uid) => backupUserBeforeDelete(store, uid) } : {}),
+      }),
+      adminRoutes(store, labs, adminAuth, requireStaff, sessionCache),
+    );
+  }
   app.use(notFound);
   app.use(errorHandler);
   return app;

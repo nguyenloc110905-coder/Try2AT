@@ -7,12 +7,15 @@ import type { Me } from '../../../lib/types';
 import { useApi } from '../../../lib/use-api';
 
 const TABS = [
-  { href: '/admin', label: 'Overview', exact: true },
-  { href: '/admin/users', label: 'Learners' },
-  { href: '/admin/invites', label: 'Invites' },
-  { href: '/admin/suspicious', label: 'Review queue' },
-  { href: '/admin/labs', label: 'Lab ops & health' },
-  { href: '/admin/audit', label: 'Audit trail' },
+  { href: '/admin', label: 'Tổng quan', exact: true },
+  { href: '/admin/users', label: 'Học viên' },
+  { href: '/admin/subscriptions', label: 'Gói nâng cấp' },
+  { href: '/admin/certificates', label: 'Chứng chỉ' },
+  { href: '/admin/invites', label: 'Mã mời' },
+  { href: '/admin/suspicious', label: 'Cần xem xét' },
+  { href: '/admin/labs', label: 'Vận hành lab' },
+  { href: '/admin/site', label: 'Điều khiển trang' },
+  { href: '/admin/audit', label: 'Nhật ký' },
 ];
 
 /**
@@ -25,7 +28,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   if (loading) {
     return (
-      <div className="admin-shell" role="status" aria-label="Loading workspace">
+      <div className="admin-shell" role="status" aria-label="Đang tải">
         <Skeleton lines={4} />
       </div>
     );
@@ -37,7 +40,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="admin-shell">
-      <nav className="admin-nav" aria-label="Instructor & Admin Command Center">
+      <nav className="admin-nav" aria-label="Trang quản trị">
         {TABS.map((t) => {
           const active = t.exact
             ? path === t.href

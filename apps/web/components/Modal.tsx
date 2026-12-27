@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { localText } from '../lib/admin-vi';
 
 export interface ModalProps {
   open: boolean;
@@ -13,21 +14,26 @@ export default function Modal({ open, title, onClose, children }: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  // Kept in a ref so a new onClose on every render does not move focus out of the field being typed in.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
+    if (!dialogRef.current?.contains(document.activeElement)) dialogRef.current?.focus();
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
       previousFocusRef.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -48,7 +54,7 @@ export default function Modal({ open, title, onClose, children }: ModalProps) {
             type="button"
             className="btn btn-ghost"
             onClick={onClose}
-            aria-label="Close dialog"
+            aria-label={localText('Close dialog')}
           >
             ✕
           </button>

@@ -1,6 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { IS_LOCAL_ADMIN } from '../lib/admin-surface';
 import { ApiError, api, lookupOrgSso } from '../lib/api';
 import {
   clientSignOut,
@@ -15,6 +16,7 @@ import {
 } from '../lib/firebase';
 import type { AuthConfig, SsoLookupResponse } from '../lib/types';
 import styles from './LoginPanel.module.css';
+import { localText as t } from '../lib/admin-vi';
 
 const GoogleIcon = () => (
   <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
@@ -237,7 +239,7 @@ export default function LoginPanel() {
       await exchangeFirebaseToken(idToken, PROVIDER_LABEL[p]);
     } catch (e) {
       const m = e instanceof ApiError ? e.message : friendlyAuthError(e);
-      if (m) setErr(m);
+      if (m) setErr(t(m));
     } finally {
       setBusy('');
     }
@@ -253,7 +255,7 @@ export default function LoginPanel() {
       await exchangeFirebaseToken(idToken, 'Email & Password');
     } catch (ex) {
       const m = ex instanceof ApiError ? ex.message : friendlyAuthError(ex);
-      if (m) setErr(m);
+      if (m) setErr(t(m));
     } finally {
       setBusy('');
     }
@@ -276,7 +278,7 @@ export default function LoginPanel() {
       await exchangeFirebaseToken(idToken, 'Email & Password');
     } catch (ex) {
       const m = ex instanceof ApiError ? ex.message : friendlyAuthError(ex);
-      if (m) setErr(m);
+      if (m) setErr(t(m));
     } finally {
       setBusy('');
     }
@@ -291,15 +293,15 @@ export default function LoginPanel() {
       'If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.';
     try {
       await emailPasswordReset(email.trim());
-      setInfo(genericMsg);
+      setInfo(t(genericMsg));
     } catch (ex) {
       const code = (ex as { code?: string })?.code ?? '';
       // AUT-053: Never leak whether an email address is registered.
       if (code === 'auth/user-not-found') {
-        setInfo(genericMsg);
+        setInfo(t(genericMsg));
       } else {
         const m = friendlyAuthError(ex);
-        if (m) setErr(m);
+        if (m) setErr(t(m));
       }
     } finally {
       setBusy('');
@@ -377,7 +379,7 @@ export default function LoginPanel() {
     return (
       <div className={styles.card}>
         <p className="muted" role="status" style={{ margin: 0 }}>
-          Loading authentication options…
+          {t('Loading authentication options…')}
         </p>
       </div>
     );
@@ -448,7 +450,7 @@ export default function LoginPanel() {
                 >
                   <GoogleIcon />
                   <span>
-                    {busy === 'google' ? 'Connecting to Google…' : 'Continue with Google'}
+                    {busy === 'google' ? t('Connecting to Google…') : t('Continue with Google')}
                   </span>
                 </button>
               )}
@@ -461,7 +463,7 @@ export default function LoginPanel() {
                 >
                   <GitHubIcon />
                   <span>
-                    {busy === 'github' ? 'Connecting to GitHub…' : 'Continue with GitHub'}
+                    {busy === 'github' ? t('Connecting to GitHub…') : t('Continue with GitHub')}
                   </span>
                 </button>
               )}
@@ -474,7 +476,9 @@ export default function LoginPanel() {
                 >
                   <FacebookIcon />
                   <span>
-                    {busy === 'facebook' ? 'Connecting to Facebook…' : 'Continue with Facebook'}
+                    {busy === 'facebook'
+                      ? t('Connecting to Facebook…')
+                      : t('Continue with Facebook')}
                   </span>
                 </button>
               )}
@@ -482,12 +486,12 @@ export default function LoginPanel() {
           )}
 
           {showAnyOAuth && (showFirebaseEmail || cfg.openSignup || showInviteCode) && (
-            <div className={styles.divider}>or continue with</div>
+            <div className={styles.divider}>{t('or continue with')}</div>
           )}
 
           {showFirebaseEmail ? (
             <>
-              <div className={styles.modeTabs} role="tablist" aria-label="Authentication mode">
+              <div className={styles.modeTabs} role="tablist" aria-label={t('Authentication mode')}>
                 <button
                   type="button"
                   role="tab"
@@ -499,21 +503,23 @@ export default function LoginPanel() {
                     setInfo('');
                   }}
                 >
-                  Sign In
+                  {t('Sign In')}
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'signup'}
-                  className={`${styles.modeTab} ${mode === 'signup' ? styles.modeTabActive : ''}`}
-                  onClick={() => {
-                    setMode('signup');
-                    setErr('');
-                    setInfo('');
-                  }}
-                >
-                  Create Account
-                </button>
+                {!IS_LOCAL_ADMIN && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'signup'}
+                    className={`${styles.modeTab} ${mode === 'signup' ? styles.modeTabActive : ''}`}
+                    onClick={() => {
+                      setMode('signup');
+                      setErr('');
+                      setInfo('');
+                    }}
+                  >
+                    Create Account
+                  </button>
+                )}
                 {showInviteCode && (
                   <button
                     type="button"
@@ -526,7 +532,7 @@ export default function LoginPanel() {
                       setInfo('');
                     }}
                   >
-                    Access Code
+                    {t('Access Code')}
                   </button>
                 )}
               </div>
@@ -539,7 +545,7 @@ export default function LoginPanel() {
                 >
                   <div className={styles.field}>
                     <label htmlFor="signin-email" className={styles.label}>
-                      Email address
+                      {t('Email address')}
                     </label>
                     <input
                       id="signin-email"
@@ -557,7 +563,7 @@ export default function LoginPanel() {
                   <div className={styles.field}>
                     <div className={styles.labelRow}>
                       <label htmlFor="signin-password" className={styles.label}>
-                        Password
+                        {t('Password')}
                       </label>
                       <button
                         type="button"
@@ -568,7 +574,7 @@ export default function LoginPanel() {
                           setInfo('');
                         }}
                       >
-                        Forgot password?
+                        {t('Forgot password?')}
                       </button>
                     </div>
                     <div className={styles.passwordWrap}>
@@ -587,16 +593,16 @@ export default function LoginPanel() {
                       <button
                         type="button"
                         className={styles.passwordToggle}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-label={showPassword ? t('Hide password') : t('Show password')}
                         aria-pressed={showPassword}
                         onClick={() => setShowPassword((prev) => !prev)}
                       >
-                        {showPassword ? 'Hide' : 'Show'}
+                        {showPassword ? t('Hide') : t('Show')}
                       </button>
                     </div>
                   </div>
                   <button type="submit" className="btn btn-primary" disabled={!!busy}>
-                    {busy === 'signin' ? 'Signing in…' : 'Sign in with Email'}
+                    {busy === 'signin' ? t('Signing in…') : t('Sign in with Email')}
                   </button>
                 </form>
               )}
@@ -625,7 +631,7 @@ export default function LoginPanel() {
                   </div>
                   <div className={styles.field}>
                     <label htmlFor="signup-email" className={styles.label}>
-                      Email address
+                      {t('Email address')}
                     </label>
                     <input
                       id="signup-email"
@@ -662,11 +668,11 @@ export default function LoginPanel() {
                       <button
                         type="button"
                         className={styles.passwordToggle}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-label={showPassword ? t('Hide password') : t('Show password')}
                         aria-pressed={showPassword}
                         onClick={() => setShowPassword((prev) => !prev)}
                       >
-                        {showPassword ? 'Hide' : 'Show'}
+                        {showPassword ? t('Hide') : t('Show')}
                       </button>
                     </div>
                     <div
@@ -752,11 +758,11 @@ export default function LoginPanel() {
                   aria-describedby="auth-msg"
                 >
                   <p className="muted small" style={{ margin: 0 }}>
-                    Enter your account email and we will send a password reset link.
+                    {t('Enter your account email and we will send a password reset link.')}
                   </p>
                   <div className={styles.field}>
                     <label htmlFor="reset-email" className={styles.label}>
-                      Email address
+                      {t('Email address')}
                     </label>
                     <input
                       id="reset-email"
@@ -772,7 +778,7 @@ export default function LoginPanel() {
                     />
                   </div>
                   <button type="submit" className="btn btn-primary" disabled={!!busy}>
-                    {busy === 'reset' ? 'Sending reset link…' : 'Send Password Reset Link'}
+                    {busy === 'reset' ? t('Sending reset link…') : t('Send Password Reset Link')}
                   </button>
                   <div className={styles.footerLinks}>
                     <button
@@ -784,7 +790,7 @@ export default function LoginPanel() {
                         setInfo('');
                       }}
                     >
-                      Back to Sign In
+                      {t('Back to Sign In')}
                     </button>
                   </div>
                 </form>
@@ -794,7 +800,7 @@ export default function LoginPanel() {
                 <form onSubmit={submitCode} className={styles.form} aria-describedby="auth-msg">
                   <div className={styles.field}>
                     <label htmlFor="code" className={styles.label}>
-                      Access / Invite Code
+                      {t('Access / Invite Code')}
                     </label>
                     <input
                       id="code"
@@ -802,7 +808,7 @@ export default function LoginPanel() {
                       className="input"
                       value={code}
                       onChange={(e) => setCode(e.target.value)}
-                      placeholder="Enter access or invite code"
+                      placeholder={t('Enter access or invite code')}
                       autoComplete="off"
                       spellCheck={false}
                       required
@@ -810,7 +816,7 @@ export default function LoginPanel() {
                     />
                   </div>
                   <button type="submit" className="btn btn-primary" disabled={!!busy}>
-                    {busy === 'code' ? 'Verifying…' : 'Sign in with Access Code'}
+                    {busy === 'code' ? t('Verifying…') : t('Sign in with Access Code')}
                   </button>
                 </form>
               )}
@@ -818,7 +824,7 @@ export default function LoginPanel() {
           ) : (
             <>
               {cfg.openSignup && showInviteCode && (
-                <div className={styles.modeTabs} role="tablist" aria-label="Sign in method">
+                <div className={styles.modeTabs} role="tablist" aria-label={t('Sign in method')}>
                   <button
                     type="button"
                     role="tab"
@@ -841,7 +847,7 @@ export default function LoginPanel() {
                       setErr('');
                     }}
                   >
-                    Access Code
+                    {t('Access Code')}
                   </button>
                 </div>
               )}
@@ -865,7 +871,7 @@ export default function LoginPanel() {
                   </div>
                   <div className={styles.field}>
                     <label htmlFor="email" className={styles.label}>
-                      Email address
+                      {t('Email address')}
                     </label>
                     <input
                       id="email"
@@ -880,14 +886,14 @@ export default function LoginPanel() {
                     />
                   </div>
                   <button type="submit" className="btn btn-primary" disabled={!!busy}>
-                    {busy === 'open' ? 'Signing in…' : 'Start practicing for free'}
+                    {busy === 'open' ? t('Signing in…') : 'Start practicing for free'}
                   </button>
                 </form>
               ) : (
                 <form onSubmit={submitCode} className={styles.form} aria-describedby="auth-msg">
                   <div className={styles.field}>
                     <label htmlFor="code" className={styles.label}>
-                      Access / Invite Code
+                      {t('Access / Invite Code')}
                     </label>
                     <input
                       id="code"
@@ -895,7 +901,7 @@ export default function LoginPanel() {
                       className="input"
                       value={code}
                       onChange={(e) => setCode(e.target.value)}
-                      placeholder="Enter access or invite code"
+                      placeholder={t('Enter access or invite code')}
                       autoComplete="off"
                       spellCheck={false}
                       required
@@ -903,7 +909,7 @@ export default function LoginPanel() {
                     />
                   </div>
                   <button type="submit" className="btn btn-primary" disabled={!!busy}>
-                    {busy === 'code' ? 'Checking…' : 'Sign in'}
+                    {busy === 'code' ? t('Checking…') : t('Sign in')}
                   </button>
                 </form>
               )}
@@ -912,7 +918,7 @@ export default function LoginPanel() {
         </>
       )}
 
-      {!pending && (
+      {!pending && !IS_LOCAL_ADMIN && (
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
           <button
             type="button"

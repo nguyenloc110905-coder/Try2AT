@@ -68,6 +68,8 @@ const cspHeaderKey =
 export default {
   reactStrictMode: true,
   poweredByHeader: false,
+  // The local admin console builds beside `npm run dev`, so the two must not share a folder.
+  ...(process.env.NEXT_PUBLIC_ADMIN_SURFACE === 'local' ? { distDir: '.next-admin' } : {}),
   // Trình duyệt chỉ nói chuyện với web; API portal đi qua rewrite cùng origin (cookie không cần CORS).
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${portal}/api/:path*` }];

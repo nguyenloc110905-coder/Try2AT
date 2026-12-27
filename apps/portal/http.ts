@@ -480,8 +480,16 @@ export const SESSION_COOKIE = 'psess';
  * Trên HTTPS dùng tiền tố `__Host-`: trình duyệt không cho tên miền phụ (nơi chạy lab cố ý có
  * lỗ hổng) ghi đè cookie này. Không đọc lại tên cũ, nếu không việc chặn thành vô nghĩa.
  */
-export const sessionCookieName = (cfg: { secureCookies?: boolean }): string =>
-  cfg.secureCookies ? `__Host-${SESSION_COOKIE}` : SESSION_COOKIE;
+/** Cookies ignore ports, so the local console needs its own name next to `npm run dev`. */
+export const LOCAL_ADMIN_COOKIE = 'try2at_admin';
+
+export const sessionCookieName = (cfg: {
+  secureCookies?: boolean;
+  adminSurface?: Config['adminSurface'];
+}): string => {
+  if (cfg.adminSurface === 'local') return LOCAL_ADMIN_COOKIE;
+  return cfg.secureCookies ? `__Host-${SESSION_COOKIE}` : SESSION_COOKIE;
+};
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
 

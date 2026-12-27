@@ -6,6 +6,7 @@ import {
   readStoredThemePreference,
   resolveEffectiveTheme,
 } from './ThemeSync';
+import { localText } from '../lib/admin-vi';
 
 /** Compact Dark/Light theme toggle synced with `<ThemeSync />` and `localStorage`. */
 export default function ThemeToggle({ className = 'nav-theme-btn' }: { className?: string }) {
@@ -30,7 +31,9 @@ export default function ThemeToggle({ className = 'nav-theme-btn' }: { className
     setEffectiveTheme(applyThemePreference(next));
   }
 
-  const label = effectiveTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  const label = localText(
+    effectiveTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+  );
 
   return (
     <button type="button" className={className} onClick={toggle} aria-label={label} title={label}>

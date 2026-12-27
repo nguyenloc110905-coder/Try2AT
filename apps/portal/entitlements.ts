@@ -46,8 +46,28 @@ export function shouldEnforceEntitlements(
   return env.DEV_BYPASS_ENTITLEMENTS !== '1';
 }
 
-export function effectivePlanFor(entitlement: EntitlementRecord | null | undefined): BillingPlanId {
-  if (!entitlement) return 'free';
+/**
+ * A paid period that has ended. Stripe subscriptions are left to Stripe's own lifecycle webhooks,
+ * because renewals do not move `currentPeriodEnd` here.
+ */
+export function isPlanExpired(
+  entitlement: EntitlementRecord | null | undefined,
+  now = Date.now(),
+): boolean {
+  return Boolean(
+    entitlement &&
+    entitlement.plan !== 'free' &&
+    entitlement.provider !== 'stripe' &&
+    entitlement.currentPeriodEnd &&
+    entitlement.currentPeriodEnd <= now,
+  );
+}
+
+export function effectivePlanFor(
+  entitlement: EntitlementRecord | null | undefined,
+  now = Date.now(),
+): BillingPlanId {
+  if (!entitlement || isPlanExpired(entitlement, now)) return 'free';
   if (entitlement.status === 'active' || entitlement.status === 'trialing') {
     return entitlement.plan;
   }

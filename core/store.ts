@@ -500,6 +500,7 @@ export interface PortalStore {
   listCertificates(uid: string): Promise<Certificate[]>;
   findCertificateById(certId: string): Promise<Certificate | null>;
   putCertificate(cert: Certificate): Promise<void>;
+  listAllCertificates(): Promise<Certificate[]>;
   createApiToken(token: ApiTokenRecord): Promise<void>;
   listApiTokens(uid: string): Promise<ApiTokenRecord[]>;
   findApiTokenByHash(hash: string): Promise<ApiTokenRecord | null>;
@@ -513,6 +514,8 @@ export interface PortalStore {
   addAuditLog?(entry: AuditLogEntry): Promise<void>;
   listAuditLogs?(limit?: number): Promise<AuditLogEntry[]>;
   listUserIdentities?(uid: string): Promise<string[]>;
+  /** Every linked sign-in, for the admin account list. */
+  listIdentities?(): Promise<{ uid: string; key: string }[]>;
   addSubmission(s: Submission): Promise<void>;
   addNote(uid: string, labId: string, text: string): Promise<void>;
   listNotes(uid: string, labId: string): Promise<string[]>;
@@ -581,6 +584,11 @@ export interface PortalStore {
   /** Schema v5: Durable control-plane state (maintenance, publish overrides, capstone steps, feedback). */
   getPlatformState<T = unknown>(key: string): Promise<T | null>;
   setPlatformState<T = unknown>(key: string, value: T): Promise<void>;
+  /**
+   * Read-modify-write one platform_state document atomically. Production and the local admin console
+   * are two processes on the same database, so neither may write back a copy it loaded earlier.
+   */
+  updatePlatformState<T = unknown>(key: string, update: (current: T | null) => T): Promise<T>;
   /** Optional synchronous snapshot for MemoryStore cold-start hydration. */
   getPlatformStateSync?<T = unknown>(key: string): T | null;
   /** Competitive leaderboard seasons (stored in `seasons/{seasonId}`). */
@@ -592,6 +600,12 @@ export interface PortalStore {
   /** Batch T7: Commercial SaaS Billing Entitlements & Idempotent Webhook Ledger. */
   getEntitlement(uid: string): Promise<EntitlementRecord | null>;
   saveEntitlement(record: EntitlementRecord): Promise<void>;
+  /** Atomic read-modify-write that replaces the whole record, so cleared fields really disappear. */
+  updateEntitlement(
+    uid: string,
+    update: (current: EntitlementRecord | null) => EntitlementRecord,
+  ): Promise<EntitlementRecord>;
+  listEntitlements(): Promise<EntitlementRecord[]>;
   consumeExamVoucher(
     uid: string,
     tierId: ExamTierId,
@@ -874,6 +888,9 @@ export class MemoryStore implements PortalStore {
       if (cert.id === certId) return cert;
     }
     return null;
+  }
+  async listAllCertificates(): Promise<Certificate[]> {
+    return Object.values(this.d.certificates ?? {}).sort((a, b) => b.issuedAt - a.issuedAt);
   }
   async putCertificate(cert: Certificate): Promise<void> {
     (this.d.certificates ??= {})[certificateDocId(cert.uid, cert.pathId)] = cert;
@@ -1276,6 +1293,14 @@ export class MemoryStore implements PortalStore {
     };
     this.save();
   }
+  async updatePlatformState<T = unknown>(
+    key: string,
+    update: (current: T | null) => T,
+  ): Promise<T> {
+    const next = update(this.getPlatformStateSync<T>(key));
+    await this.setPlatformState(key, next);
+    return next;
+  }
   async listSeasons(): Promise<SeasonRecord[]> {
     return Object.values(this.d.seasons ?? {})
       .sort((a, b) => b.startsAt - a.startsAt)
@@ -1309,6 +1334,17 @@ export class MemoryStore implements PortalStore {
       JSON.stringify(validated),
     ) as EntitlementRecord;
     this.save();
+  }
+  async updateEntitlement(
+    uid: string,
+    update: (current: EntitlementRecord | null) => EntitlementRecord,
+  ): Promise<EntitlementRecord> {
+    const next = update(await this.getEntitlement(uid));
+    await this.saveEntitlement(next);
+    return next;
+  }
+  async listEntitlements(): Promise<EntitlementRecord[]> {
+    return JSON.parse(JSON.stringify(Object.values(this.d.entitlements ?? {})));
   }
   async consumeExamVoucher(
     uid: string,
@@ -1517,6 +1553,9 @@ export class MemoryStore implements PortalStore {
     return Object.entries(this.d.identities)
       .filter(([, u]) => u === uid)
       .map(([k]) => k);
+  }
+  async listIdentities() {
+    return Object.entries(this.d.identities).map(([key, uid]) => ({ uid, key }));
   }
   async claimInvite(h: string, k: string) {
     const cur = this.d.claims[h];
@@ -1946,6 +1985,14 @@ export async function firestoreStore(): Promise<PortalStore> {
       const doc = snap.docs[0];
       return parseDoc(CertificateSchema, doc.data(), `${C.certificates}/${doc.id}`);
     },
+    async listAllCertificates() {
+      const snap = await db.collection(C.certificates).get();
+      return parseDocList(
+        CertificateSchema,
+        snap.docs.map((d) => d.data()),
+        C.certificates,
+      ).sort((a, b) => b.issuedAt - a.issuedAt);
+    },
     async putCertificate(cert) {
       await db
         .doc(docPath.certificate(cert.uid, cert.pathId))
@@ -2130,6 +2177,12 @@ export async function firestoreStore(): Promise<PortalStore> {
       return (await db.collection(C.identities).where('userId', '==', uid).get()).docs.map(
         (d) => d.id,
       );
+    },
+    async listIdentities() {
+      return (await db.collection(C.identities).get()).docs.map((d) => ({
+        uid: d.data().userId as string,
+        key: d.id,
+      }));
     },
     async claimInvite(h, k) {
       const ref = db.doc(docPath.inviteClaim(h));
@@ -2609,6 +2662,21 @@ export async function firestoreStore(): Promise<PortalStore> {
       };
       await db.doc(docPath.platformState(key)).set(serializeDoc(PlatformStateSchema, record));
     },
+    async updatePlatformState<T = unknown>(
+      key: string,
+      update: (current: T | null) => T,
+    ): Promise<T> {
+      const ref = db.doc(docPath.platformState(key));
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const parsed = snap.exists
+          ? parseDoc(PlatformStateSchema, snap.data(), docPath.platformState(key))
+          : null;
+        const value = update(parsed ? (parsed.value as T) : null);
+        tx.set(ref, serializeDoc(PlatformStateSchema, { key, value, updatedAt: Date.now() }));
+        return value;
+      });
+    },
     async listSeasons() {
       const snap = await db.collection(C.seasons).orderBy('startsAt', 'desc').get();
       return parseDocList(
@@ -2641,6 +2709,25 @@ export async function firestoreStore(): Promise<PortalStore> {
       await db
         .doc(docPath.entitlement(record.uid))
         .set(serializeDoc(EntitlementSchema, record), { merge: true });
+    },
+    async updateEntitlement(uid, update) {
+      const ref = db.doc(docPath.entitlement(uid));
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const next = update(
+          snap.exists ? parseDoc(EntitlementSchema, snap.data(), docPath.entitlement(uid)) : null,
+        );
+        tx.set(ref, serializeDoc(EntitlementSchema, next));
+        return next;
+      });
+    },
+    async listEntitlements() {
+      const snap = await db.collection(C.entitlements).get();
+      return parseDocList(
+        EntitlementSchema,
+        snap.docs.map((d) => d.data()),
+        C.entitlements,
+      );
     },
     async consumeExamVoucher(uid, tierId, now = Date.now()) {
       const ref = db.doc(docPath.entitlement(uid));

@@ -14,6 +14,7 @@ import type {
   ExamTierId,
   PortalStore,
 } from '../../core/store.ts';
+import { effectivePlanFor } from './entitlements.ts';
 import { HttpError } from './http.ts';
 
 export type EntitlementFeature =
@@ -214,11 +215,7 @@ export function hasEntitlementFeature(
   entitlement: EntitlementRecord | null | undefined,
   feature: EntitlementFeature,
 ): boolean {
-  const plan: BillingPlanId =
-    entitlement && (entitlement.status === 'active' || entitlement.status === 'trialing')
-      ? entitlement.plan
-      : 'free';
-  return getPlanSpec(plan).features.includes(feature);
+  return getPlanSpec(effectivePlanFor(entitlement)).features.includes(feature);
 }
 
 /**

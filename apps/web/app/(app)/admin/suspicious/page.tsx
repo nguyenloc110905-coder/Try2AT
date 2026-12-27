@@ -25,10 +25,10 @@ const STATUS_META: Record<
   NonNullable<AdminSuspiciousItem['status']>,
   { label: string; tone: 'warning' | 'success' | 'neutral' }
 > = {
-  pending: { label: 'Open (needs verification)', tone: 'warning' },
-  reviewed: { label: 'Reviewed', tone: 'success' },
-  dismissed: { label: 'Dismissed (verified benign)', tone: 'neutral' },
-  confirmed: { label: 'Confirmed follow-up', tone: 'warning' },
+  pending: { label: 'Chưa xử lý', tone: 'warning' },
+  reviewed: { label: 'Đã xem xét', tone: 'success' },
+  dismissed: { label: 'Đã bỏ qua (bình thường)', tone: 'neutral' },
+  confirmed: { label: 'Đã xác nhận, cần trao đổi', tone: 'warning' },
 };
 
 /**
@@ -107,7 +107,7 @@ export default function AdminSuspiciousPage() {
       setResolutionNote('');
       setNotice({
         tone: 'ok',
-        text: 'Review item updated with your neutral resolution note and logged to audit trail.',
+        text: 'Đã lưu ghi chú xem xét và ghi vào nhật ký.',
       });
       await queue.reload();
     } catch (e) {
@@ -123,7 +123,7 @@ export default function AdminSuspiciousPage() {
       <InlineError
         message={queue.error.message}
         onRetry={() => void queue.reload()}
-        retryLabel="Retry"
+        retryLabel="Thử lại"
       />
     );
   }
@@ -132,19 +132,19 @@ export default function AdminSuspiciousPage() {
     <section aria-labelledby="adm-review-title" className="stack">
       <div className="page-head">
         <div>
-          <PageTitle id="adm-review-title" className="h-page" text="Verification Review Queue" />
+          <PageTitle id="adm-review-title" className="h-page" text="Danh sách cần xem xét" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
-            Neutral technical signals requiring instructor context review.
+            Các tín hiệu kỹ thuật cần người quản trị xem lại bối cảnh.
           </p>
         </div>
       </div>
 
       {/* ADM-027 & ADM-028: Explicit neutral wording & zero automated penalty invariant */}
       <div className="notice" role="note">
-        <strong>Human review only — no automatic penalties:</strong> Signals listed here (such as
-        cross-account flag matches or unusual solve velocity) are purely informational. Learners
-        working in pairs or sharing classroom workstations frequently trigger similar signals.
-        Review the timeline and speak directly with learners before drawing conclusions.
+        <strong>Chỉ để con người xem xét, không tự động xử phạt:</strong> Tín hiệu ở đây (như flag
+        trùng giữa hai tài khoản hoặc giải nhanh khác thường) chỉ để tham khảo. Học viên làm theo
+        cặp hoặc dùng chung máy cũng thường tạo tín hiệu tương tự. Hãy xem dòng thời gian và trao
+        đổi trực tiếp với học viên trước khi kết luận.
       </div>
 
       {notice && (
@@ -156,39 +156,39 @@ export default function AdminSuspiciousPage() {
       <div className="filters">
         <Select
           id="review-status-filter"
-          label="Status"
+          label="Trạng thái"
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value as StatusFilter);
             setPage(1);
           }}
           options={[
-            { value: 'all', label: 'All statuses' },
-            { value: 'open', label: 'Open (needs verification)' },
-            { value: 'reviewed', label: 'Reviewed' },
-            { value: 'dismissed', label: 'Dismissed' },
-            { value: 'confirmed', label: 'Confirmed follow-up' },
+            { value: 'all', label: 'Tất cả trạng thái' },
+            { value: 'open', label: 'Chưa xử lý' },
+            { value: 'reviewed', label: 'Đã xem xét' },
+            { value: 'dismissed', label: 'Đã bỏ qua' },
+            { value: 'confirmed', label: 'Đã xác nhận, cần trao đổi' },
           ]}
         />
       </div>
 
       {pageRows.length === 0 ? (
         <EmptyState
-          title="No items in this view"
-          description="There are no verification signals matching the selected status filter."
+          title="Không có mục nào"
+          description="Không có tín hiệu nào khớp trạng thái đang chọn."
         />
       ) : (
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
-                <th scope="col">Timestamp</th>
+                <th scope="col">Thời gian</th>
                 <th scope="col">Lab</th>
-                <th scope="col">Submitter</th>
-                <th scope="col">Related account</th>
-                <th scope="col">Signal summary</th>
-                <th scope="col">Status</th>
-                <th scope="col">Actions</th>
+                <th scope="col">Người nộp</th>
+                <th scope="col">Tài khoản liên quan</th>
+                <th scope="col">Nội dung tín hiệu</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -198,7 +198,7 @@ export default function AdminSuspiciousPage() {
                 const key = item.id ?? `${item.uid}_${item.labId}_${item.ts}_${idx}`;
                 return (
                   <tr key={key}>
-                    <td className="small muted">{new Date(item.ts).toLocaleString()}</td>
+                    <td className="small muted">{new Date(item.ts).toLocaleString('vi-VN')}</td>
                     <td className="mono small">{item.labId}</td>
                     <td>
                       <Link href={`/admin/users/${encodeURIComponent(item.uid)}`} className="link">
@@ -222,15 +222,13 @@ export default function AdminSuspiciousPage() {
                       )}
                     </td>
                     <td>
-                      <div>{item.summary ?? 'Technical signal — needs verification'}</div>
+                      <div>{item.summary ?? 'Tín hiệu kỹ thuật, cần xem xét'}</div>
                       {item.signals && item.signals.length > 1 && (
-                        <span className="small muted">
-                          {item.signals.length} consolidated signals
-                        </span>
+                        <span className="small muted">{item.signals.length} tín hiệu gộp lại</span>
                       )}
                       {item.resolutionNote && (
                         <div className="small muted" style={{ marginTop: 4 }}>
-                          Note: {item.resolutionNote}
+                          Ghi chú: {item.resolutionNote}
                         </div>
                       )}
                     </td>
@@ -238,9 +236,9 @@ export default function AdminSuspiciousPage() {
                       <Badge label={meta.label} tone={meta.tone} />
                       {item.resolvedBy && (
                         <div className="small muted" style={{ marginTop: 4 }}>
-                          By {item.resolvedBy}
+                          Bởi {item.resolvedBy}
                           {item.resolvedAt
-                            ? ` · ${new Date(item.resolvedAt).toLocaleString()}`
+                            ? ` · ${new Date(item.resolvedAt).toLocaleString('vi-VN')}`
                             : ''}
                         </div>
                       )}
@@ -253,7 +251,7 @@ export default function AdminSuspiciousPage() {
                             className="btn btn-secondary"
                             onClick={() => void openDetail(item)}
                           >
-                            Inspect context
+                            Xem bối cảnh
                           </button>
                         )}
                         {item.id && (
@@ -262,7 +260,7 @@ export default function AdminSuspiciousPage() {
                             className="btn btn-primary"
                             onClick={() => openResolveModal(item)}
                           >
-                            {st === 'pending' ? 'Resolve' : 'Update note'}
+                            {st === 'pending' ? 'Xử lý' : 'Sửa ghi chú'}
                           </button>
                         )}
                       </div>
@@ -278,42 +276,38 @@ export default function AdminSuspiciousPage() {
       <Pagination page={safePage} totalPages={totalPages} onPageChange={setPage} />
 
       {/* ADM-025: Side-by-side metadata & submission timeline modal */}
-      <Modal
-        open={detailOpen}
-        title="Side-by-side verification context"
-        onClose={() => setDetailOpen(false)}
-      >
+      <Modal open={detailOpen} title="So sánh hai tài khoản" onClose={() => setDetailOpen(false)}>
         {detailLoading ? (
           <Skeleton lines={4} />
         ) : detailData ? (
           <div className="stack" style={{ gap: 12 }}>
             <div className="notice">
-              <strong>Signal:</strong> {detailData.review.summary}
+              <strong>Tín hiệu:</strong> {detailData.review.summary}
               <div className="small muted" style={{ marginTop: 4 }}>
-                Lab: <code>{detailData.review.labId}</code> · Recorded:{' '}
-                {new Date(detailData.review.ts).toLocaleString()}
+                Lab: <code>{detailData.review.labId}</code> · Ghi nhận:{' '}
+                {new Date(detailData.review.ts).toLocaleString('vi-VN')}
               </div>
             </div>
 
             <div className="side-by-side">
               <div className="panel" style={{ padding: 12 }}>
                 <h3 style={{ margin: '0 0 6px', fontSize: '0.95rem' }}>
-                  Submitter: {detailData.review.submitter}
+                  Người nộp: {detailData.review.submitter}
                 </h3>
                 <div className="small muted mono" style={{ marginBottom: 8 }}>
                   {detailData.review.uid}
                 </div>
                 {detailData.submitterSubmissions.length === 0 ? (
-                  <p className="small muted">No submissions recorded for this lab.</p>
+                  <p className="small muted">Chưa có lần nộp nào cho lab này.</p>
                 ) : (
                   <ul className="stack" style={{ gap: 4 }}>
                     {detailData.submitterSubmissions.slice(0, 8).map((s, i) => (
                       <li key={i} className="small">
                         <Badge
-                          label={s.correct ? 'Correct' : 'Incorrect'}
+                          label={s.correct ? 'Đúng' : 'Sai'}
                           tone={s.correct ? 'success' : 'neutral'}
                         />{' '}
-                        <span className="muted">{new Date(s.ts).toLocaleString()}</span>
+                        <span className="muted">{new Date(s.ts).toLocaleString('vi-VN')}</span>
                         {s.mismatchReason ? ` (${s.mismatchReason})` : ''}
                       </li>
                     ))}
@@ -323,24 +317,24 @@ export default function AdminSuspiciousPage() {
 
               <div className="panel" style={{ padding: 12 }}>
                 <h3 style={{ margin: '0 0 6px', fontSize: '0.95rem' }}>
-                  Flag owner: {detailData.review.owner || 'N/A'}
+                  Chủ của flag: {detailData.review.owner || 'N/A'}
                 </h3>
                 <div className="small muted mono" style={{ marginBottom: 8 }}>
                   {detailData.review.ownerUid || '—'}
                 </div>
                 {!detailData.review.ownerUid ? (
-                  <p className="small muted">Single-account signal (no peer account involved).</p>
+                  <p className="small muted">Tín hiệu chỉ liên quan một tài khoản.</p>
                 ) : detailData.ownerSubmissions.length === 0 ? (
-                  <p className="small muted">No submissions recorded for this lab.</p>
+                  <p className="small muted">Chưa có lần nộp nào cho lab này.</p>
                 ) : (
                   <ul className="stack" style={{ gap: 4 }}>
                     {detailData.ownerSubmissions.slice(0, 8).map((s, i) => (
                       <li key={i} className="small">
                         <Badge
-                          label={s.correct ? 'Correct' : 'Incorrect'}
+                          label={s.correct ? 'Đúng' : 'Sai'}
                           tone={s.correct ? 'success' : 'neutral'}
                         />{' '}
-                        <span className="muted">{new Date(s.ts).toLocaleString()}</span>
+                        <span className="muted">{new Date(s.ts).toLocaleString('vi-VN')}</span>
                       </li>
                     ))}
                   </ul>
@@ -350,7 +344,7 @@ export default function AdminSuspiciousPage() {
 
             <div className="modal-foot">
               <Button variant="secondary" onClick={() => setDetailOpen(false)}>
-                Close
+                Đóng
               </Button>
               <Button
                 variant="primary"
@@ -360,7 +354,7 @@ export default function AdminSuspiciousPage() {
                   openResolveModal(rev);
                 }}
               >
-                Record resolution note
+                Ghi kết quả xem xét
               </Button>
             </div>
           </div>
@@ -370,34 +364,34 @@ export default function AdminSuspiciousPage() {
       {/* ADM-026: Resolve modal with required neutral resolution note */}
       <Modal
         open={Boolean(resolveTarget)}
-        title="Record verification review outcome"
+        title="Ghi kết quả xem xét"
         onClose={() => setResolveTarget(null)}
       >
         <p className="small muted" style={{ margin: 0 }}>
-          Lab: <code>{resolveTarget?.labId}</code> · Submitter:{' '}
+          Lab: <code>{resolveTarget?.labId}</code> · Người nộp:{' '}
           <strong>{resolveTarget?.submitter}</strong>
         </p>
         <Select
           id="resolve-status-select"
-          label="Outcome status"
+          label="Kết quả"
           value={resolveStatus}
           onChange={(e) =>
             setResolveStatus(e.target.value as 'reviewed' | 'dismissed' | 'confirmed')
           }
           options={[
-            { value: 'reviewed', label: 'Reviewed — context noted' },
+            { value: 'reviewed', label: 'Đã xem xét, đã ghi bối cảnh' },
             {
               value: 'dismissed',
-              label: 'Dismissed — verified benign (e.g. pair work / shared PC)',
+              label: 'Bỏ qua, bình thường (ví dụ làm theo cặp, dùng chung máy)',
             },
-            { value: 'confirmed', label: 'Confirmed — instructor follow-up conversation logged' },
+            { value: 'confirmed', label: 'Xác nhận, đã trao đổi với học viên' },
           ]}
         />
         <TextArea
           id="resolve-note-input"
-          label="Neutral resolution note (required)"
+          label="Ghi chú kết quả (bắt buộc)"
           rows={4}
-          placeholder="Document objective observations and any follow-up conversation with the learner(s)…"
+          placeholder="Ghi lại điều quan sát được và nội dung trao đổi với học viên…"
           value={resolutionNote}
           onChange={(e) => setResolutionNote(e.target.value)}
         />
@@ -408,14 +402,14 @@ export default function AdminSuspiciousPage() {
             onClick={() => setResolveTarget(null)}
             disabled={resolveBusy}
           >
-            Cancel
+            Hủy
           </button>
           <Button
             variant="primary"
             disabled={resolveBusy || resolutionNote.trim().length < 3}
             onClick={() => void handleResolveSubmit()}
           >
-            {resolveBusy ? 'Saving…' : 'Save resolution'}
+            {resolveBusy ? 'Đang lưu…' : 'Lưu kết quả'}
           </Button>
         </div>
       </Modal>

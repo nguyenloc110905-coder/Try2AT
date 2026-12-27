@@ -1,7 +1,7 @@
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-const TARGETS = ['apps/web/.next', '.next', 'dist', 'data'];
+const TARGETS = ['apps/web/.next', 'apps/web/.next-admin', '.next', 'dist', 'data'];
 
 /** Dọn các thư mục sản phẩm build và dữ liệu tạm cục bộ. */
 export function cleanBuildArtifacts(root = process.cwd(), dryRun = false): string[] {

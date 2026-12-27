@@ -10,26 +10,48 @@ import Skeleton from '../../../../components/Skeleton';
 import TextInput from '../../../../components/TextInput';
 import type { AuditLogPage } from '../../../../lib/admin-types';
 import { useApi } from '../../../../lib/use-api';
+import { vi } from '../../../../lib/admin-vi';
 
+const ACTIONS = [
+  'admin_update_role',
+  'admin_disable_user',
+  'admin_enable_user',
+  'admin_delete_user',
+  'admin_profile_updated',
+  'admin_sessions_revoked',
+  'admin_token_revoked',
+  'admin_mfa_reset',
+  'admin_plan_changed',
+  'admin_vouchers_changed',
+  'admin_exam_cooldown_cleared',
+  'admin_progress_solve',
+  'admin_progress_unsolve',
+  'admin_progress_reset',
+  'admin_progress_reset_all',
+  'admin_certificate_issued',
+  'admin_certificate_revoked',
+  'admin_certificate_restored',
+  'admin_feature_paused',
+  'admin_feature_resumed',
+  'admin_unlocked',
+  'admin_unlock_failed',
+  'admin_maintenance_toggled',
+  'admin_stop_all_labs',
+  'admin_lab_publish_toggled',
+  'admin_lab_verify_triggered',
+  'admin_instance_stopped',
+  'admin_instance_extended',
+  'review_resolved',
+  'admin_invite_created',
+  'admin_invite_bulk_created',
+  'admin_invite_revoked',
+  'admin_invite_resent',
+  'community_writeup_moderated',
+  'admin_feedback_resolved',
+];
 const ACTION_OPTIONS = [
-  { value: 'all', label: 'All actions' },
-  { value: 'admin_update_role', label: 'Role changed' },
-  { value: 'admin_disable_user', label: 'User disabled' },
-  { value: 'admin_enable_user', label: 'User re-enabled' },
-  { value: 'admin_delete_user', label: 'User deleted' },
-  { value: 'admin_maintenance_toggled', label: 'Maintenance mode toggled' },
-  { value: 'admin_stop_all_labs', label: 'Emergency stop-all labs' },
-  { value: 'admin_lab_publish_toggled', label: 'Lab publish toggled' },
-  { value: 'admin_lab_verify_triggered', label: 'Lab verifier triggered' },
-  { value: 'admin_instance_stopped', label: 'Instance stopped' },
-  { value: 'admin_instance_extended', label: 'Instance extended' },
-  { value: 'review_resolved', label: 'Review queue resolved' },
-  { value: 'admin_invite_created', label: 'Invite created' },
-  { value: 'admin_invite_bulk_created', label: 'Bulk invites created' },
-  { value: 'admin_invite_revoked', label: 'Invite revoked' },
-  { value: 'admin_invite_resent', label: 'Invite resent' },
-  { value: 'community_writeup_moderated', label: 'Writeup moderated' },
-  { value: 'admin_feedback_resolved', label: 'Feedback resolved' },
+  { value: 'all', label: 'Tất cả thao tác' },
+  ...ACTIONS.map((value) => ({ value, label: vi(value) })),
 ];
 
 function toneForAction(action: string): 'danger' | 'warning' | 'success' | 'neutral' {
@@ -90,21 +112,21 @@ export default function AdminAuditPage() {
     <section aria-labelledby="adm-audit-title" className="stack">
       <div className="page-head">
         <div>
-          <PageTitle id="adm-audit-title" className="h-page" text="Admin Audit Trail" />
+          <PageTitle id="adm-audit-title" className="h-page" text="Nhật ký quản trị" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
-            Immutable record of role updates, account actions, maintenance toggles, lab ops, and
-            review resolutions.
+            Ghi lại mọi thay đổi về vai trò, tài khoản, bảo trì, lab và kết quả xem xét. Không sửa
+            được.
           </p>
         </div>
         <Button variant="secondary" onClick={() => void audit.reload()}>
-          Refresh
+          Tải lại
         </Button>
       </div>
 
       <div className="filters">
         <Select
           id="audit-action-filter"
-          label="Action type"
+          label="Loại thao tác"
           value={action}
           onChange={(e) => {
             setAction(e.target.value);
@@ -114,8 +136,8 @@ export default function AdminAuditPage() {
         />
         <TextInput
           id="audit-uid-filter"
-          label="Actor or target ID"
-          placeholder="Filter by UID or target…"
+          label="ID người làm hoặc đối tượng"
+          placeholder="Lọc theo ID…"
           value={uidFilter}
           onChange={(e) => {
             setUidFilter(e.target.value);
@@ -130,12 +152,12 @@ export default function AdminAuditPage() {
         <InlineError
           message={audit.error.message}
           onRetry={() => void audit.reload()}
-          retryLabel="Retry"
+          retryLabel="Thử lại"
         />
       ) : (audit.data?.items ?? []).length === 0 ? (
         <EmptyState
-          title="No audit events match this filter"
-          description="Administrative and security actions will appear here as soon as they occur."
+          title="Không có mục nào khớp bộ lọc"
+          description="Các thao tác quản trị và bảo mật sẽ hiện ở đây."
         />
       ) : (
         <>
@@ -143,22 +165,26 @@ export default function AdminAuditPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Timestamp</th>
-                  <th scope="col">Action</th>
-                  <th scope="col">Actor</th>
-                  <th scope="col">Target</th>
-                  <th scope="col">Details</th>
+                  <th scope="col">Thời gian</th>
+                  <th scope="col">Thao tác</th>
+                  <th scope="col">Người làm</th>
+                  <th scope="col">Đối tượng</th>
+                  <th scope="col">Lý do</th>
+                  <th scope="col">Chi tiết</th>
                 </tr>
               </thead>
               <tbody>
                 {audit.data!.items.map((row, idx) => (
                   <tr key={row.id ?? `${row.createdAt}_${row.action}_${idx}`}>
-                    <td className="small muted">{new Date(row.createdAt).toLocaleString()}</td>
+                    <td className="small muted">
+                      {new Date(row.createdAt).toLocaleString('vi-VN')}
+                    </td>
                     <td>
-                      <Badge label={row.action} tone={toneForAction(row.action)} />
+                      <Badge label={vi(row.action)} tone={toneForAction(row.action)} />
                     </td>
                     <td className="mono small">{row.uid}</td>
                     <td className="mono small">{row.targetId ?? '—'}</td>
+                    <td className="small">{String(row.metadata?.reason ?? '—')}</td>
                     <td className="small mono muted">
                       {row.metadata ? JSON.stringify(row.metadata) : '—'}
                     </td>
@@ -170,19 +196,19 @@ export default function AdminAuditPage() {
 
           <div className="row between">
             <span className="small muted">
-              Showing {audit.data!.items.length} of {audit.data!.total} matching log(s) · Page{' '}
+              Hiện {audit.data!.items.length} trên {audit.data!.total} mục khớp · Trang{' '}
               {pageIdx + 1}
             </span>
             <div className="row" style={{ gap: 8 }}>
               <Button variant="secondary" disabled={pageIdx <= 0} onClick={goPrev}>
-                Previous
+                Trước
               </Button>
               <Button
                 variant="secondary"
                 disabled={!audit.data!.hasMore || !audit.data!.nextCursor}
                 onClick={goNext}
               >
-                Next
+                Sau
               </Button>
             </div>
           </div>

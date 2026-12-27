@@ -8,6 +8,8 @@ deploy/firebase.json
 data/
 node_modules/
 apps/web/.next/
+apps/web/.next-admin/
+.admin-backups/
 *.db
 *.db-shm
 *.db-wal

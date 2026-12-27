@@ -18,6 +18,7 @@ import {
   verifyPayosWebhookSignature,
   verifyStripeWebhookSignature,
 } from '../billing.ts';
+import { isPlanExpired } from '../entitlements.ts';
 import { type Authed, HttpError, parse, wrap } from '../http.ts';
 
 const CheckoutBody = z
@@ -227,16 +228,18 @@ export function billingRoutes(
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       const entitlement = await getEffectiveEntitlement(store, uid);
+      // Only an ended period changes what is shown: past_due and canceled keep their own status text.
+      const plan = isPlanExpired(entitlement) ? 'free' : entitlement.plan;
       res.json({
         uid,
-        plan: entitlement.plan,
-        planSpec: getPlanSpec(entitlement.plan),
-        seatLimit: entitlement.seatLimit ?? (entitlement.plan === 'enterprise' ? 25 : null),
+        plan,
+        planSpec: getPlanSpec(plan),
+        seatLimit: entitlement.seatLimit ?? (plan === 'enterprise' ? 25 : null),
         status: entitlement.status,
         provider: entitlement.provider ?? null,
         hasStripeCustomer: Boolean(entitlement.customerId),
         currentPeriodEnd: entitlement.currentPeriodEnd ?? null,
-        features: featuresForPlan(entitlement.plan),
+        features: featuresForPlan(plan),
         vouchers: entitlement.vouchers,
         retakeCooldownUntil: entitlement.retakeCooldownUntil ?? null,
         receipts: entitlement.receipts ?? [],
