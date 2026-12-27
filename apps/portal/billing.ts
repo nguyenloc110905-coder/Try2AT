@@ -335,6 +335,7 @@ export interface BillingFulfillmentInput {
   voucherTier?: ExamTierId;
   voucherQty?: number;
   amountUsd?: number;
+  amountVnd?: number;
   currency?: string;
   customerId?: string;
   subscriptionId?: string;
@@ -419,6 +420,7 @@ export async function applyBillingFulfillment(
     kind: receiptKind,
     itemId,
     amountUsd: computedAmountUsd,
+    ...(input.amountVnd === undefined ? {} : { amountVnd: input.amountVnd }),
     currency: (input.currency ?? 'USD').toUpperCase().slice(0, 12),
     status: 'paid',
     createdAt: now,

@@ -66,6 +66,27 @@ const StepBody = z
     path: ['stepIndex'],
   });
 
+/** `extend` also gives lab tabs that are already open the new end time. */
+const LaunchBody = z.object({ extend: z.boolean().optional() });
+
+const LabSolvedBody = z.object({
+  labId: z.string().min(1).max(64),
+  token: z.string().min(1).max(2048),
+});
+
+/** Reports from the lab hub, proven by a token signed with that lab's own secret. */
+export function labEventRoutes(svc: LabsService) {
+  const r = Router();
+  r.post(
+    '/solved',
+    wrap(async (req, res) => {
+      const body = parse(LabSolvedBody, req.body);
+      res.json(await svc.submitFromLab(body.labId, body.token, res));
+    }),
+  );
+  return r;
+}
+
 export function homeRoute(svc: LabsService, store: PortalStore, auth: RequestHandler) {
   const r = Router();
   r.get(
@@ -122,6 +143,13 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
     '/:id',
     wrap(async (req, res) => res.json(await svc.detail(uid(req), req.params.id))),
   );
+  // An open lab page asks this to notice a solve made in another browser.
+  r.get(
+    '/:id/solved',
+    wrap(async (req, res) =>
+      res.json({ solved: await svc.isSolved(uid(req), String(req.params.id)) }),
+    ),
+  );
   r.get(
     '/:id/instance',
     wrap(async (req, res) => res.json(await svc.instanceStatus(uid(req), req.params.id))),
@@ -133,7 +161,10 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
   );
   r.post(
     '/:id/launch',
-    wrap(async (req, res) => res.json(await svc.launch(uid(req), req.params.id, res))),
+    wrap(async (req, res) => {
+      const { extend } = parse(LaunchBody, req.body ?? {});
+      res.json(await svc.launch(uid(req), req.params.id, res, { extend }));
+    }),
   );
   // Strict same-origin HTTP Repeater proxy scoped exclusively to the learner's assigned lab origin.
   r.post(

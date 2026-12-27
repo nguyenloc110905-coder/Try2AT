@@ -1413,10 +1413,10 @@ export function renderPage(opts: LayoutOpts): string {
     <div class="solved-banner-inner">
       <div class="solved-banner-title">
         <span>✓</span>
-        <span>Token verified in sandbox — submit it on Try2AT Portal to record XP &amp; official solve status!</span>
+        <span>${isExamOnly ? 'Token verified — submit it in the Exam Room to record this stage.' : 'Congratulations, you solved the lab! Your Try2AT page updates by itself.'}</span>
       </div>
       <div>
-        <a href="${escHtml(portalBackUrl)}" target="_blank" rel="noreferrer">${isExamOnly ? 'Return to Exam Room ↗' : 'Open Portal Submit ↗'}</a>
+        <a href="${escHtml(portalBackUrl)}" target="_blank" rel="noreferrer">${isExamOnly ? 'Return to Exam Room ↗' : 'Open the lab page ↗'}</a>
       </div>
     </div>
   </div>
@@ -1447,7 +1447,7 @@ export function renderPage(opts: LayoutOpts): string {
       </section>
 
       <section class="drawer-pane" data-pane="flag">
-        <p style="margin-top:0;font-size:0.85rem;color:#cbd5e1">Check your recovered token locally against this lab instance. To record official solve status, XP, and unlock writeups, submit the verified flag on Try2AT Portal.</p>
+        <p style="margin-top:0;font-size:0.85rem;color:#cbd5e1">${isExamOnly ? 'Check your recovered token here, then submit it in the Exam Room.' : 'The lab is marked solved as soon as your flag appears on a page. If you found it another way, enter it here.'}</p>
         <form id="try2at-flag-form">
           <label for="try2at-flag-input" style="display:block;font-size:0.78rem;font-weight:700;margin-bottom:0.35rem;color:#94a3b8">VERIFICATION TOKEN</label>
           <input id="try2at-flag-input" class="drawer-input" name="flag" placeholder="Enter recovered token..." autocomplete="off" required />
@@ -1566,7 +1566,7 @@ export function renderPage(opts: LayoutOpts): string {
       setInterval(updateTtl, 1000);
 
       // Hydrate live status for custom routes that render directly without passing counts/exp
-      if (!sessionExp) {
+      function syncStatus() {
         fetch(bp + '/api/status').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
           if (!d) return;
           if (d.solved) markSolvedUI();
@@ -1576,6 +1576,14 @@ export function renderPage(opts: LayoutOpts): string {
           else if (typeof d.oobCount === 'number') updateBadge(webhookBadge, d.oobCount);
         }).catch(function(){});
       }
+      function isUnsolved() {
+        return !document.hidden && !(bar && bar.getAttribute('data-solved') === '1');
+      }
+      if (!sessionExp) syncStatus();
+      // The answer that solves the lab is recorded just after this page was sent.
+      setTimeout(function(){ if (isUnsolved()) syncStatus(); }, 1200);
+      window.addEventListener('focus', function(){ if (isUnsolved()) syncStatus(); });
+      setInterval(function(){ if (isUnsolved()) syncStatus(); }, 20000);
 
       // Reset Lab button
       var resetBtn = document.getElementById('try2at-reset-btn');
@@ -1648,7 +1656,7 @@ export function renderPage(opts: LayoutOpts): string {
             lastVerifiedFlag = val;
             markSolvedUI();
             flagFeedback.className = 'drawer-feedback ok';
-            flagFeedback.textContent = 'Token verified for this lab instance — submit it on Try2AT Portal to record XP & official solve status!';
+            flagFeedback.textContent = data.reported ? 'Correct. Your Try2AT page updates by itself.' : 'Token verified — submit it on Try2AT Portal to record it.';
             if (copyOpenPortalBtn) {
               copyOpenPortalBtn.classList.add('academy-btn-primary');
             }

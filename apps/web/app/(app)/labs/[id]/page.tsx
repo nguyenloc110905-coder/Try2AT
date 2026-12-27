@@ -39,6 +39,7 @@ import type {
   LabNoteItem,
 } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { useSolvedWatch } from '@/lib/use-solved-watch';
 import styles from './lab-detail.module.css';
 
 type Msg =
@@ -64,13 +65,17 @@ To solve the lab, inspect how the application fetches orders, retrieve another c
 export default function LabPage() {
   const { id } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
-  const isMystery = searchParams.get('mystery') === '1';
-
   const lab = useApi<LabDetail>(`/labs/${id}`);
+  const isMystery = searchParams.get('mystery') === '1' || Boolean(lab.data?.mysteryMode);
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
   const analytics = useApi<AnalyticsResponse>('/me/analytics');
   const solved = lab.data?.solved;
+  useSolvedWatch(id, Boolean(lab.data?.launchable) && !solved, () => {
+    void lab.reload();
+    void analytics.reload();
+    void hints.reload();
+  });
 
   // Heartbeat every 60s while active & unsolved
   useEffect(() => {
@@ -382,12 +387,22 @@ function LaunchAndSubmit({
     setLaunchErr(null);
     setResetNotice(null);
     try {
-      const r = await api<{ url: string; expiresAt?: number }>(`/labs/${id}/launch`, {
-        method: 'POST',
-        body: {},
-      });
+      const r = await api<{ url: string; ttlMinutes?: number; extended?: boolean }>(
+        `/labs/${id}/launch`,
+        { method: 'POST', body: isRenew ? { extend: true } : {} },
+      );
       setUrl(r.url);
-      setExpiresAt(r.expiresAt ?? Date.now() + 60 * 60_000);
+      const minutes = r.ttlMinutes ?? 60;
+      if (isRenew && !r.extended) {
+        setLaunchErr({
+          what: 'The session was not extended.',
+          why: 'The lab server did not answer in time.',
+          nextStep: 'Wait a minute and try again, or open the lab link again.',
+        });
+        return;
+      }
+      setExpiresAt(Date.now() + minutes * 60_000);
+      if (isRenew) setResetNotice(`Session extended. You have ${minutes} minutes from now.`);
       if (!isRenew) {
         window.open(r.url, '_blank', 'noopener');
       }
@@ -414,9 +429,17 @@ function LaunchAndSubmit({
     setResetNotice(null);
     setLaunchErr(null);
     try {
-      await resetLab(id);
+      const done = await resetLab(id);
       setResetConfirmOpen(false);
-      setResetNotice('Lab state has been reset cleanly. You can reopen or continue testing now.');
+      if (done.runtimeReset) {
+        setResetNotice('The lab is back to its starting state. Reload any lab tab you have open.');
+      } else {
+        setLaunchErr({
+          what: 'The lab was not reset.',
+          why: 'The lab server did not answer in time.',
+          nextStep: 'Wait a minute, then press Reset again.',
+        });
+      }
       onChange();
     } catch (e) {
       const err = e as ApiError;
@@ -586,6 +609,10 @@ function LaunchAndSubmit({
               {copiedUrl ? 'Copied ✓' : 'Copy URL'}
             </button>
           </div>
+          <p className="small muted" style={{ margin: 0, flexBasis: '100%', order: 3 }}>
+            Works in any browser or proxy, no sign-in needed. The lab is marked solved here by
+            itself. Anyone with this link can use your lab, so keep it to yourself.
+          </p>
           {expiresAt && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <Countdown targetMs={expiresAt} label="Session" warnThresholdSec={300} />

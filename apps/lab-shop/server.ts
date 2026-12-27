@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { examStageAlias, redactSecrets } from '../../core/crypto.ts';
 import { listLabIds, loadLab } from '../../core/spec.ts';
 import { labHostGate } from '../../core/lab-host.ts';
-import { createLabRouter } from './lab-router.ts';
+import { createLabRouter, solveReportUrl } from './lab-router.ts';
 import { escHtml } from './ui.ts';
 
 // FLG-021: Lab runtimes MUST NEVER receive MASTER_SECRET. Fail closed if misconfigured.
@@ -54,6 +54,7 @@ if (process.env.MULTI_LAB === '1') {
       basePath: mountPath,
       dataDir: dataRoot === ':memory:' ? ':memory:' : join(dataRoot, `lab-${id}`),
       portalOrigin,
+      solveReportUrl: solveReportUrl(portalOrigin),
       tenantOptions: dataRoot === ':memory:' ? { memory: true } : undefined,
     });
     app.use(mountPath, router);

@@ -63,6 +63,7 @@ function LearnerLayout({ children }: { children: ReactNode }) {
   const [versionInfo, setVersionInfo] = useState<{ version: string; commit?: string } | null>(null);
   const [liveMaintenance, setLiveMaintenance] = useState<{
     enabled: boolean;
+    mode?: string;
     message: string;
     eta: string | null;
   } | null>(null);
@@ -117,7 +118,9 @@ function LearnerLayout({ children }: { children: ReactNode }) {
     void fetchVersion()
       .then((v) => setVersionInfo(v))
       .catch(() => setVersionInfo({ version: '0.1.0' }));
-    void api<{ enabled: boolean; message: string; eta: string | null }>('/maintenance')
+    void api<{ enabled: boolean; mode?: string; message: string; eta: string | null }>(
+      '/maintenance',
+    )
       .then((m) => setLiveMaintenance(m))
       .catch(() => {});
   }, []);
@@ -453,7 +456,11 @@ function LearnerLayout({ children }: { children: ReactNode }) {
         {(liveMaintenance?.enabled || MAINTENANCE_NOTICE) && (
           <div className="banner-maintenance" role="status" aria-live="polite">
             <span>
-              <strong>Scheduled maintenance:</strong>{' '}
+              <strong>
+                {liveMaintenance?.enabled && liveMaintenance.mode === 'lock'
+                  ? 'The site is locked for learners. You can use it because you are staff:'
+                  : 'Scheduled maintenance:'}
+              </strong>{' '}
               {liveMaintenance?.enabled
                 ? liveMaintenance.message || 'Platform maintenance window is currently active.'
                 : MAINTENANCE_NOTICE}

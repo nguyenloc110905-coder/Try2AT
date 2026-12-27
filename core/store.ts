@@ -328,6 +328,8 @@ export interface BillingReceiptRecord {
   kind: 'plan' | 'voucher';
   itemId: string;
   amountUsd: number;
+  /** What was charged when `currency` is VND. */
+  amountVnd?: number;
   currency: string;
   status: 'paid' | 'refunded';
   createdAt: number;

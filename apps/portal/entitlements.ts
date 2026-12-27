@@ -25,7 +25,7 @@ export type ExamAccessResult =
       retryAfterSeconds?: number;
     };
 
-const PLAN_RANK: Record<BillingPlanId, number> = {
+export const PLAN_RANK: Record<BillingPlanId, number> = {
   free: 0,
   pro: 1,
   enterprise: 2,

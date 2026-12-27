@@ -521,6 +521,7 @@ export function requireAuth(
         if (!u) throw new HttpError(401, 'Authentication required.', 'unauthenticated');
         if (u.disabled)
           throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
+        assertTokenScope(req, record.scopes);
         await store.touchApiToken?.(record.id, now);
         (req as Authed).user = u;
         (req as Authed).authMethod = 'token';
@@ -561,6 +562,29 @@ export function requireAuth(
     (req as Authed).authMethod = 'session';
     next();
   });
+}
+
+/** What each API token permission opens. `cli:full` opens everything the account can do. */
+const TOKEN_SCOPE_RULES: { scope: string; methods: string[]; path: RegExp }[] = [
+  { scope: 'read:profile', methods: ['GET', 'HEAD'], path: /^\/api\/me\/?$/ },
+  {
+    scope: 'read:progress',
+    methods: ['GET', 'HEAD'],
+    path: /^\/api\/(me\/(progress|analytics|activity|topic-progress|missions)|leaderboard|paths|certificates)(\/|$)/,
+  },
+  { scope: 'read:labs', methods: ['GET', 'HEAD'], path: /^\/api\/(labs|home|bookmarks)(\/|$)/ },
+  { scope: 'write:labs', methods: ['GET', 'HEAD', 'POST', 'DELETE'], path: /^\/api\/labs(\/|$)/ },
+];
+
+function assertTokenScope(req: Request, scopes: readonly string[]): void {
+  if (scopes.includes('cli:full')) return;
+  const path = (req.originalUrl || req.url).split('?')[0]!;
+  const allowed = TOKEN_SCOPE_RULES.some(
+    (rule) =>
+      scopes.includes(rule.scope) && rule.methods.includes(req.method) && rule.path.test(path),
+  );
+  if (!allowed)
+    throw new HttpError(403, 'This API token does not have permission for that.', 'token_scope');
 }
 
 /** AUT-020: Canonical alias for requireAuth on authenticated server routes. */

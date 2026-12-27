@@ -31,7 +31,7 @@ const FEATURE: Record<SiteFeature, { title: string; effect: string }> = {
   },
   billing: {
     title: 'Mua gói',
-    effect: 'Đóng trang thanh toán. Khoản đã trả vẫn được ghi nhận.',
+    effect: 'Đóng nút nâng cấp và mua lượt thi. Gói đang có vẫn dùng được.',
   },
   community: { title: 'Đăng bài cộng đồng', effect: 'Không nhận bài viết và lượt bình chọn.' },
 };

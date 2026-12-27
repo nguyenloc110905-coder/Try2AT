@@ -69,6 +69,9 @@ async function loginCookie(baseUrl: string, code: string): Promise<string> {
   return match[0];
 }
 
+/** Purchases start closed; an operator opens them in the console. */
+const openPurchases = (s: MemoryStore) => s.setPlatformState('site_controls', { paused: [] });
+
 function authedHeaders(cookie: string, extra: Record<string, string> = {}): Record<string, string> {
   return {
     cookie,
@@ -105,6 +108,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
     mockLabHubUrl = `http://127.0.0.1:${hubAddr.port}`;
 
     store = new MemoryStore();
+    await openPurchases(store);
     cfg = makeConfig({ labUrlTemplate: mockLabHubUrl });
     const app = createApp(cfg, store);
     server = http.createServer(app);
@@ -867,6 +871,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       };
 
       const liveStore = new MemoryStore();
+      await openPurchases(liveStore);
       const payosChecksumKey = 'payos_checksum_secret_for_unit_tests_only_12345';
       const liveCfg = makeConfig({
         labUrlTemplate: mockLabHubUrl,
@@ -1072,6 +1077,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
     it('never returns fake external 404 checkout URLs, supports sandbox confirm & 503 in production, and persists seat quote requests with email notifications', async () => {
       clearDevMailOutbox();
       const sbxStore = new MemoryStore();
+      await openPurchases(sbxStore);
       const sbxCfg = makeConfig({ labUrlTemplate: mockLabHubUrl });
       const sbxApp = createApp(sbxCfg, sbxStore);
       const sbxSrv = http.createServer(sbxApp);
@@ -1169,7 +1175,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         const prodChk = await fetch(`${sbxBase}/api/billing/checkout`, {
           method: 'POST',
           headers: authedHeaders(carolCookie),
-          body: JSON.stringify({ planId: 'pro', provider: 'stripe' }),
+          body: JSON.stringify({ planId: 'enterprise', provider: 'stripe' }),
         });
         assert.equal(prodChk.status, 503);
         assert.equal(((await prodChk.json()) as { code: string }).code, 'provider_not_configured');
@@ -1194,6 +1200,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       const prevBypass = process.env.DEV_BYPASS_ENTITLEMENTS;
       process.env.DEV_BYPASS_ENTITLEMENTS = '0';
       const entStore = new MemoryStore();
+      await openPurchases(entStore);
       const entCfg = makeConfig({ labUrlTemplate: mockLabHubUrl });
       const entApp = createApp(entCfg, entStore);
       const entSrv = http.createServer(entApp);
@@ -1310,6 +1317,56 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         if (prevBypass === undefined) delete process.env.DEV_BYPASS_ENTITLEMENTS;
         else process.env.DEV_BYPASS_ENTITLEMENTS = prevBypass;
         await new Promise<void>((resolve) => entSrv.close(() => resolve()));
+      }
+    });
+
+    it('keeps purchases closed until an operator opens them', async () => {
+      const closedStore = new MemoryStore();
+      const srv = http.createServer(createApp(makeConfig(), closedStore));
+      await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const open = async () =>
+        ((await (await fetch(`${base}/api/billing/plans`)).json()) as { checkoutOpen: boolean })
+          .checkoutOpen;
+      try {
+        const headers = authedHeaders(await loginCookie(base, 'CODE-CAROL'));
+        const buy = (body: object) =>
+          fetch(`${base}/api/billing/checkout`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+          });
+        assert.equal(await open(), false);
+        assert.equal((await buy({ planId: 'pro' })).status, 503);
+        await openPurchases(closedStore);
+        assert.equal(await open(), true);
+
+        // Test payment in VND: one month, one seat, and a receipt that says what was charged.
+        const session = (await (
+          await buy({ planId: 'pro', provider: 'payos', quantity: 5 })
+        ).json()) as { sessionId: string; amountVnd: number };
+        assert.equal(session.amountVnd, 729_000);
+        const confirm = () =>
+          fetch(`${base}/api/billing/sandbox/confirm`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ sessionId: session.sessionId }),
+          });
+        assert.equal((await confirm()).status, 200);
+        assert.equal((await confirm()).status, 404);
+        const me = (await (await fetch(`${base}/api/billing/me`, { headers })).json()) as {
+          plan: string;
+          receipts: { currency: string; amountVnd: number }[];
+        };
+        assert.equal(me.plan, 'pro');
+        assert.deepEqual(
+          me.receipts.map((r) => [r.currency, r.amountVnd]),
+          [['VND', 729_000]],
+        );
+        assert.equal((await buy({ planId: 'pro' })).status, 409);
+        assert.equal((await buy({ planId: 'free' })).status, 400);
+      } finally {
+        await new Promise<void>((resolve) => srv.close(() => resolve()));
       }
     });
 

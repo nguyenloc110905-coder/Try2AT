@@ -18,7 +18,7 @@ import {
   verifyPayosWebhookSignature,
   verifyStripeWebhookSignature,
 } from '../billing.ts';
-import { isPlanExpired } from '../entitlements.ts';
+import { effectivePlanFor, isPlanExpired, PLAN_RANK } from '../entitlements.ts';
 import { type Authed, HttpError, parse, wrap } from '../http.ts';
 
 const CheckoutBody = z
@@ -183,6 +183,8 @@ function normalizeWebhookEvent(body: z.infer<typeof WebhookPayloadSchema>): {
 export interface BillingRoutesOptions {
   fetchImpl?: typeof fetch;
   cache?: DistributedCache;
+  /** The operator's purchase switch. Purchases are open when it is not given. */
+  isPaused?: () => Promise<boolean>;
 }
 
 export function billingRoutes(
@@ -210,14 +212,20 @@ export function billingRoutes(
   };
 
   /** Public catalog of commercial subscription tiers & practical exam voucher SKUs (USD & VND). */
-  const sendCatalog: RequestHandler = (_req, res) => {
+  const sendCatalog = wrap(async (_req, res) => {
+    // Only what can really take a payment here; test payments stand in for both providers.
+    const providers = [
+      ...(isSandboxAllowed() || getStripeSecretKey() ? ['stripe'] : []),
+      ...(isSandboxAllowed() || getPayosCredentials() ? ['payos'] : []),
+    ];
     res.json({
       plans: BILLING_PLANS,
       voucherSkus: EXAM_VOUCHER_SKUS,
-      providers: ['stripe', 'payos'],
+      providers,
+      checkoutOpen: providers.length > 0 && !(await opts.isPaused?.()),
       sandboxEnabled: isSandboxAllowed(),
     });
-  };
+  });
   r.get('/plans', sendCatalog);
   r.get('/catalog', sendCatalog);
 
@@ -256,7 +264,19 @@ export function billingRoutes(
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       const body = parse(CheckoutBody, req.body);
-      const qty = body.quantity ?? 1;
+      // A plan covers one account for one month; only exam vouchers are sold by number.
+      const qty = body.voucherTier ? (body.quantity ?? 1) : 1;
+      if (body.planId && !body.voucherTier) {
+        if (body.planId === 'free')
+          throw new HttpError(400, 'The Free plan needs no payment.', 'bad_request');
+        const current = effectivePlanFor(await store.getEntitlement(uid));
+        if (PLAN_RANK[current] >= PLAN_RANK[body.planId])
+          throw new HttpError(
+            409,
+            `Your ${getPlanSpec(current).name} plan already includes this.`,
+            'already_on_plan',
+          );
+      }
 
       let unitAmountUsd = 0;
       let unitAmountVnd = 0;
@@ -506,8 +526,6 @@ export function billingRoutes(
           'forbidden',
         );
       }
-      await sandboxCache.del(key);
-
       const fulfilled = await applyBillingFulfillment(store, {
         eventId: `sandbox_${pending.sessionId}`,
         provider: 'sandbox',
@@ -516,8 +534,11 @@ export function billingRoutes(
         voucherTier: pending.voucherTier,
         voucherQty: pending.quantity,
         amountUsd: pending.amountUsd,
+        ...(pending.currency === 'VND' ? { amountVnd: pending.amountVnd } : {}),
         currency: pending.currency,
       });
+      // Removed last: a failed write can be tried again, and the event id blocks a second credit.
+      await sandboxCache.del(key);
 
       res.status(200).json({
         ok: true,

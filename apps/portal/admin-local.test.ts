@@ -385,6 +385,26 @@ describe('the live site follows the local console', () => {
     assert.equal((await set('everything', true)).status, 400);
   });
 
+  it('takes a hidden lab out of the learning paths, so they can still be finished', async () => {
+    const op = await unlocked();
+    const stu = await learner();
+    const steps = async () =>
+      (
+        (await stu.get('/api/paths')).json() as {
+          paths: { totalSteps: number; upcomingSteps: number; steps: { labId: string }[] }[];
+        }
+      ).paths.filter((p) => p.steps.some((x) => x.labId === 'ch01-orders-idor')).length;
+    assert.ok((await steps()) > 0);
+    await op.patch('/api/admin/labs/ch01-orders-idor/publish', { published: false });
+    assert.equal(await steps(), 0);
+  });
+
+  it('says so when it cannot run a lab check, instead of reporting a pass', async () => {
+    const op = await unlocked();
+    const res = await op.post('/api/admin/labs/ch01-orders-idor/verify', {});
+    assert.equal(res.status, 501);
+  });
+
   it('keeps lab visibility and feedback changes made by both sides', async () => {
     const op = await unlocked();
     const stu = await learner();

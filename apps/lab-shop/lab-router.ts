@@ -4,8 +4,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCookies } from '@try2at/shared';
 import type { LabSpec } from '@try2at/lab-contract';
+import { labSessionCode, readLabSessionCode } from '../../core/lab-host.ts';
 import {
   examStageAlias,
+  flagFor,
   redactFlags,
   redactSecrets,
   safeEqual,
@@ -54,6 +56,10 @@ import {
   createTrafficCaptureMiddleware,
 } from './traffic.ts';
 import { escHtml, renderPage, renderThemeCss } from './ui.ts';
+
+/** How often a repeated solve is told to the portal again, and the pauses between failed tries. */
+const SOLVE_REPORT_EVERY_MS = 60_000;
+const SOLVE_REPORT_WAITS_MS = [0, 10_000, 60_000];
 
 function getLabSolvedState(db: Db): { solved: boolean; solvedAt: number | null } {
   const row = db.prepare("SELECT value, updated_at FROM lab_meta WHERE key = 'solved'").get() as
@@ -125,11 +131,17 @@ export interface LabMountOptions {
   onActivityPing?: (payload: ActivityPingPayload) => void | Promise<void>;
   /** Optional custom capstone-step sink (CAP-019: used in tests or custom telemetry adapters). */
   onCapstoneStep?: (payload: CapstoneStepPayload) => void | Promise<void>;
+  /** Portal address told when a learner solves this lab, so progress needs no copied flag. */
+  solveReportUrl?: string;
   /** Optional structured request log sink (`SHP-056`). */
   logSink?: (entry: StructuredLabLog) => void;
   /** Optional explicit override for secure/partitioned cross-origin cookies (auto-detected via HTTPS/LAB_COOKIE_SECURE). */
   secureCookies?: boolean;
 }
+
+/** The hub reaches the portal through the web address unless it was given a direct one. */
+export const solveReportUrl = (portalOrigin: string): string =>
+  (process.env.PORTAL_INTERNAL_URL || portalOrigin).replace(/\/+$/, '');
 
 export type LabRoutesRegistrar = (
   router: Router,
@@ -217,7 +229,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
    * `(lab === spec.id)` and a sanitized `tenant` ID so cookies can NEVER be replayed across labs
    * or across tenants.
    */
-  const getSess = (req: express.Request): Sess | null => {
+  const readCookieSess = (req: express.Request): Sess | null => {
     const rawCookie = parseCookies(req.headers.cookie)[cookieName];
     if (!rawCookie) return null;
     const payload = verify<Sess>(secret, rawCookie);
@@ -225,6 +237,39 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     if (payload.lab !== sessionLabId) return null;
     if (!isValidTenantId(payload.tenant)) return null;
     return payload;
+  };
+
+  /**
+   * Personal lab addresses (`<lab>--<code>.<base>`) that are open now. The address itself admits its
+   * holder, so a second browser or a proxy works without signing in again. Kept in memory; after a
+   * restart the first request that still has a cookie opens the address again.
+   */
+  const openAddresses = new Map<string, { tenant: string; exp: number }>();
+  const openAddress = (tenant: string, exp: number): void => {
+    if (spec.examOnly) return;
+    const code = labSessionCode(secret, tenant);
+    if (openAddresses.size >= 10_000 && !openAddresses.has(code)) {
+      const oldest = openAddresses.keys().next().value;
+      if (oldest !== undefined) openAddresses.delete(oldest);
+    }
+    openAddresses.set(code, { tenant, exp: Math.max(exp, openAddresses.get(code)?.exp ?? 0) });
+  };
+
+  const getSess = (req: express.Request): Sess | null => {
+    const fromCookie = readCookieSess(req);
+    const code = spec.examOnly ? null : readLabSessionCode(req.headers.host);
+    if (!code) return fromCookie;
+    if (fromCookie && code === labSessionCode(secret, fromCookie.tenant)) {
+      if (!openAddresses.has(code)) openAddress(fromCookie.tenant, fromCookie.exp ?? 0);
+      return fromCookie;
+    }
+    const open = openAddresses.get(code);
+    if (!open) return null;
+    if (open.exp <= Date.now() / 1000) {
+      openAddresses.delete(code);
+      return null;
+    }
+    return { tenant: open.tenant, lab: sessionLabId, exp: open.exp };
   };
 
   const isSecureCookieContext = (res: express.Response): boolean => {
@@ -242,8 +287,21 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   const cookieSecurityAttrs = (res: express.Response): string =>
     isSecureCookieContext(res) ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
 
-  const setSess = (res: express.Response, s: Sess, ttlSec = 3600): void => {
+  const setSess = (res: express.Response, s: Sess, wantedTtlSec?: number): void => {
     const validTenant = assertValidTenantId(s.tenant);
+    // Signing in or out inside the lab keeps the time the learner was given at launch.
+    const endsAt = openAddresses.get(labSessionCode(secret, validTenant))?.exp;
+    const leftSec = endsAt ? endsAt - Math.floor(Date.now() / 1000) : 0;
+    if (wantedTtlSec === undefined && leftSec > 0) {
+      const exp = endsAt!;
+      const bound: Sess = { ...s, tenant: validTenant, lab: sessionLabId, exp };
+      res.setHeader(
+        'Set-Cookie',
+        `${cookieName}=${sign(secret, bound, leftSec)}; HttpOnly; Path=${cookiePath}; ${cookieSecurityAttrs(res)}`,
+      );
+      return;
+    }
+    const ttlSec = wantedTtlSec ?? 3600;
     const safeTtlSec =
       typeof ttlSec === 'number' && Number.isFinite(ttlSec)
         ? Math.max(15 * 60, Math.min(240 * 60, Math.floor(ttlSec)))
@@ -293,6 +351,48 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         );
     }
     next();
+  };
+
+  /**
+   * Tells the portal a learner solved this lab. The flag travels in a token signed with the lab's own
+   * secret, and the portal checks that flag exactly like one typed by hand.
+   */
+  const solveReportedAt = new Map<string, number>();
+  const reportSolve = (tenantId: string): boolean => {
+    if (!opts.solveReportUrl || spec.examOnly) return false;
+    const now = Date.now();
+    if (now - (solveReportedAt.get(tenantId) ?? 0) < SOLVE_REPORT_EVERY_MS) return true;
+    if (solveReportedAt.size >= 10_000) solveReportedAt.clear();
+    solveReportedAt.set(tenantId, now);
+    void (async () => {
+      for (const waitMs of SOLVE_REPORT_WAITS_MS) {
+        if (waitMs) await new Promise((r) => setTimeout(r, waitMs).unref());
+        try {
+          const token = sign(
+            secret,
+            {
+              uid: tenantId,
+              lab: spec.id,
+              scope: 'solved',
+              flag: flagFor(secret, tenantId),
+            },
+            300,
+          );
+          const res = await fetch(`${opts.solveReportUrl}/api/lab-events/solved`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
+            body: JSON.stringify({ labId: spec.id, token }),
+            // A sleeping portal needs up to a minute to answer its first request.
+            signal: AbortSignal.timeout(60_000),
+          });
+          if (res.ok || (res.status < 500 && res.status !== 429)) return;
+        } catch {
+          // Tried again below.
+        }
+      }
+      solveReportedAt.delete(tenantId);
+    })();
+    return true;
   };
 
   /** Standardized fire-and-forget activity ping to portal `/api/internal/activity-ping`. */
@@ -413,7 +513,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
             difficulty,
             body: spec.examOnly
               ? `<div class="panel"><h2>Assessment Session Required</h2><p>Launch this target from your active <strong>Try2AT Exam Room</strong> to receive an isolated session.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/exam">Return to Exam Room</a></div>`
-              : `<div class="panel"><h2>Lab Session Required</h2><p>Launch this lab via <strong>Access the lab</strong> on the Try2AT portal to receive an isolated tenant session.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/labs/${escHtml(spec.id)}">Return to Lab Page</a></div>`,
+              : `<div class="panel"><h2>Lab Session Required</h2><p>This lab address is not open: it expired, or the lab restarted. Launch the lab from its Try2AT page, then use the new address in any browser.</p><a class="btn" href="${escHtml(effectivePortalOrigin)}/labs/${escHtml(spec.id)}">Return to Lab Page</a></div>`,
           }),
         );
     }
@@ -545,6 +645,13 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         const reqAny = req as Partial<LabReq>;
         return reqAny.s?.tenant ?? getSess(req)?.tenant ?? null;
       },
+      // The flag only reaches a browser once the exploit worked, so seeing it leave means solved.
+      onAnswer: (tenantId, body) => {
+        if (spec.examOnly || !body.includes(flagFor(secret, tenantId))) return;
+        const db = tenants.open(tenantId);
+        if (!getLabSolvedState(db).solved) markLabSolved(db);
+        reportSolve(tenantId);
+      },
     }),
   );
 
@@ -556,6 +663,14 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     defaultJsonParser(req, res, next);
   });
   router.use(express.urlencoded({ extended: false, limit: '64kb', verify: captureRawBodyVerify }));
+
+  // A session extended on the site reaches lab tabs that are already open.
+  router.use((req, res, next) => {
+    const s = req.path === '/enter' ? null : readCookieSess(req);
+    const endsAt = s ? openAddresses.get(labSessionCode(secret, s.tenant))?.exp : undefined;
+    if (s && endsAt && endsAt > (s.exp ?? 0) + 30) setSess(res, s);
+    next();
+  });
 
   const ctx: LabContext = {
     spec,
@@ -645,10 +760,14 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
   // Launch entry: verify signed launch token, enforce single-use JTI replay guard, and sanitize tenant ID
   router.get('/enter', (req, res) => {
     res.setHeader('Referrer-Policy', 'no-referrer');
-    const t = verify<{ uid: string; lab: string; ttlMinutes?: number; jti?: string; exp?: number }>(
-      secret,
-      String(req.query.token ?? ''),
-    );
+    const t = verify<{
+      uid: string;
+      lab: string;
+      ttlMinutes?: number;
+      jti?: string;
+      exp?: number;
+      reusable?: boolean;
+    }>(secret, String(req.query.token ?? ''));
     if (!t || t.lab !== sessionLabId || !isValidTenantId(t.uid)) {
       return void res.status(401).send('Invalid launch token');
     }
@@ -656,7 +775,9 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       typeof t.ttlMinutes === 'number' && Number.isFinite(t.ttlMinutes)
         ? Math.max(15, Math.min(240, Math.round(t.ttlMinutes)))
         : 60;
-    if (typeof t.jti === 'string' && t.jti.length > 0) {
+    // The portal marks normal lab links reusable, so one link opens the lab in several browsers.
+    const reusable = t.reusable === true && !spec.examOnly;
+    if (!reusable && typeof t.jti === 'string' && t.jti.length > 0) {
       const nowMs = Date.now();
       pruneConsumedJtis(nowMs);
       if (consumedEnterJtis.has(t.jti)) {
@@ -670,6 +791,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
           : nowMs + ttlMinutes * 60_000;
       consumedEnterJtis.set(t.jti, Math.max(expMs, nowMs + 60_000));
     }
+    openAddress(t.uid, Math.floor(Date.now() / 1000) + ttlMinutes * 60);
     // Preserve existing logged-in actor for the same (tenant, lab) unless fresh=1 is explicitly requested (e.g. Reset Lab)
     const existing = req.query.fresh === '1' ? null : getSess(req);
     const preserveActor =
@@ -920,7 +1042,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     }
     if (recentFailures.length === 0) submitFlagFailuresByTenant.delete(s.tenant);
     const solvedAt = markLabSolved(db);
-    res.json({ correct: true, solved: true, solvedAt });
+    res.json({ correct: true, solved: true, solvedAt, reported: reportSolve(s.tenant) });
   });
 
   // Mount template-specific SSR application routes (Blog, HR Portal, or default Shop storefront)

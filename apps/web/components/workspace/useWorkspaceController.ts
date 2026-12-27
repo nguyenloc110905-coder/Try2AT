@@ -712,8 +712,15 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const handleConfirmReset = useCallback(async () => {
     setResetBusy(true);
     try {
-      await resetLab(labId);
+      const done = await resetLab(labId);
       setResetOpen(false);
+      if (!done.runtimeReset) {
+        setFlagBanner({
+          kind: 'err',
+          text: 'The lab was not reset: its server did not answer in time. Wait a minute and try again.',
+        });
+        return;
+      }
       setActiveCookies([]);
       targetCookiesRef.current = {};
       prevTargetCookiesRef.current = {};

@@ -31,7 +31,16 @@ let store: MemoryStore;
 
 before(() => {
   store = new MemoryStore();
-  srv = createApp(loadConfig(env), store).listen(0);
+  srv = createApp(loadConfig(env), store, undefined, {
+    verifyLab: async () => ({
+      ok: true,
+      durationMs: 5,
+      stages: [
+        { stage: 'intended', ok: true },
+        { stage: 'negative-isolation', ok: true },
+      ],
+    }),
+  }).listen(0);
   base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
 });
 

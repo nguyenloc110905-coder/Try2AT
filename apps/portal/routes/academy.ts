@@ -433,6 +433,9 @@ export function academyRoutes(
   cfg?: Config,
   shared: SharedReads = new SharedReads(store, 0),
 ) {
+  /** Learning paths without the labs an operator hid. */
+  const shownPaths = () =>
+    LEARNING_PATHS.map((p) => ({ ...p, labIds: p.labIds.filter((id) => !labs.isHidden(id)) }));
   const r = Router();
   const missions = missionsService ?? new MissionsService(store, labs);
   /** Everyone's mission XP, with the caller's own total read fresh so a claim shows immediately. */
@@ -746,7 +749,7 @@ export function academyRoutes(
       // Learning paths + automatic certificate issuance on 100% completion
       const certMap = new Map(existingCerts.map((c) => [c.pathId, c]));
       const learningPaths = [];
-      for (const path of LEARNING_PATHS) {
+      for (const path of shownPaths()) {
         const availableLabIds = path.labIds.filter((id) => visibleIds.has(id));
         const solvedInPath = availableLabIds.filter((id) => solvedSet.has(id));
         const completed =
@@ -927,7 +930,7 @@ export function academyRoutes(
       const now = Date.now();
 
       const paths = [];
-      for (const path of LEARNING_PATHS) {
+      for (const path of shownPaths()) {
         const availableLabIds = path.labIds.filter((id) => visibleIds.has(id));
         const solvedInPath = availableLabIds.filter((id) =>
           Boolean(progressByLab.get(id)?.solvedAt),
@@ -968,7 +971,7 @@ export function academyRoutes(
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       const pathId = String(req.params.pathId);
-      const path = LEARNING_PATHS.find((p) => p.id === pathId);
+      const path = shownPaths().find((p) => p.id === pathId);
       if (!path) throw new HttpError(404, 'Learning path not found.', 'not_found');
 
       const visible = labs.visible();

@@ -352,6 +352,7 @@ export const BillingReceiptSchema: z.ZodType<BillingReceiptRecord> = z.object({
   kind: z.enum(['plan', 'voucher']),
   itemId: z.string().min(1).max(64),
   amountUsd: z.number().finite().nonnegative().max(1_000_000),
+  amountVnd: z.number().finite().nonnegative().max(100_000_000_000).optional(),
   currency: z.string().min(3).max(12),
   status: z.enum(['paid', 'refunded']),
   createdAt: EpochMs,

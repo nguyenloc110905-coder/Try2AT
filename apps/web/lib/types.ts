@@ -155,6 +155,7 @@ export interface LabDetail extends LabSummary {
   brief: string;
   launchable: boolean;
   examMode?: boolean;
+  mysteryMode?: boolean;
   progress: { activeMinutes: number; wrongSubmits: number; solvedAt: number | null };
 }
 
@@ -899,6 +900,7 @@ export interface BillingReceiptItem {
   kind: 'plan' | 'voucher';
   itemId: string;
   amountUsd: number;
+  amountVnd?: number;
   currency: string;
   status: 'paid' | 'refunded';
   createdAt: number;
@@ -908,6 +910,8 @@ export interface BillingPlansResponse {
   plans: BillingPlanSpec[];
   voucherSkus: ExamVoucherSku[];
   providers: ('stripe' | 'payos')[];
+  /** False while purchases are paused, or when no payment provider is set up. */
+  checkoutOpen: boolean;
   sandboxEnabled: boolean;
 }
 

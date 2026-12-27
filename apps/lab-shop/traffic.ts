@@ -539,10 +539,14 @@ export class TrafficStore {
 export function createTrafficCaptureMiddleware(opts: {
   store: TrafficStore;
   resolveTenantId: (req: express.Request) => string | null;
+  /** Sees every text answer that left for a tenant's browser. */
+  onAnswer?: (tenantId: string, body: string) => void;
 }): express.RequestHandler {
   return (req, res, next) => {
     const relUrl = req.url || req.path || '/';
-    if (shouldIgnoreTrafficPath(relUrl)) {
+    const ignored = shouldIgnoreTrafficPath(relUrl);
+    // Blind labs show their loot in the Echo listener, so its answers still count.
+    if (ignored && !/^\/__echo(\?|$)/.test(relUrl)) {
       return next();
     }
 
@@ -630,6 +634,8 @@ export function createTrafficCaptureMiddleware(opts: {
       const responseBody = isBinaryContentType(contentType)
         ? `[binary content: ${contentType}, ${totalResponseBytes} bytes]`
         : Buffer.concat(chunks).toString('utf8');
+      opts.onAnswer?.(tenantId, responseBody);
+      if (ignored) return;
 
       opts.store.record(tenantId, {
         ts: Date.now(),

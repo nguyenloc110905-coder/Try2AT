@@ -133,7 +133,7 @@ export default function AdminLabsOpsPage() {
       );
       setNotice({
         tone: res.verifierStatus === 'healthy' ? 'ok' : 'err',
-        text: `Kết quả kiểm tra ${lab.id}: ${res.verifierStatus.toUpperCase()} (${res.durationMs}ms)${res.error ? ` — ${res.error}` : ''}`,
+        text: `${lab.id}: ${res.verifierStatus === 'healthy' ? 'đạt, giải được và chặn đúng cách sai' : 'lỗi'} (${(res.durationMs / 1000).toFixed(1)} giây)${res.error ? `. ${res.error}` : ''}`,
       });
       await labsApi.reload();
     } catch (e) {

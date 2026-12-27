@@ -58,6 +58,7 @@ export default function BillingPage() {
     try {
       const [plans, me] = await Promise.all([fetchBillingPlans(), fetchBillingMe()]);
       setPlansData(plans);
+      setProvider((p) => (plans.providers.includes(p) ? p : (plans.providers[0] ?? p)));
       setBillingMe(me);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load billing information.');
@@ -137,7 +138,7 @@ export default function BillingPage() {
       const confirmed = await confirmSandboxBilling(checkoutNote.sessionId);
       setCheckoutNote(confirmed);
       setInfoNote(
-        `Sandbox payment confirmed for ${confirmed.itemType} ${confirmed.itemId.toUpperCase()}. Entitlements refreshed.`,
+        `Test payment done. ${confirmed.itemId.toUpperCase()} ${confirmed.itemType === 'voucher' ? 'voucher added' : 'plan is active'}.`,
       );
       await loadBilling();
     } catch (err) {
@@ -196,6 +197,8 @@ export default function BillingPage() {
   const activePlan = billingMe?.plan ?? 'free';
   const vouchers = billingMe?.vouchers ?? { tcwa: 0, tcwp: 0, tcae: 0 };
   const isPayos = provider === 'payos';
+  const checkoutOpen = plansData?.checkoutOpen === true;
+  const providers = plansData?.providers ?? [];
   const sandboxEnabled = Boolean(plansData?.sandboxEnabled ?? billingMe?.sandboxEnabled);
 
   return (
@@ -204,9 +207,7 @@ export default function BillingPage() {
         <div>
           <PageTitle className={styles.heroTitle} text="Billing, Plans &amp; Exam Vouchers" />
           <p className={styles.heroSub}>
-            Manage your Try2AT Academy subscription, practical certification exam vouchers, and
-            payment receipts. Upgrades and voucher credits synchronize atomically via verified
-            Stripe or PayOS webhooks.
+            See your plan, your exam vouchers and your receipts. Every lab is free on every plan.
           </p>
         </div>
 
@@ -217,7 +218,7 @@ export default function BillingPage() {
             {billingMe?.status && <span className="muted small">({billingMe.status})</span>}
           </div>
 
-          {activePlan !== 'free' && (
+          {billingMe?.hasStripeCustomer && (
             <button
               type="button"
               className="btn btn-ghost"
@@ -228,24 +229,39 @@ export default function BillingPage() {
             </button>
           )}
 
-          <div className={styles.providerToggle} role="group" aria-label="Payment provider">
-            <button
-              type="button"
-              className={`${styles.providerBtn} ${provider === 'stripe' ? styles.providerBtnActive : ''}`}
-              onClick={() => setProvider('stripe')}
-            >
-              Stripe (USD)
-            </button>
-            <button
-              type="button"
-              className={`${styles.providerBtn} ${provider === 'payos' ? styles.providerBtnActive : ''}`}
-              onClick={() => setProvider('payos')}
-            >
-              PayOS (VN / VND)
-            </button>
-          </div>
+          {checkoutOpen && providers.length > 1 && (
+            <div className={styles.providerToggle} role="group" aria-label="Payment provider">
+              <button
+                type="button"
+                className={`${styles.providerBtn} ${provider === 'stripe' ? styles.providerBtnActive : ''}`}
+                onClick={() => setProvider('stripe')}
+              >
+                Stripe (USD)
+              </button>
+              <button
+                type="button"
+                className={`${styles.providerBtn} ${provider === 'payos' ? styles.providerBtnActive : ''}`}
+                onClick={() => setProvider('payos')}
+              >
+                PayOS (VN / VND)
+              </button>
+            </div>
+          )}
         </div>
       </section>
+
+      {plansData && !checkoutOpen && (
+        <div className={styles.notice} role="status">
+          <strong>Upgrades are closed for now.</strong> You can still open every lab for free, and
+          any plan or voucher you already have keeps working.
+        </div>
+      )}
+      {checkoutOpen && sandboxEnabled && (
+        <div className={styles.notice} role="status">
+          <strong>Test payments.</strong> No money is charged. What you buy is added to this account
+          right away.
+        </div>
+      )}
 
       {error && (
         <div className={`${styles.notice} ${styles.noticeError}`} role="alert">
@@ -285,7 +301,7 @@ export default function BillingPage() {
             <span className={styles.statValue}>{activePlan.toUpperCase()}</span>
             <span className="muted small">
               {billingMe?.currentPeriodEnd
-                ? `Renews ${formatDate(billingMe.currentPeriodEnd)}`
+                ? `${billingMe.provider === 'stripe' ? 'Renews' : 'Active until'} ${formatDate(billingMe.currentPeriodEnd)}`
                 : 'No recurring charge'}
             </span>
           </div>
@@ -369,7 +385,7 @@ export default function BillingPage() {
                           Request Seat Quote
                         </button>
                       </div>
-                      {sandboxEnabled && (
+                      {sandboxEnabled && checkoutOpen && (
                         <button
                           type="button"
                           className={`btn btn-ghost ${styles.sandboxTestBtn}`}
@@ -388,14 +404,20 @@ export default function BillingPage() {
                     <button
                       type="button"
                       className="btn btn-primary"
-                      disabled={isCurrent || busyKey === `plan_${plan.id}`}
+                      disabled={
+                        !checkoutOpen || activePlan !== 'free' || busyKey === `plan_${plan.id}`
+                      }
                       onClick={() => void handlePlanCheckout(plan.id)}
                     >
                       {isCurrent
                         ? 'Current Plan'
-                        : busyKey === `plan_${plan.id}`
-                          ? 'Preparing checkout…'
-                          : `Upgrade to Pro (${isPayos ? 'PayOS VND' : 'Stripe USD'})`}
+                        : activePlan === 'enterprise'
+                          ? 'Included in Enterprise'
+                          : !checkoutOpen
+                            ? 'Upgrades closed'
+                            : busyKey === `plan_${plan.id}`
+                              ? 'Preparing checkout…'
+                              : `Upgrade to Pro (${isPayos ? 'PayOS VND' : 'Stripe USD'})`}
                     </button>
                   )}
                 </article>
@@ -433,12 +455,14 @@ export default function BillingPage() {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={busyKey === `voucher_${sku.tierId}`}
+                disabled={!checkoutOpen || busyKey === `voucher_${sku.tierId}`}
                 onClick={() => void handleVoucherCheckout(sku.tierId)}
               >
-                {busyKey === `voucher_${sku.tierId}`
-                  ? 'Processing…'
-                  : `Buy ${sku.code} Voucher (${isPayos ? 'PayOS' : 'Stripe'})`}
+                {!checkoutOpen
+                  ? 'Purchases closed'
+                  : busyKey === `voucher_${sku.tierId}`
+                    ? 'Processing…'
+                    : `Buy ${sku.code} Voucher (${isPayos ? 'PayOS' : 'Stripe'})`}
               </button>
             </article>
           ))}
@@ -451,10 +475,7 @@ export default function BillingPage() {
         </div>
 
         {!billingMe || billingMe.receipts.length === 0 ? (
-          <div className={styles.notice}>
-            No completed billing receipts yet. Completed Stripe or PayOS payments will appear here
-            automatically.
-          </div>
+          <div className={styles.notice}>No receipts yet.</div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -477,9 +498,13 @@ export default function BillingPage() {
                       {rcpt.kind === 'voucher' ? 'Exam Voucher' : 'Subscription'} (
                       <span className="mono">{rcpt.itemId.toUpperCase()}</span>)
                     </td>
-                    <td className="mono">{rcpt.provider.toUpperCase()}</td>
                     <td className="mono">
-                      ${rcpt.amountUsd} {rcpt.currency}
+                      {rcpt.provider === 'sandbox' ? 'TEST' : rcpt.provider.toUpperCase()}
+                    </td>
+                    <td className="mono">
+                      {rcpt.currency === 'VND'
+                        ? formatVnd(rcpt.amountVnd ?? rcpt.amountUsd)
+                        : `$${rcpt.amountUsd} ${rcpt.currency}`}
                     </td>
                     <td>{rcpt.status}</td>
                   </tr>
@@ -505,15 +530,15 @@ export default function BillingPage() {
           <div className={`${styles.modalCard} ${styles.sandboxModalCard}`}>
             <div className={styles.sandboxModalHead}>
               <h2 id="sandbox-checkout-title" className={styles.sectionTitle}>
-                In-App Sandbox Checkout
+                Confirm test payment
               </h2>
               <span className={`${styles.badge} ${styles.badgeAccent}`}>
                 {checkoutNote.provider === 'payos' ? 'PAYOS · VND' : 'STRIPE · USD'}
               </span>
             </div>
             <p className="muted small" style={{ margin: 0 }}>
-              Confirm this simulated sandbox payment to activate your entitlement immediately with
-              zero real charge.
+              This is a test payment. No money is charged, and the item is added to your account
+              right away.
             </p>
             <div className={styles.sandboxSummary}>
               <div className={styles.sandboxSummaryRow}>
@@ -560,7 +585,7 @@ export default function BillingPage() {
                 disabled={busyKey === 'sandbox_confirm'}
                 onClick={() => void handleConfirmSandbox()}
               >
-                {busyKey === 'sandbox_confirm' ? 'Confirming…' : 'Confirm Sandbox Payment'}
+                {busyKey === 'sandbox_confirm' ? 'Confirming…' : 'Confirm test payment'}
               </button>
             </div>
           </div>

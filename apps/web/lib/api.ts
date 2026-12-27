@@ -367,8 +367,8 @@ export function fetchInstanceStatus(labId: string): Promise<InstanceStatusRespon
   return api<InstanceStatusResponse>(`/labs/${encodeURIComponent(labId)}/instance`);
 }
 
-export function resetLab(labId: string): Promise<{ ok: boolean }> {
-  return api<{ ok: boolean }>(`/labs/${encodeURIComponent(labId)}/reset`, {
+export function resetLab(labId: string): Promise<{ ok: boolean; runtimeReset: boolean }> {
+  return api<{ ok: boolean; runtimeReset: boolean }>(`/labs/${encodeURIComponent(labId)}/reset`, {
     method: 'POST',
     body: {},
   });

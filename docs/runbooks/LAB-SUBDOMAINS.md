@@ -25,6 +25,10 @@ Giữa bước 3 và 5 lab không mở được, nên làm lúc vắng người.
 ## Kiểm tra
 
 - Mở một lab từ portal: khung lab hiện ở `https://<lab>.<BASE>/lab/<lab>/`.
+- Khung lab thật ra mang địa chỉ riêng của người học: `https://<lab>--<mã>.<BASE>/...`. Chép địa chỉ đó
+  sang trình duyệt khác khi lab còn giờ: vào được ngay, không hỏi đăng nhập. Phòng thi không có địa chỉ này.
+- Giải lab ở trình duyệt đó: trang lab trên web tự chuyển sang "Lab solved" sau khoảng 10 giây.
+  Hub cần `WEB_ORIGIN` là địa chỉ web để báo kết quả về.
 - Đổi đường dẫn sang `/lab/<lab-khác>/` trên cùng host: phải trả 421.
 
 ## Quay lại

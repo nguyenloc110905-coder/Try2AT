@@ -53,6 +53,7 @@ export function createPortalApiHandler(env: NodeJS.ProcessEnv = process.env): No
  */
 export function createLabHubHandler(): ServerlessLabHandler {
   return createServerlessLabHandler({
+    solveReportUrl: process.env.PORTAL_INTERNAL_URL ?? process.env.WEB_ORIGIN,
     dataDir: ':memory:',
     tenantOptions: {
       memory: true,

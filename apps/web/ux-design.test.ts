@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import robots from './app/robots.ts';
 import sitemap from './app/sitemap.ts';
 import { PUBLIC_PAGES } from './lib.ts';
+import { needsSignIn, SiteLock, staysOpen } from './lib/site-lock.ts';
 import { localText, vi } from './lib/admin-vi.ts';
 import { formatActionableError, formatWrongFlagMessage } from './lib/error-messages.ts';
 import { parseInlineMarkdown, parseMarkdownBlocks } from './lib/markdown.ts';
@@ -824,6 +825,55 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
   });
 });
 
+describe('maintenance lock on pages', () => {
+  const portal = (state: object, role = 'student') => {
+    const asked: string[] = [];
+    const impl = (async (url: string) => {
+      asked.push(url);
+      return Response.json(url.endsWith('/api/me') ? { role } : state);
+    }) as unknown as typeof fetch;
+    return { asked, impl };
+  };
+  const now = (lock: SiteLock) => lock.isLocked(() => {});
+
+  it('locks the landing and sign-in pages too, but not the notice or staff sign-in', () => {
+    const none = new URLSearchParams();
+    for (const page of ['/', '/login', '/home', '/labs/x', '/guides/xss'])
+      assert.ok(!staysOpen(page, none), `${page} must show the notice`);
+    assert.ok(staysOpen('/maintenance', none));
+    assert.ok(staysOpen('/verify/T2A-1', none));
+    assert.ok(staysOpen('/login', new URLSearchParams('staff=1')));
+  });
+
+  it('is closed only by lock mode, and lets staff in', async () => {
+    assert.equal(await now(new SiteLock('', portal({ enabled: true, mode: 'lock' }).impl)), true);
+    assert.equal(
+      await now(new SiteLock('', portal({ enabled: true, mode: 'banner' }).impl)),
+      false,
+    );
+    assert.equal(await now(new SiteLock('', portal({ enabled: false, mode: 'lock' }).impl)), false);
+    assert.equal(await new SiteLock('', portal({}, 'staff').impl).isStaff('psess=1'), true);
+    assert.equal(await new SiteLock('', portal({}).impl).isStaff('psess=1'), false);
+    assert.equal(await new SiteLock('', portal({}, 'staff').impl).isStaff(null), false);
+  });
+
+  it('asks the portal rarely and keeps the last answer when it is down', async () => {
+    let clock = 0;
+    let down = false;
+    const { asked, impl } = portal({ enabled: true, mode: 'lock' });
+    const flaky = ((...a: Parameters<typeof fetch>) =>
+      down ? Promise.reject(new Error('down')) : impl(...a)) as typeof fetch;
+    const lock = new SiteLock('', flaky, () => clock);
+    await now(lock);
+    clock = 10_000;
+    await now(lock);
+    assert.equal(asked.length, 1);
+    down = true;
+    clock = 60 * 60_000;
+    assert.equal(await now(lock), true);
+  });
+});
+
 describe('search engines', () => {
   it('lists the public pages of the live site in the sitemap and points robots.txt to it', () => {
     const urls = sitemap().map((entry) => entry.url);
@@ -835,10 +885,9 @@ describe('search engines', () => {
   });
 
   it('only lists pages that exist and open without signing in', () => {
-    const needsSignIn = readWeb('middleware.ts').split('matcher:')[1]!;
     for (const page of PUBLIC_PAGES.slice(1)) {
       assert.ok(fs.existsSync(path.join(WEB_ROOT, 'app', page, 'page.tsx')), `${page} is missing`);
-      assert.ok(!needsSignIn.includes(`'${page}`), `${page} asks visitors to sign in`);
+      assert.ok(!needsSignIn(`/${page}`), `${page} asks visitors to sign in`);
     }
   });
 

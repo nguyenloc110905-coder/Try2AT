@@ -27,6 +27,7 @@ import { formatActionableError } from '@/lib/error-messages';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
 import type { BillingMeResponse, Hints, LabDetail, Me } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { useSolvedWatch } from '@/lib/use-solved-watch';
 import styles from './workspace.module.css';
 
 const DIFFICULTY_XP: Record<Difficulty, number> = {
@@ -54,6 +55,11 @@ export default function LabWorkspacePage() {
     me.data && me.data.role !== 'staff' && billing.data && billing.data.plan === 'free',
   );
   const hints = useApi<Hints>(lab.data && !isCapstone && !isExamMode ? `/labs/${id}/hints` : null);
+
+  useSolvedWatch(id, Boolean(lab.data?.launchable) && !effectiveSolved && !isExamMode, () => {
+    void lab.reload();
+    void hints.reload();
+  });
 
   const setPathRef = useRef<(path: string) => void>(() => {});
   const traffic = useTrafficStream({

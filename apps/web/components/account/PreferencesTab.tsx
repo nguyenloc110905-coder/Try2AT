@@ -5,14 +5,6 @@ import { applyThemePreference } from '@/components/ThemeSync';
 import { ApiError, api } from '@/lib/api';
 import type { Difficulty, Me } from '@/lib/types';
 
-function normalizeDigest(
-  val: boolean | 'off' | 'daily' | 'weekly' | undefined,
-): 'off' | 'daily' | 'weekly' {
-  if (val === 'daily' || val === 'weekly' || val === 'off') return val;
-  if (val === true) return 'weekly';
-  return 'off';
-}
-
 export interface PreferencesTabProps {
   me: Me;
   onSaved: () => Promise<void>;
@@ -25,9 +17,6 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
   const [defaultLabTtl, setDefaultLabTtl] = useState(me.preferences?.defaultLabTtlMinutes ?? 60);
   const [mysteryMode, setMysteryMode] = useState(Boolean(me.preferences?.mysteryMode));
   const [weeklyGoalLabs, setWeeklyGoalLabs] = useState(me.preferences?.weeklyGoalLabs ?? 3);
-  const [emailDigest, setEmailDigest] = useState<'off' | 'daily' | 'weekly'>(
-    normalizeDigest(me.preferences?.emailDigest),
-  );
   const [preferredDifficulty, setPreferredDifficulty] = useState<Difficulty>(
     me.preferredDifficulty ?? 'apprentice',
   );
@@ -40,7 +29,6 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
     setDefaultLabTtl(me.preferences?.defaultLabTtlMinutes ?? 60);
     setMysteryMode(Boolean(me.preferences?.mysteryMode));
     setWeeklyGoalLabs(me.preferences?.weeklyGoalLabs ?? 3);
-    setEmailDigest(normalizeDigest(me.preferences?.emailDigest));
   }, [me]);
 
   async function savePreferences(e: React.FormEvent) {
@@ -57,14 +45,13 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
             defaultLabTtlMinutes: Number(defaultLabTtl),
             mysteryMode,
             weeklyGoalLabs: Number(weeklyGoalLabs),
-            emailDigest,
           },
         },
       });
       applyThemePreference(themePref);
       await onSaved();
       window.dispatchEvent(new Event('try2at:me-updated'));
-      setPrefMsg({ kind: 'ok', text: 'Lab & notification preferences updated.' });
+      setPrefMsg({ kind: 'ok', text: 'Preferences saved.' });
     } catch (err) {
       setPrefMsg({ kind: 'err', text: (err as ApiError).message });
     } finally {
@@ -149,27 +136,11 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
           </div>
         </div>
 
-        <div className={styles.field} style={{ maxWidth: '340px' }}>
-          <label htmlFor="pref-digest" className={styles.label}>
-            Email Progress Digest
-          </label>
-          <select
-            id="pref-digest"
-            className="input"
-            value={emailDigest}
-            onChange={(e) => setEmailDigest(e.target.value as 'off' | 'daily' | 'weekly')}
-          >
-            <option value="off">Off</option>
-            <option value="daily">Daily summary</option>
-            <option value="weekly">Weekly digest &amp; streak reminder</option>
-          </select>
-        </div>
-
         <div className={styles.toggleCard}>
           <div>
             <div style={{ fontWeight: 600, fontSize: '0.94rem' }}>Mystery Lab Mode by Default</div>
             <div className="muted small">
-              Hide vulnerability category hints on launch to simulate black-box engagements.
+              Hide the title, topic and difficulty of a lab until you solve it.
             </div>
           </div>
           <input
