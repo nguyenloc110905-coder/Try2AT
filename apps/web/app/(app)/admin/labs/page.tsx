@@ -19,6 +19,7 @@ import type {
   AdminLabsResponse,
   AdminWriteupItem,
 } from '../../../../lib/admin-types';
+import { IS_LOCAL_ADMIN } from '../../../../lib/admin-surface';
 import { ApiError, api } from '../../../../lib/api';
 import { useApi } from '../../../../lib/use-api';
 
@@ -274,10 +275,12 @@ export default function AdminLabsOpsPage() {
             learner content queues.
           </p>
         </div>
-        <button type="button" className="btn btn-danger" onClick={() => setStopAllOpen(true)}>
-          Stop all running labs (
-          {(instancesApi.data?.totalRunning ?? 0) + (instancesApi.data?.totalQueued ?? 0)})
-        </button>
+        {!IS_LOCAL_ADMIN && (
+          <button type="button" className="btn btn-danger" onClick={() => setStopAllOpen(true)}>
+            Stop all running labs (
+            {(instancesApi.data?.totalRunning ?? 0) + (instancesApi.data?.totalQueued ?? 0)})
+          </button>
+        )}
       </div>
 
       {notice && (
@@ -312,10 +315,15 @@ export default function AdminLabsOpsPage() {
         {(
           [
             ['catalog', `Labs & verifiers (${summary.total})`],
-            [
-              'instances',
-              `Instances & queue (${(instancesApi.data?.totalRunning ?? 0) + (instancesApi.data?.totalQueued ?? 0)})`,
-            ],
+            // Running labs exist only in the hosted server's memory.
+            ...(IS_LOCAL_ADMIN
+              ? []
+              : ([
+                  [
+                    'instances',
+                    `Instances & queue (${(instancesApi.data?.totalRunning ?? 0) + (instancesApi.data?.totalQueued ?? 0)})`,
+                  ],
+                ] as const)),
             ['writeups', `Writeup moderation (${writeupsApi.data?.length ?? 0})`],
             ['feedback', `Learner feedback (${feedbackApi.data?.length ?? 0})`],
           ] as const

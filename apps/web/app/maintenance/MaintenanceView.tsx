@@ -48,6 +48,16 @@ export default function MaintenanceView({
     returnSummary: initialInfo.returnSummary,
     returnGuidance: initialInfo.returnGuidance,
   }));
+  // What the operator wrote in site control wins over the text built into the site.
+  const [live, setLive] = useState<{ message: string; eta: string | null } | null>(null);
+  useEffect(() => {
+    void fetch('/api/maintenance', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m) => {
+        if (m?.enabled) setLive({ message: m.message, eta: m.eta });
+      })
+      .catch(() => {});
+  }, []);
   const [checkState, setCheckState] = useState<CheckState>({ kind: 'idle' });
 
   useEffect(() => {
@@ -70,13 +80,14 @@ export default function MaintenanceView({
     const timeoutId = window.setTimeout(() => controller.abort(), STATUS_CHECK_TIMEOUT_MS);
 
     try {
-      const response = await fetch('/api/auth/config', {
+      const response = await fetch('/api/maintenance', {
         method: 'GET',
         cache: 'no-store',
         headers: { 'x-requested-with': 'fetch' },
         signal: controller.signal,
       });
-      if (response.ok) {
+      const state = response.ok ? await response.json() : null;
+      if (state && !(state.enabled && state.mode === 'lock')) {
         setCheckState({
           kind: 'ready',
           message: 'The platform is responding normally again. You can return to Home to continue.',
@@ -111,13 +122,15 @@ export default function MaintenanceView({
       <section className="panel maint-card" aria-labelledby="maint-title">
         <p className="eyebrow">Maintenance Notice</p>
         <PageTitle id="maint-title" className="h-page" text={initialInfo.title} />
-        <p className="maint-reason">{initialInfo.reason}</p>
+        <p className="maint-reason">{live?.message || initialInfo.reason}</p>
 
         <div className="maint-schedule" aria-labelledby="maint-return-heading">
           <h2 id="maint-return-heading" className="h-panel">
             Estimated return time
           </h2>
-          {initialInfo.schedule.kind === 'scheduled' && scheduleDisplay.formattedReturnTime ? (
+          {live?.eta ? (
+            <p className="maint-time">{live.eta}</p>
+          ) : initialInfo.schedule.kind === 'scheduled' && scheduleDisplay.formattedReturnTime ? (
             <p className="maint-time">
               <time dateTime={initialInfo.schedule.untilIso}>
                 {scheduleDisplay.formattedReturnTime}
@@ -132,8 +145,12 @@ export default function MaintenanceView({
               minutes
             </p>
           )}
-          <p>{scheduleDisplay.returnSummary}</p>
-          <p className="small muted">{scheduleDisplay.returnGuidance}</p>
+          {!live?.eta && (
+            <>
+              <p>{scheduleDisplay.returnSummary}</p>
+              <p className="small muted">{scheduleDisplay.returnGuidance}</p>
+            </>
+          )}
         </div>
 
         <div className="maint-section" aria-labelledby="maint-commitments-heading">

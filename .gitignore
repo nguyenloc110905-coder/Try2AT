@@ -9,6 +9,8 @@ ui-debug.log
 firebase-debug.log
 .firebase
 .next
+.next-admin
+.admin-backups
 next-env.d.ts
 *.tsbuildinfo
 .DS_Store

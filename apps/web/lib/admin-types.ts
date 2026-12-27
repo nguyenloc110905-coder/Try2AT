@@ -1,5 +1,6 @@
 export interface MaintenanceState {
   enabled: boolean;
+  mode?: 'banner' | 'lock';
   message: string;
   eta: string | null;
   updatedAt: number | null;

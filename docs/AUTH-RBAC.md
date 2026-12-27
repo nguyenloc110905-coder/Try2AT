@@ -82,6 +82,8 @@ Try2AT enforces a strict two-tier portal role model mapped cleanly to Firebase A
 
 ### Endpoint × Role Permission Matrix (`AUT-036`, `AUT-058`)
 
+> In production `ADMIN_API=off`: every `/api/admin/*` and `/api/staff/*` route answers 404, whatever the role. Administration runs on the operator's machine; see [LOCAL-ADMIN-GUIDE](guides/LOCAL-ADMIN-GUIDE.md). The matrix describes `hosted` mode (development and tests).
+
 | Endpoint                                                                                                                                                                                    | Anonymous | `student` | `staff`   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------- | --------- |
 | `GET /healthz`, `GET /api/version`, `GET /api/auth/config`                                                                                                                                  | 200       | 200       | 200       |

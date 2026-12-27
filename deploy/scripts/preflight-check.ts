@@ -41,7 +41,7 @@ const PLACEHOLDER_SECRET_RE = /(change-me|example|placeholder|0000000000000000|d
 
 function walkFiles(
   dir: string,
-  skipDirs = new Set(['node_modules', '.git', '.next', 'dist', 'data']),
+  skipDirs = new Set(['node_modules', '.git', '.next', '.next-admin', 'dist', 'data']),
 ): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];

@@ -292,6 +292,8 @@ export function authRoutes(
   verifier?: IdentityVerifier,
   sessionCache?: SessionCache,
   cache?: DistributedCache,
+  /** Throws while an operator has paused new sign-ups. */
+  assertSignupsOpen: () => Promise<void> = async () => {},
 ) {
   const r = Router();
   const cookieAttrs = `HttpOnly; Path=/; SameSite=Lax${cfg.secureCookies ? '; Secure' : ''}`;
@@ -390,6 +392,7 @@ export function authRoutes(
         5 * 60_000,
         'Too many attempts. Please wait a few minutes and try again.',
       );
+      await assertSignupsOpen();
       const { name, email } = parse(Register, req.body);
       const normEmail = email.toLowerCase();
       const uid = `u_${hash(normEmail).slice(0, 12)}`;
@@ -699,12 +702,16 @@ export function authRoutes(
           return startSession(req, res, nextUser, ident.provider);
         }
       }
+      // The local admin console never creates accounts: only known operators sign in there.
+      if (cfg.adminSurface === 'local')
+        throw new HttpError(403, 'This account may not operate the admin console.', 'forbidden');
       if (!code?.trim()) {
         if (cfg.openSignup) {
           const uid = `u_${hash(ident.key).slice(0, 12)}`;
           const existing = await store.getUser(uid);
           if (existing?.disabled)
             throw new HttpError(403, 'Account is disabled.', 'account_disabled');
+          if (!existing) await assertSignupsOpen();
           const displayName =
             existing?.name ||
             ident.name?.trim() ||
@@ -841,6 +848,13 @@ export function authRoutes(
     wrap(async (req, res) => {
       const cur = (req as Authed).user;
       const existing = (await store.getUser(cur.id)) ?? cur;
+      // Otherwise a stolen session could swap in a new authenticator without knowing the old code.
+      if (existing.mfaEnabled && existing.mfaSecret)
+        throw new HttpError(
+          409,
+          'Two-factor sign-in is already on. Turn it off with a current code first.',
+          'mfa_already_enabled',
+        );
       const secret = generateTotpSecret(20);
       await store.putUser({
         ...existing,

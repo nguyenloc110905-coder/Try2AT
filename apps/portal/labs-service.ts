@@ -97,8 +97,13 @@ export interface StoredInstanceState {
   updatedAt: number;
 }
 
+/** Production and the local admin console share the database, so shared state is re-read this often. */
+const SHARED_STATE_TTL_MS = 60_000;
+
 export interface MaintenanceState {
   enabled: boolean;
+  /** `banner` only shows the notice; `lock` also turns every non-staff request away. */
+  mode?: 'banner' | 'lock';
   message: string;
   eta: string | null;
   updatedAt: number | null;
@@ -607,6 +612,7 @@ export class LabsService {
   private instanceStates = new Map<string, StoredInstanceState>();
   /** ADM-030: Manual instructor publish/unpublish overrides per labId. */
   private publishOverrides = new Map<string, boolean>();
+  private publishOverridesReadAt = 0;
   /** ADM-033: On-demand refreshed verifier results per labId (merges over health.json). */
   private liveHealthChecks = new Map<string, VerifierCheckRecord>();
   /** Platform maintenance banner & mode toggle managed by staff. */
@@ -698,8 +704,32 @@ export class LabsService {
     }
   }
 
+  /** Pick up labs published or hidden by the other process. Keeps the last known state on failure. */
+  private async refreshPublishOverrides(): Promise<void> {
+    const now = Date.now();
+    // MemoryStore answers from RAM, so there is nothing to save by waiting.
+    const ttl = this.store.getPlatformStateSync ? 0 : SHARED_STATE_TTL_MS;
+    if (now - this.publishOverridesReadAt < ttl) return;
+    this.publishOverridesReadAt = now;
+    try {
+      const pub = await this.store.getPlatformState<Record<string, boolean>>(
+        LabsService.STATE_KEYS.publishOverrides,
+      );
+      this.publishOverrides = new Map(Object.entries(pub ?? {}).map(([k, v]) => [k, Boolean(v)]));
+    } catch (err) {
+      console.warn(
+        '[labs] publish overrides not refreshed:',
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
   private async ensurePlatformStateLoaded(): Promise<void> {
-    if (this.platformStateLoaded) return this.platformStateLoaded;
+    if (this.platformStateLoaded) {
+      await this.platformStateLoaded;
+      return this.refreshPublishOverrides();
+    }
+    this.publishOverridesReadAt = Date.now();
     this.platformStateLoaded = (async () => {
       const [maint, pub, steps, fb] = await Promise.all([
         this.store.getPlatformState<MaintenanceState>(LabsService.STATE_KEYS.maintenance),
@@ -2858,13 +2888,19 @@ export class LabsService {
   }
 
   async setMaintenanceState(
-    input: { enabled: boolean; message?: string; eta?: string | null },
+    input: {
+      enabled: boolean;
+      mode?: 'banner' | 'lock';
+      message?: string;
+      eta?: string | null;
+    },
     actorUid: string,
   ): Promise<MaintenanceState> {
     await this.ensurePlatformStateLoaded();
     const now = Date.now();
     this.maintenanceState = {
       enabled: input.enabled,
+      mode: input.mode ?? 'banner',
       message: (input.message ?? '').trim(),
       eta: input.eta ? input.eta.trim() : null,
       updatedAt: now,
@@ -2877,6 +2913,7 @@ export class LabsService {
       targetId: 'platform',
       metadata: {
         enabled: this.maintenanceState.enabled,
+        mode: this.maintenanceState.mode,
         message: this.maintenanceState.message,
         eta: this.maintenanceState.eta,
       },
@@ -2892,11 +2929,12 @@ export class LabsService {
     if (!spec) {
       throw new HttpError(404, 'Lab not found.', 'not_found');
     }
-    this.publishOverrides.set(labId, published);
-    await this.store.setPlatformState(
+    const saved = await this.store.updatePlatformState<Record<string, boolean>>(
       LabsService.STATE_KEYS.publishOverrides,
-      Object.fromEntries(this.publishOverrides),
+      (current) => ({ ...current, [labId]: published }),
     );
+    this.publishOverrides = new Map(Object.entries(saved).map(([k, v]) => [k, Boolean(v)]));
+    this.publishOverridesReadAt = Date.now();
     const now = Date.now();
     await this.store.addAuditLog?.({
       uid: actorUid,
@@ -3270,8 +3308,10 @@ export class LabsService {
       resolved: false,
       createdAt: now,
     };
-    this.feedbackItems.unshift(item);
-    await this.store.setPlatformState(LabsService.STATE_KEYS.feedbackItems, this.feedbackItems);
+    this.feedbackItems = await this.store.updatePlatformState<LabFeedbackItem[]>(
+      LabsService.STATE_KEYS.feedbackItems,
+      (current) => [item, ...(current ?? [])],
+    );
     return item;
   }
 
@@ -3307,14 +3347,28 @@ export class LabsService {
     resolutionNote?: string,
   ): Promise<LabFeedbackItem | null> {
     await this.ensurePlatformStateLoaded();
+    const now = Date.now();
+    const note = resolutionNote?.trim();
+    this.feedbackItems = await this.store.updatePlatformState<LabFeedbackItem[]>(
+      LabsService.STATE_KEYS.feedbackItems,
+      (current) =>
+        (current ?? []).map((f) => {
+          if (f.id !== feedbackId) return f;
+          const {
+            resolvedBy: _by,
+            resolvedAt: _at,
+            resolutionNote: _note,
+            ...open
+          } = { ...f, resolved };
+          return {
+            ...open,
+            ...(resolved ? { resolvedBy: actorUid, resolvedAt: now } : {}),
+            ...(note ? { resolutionNote: note } : {}),
+          };
+        }),
+    );
     const item = this.feedbackItems.find((f) => f.id === feedbackId);
     if (!item) return null;
-    const now = Date.now();
-    item.resolved = resolved;
-    item.resolvedBy = resolved ? actorUid : undefined;
-    item.resolvedAt = resolved ? now : undefined;
-    item.resolutionNote = resolutionNote?.trim() || undefined;
-    await this.store.setPlatformState(LabsService.STATE_KEYS.feedbackItems, this.feedbackItems);
     await this.store.addAuditLog?.({
       uid: actorUid,
       action: 'admin_feedback_resolved',

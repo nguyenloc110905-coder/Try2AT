@@ -29,7 +29,7 @@ Every Try2AT operational playbook follows four mandatory stages:
 - **Primary On-Call**: Weekly rotating Platform Engineer (pinned in `#try2at-ops-alerts` topic).
 - **Secondary On-Call**: Backup Platform / Infra Engineer (escalate automatically if Primary does not acknowledge within SLA).
 - **Security Incident Commander**: Designated Security Lead for `SEV-1` isolation, credential rotation, and breach notification.
-- **Instructor Liaison**: Posts learner-facing status updates via `POST /api/admin/maintenance` banner when class sessions are impacted.
+- **Instructor Liaison**: Posts learner-facing status updates from Site control in the local admin console (`npm run admin`) when class sessions are impacted.
 
 ---
 
@@ -46,7 +46,7 @@ Every Try2AT operational playbook follows four mandatory stages:
 - **Mitigation**:
   1. If a bad release was just deployed, execute immediate **Rollback** (Section 4).
   2. If Portal process crashed or OOM'd, restart service (`docker compose -f deploy/docker-compose.prod.yml restart portal` or Cloud Run revision revert).
-  3. If Firestore is unreachable, enable Maintenance Banner (`POST /api/admin/maintenance`) until upstream recovers.
+  3. If Firestore is unreachable, the local admin console cannot reach production either. Set `NEXT_PUBLIC_MAINTENANCE_NOTICE` on Vercel and redeploy the web until upstream recovers.
 - **Verification**: Confirm `GET /api/healthz` returns `200` with `ok: true`, `labsLoaded > 0`, and 5xx rate returns to `< 0.1%`.
 
 ### 3.2 Lab Instance Fails to Launch (`OBS-040`) {#lab-launch-failure}

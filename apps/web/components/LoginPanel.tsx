@@ -1,6 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { IS_LOCAL_ADMIN } from '../lib/admin-surface';
 import { ApiError, api, lookupOrgSso } from '../lib/api';
 import {
   clientSignOut,
@@ -912,7 +913,7 @@ export default function LoginPanel() {
         </>
       )}
 
-      {!pending && (
+      {!pending && !IS_LOCAL_ADMIN && (
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
           <button
             type="button"

@@ -1,17 +1,16 @@
 'use client';
 import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Badge from '../../../components/Badge';
-import Button from '../../../components/Button';
 import Card from '../../../components/Card';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import EmptyState from '../../../components/EmptyState';
 import FailingLabsList from '../../../components/FailingLabsList';
 import InlineError from '../../../components/InlineError';
 import Skeleton from '../../../components/Skeleton';
-import TextInput from '../../../components/TextInput';
 import type { AdminOverviewResponse } from '../../../lib/admin-types';
+import { IS_LOCAL_ADMIN } from '../../../lib/admin-surface';
 import { ApiError, api } from '../../../lib/api';
 import { useApi } from '../../../lib/use-api';
 
@@ -28,50 +27,12 @@ const STATUS_BADGE: Record<string, { label: string; tone: 'warning' | 'success' 
  */
 export default function AdminOverviewPage() {
   const overview = useApi<AdminOverviewResponse>('/admin/overview');
-  const [maintEnabled, setMaintEnabled] = useState(false);
-  const [maintMessage, setMaintMessage] = useState('');
-  const [maintEta, setMaintEta] = useState('');
-  const [maintBusy, setMaintBusy] = useState(false);
   const [stopAllOpen, setStopAllOpen] = useState(false);
   const [stopAllBusy, setStopAllBusy] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{
     tone: 'ok' | 'err';
     text: string;
   } | null>(null);
-
-  useEffect(() => {
-    if (!overview.data) return;
-    setMaintEnabled(overview.data.maintenance.enabled);
-    setMaintMessage(overview.data.maintenance.message);
-    setMaintEta(overview.data.maintenance.eta ?? '');
-  }, [overview.data]);
-
-  async function saveMaintenance(nextEnabled: boolean) {
-    setMaintBusy(true);
-    setFeedbackBanner(null);
-    try {
-      await api('/admin/maintenance', {
-        method: 'POST',
-        body: {
-          enabled: nextEnabled,
-          message: maintMessage.trim(),
-          eta: maintEta.trim() || null,
-        },
-      });
-      setMaintEnabled(nextEnabled);
-      setFeedbackBanner({
-        tone: 'ok',
-        text: nextEnabled
-          ? 'Maintenance mode enabled. Notice is now visible to learners and recorded in audit logs.'
-          : 'Maintenance mode disabled and recorded in audit logs.',
-      });
-      await overview.reload();
-    } catch (e) {
-      setFeedbackBanner({ tone: 'err', text: (e as ApiError).message });
-    } finally {
-      setMaintBusy(false);
-    }
-  }
 
   async function handleStopAllLabs() {
     setStopAllBusy(true);
@@ -158,9 +119,10 @@ export default function AdminOverviewPage() {
         </Card>
         <Card href="/admin/labs">
           <div className="muted small">Running instances</div>
-          <strong>{m.runningInstances}</strong>
+          <strong>{IS_LOCAL_ADMIN ? '—' : m.runningInstances}</strong>
           <span className="muted small">
-            {m.queuedInstances} queued · {m.failingVerifiers} failing verifier(s)
+            {IS_LOCAL_ADMIN ? 'Not visible from here' : `${m.queuedInstances} queued`} ·{' '}
+            {m.failingVerifiers} failing verifier(s)
           </span>
         </Card>
         <Card href="/admin/suspicious">
@@ -180,48 +142,30 @@ export default function AdminOverviewPage() {
               Maintenance mode
             </h2>
             <Badge
-              label={maintEnabled ? 'Active' : 'Normal operation'}
-              tone={maintEnabled ? 'warning' : 'success'}
+              label={
+                !data.maintenance.enabled
+                  ? 'Open'
+                  : data.maintenance.mode === 'lock'
+                    ? 'Locked'
+                    : 'Notice shown'
+              }
+              tone={
+                !data.maintenance.enabled
+                  ? 'success'
+                  : data.maintenance.mode === 'lock'
+                    ? 'danger'
+                    : 'warning'
+              }
             />
           </div>
           <p className="muted small" style={{ marginTop: 0 }}>
-            Display a platform-wide scheduled maintenance notice with optional ETA. All changes are
-            logged in the security audit trail.
+            {data.maintenance.enabled
+              ? data.maintenance.message
+              : 'Show a notice, lock the site, or pause sign-ups, labs, exams and purchases one by one.'}
           </p>
-          <div className="stack" style={{ gap: 10 }}>
-            <TextInput
-              id="maint-msg"
-              label="Maintenance notice message"
-              placeholder="e.g. Lab cluster upgrade in progress. Progress is safely preserved."
-              value={maintMessage}
-              onChange={(e) => setMaintMessage(e.target.value)}
-            />
-            <TextInput
-              id="maint-eta"
-              label="Estimated completion (ETA)"
-              placeholder="e.g. 14:30 UTC (20 mins)"
-              value={maintEta}
-              onChange={(e) => setMaintEta(e.target.value)}
-            />
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <Button
-                variant={maintEnabled ? 'secondary' : 'primary'}
-                disabled={maintBusy}
-                onClick={() => void saveMaintenance(!maintEnabled)}
-              >
-                {maintEnabled ? 'Disable maintenance mode' : 'Enable maintenance mode'}
-              </Button>
-              {maintEnabled && (
-                <Button
-                  variant="primary"
-                  disabled={maintBusy}
-                  onClick={() => void saveMaintenance(true)}
-                >
-                  Update notice
-                </Button>
-              )}
-            </div>
-          </div>
+          <Link href="/admin/site" className="btn btn-secondary">
+            Open site control
+          </Link>
         </section>
 
         <section className="panel" aria-labelledby="adm-ops-title">
@@ -234,18 +178,31 @@ export default function AdminOverviewPage() {
               tone={m.failingVerifiers > 0 ? 'danger' : 'success'}
             />
           </div>
-          <p className="muted small" style={{ marginTop: 0 }}>
-            Immediately terminate all running and queued learner lab instances during incidents or
-            exam windows. Learner solved progress and reflection notes are never affected.
-          </p>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-            <button type="button" className="btn btn-danger" onClick={() => setStopAllOpen(true)}>
-              Stop all running labs ({m.runningInstances + m.queuedInstances})
-            </button>
-            <Link href="/admin/labs" className="btn btn-secondary">
-              Inspect active instances
-            </Link>
-          </div>
+          {IS_LOCAL_ADMIN ? (
+            <p className="muted small" style={{ marginTop: 0 }}>
+              Running labs live inside the hosted server, so they are not listed here. To stop new
+              ones, pause “Starting labs” in site control.
+            </p>
+          ) : (
+            <>
+              <p className="muted small" style={{ marginTop: 0 }}>
+                Immediately terminate all running and queued learner lab instances during incidents
+                or exam windows. Learner solved progress and reflection notes are never affected.
+              </p>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => setStopAllOpen(true)}
+                >
+                  Stop all running labs ({m.runningInstances + m.queuedInstances})
+                </button>
+                <Link href="/admin/labs" className="btn btn-secondary">
+                  Inspect active instances
+                </Link>
+              </div>
+            </>
+          )}
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <Link href="/admin/users" className="link small">
               Manage learners →

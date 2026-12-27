@@ -17,6 +17,24 @@ const ACTION_OPTIONS = [
   { value: 'admin_disable_user', label: 'User disabled' },
   { value: 'admin_enable_user', label: 'User re-enabled' },
   { value: 'admin_delete_user', label: 'User deleted' },
+  { value: 'admin_profile_updated', label: 'Profile changed' },
+  { value: 'admin_sessions_revoked', label: 'Sessions ended' },
+  { value: 'admin_token_revoked', label: 'API token revoked' },
+  { value: 'admin_mfa_reset', label: 'Two-factor reset' },
+  { value: 'admin_plan_changed', label: 'Plan changed' },
+  { value: 'admin_vouchers_changed', label: 'Vouchers changed' },
+  { value: 'admin_exam_cooldown_cleared', label: 'Exam retake allowed' },
+  { value: 'admin_progress_solve', label: 'Lab marked solved' },
+  { value: 'admin_progress_unsolve', label: 'Lab marked not solved' },
+  { value: 'admin_progress_reset', label: 'Lab progress reset' },
+  { value: 'admin_progress_reset_all', label: 'All progress reset' },
+  { value: 'admin_certificate_issued', label: 'Certificate issued' },
+  { value: 'admin_certificate_revoked', label: 'Certificate revoked' },
+  { value: 'admin_certificate_restored', label: 'Certificate restored' },
+  { value: 'admin_feature_paused', label: 'Feature paused' },
+  { value: 'admin_feature_resumed', label: 'Feature resumed' },
+  { value: 'admin_unlocked', label: 'Console unlocked' },
+  { value: 'admin_unlock_failed', label: 'Console unlock failed' },
   { value: 'admin_maintenance_toggled', label: 'Maintenance mode toggled' },
   { value: 'admin_stop_all_labs', label: 'Emergency stop-all labs' },
   { value: 'admin_lab_publish_toggled', label: 'Lab publish toggled' },
@@ -147,6 +165,7 @@ export default function AdminAuditPage() {
                   <th scope="col">Action</th>
                   <th scope="col">Actor</th>
                   <th scope="col">Target</th>
+                  <th scope="col">Reason</th>
                   <th scope="col">Details</th>
                 </tr>
               </thead>
@@ -159,6 +178,7 @@ export default function AdminAuditPage() {
                     </td>
                     <td className="mono small">{row.uid}</td>
                     <td className="mono small">{row.targetId ?? '—'}</td>
+                    <td className="small">{String(row.metadata?.reason ?? '—')}</td>
                     <td className="small mono muted">
                       {row.metadata ? JSON.stringify(row.metadata) : '—'}
                     </td>

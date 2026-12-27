@@ -115,18 +115,35 @@ export function setRulesGate(gate: (() => Promise<boolean>) | null): void {
   rulesGate = gate;
 }
 
+/** Fired when the local admin console has locked itself; the shell then shows the unlock screen. */
+export const ADMIN_LOCKED_EVENT = 'try2at:admin-locked';
+
+let reasonGate: (() => Promise<string | null>) | null = null;
+
+/** Local admin console only: asks for a reason before a change. Null means the operator cancelled. */
+export function setReasonGate(gate: (() => Promise<string | null>) | null): void {
+  reasonGate = gate;
+}
+
 /** Mọi lời gọi đi qua đây: cùng origin (rewrite sang portal), kèm header chống CSRF. */
 export async function api<T>(
   path: string,
   init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
   const method = init.method ?? 'GET';
+  let reason: string | null = null;
+  if (reasonGate && method !== 'GET' && /^\/(admin|staff)\//.test(path)) {
+    reason = await reasonGate();
+    if (reason === null)
+      throw new ApiError(0, 'Change cancelled. Nothing was saved.', 'change_cancelled');
+  }
   const send = () =>
     fetch(`/api${path}`, {
       method,
       headers: {
         'x-requested-with': 'fetch',
         ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(reason ? { 'x-admin-reason': encodeURIComponent(reason) } : {}),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: 'no-store',
@@ -171,6 +188,11 @@ export async function api<T>(
   if (res.status === 403 && data.code === 'rules_not_accepted' && rulesGate) {
     if (await rulesGate()) return api<T>(path, init);
   }
+  if (res.status === 403 && data.code === 'admin_locked')
+    window.dispatchEvent(new Event(ADMIN_LOCKED_EVENT));
+  // A page left open when the site is locked moves to the maintenance screen on its next request.
+  if (res.status === 503 && data.code === 'maintenance' && typeof window !== 'undefined')
+    window.location.assign('/maintenance');
   if (!res.ok) {
     throw new ApiError(
       res.status,

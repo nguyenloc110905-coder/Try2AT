@@ -9,9 +9,12 @@ import { useApi } from '../../../lib/use-api';
 const TABS = [
   { href: '/admin', label: 'Overview', exact: true },
   { href: '/admin/users', label: 'Learners' },
+  { href: '/admin/subscriptions', label: 'Plans' },
+  { href: '/admin/certificates', label: 'Certificates' },
   { href: '/admin/invites', label: 'Invites' },
   { href: '/admin/suspicious', label: 'Review queue' },
   { href: '/admin/labs', label: 'Lab ops & health' },
+  { href: '/admin/site', label: 'Site control' },
   { href: '/admin/audit', label: 'Audit trail' },
 ];
 

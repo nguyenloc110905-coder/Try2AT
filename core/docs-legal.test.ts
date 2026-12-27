@@ -15,7 +15,8 @@ function walkFiles(dir: string, predicate: (filePath: string) => boolean): strin
   if (!fs.existsSync(dir)) return [];
   const results: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '.next' || entry.name === '.git') continue;
+    if (entry.name === 'node_modules' || entry.name.startsWith('.next') || entry.name === '.git')
+      continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       results.push(...walkFiles(full, predicate));

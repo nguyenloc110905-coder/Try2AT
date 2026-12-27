@@ -1,7 +1,10 @@
 'use client';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
+import AccessPanel from '../../../../../components/admin/AccessPanel';
+import CertificatesPanel from '../../../../../components/admin/CertificatesPanel';
+import PlanPanel from '../../../../../components/admin/PlanPanel';
 import Badge from '../../../../../components/Badge';
 import Button from '../../../../../components/Button';
 import Card from '../../../../../components/Card';
@@ -12,12 +15,13 @@ import Modal from '../../../../../components/Modal';
 import Pagination from '../../../../../components/Pagination';
 import Skeleton from '../../../../../components/Skeleton';
 import TextInput from '../../../../../components/TextInput';
+import type { AdminUserControl } from '../../../../../lib/admin-control-types';
 import type { AdminUserDetailResponse } from '../../../../../lib/admin-types';
 import { ApiError, api } from '../../../../../lib/api';
 import type { Me } from '../../../../../lib/types';
 import { useApi } from '../../../../../lib/use-api';
 
-type DetailTab = 'labs' | 'notes' | 'hints' | 'submissions';
+type DetailTab = 'access' | 'plan' | 'certificates' | 'labs' | 'notes' | 'hints' | 'submissions';
 const SUB_PAGE_SIZE = 15;
 
 /**
@@ -32,7 +36,10 @@ export default function AdminUserDetailPage() {
   const me = useApi<Me>('/me');
   const detail = useApi<AdminUserDetailResponse>(`/admin/users/${encodeURIComponent(uid)}`);
 
-  const [tab, setTab] = useState<DetailTab>('labs');
+  const control = useApi<AdminUserControl>(`/admin/users/${encodeURIComponent(uid)}/control`);
+  const openPlan = useSearchParams().get('tab') === 'plan';
+  const [tab, setTab] = useState<DetailTab>(openPlan ? 'plan' : 'access');
+  const [resetAllOpen, setResetAllOpen] = useState(false);
   const [subPage, setSubPage] = useState(1);
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [disableModalOpen, setDisableModalOpen] = useState(false);
@@ -110,6 +117,51 @@ export default function AdminUserDetailPage() {
     } catch (e) {
       setNotice({ tone: 'err', text: (e as ApiError).message });
     } finally {
+      setBusy(false);
+    }
+  }
+
+  const reloadAll = () => Promise.all([detail.reload(), control.reload()]);
+
+  async function changeProgress(labId: string, action: 'reset' | 'solve' | 'unsolve') {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api<{ certificatesUsingLab: string[] }>(
+        `/admin/users/${encodeURIComponent(user.id)}/progress/${encodeURIComponent(labId)}`,
+        { method: 'PATCH', body: { action } },
+      );
+      const what = { reset: 'reset', solve: 'marked solved', unsolve: 'marked not solved' }[action];
+      setNotice({
+        tone: 'ok',
+        text:
+          `${labId} ${what}.` +
+          (res.certificatesUsingLab.length
+            ? ` Certificate ${res.certificatesUsingLab.join(', ')} still counts this lab; revoke it if it should not stand.`
+            : ''),
+      });
+      await reloadAll();
+    } catch (e) {
+      setNotice({ tone: 'err', text: (e as ApiError).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResetAll() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api<{ reset: number }>(
+        `/admin/users/${encodeURIComponent(user.id)}/progress/reset-all`,
+        { method: 'POST', body: { confirm: user.id } },
+      );
+      setNotice({ tone: 'ok', text: `Progress reset on ${res.reset} lab(s).` });
+      await reloadAll();
+    } catch (e) {
+      setNotice({ tone: 'err', text: (e as ApiError).message });
+    } finally {
+      setResetAllOpen(false);
       setBusy(false);
     }
   }
@@ -235,6 +287,9 @@ export default function AdminUserDetailPage() {
       <div className="admin-tabs" role="tablist" aria-label="Learner detail sections">
         {(
           [
+            ['access', 'Account & access'],
+            ['plan', 'Plan & exams'],
+            ['certificates', `Certificates (${control.data?.certificates.length ?? 0})`],
             ['labs', `Lab progress (${labs.length})`],
             ['notes', `Reflection notes (${labIdsWithNotes.length})`],
             ['hints', `Hint history (${hintHistory.length})`],
@@ -254,6 +309,30 @@ export default function AdminUserDetailPage() {
         ))}
       </div>
 
+      {(tab === 'access' || tab === 'plan' || tab === 'certificates') &&
+        (control.error ? (
+          <InlineError message={control.error.message} onRetry={() => void control.reload()} />
+        ) : !control.data ? (
+          <Skeleton lines={4} />
+        ) : tab === 'access' ? (
+          <AccessPanel data={control.data} reload={reloadAll} />
+        ) : tab === 'plan' ? (
+          <PlanPanel data={control.data} reload={reloadAll} />
+        ) : (
+          <CertificatesPanel data={control.data} reload={reloadAll} />
+        ))}
+
+      {tab === 'labs' && (
+        <div className="row">
+          <Button
+            variant="danger"
+            disabled={busy || !labs.some((l) => l.started || l.solved)}
+            onClick={() => setResetAllOpen(true)}
+          >
+            Reset all progress
+          </Button>
+        </div>
+      )}
       {tab === 'labs' && (
         <div className="table-wrap">
           <table className="data-table">
@@ -266,6 +345,7 @@ export default function AdminUserDetailPage() {
                 <th scope="col">Wrong submits</th>
                 <th scope="col">Active min</th>
                 <th scope="col">Solved at</th>
+                <th scope="col">Change</th>
               </tr>
             </thead>
             <tbody>
@@ -289,6 +369,26 @@ export default function AdminUserDetailPage() {
                     <td>{Math.floor(l.activeMinutes)}m</td>
                     <td className="small muted">
                       {l.solvedAt ? new Date(l.solvedAt).toLocaleString() : '—'}
+                    </td>
+                    <td>
+                      <div className="row" style={{ gap: 6 }}>
+                        <Button
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => void changeProgress(l.id, l.solved ? 'unsolve' : 'solve')}
+                        >
+                          {l.solved ? 'Mark not solved' : 'Mark solved'}
+                        </Button>
+                        {(l.started || l.solved) && (
+                          <Button
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => void changeProgress(l.id, 'reset')}
+                          >
+                            Reset
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -453,6 +553,21 @@ export default function AdminUserDetailPage() {
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={resetAllOpen}
+        title={`Reset all progress of ${user.name}?`}
+        description="Solved labs, hint levels, wrong submissions and active time go back to zero."
+        bullets={[
+          'Certificates, notes and submission history stay.',
+          'The previous values are kept in the audit trail.',
+        ]}
+        confirmLabel="Reset all progress"
+        tone="danger"
+        busy={busy}
+        onConfirm={() => void handleResetAll()}
+        onCancel={() => setResetAllOpen(false)}
+      />
 
       {/* ADM-015: Role change confirmation */}
       <ConfirmDialog

@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const SKIP_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'data']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.next-admin', 'dist', 'data']);
 const SKIP_FILES = new Set(['package-lock.json']);
 
 function walkFiles(dir: string, predicate?: (fullPath: string, name: string) => boolean): string[] {

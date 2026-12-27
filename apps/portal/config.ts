@@ -5,7 +5,21 @@ export interface Invite {
   role: 'student' | 'staff';
 }
 
+/**
+ * Where `/api/admin` and `/api/staff` exist.
+ * - `off`: the routes answer 404. Default in production.
+ * - `hosted`: mounted for staff next to the learner API (development and tests).
+ * - `local`: this process is the operator's own admin console, reachable from this machine only.
+ */
+export type AdminSurface = 'off' | 'hosted' | 'local';
+
 export interface Config {
+  /** `loadConfig` always sets this; a Config built by hand (tests) counts as `hosted`. */
+  adminSurface?: AdminSurface;
+  /** Local console only: accounts allowed to operate it. */
+  adminUids?: string[];
+  /** Local console only: ask for an authenticator code before unlocking. */
+  adminRequireMfa?: boolean;
   master: string;
   previousMasters?: string[];
   labKeyVersions?: Record<string, string>;
@@ -52,6 +66,14 @@ export function assertSafeEnvironment(env: NodeJS.ProcessEnv = process.env): voi
   }
 }
 
+function resolveAdminSurface(env: NodeJS.ProcessEnv): AdminSurface {
+  const raw = (env.ADMIN_API ?? '').trim().toLowerCase();
+  if (!raw) return env.NODE_ENV === 'production' ? 'off' : 'hosted';
+  if (raw === 'local' || raw === 'hosted' || raw === 'off') return raw;
+  if (raw === '0') return 'off';
+  throw new Error(`ADMIN_API must be off, hosted or local (got "${raw}")`);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   assertSafeEnvironment(env);
   const master = env.MASTER_SECRET ?? '';
@@ -84,7 +106,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!code || !id) throw new Error(`INVITES sai định dạng: ${e}`);
     invites.set(code, { code, id, name: name || id, role: role === 'staff' ? 'staff' : 'student' });
   }
+  const adminSurface = resolveAdminSurface(env);
+  const adminUids = (env.ADMIN_UIDS ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const adminRequireMfa = env.ADMIN_REQUIRE_MFA !== '0';
+  if (adminSurface === 'local') {
+    if (!adminUids.length) throw new Error('ADMIN_API=local needs ADMIN_UIDS');
+    if (!adminRequireMfa && env.STORE === 'firestore')
+      throw new Error('ADMIN_REQUIRE_MFA=0 is only allowed for the demo store');
+  }
   return {
+    adminSurface,
+    ...(adminSurface === 'local' ? { adminUids, adminRequireMfa } : {}),
     master,
     ...(previousMasters.length ? { previousMasters } : {}),
     ...(Object.keys(labKeyVersions).length ? { labKeyVersions } : {}),
