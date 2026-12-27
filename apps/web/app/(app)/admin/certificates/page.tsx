@@ -40,33 +40,33 @@ export default function AdminCertificatesPage() {
   return (
     <section aria-labelledby="cert-title" className="stack">
       <div className="page-head">
-        <PageTitle id="cert-title" className="h-page" text="Certificates" />
+        <PageTitle id="cert-title" className="h-page" text="Chứng chỉ" />
       </div>
       <Notice notice={notice} />
       <div className="filters">
         <TextInput
           id="cert-q"
-          label="Search"
-          placeholder="Code, holder or path"
+          label="Tìm kiếm"
+          placeholder="Mã, người nhận hoặc lộ trình"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <Select
           id="cert-status"
-          label="Show"
+          label="Hiển thị"
           value={status}
           onChange={(e) => setStatus(e.target.value)}
           options={[
-            { value: 'all', label: 'All' },
-            { value: 'valid', label: 'Valid' },
-            { value: 'revoked', label: 'Revoked' },
+            { value: 'all', label: 'Tất cả' },
+            { value: 'valid', label: 'Còn hiệu lực' },
+            { value: 'revoked', label: 'Đã thu hồi' },
           ]}
         />
       </div>
       {rows.length === 0 ? (
         <EmptyState
-          title="No certificates to show"
-          description="To issue one, open a learner and use the Certificates tab."
+          title="Không có chứng chỉ nào"
+          description="Muốn cấp chứng chỉ, hãy mở một học viên và vào mục Chứng chỉ."
         />
       ) : (
         <>

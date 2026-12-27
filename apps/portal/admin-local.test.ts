@@ -210,6 +210,24 @@ describe('local console gate', () => {
 });
 
 describe('plans, progress and certificates', () => {
+  it('lists every account with its email, sign-in methods and plan', async () => {
+    const stu = await learner();
+    const op = await unlocked();
+    await store.linkIdentity('google.com_1', 'u_stu');
+    await store.linkIdentity('google.com_2', 'u_stu');
+    await store.linkIdentity('password_3', 'u_stu');
+    const until = Date.now() + 86_400_000;
+    await op.put('/api/admin/users/u_stu/plan', { plan: 'pro', until });
+    const { accounts } = (await op.get('/api/admin/accounts')).json();
+    const by = (uid: string) => accounts.find((a: { uid: string }) => a.uid === uid);
+    assert.deepEqual(by('u_stu').signInMethods, ['google.com', 'password']);
+    assert.equal(by('u_stu').plan.effectivePlan, 'pro');
+    assert.equal(by('u_stu').plan.currentPeriodEnd, until);
+    assert.deepEqual(by('u_boss').signInMethods, []);
+    assert.equal(by('u_boss').plan.plan, 'free');
+    assert.equal((await stu.get('/api/admin/accounts')).status, 404);
+  });
+
   it('sets a plan with an end date that really ends', async () => {
     const op = await unlocked();
     const stu = await learner();

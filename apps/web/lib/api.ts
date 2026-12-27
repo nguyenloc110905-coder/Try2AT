@@ -1,3 +1,4 @@
+import { localText } from './admin-vi';
 import { clearApiCache, forgetKeptPages } from './api-cache';
 import type {
   ActivityFilterType,
@@ -135,7 +136,7 @@ export async function api<T>(
   if (reasonGate && method !== 'GET' && /^\/(admin|staff)\//.test(path)) {
     reason = await reasonGate();
     if (reason === null)
-      throw new ApiError(0, 'Change cancelled. Nothing was saved.', 'change_cancelled');
+      throw new ApiError(0, localText('Change cancelled. Nothing was saved.'), 'change_cancelled');
   }
   const send = () =>
     fetch(`/api${path}`, {
@@ -164,7 +165,7 @@ export async function api<T>(
       res = await send();
     }
   } catch {
-    throw new ApiError(0, 'Unable to connect to the academy server.', 'network_error');
+    throw new ApiError(0, localText('Unable to connect to the academy server.'), 'network_error');
   } finally {
     clearTimeout(slowTimer);
     if (reportedSlow) changeSlowRequests(-1);
@@ -177,7 +178,7 @@ export async function api<T>(
   if (isSleepingServer(res)) {
     throw new ApiError(
       res.status,
-      'The academy server is still starting. Please try again in a moment.',
+      localText('The academy server is still starting. Please try again in a moment.'),
       'server_starting',
     );
   }
@@ -196,7 +197,7 @@ export async function api<T>(
   if (!res.ok) {
     throw new ApiError(
       res.status,
-      data.error ?? 'The request could not be completed.',
+      localText(data.error ?? 'The request could not be completed.'),
       data.code,
       traceId,
       retryAfterSec,

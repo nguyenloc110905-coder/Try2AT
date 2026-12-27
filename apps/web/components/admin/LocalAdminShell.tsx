@@ -57,12 +57,14 @@ export default function LocalAdminShell({ children }: { children: ReactNode }) {
       <header className="nav admin-bar">
         <div className="wrap nav-in">
           <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <strong>Try2AT Admin</strong>
-            <Badge label="This machine only" tone="success" />
+            <strong>Quản trị Try2AT</strong>
+            <Badge label="Chỉ trên máy này" tone="success" />
             {session && (
               <Badge
                 label={
-                  session.store === 'firestore' ? `Live data: ${session.projectId}` : 'Demo data'
+                  session.store === 'firestore'
+                    ? `Dữ liệu thật: ${session.projectId}`
+                    : 'Dữ liệu mẫu'
                 }
                 tone={session.store === 'firestore' ? 'danger' : 'neutral'}
               />
@@ -72,12 +74,12 @@ export default function LocalAdminShell({ children }: { children: ReactNode }) {
             {session && <span className="small muted">{session.operator.name}</span>}
             {unlocked && (
               <Button variant="secondary" onClick={() => void lock()}>
-                Lock
+                Khóa màn hình
               </Button>
             )}
             {(session || error?.status === 403) && (
               <Button variant="ghost" onClick={() => void signOut()}>
-                Sign out
+                Đăng xuất
               </Button>
             )}
           </div>
@@ -85,7 +87,7 @@ export default function LocalAdminShell({ children }: { children: ReactNode }) {
       </header>
       <main id="main-content" tabIndex={-1} className="wrap app-main">
         {error && !session ? (
-          <InlineError message={error.message} onRetry={() => void load()} retryLabel="Retry" />
+          <InlineError message={error.message} onRetry={() => void load()} retryLabel="Thử lại" />
         ) : !session ? (
           <Skeleton lines={4} />
         ) : unlocked ? (
@@ -149,10 +151,10 @@ function LockedPanel({
     >
       <h1 id="unlock-title" className="h-panel" style={{ margin: 0 }}>
         {backupCodes
-          ? 'Save your backup codes'
+          ? 'Lưu mã dự phòng'
           : enrolling
-            ? 'Set up your authenticator app'
-            : 'Unlock the admin console'}
+            ? 'Cài ứng dụng xác thực'
+            : 'Mở khóa trang quản trị'}
       </h1>
       {message && (
         <div className="notice err" role="alert">
@@ -163,7 +165,7 @@ function LockedPanel({
       {backupCodes ? (
         <>
           <p className="muted" style={{ margin: 0 }}>
-            Each code works once if you lose your phone. They are not shown again.
+            Mỗi mã dùng được một lần khi bạn mất điện thoại. Các mã này không hiện lại.
           </p>
           <pre className="mono" style={{ margin: 0 }}>
             {backupCodes.join('\n')}
@@ -174,17 +176,17 @@ function LockedPanel({
               void onChanged();
             }}
           >
-            I saved them
+            Tôi đã lưu
           </Button>
         </>
       ) : enrolling && !setup ? (
         <>
           <p className="muted" style={{ margin: 0 }}>
-            This console asks for a 6-digit code every time it unlocks. Connect an app such as
-            Google Authenticator or Microsoft Authenticator first.
+            Mỗi lần mở khóa, trang này hỏi mã 6 số. Trước tiên hãy kết nối một ứng dụng như Google
+            Authenticator hoặc Microsoft Authenticator.
           </p>
           <Button disabled={busy} onClick={() => void run(async () => setSetup(await setupMfa()))}>
-            Start setup
+            Bắt đầu cài
           </Button>
         </>
       ) : session.mfaRequired ? (
@@ -195,20 +197,20 @@ function LockedPanel({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={setup.qrDataUri}
-                  alt="QR code for your authenticator app"
+                  alt="Mã QR cho ứng dụng xác thực"
                   width={200}
                   height={200}
                   style={{ background: '#fff', padding: 8, borderRadius: 8 }}
                 />
               )}
               <p className="small" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-                Setup key: <code>{setup.secret}</code>
+                Khóa cài đặt: <code>{setup.secret}</code>
               </p>
             </>
           )}
           <TextInput
             id="unlock-code"
-            label={setup ? '6-digit code' : '6-digit code or backup code'}
+            label={setup ? 'Mã 6 số' : 'Mã 6 số hoặc mã dự phòng'}
             required
             autoFocus
             autoComplete="one-time-code"
@@ -216,11 +218,11 @@ function LockedPanel({
             onChange={(e) => setCode(e.target.value)}
           />
           <Button type="submit" disabled={busy || code.trim().length < 6}>
-            {setup ? 'Turn on' : 'Unlock'}
+            {setup ? 'Bật' : 'Mở khóa'}
           </Button>
           {!setup && (
             <p className="muted small" style={{ margin: 0 }}>
-              Locks again after 15 minutes without activity.
+              Tự khóa lại sau 15 phút không thao tác.
             </p>
           )}
         </form>
@@ -234,7 +236,7 @@ function LockedPanel({
             })
           }
         >
-          Unlock demo
+          Mở khóa bản mẫu
         </Button>
       )}
     </section>

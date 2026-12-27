@@ -32,7 +32,7 @@ export default function CertificateTable({
     setRevoking(null);
     void run(
       () => api(url(c, 'revoke'), { method: 'POST', body: { reason: reason.trim() } }),
-      `${c.pathTitle} revoked.`,
+      `${c.pathTitle} đã bị thu hồi.`,
     );
   }
 
@@ -40,16 +40,14 @@ export default function CertificateTable({
     <>
       <Modal
         open={revoking !== null}
-        title={`Revoke ${revoking?.pathTitle ?? ''}?`}
+        title={`Thu hồi ${revoking?.pathTitle ?? ''}?`}
         onClose={() => setRevoking(null)}
       >
         <form onSubmit={revoke} className="stack">
-          <p style={{ margin: 0 }}>
-            Anyone who checks this certificate will see that it is no longer valid.
-          </p>
+          <p style={{ margin: 0 }}>Người kiểm tra chứng chỉ này sẽ thấy nó không còn hiệu lực.</p>
           <TextInput
             id="cert-revoke-reason"
-            label="Reason shown to the public"
+            label="Lý do hiện công khai"
             required
             autoFocus
             minLength={5}
@@ -59,10 +57,10 @@ export default function CertificateTable({
           />
           <div className="modal-foot">
             <Button variant="ghost" onClick={() => setRevoking(null)}>
-              Cancel
+              Hủy
             </Button>
             <Button type="submit" variant="danger" disabled={reason.trim().length < 5}>
-              Revoke
+              Thu hồi
             </Button>
           </div>
         </form>
@@ -71,11 +69,11 @@ export default function CertificateTable({
         <table className="data-table">
           <thead>
             <tr>
-              <th scope="col">Certificate</th>
-              {showHolder && <th scope="col">Holder</th>}
-              <th scope="col">Issued</th>
-              <th scope="col">Status</th>
-              <th scope="col">Action</th>
+              <th scope="col">Chứng chỉ</th>
+              {showHolder && <th scope="col">Người nhận</th>}
+              <th scope="col">Ngày cấp</th>
+              <th scope="col">Trạng thái</th>
+              <th scope="col">Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -92,10 +90,16 @@ export default function CertificateTable({
                     </Link>
                   </td>
                 )}
-                <td className="small muted">{new Date(c.issuedAt).toLocaleDateString()}</td>
+                <td className="small muted">{new Date(c.issuedAt).toLocaleDateString('vi-VN')}</td>
                 <td>
                   <Badge
-                    label={c.revoked ? 'Revoked' : c.isStaffPractice ? 'Staff practice' : 'Valid'}
+                    label={
+                      c.revoked
+                        ? 'Đã thu hồi'
+                        : c.isStaffPractice
+                          ? 'Quản trị luyện tập'
+                          : 'Còn hiệu lực'
+                    }
                     tone={c.revoked ? 'danger' : c.isStaffPractice ? 'neutral' : 'success'}
                   />
                   {c.revokedReason && <div className="small muted">{c.revokedReason}</div>}
@@ -108,7 +112,7 @@ export default function CertificateTable({
                       if (c.revoked) {
                         void run(
                           () => api(url(c, 'restore'), { method: 'POST', body: {} }),
-                          `${c.pathTitle} restored.`,
+                          `${c.pathTitle} đã được khôi phục.`,
                         );
                       } else {
                         setReason('');
@@ -116,7 +120,7 @@ export default function CertificateTable({
                       }
                     }}
                   >
-                    {c.revoked ? 'Restore' : 'Revoke'}
+                    {c.revoked ? 'Khôi phục' : 'Thu hồi'}
                   </Button>
                 </td>
               </tr>

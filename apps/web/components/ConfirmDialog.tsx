@@ -1,5 +1,6 @@
 'use client';
 import Modal from './Modal';
+import { localText } from '../lib/admin-vi';
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -23,8 +24,8 @@ export default function ConfirmDialog({
   title,
   description,
   bullets,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel = localText('Confirm'),
+  cancelLabel = localText('Cancel'),
   tone = 'primary',
   busy = false,
   onConfirm,
@@ -50,7 +51,7 @@ export default function ConfirmDialog({
           onClick={onConfirm}
           disabled={busy}
         >
-          {busy ? 'Working…' : confirmLabel}
+          {busy ? localText('Working…') : confirmLabel}
         </button>
       </div>
     </Modal>

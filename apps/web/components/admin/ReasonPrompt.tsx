@@ -11,6 +11,7 @@ const MIN_REASON = 5;
 export default function ReasonPrompt() {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const [tooShort, setTooShort] = useState(false);
   const answer = useRef<((reason: string | null) => void) | null>(null);
 
   const finish = useCallback((value: string | null) => {
@@ -26,6 +27,7 @@ export default function ReasonPrompt() {
           answer.current?.(null);
           answer.current = resolve;
           setReason('');
+          setTooShort(false);
           setOpen(true);
         }),
     );
@@ -38,29 +40,34 @@ export default function ReasonPrompt() {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (reason.trim().length >= MIN_REASON) finish(reason.trim());
+    else setTooShort(true);
   }
 
   return (
-    <Modal open={open} title="Why are you making this change?" onClose={() => finish(null)}>
-      <form onSubmit={submit} className="stack">
+    <Modal open={open} title="Vì sao bạn thay đổi?" onClose={() => finish(null)}>
+      {/* The button always answers: a short reason gets an explanation, never a dead button. */}
+      <form onSubmit={submit} className="stack" noValidate>
         <TextInput
           id="admin-reason"
-          label="Reason"
+          label="Lý do"
           required
           autoFocus
           maxLength={300}
           autoComplete="off"
-          hint="Saved in the audit trail with your account and the time."
+          hint={`Ít nhất ${MIN_REASON} ký tự. Lý do được lưu vào nhật ký cùng tài khoản và thời gian.`}
+          error={
+            tooShort && reason.trim().length < MIN_REASON
+              ? `Lý do cần ít nhất ${MIN_REASON} ký tự, ví dụ: học viên yêu cầu.`
+              : undefined
+          }
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
         <div className="modal-foot">
           <Button variant="ghost" onClick={() => finish(null)}>
-            Cancel
+            Hủy
           </Button>
-          <Button type="submit" disabled={reason.trim().length < MIN_REASON}>
-            Save change
-          </Button>
+          <Button type="submit">Lưu thay đổi</Button>
         </div>
       </form>
     </Modal>

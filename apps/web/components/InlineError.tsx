@@ -1,4 +1,5 @@
 import type { ActionableError } from '@/lib/error-messages';
+import { localText } from '../lib/admin-vi';
 
 export interface InlineErrorProps {
   message: string;
@@ -16,7 +17,7 @@ export default function InlineError({
   message,
   actionable,
   onRetry,
-  retryLabel = 'Retry',
+  retryLabel = localText('Retry'),
 }: InlineErrorProps) {
   return (
     <div className="inline-error-3part" role="alert" aria-live="assertive">
@@ -25,7 +26,7 @@ export default function InlineError({
           <strong>{actionable.what}</strong>
           <p>{actionable.why}</p>
           <p>
-            <strong>Next step:</strong> {actionable.nextStep}
+            <strong>{localText('Next step:')}</strong> {actionable.nextStep}
           </p>
           {actionable.traceId && (
             <p className="mono" style={{ fontSize: 'var(--text-xs)' }}>

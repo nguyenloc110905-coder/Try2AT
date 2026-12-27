@@ -17,12 +17,12 @@ const ProfileBody = z
     handle: z
       .string()
       .trim()
-      .regex(/^[A-Za-z0-9_-]{3,24}$/, 'Handle must be 3-24 letters, numbers, _ or -.')
+      .regex(/^[A-Za-z0-9_-]{3,24}$/, 'Biệt danh phải có 3-24 ký tự gồm chữ, số, _ hoặc -.')
       .optional(),
     organization: z.string().trim().min(1).max(100).optional(),
     showOnLeaderboard: z.boolean().optional(),
   })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Nothing to change.');
+  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Không có gì thay đổi.');
 
 const SessionsBody = z.object({ sessionId: z.string().min(1).max(128).optional() });
 
@@ -42,7 +42,7 @@ const VoucherBody = z.object({
     .int()
     .min(-50)
     .max(50)
-    .refine((n) => n !== 0, 'Change cannot be zero.'),
+    .refine((n) => n !== 0, 'Số thay đổi phải khác 0.'),
 });
 
 const ProgressBody = z.object({ action: z.enum(['reset', 'solve', 'unsolve']) });
@@ -66,6 +66,10 @@ function planView(e: EntitlementRecord) {
     updatedAt: e.updatedAt,
   };
 }
+
+/** Identity keys look like `google.com_<id>`; accounts without one use an invite code. */
+const signInMethods = (keys: string[]) =>
+  [...new Set(keys.map((key) => key.split('_')[0]!))].sort();
 
 function certificateView(c: Certificate, name?: string) {
   return {
@@ -100,7 +104,7 @@ export function adminControlRoutes(
 
   const target = async (uid: unknown): Promise<User> => {
     const user = await store.getUser(String(uid));
-    if (!user) throw new HttpError(404, 'Account not found.', 'not_found');
+    if (!user) throw new HttpError(404, 'Không tìm thấy tài khoản.', 'not_found');
     return user;
   };
   const audit = (
@@ -148,7 +152,7 @@ export function adminControlRoutes(
           lastLoginAt: u.lastLoginAt ?? null,
           rulesAcceptedAt: u.rulesAcceptedAt ?? null,
         },
-        signInMethods: [...new Set(identities.map((key) => key.split('_')[0]))],
+        signInMethods: signInMethods(identities),
         sessions: sessions
           .filter((s) => !s.revoked && (!s.expiresAt || s.expiresAt > now))
           .map((s) => ({
@@ -200,6 +204,29 @@ export function adminControlRoutes(
     }),
   );
 
+  /** What the learner list shows and changes besides progress: email, sign-in methods and plan. */
+  r.get(
+    '/accounts',
+    wrap(async (_req, res) => {
+      const [users, identities, records] = await Promise.all([
+        store.listUsers(),
+        store.listIdentities?.() ?? [],
+        store.listEntitlements(),
+      ]);
+      const keys = new Map<string, string[]>();
+      for (const i of identities) keys.set(i.uid, [...(keys.get(i.uid) ?? []), i.key]);
+      const plans = new Map(records.map((e) => [e.uid, e]));
+      res.json({
+        accounts: users.map((u) => ({
+          uid: u.id,
+          email: u.email ?? null,
+          signInMethods: signInMethods(keys.get(u.id) ?? []),
+          plan: planView(plans.get(u.id) ?? defaultEntitlement(u.id, 0)),
+        })),
+      });
+    }),
+  );
+
   r.patch(
     '/users/:uid/profile',
     wrap(async (req, res) => {
@@ -208,7 +235,7 @@ export function adminControlRoutes(
       if (patch.handle) {
         const owner = await store.findUserByHandle(patch.handle);
         if (owner && owner.id !== u.id)
-          throw new HttpError(409, 'Another account already uses this handle.', 'handle_taken');
+          throw new HttpError(409, 'Biệt danh này đã có người dùng.', 'handle_taken');
       }
       await store.putUser({ ...u, ...patch });
       const before = Object.fromEntries(
@@ -229,7 +256,7 @@ export function adminControlRoutes(
         (s) => !s.revoked && s.id !== own && (!sessionId || s.id === sessionId),
       );
       if (sessionId && !wanted.length)
-        throw new HttpError(404, 'Session not found or already ended.', 'not_found');
+        throw new HttpError(404, 'Phiên không tồn tại hoặc đã kết thúc.', 'not_found');
       for (const s of wanted) await store.revokeSession(u.id, s.id);
       await opts.sessionCache?.invalidateMany(wanted.map((s) => s.id));
       if (!sessionId) await revokeUserTokens(u.id);
@@ -244,7 +271,7 @@ export function adminControlRoutes(
       const u = await target(req.params.uid);
       const tokenId = String(req.params.tokenId);
       if (!(await store.revokeApiToken(u.id, tokenId)))
-        throw new HttpError(404, 'API token not found.', 'not_found');
+        throw new HttpError(404, 'Không tìm thấy API token.', 'not_found');
       await audit((req as Authed).user, 'admin_token_revoked', u.id, { tokenId });
       res.json({ ok: true });
     }),
@@ -257,13 +284,9 @@ export function adminControlRoutes(
       const u = await target(req.params.uid);
       const actor = (req as Authed).user;
       if (u.id === actor.id)
-        throw new HttpError(400, 'You cannot reset your own two-factor sign-in here.', 'forbidden');
+        throw new HttpError(400, 'Không thể tự tắt xác thực 2 bước của mình tại đây.', 'forbidden');
       if (!u.mfaEnabled)
-        throw new HttpError(
-          400,
-          'Two-factor sign-in is not on for this account.',
-          'mfa_not_enabled',
-        );
+        throw new HttpError(400, 'Tài khoản này chưa bật xác thực 2 bước.', 'mfa_not_enabled');
       await store.putUser({ ...u, mfaEnabled: false, mfaBackupCodeHashes: [] });
       await audit(actor, 'admin_mfa_reset', u.id);
       res.json({ ok: true });
@@ -318,7 +341,7 @@ export function adminControlRoutes(
       const body = parse(PlanBody, req.body ?? {});
       const now = Date.now();
       if (body.plan !== 'free' && body.until !== null && body.until <= now)
-        throw new HttpError(400, 'The end date must be in the future.', 'bad_request');
+        throw new HttpError(400, 'Ngày hết hạn phải ở tương lai.', 'bad_request');
       let before: ReturnType<typeof planView> | undefined;
       const saved = await store.updateEntitlement(u.id, (current) => {
         const cur = current ?? defaultEntitlement(u.id, now);
@@ -327,7 +350,7 @@ export function adminControlRoutes(
         if (stripeRunning && !body.overrideStripe)
           throw new HttpError(
             409,
-            'Stripe is still charging this learner. Cancel the subscription in Stripe first, or confirm the override.',
+            'Stripe vẫn đang thu tiền học viên này. Hãy hủy gói trong Stripe trước, hoặc tích ô xác nhận vẫn đổi.',
             'stripe_subscription_active',
           );
         before = planView(cur);
@@ -364,7 +387,7 @@ export function adminControlRoutes(
         const cur = current ?? defaultEntitlement(u.id);
         const next = (cur.vouchers[tier] ?? 0) + delta;
         if (next < 0)
-          throw new HttpError(409, 'This account does not have that many vouchers.', 'conflict');
+          throw new HttpError(409, 'Tài khoản này không có đủ lượt thi để bớt.', 'conflict');
         return { ...cur, vouchers: { ...cur.vouchers, [tier]: next }, updatedAt: Date.now() };
       });
       await audit((req as Authed).user, 'admin_vouchers_changed', u.id, {
@@ -397,7 +420,7 @@ export function adminControlRoutes(
       const u = await target(req.params.uid);
       const labId = String(req.params.labId);
       if (!labs.allCatalogSpecs().some((l) => l.id === labId))
-        throw new HttpError(404, 'Lab not found.', 'not_found');
+        throw new HttpError(404, 'Không tìm thấy lab.', 'not_found');
       const { action } = parse(ProgressBody, req.body ?? {});
       const before = await store.getProgress(u.id, labId);
       const now = Date.now();
@@ -429,7 +452,7 @@ export function adminControlRoutes(
     wrap(async (req, res) => {
       const u = await target(req.params.uid);
       if (parse(ResetAllBody, req.body ?? {}).confirm !== u.id)
-        throw new HttpError(400, 'Type the account ID to confirm.', 'bad_request');
+        throw new HttpError(400, 'Nhập ID tài khoản để xác nhận.', 'bad_request');
       const entries = await store.listUserProgress(u.id);
       // The previous values go to the audit log in small batches, so a mistake can be put back.
       for (let i = 0; i < entries.length; i += 50) {
@@ -461,9 +484,9 @@ export function adminControlRoutes(
       const u = await target(req.params.uid);
       const { pathId } = parse(IssueCertificateBody, req.body ?? {});
       const path = LEARNING_PATHS.find((p) => p.id === pathId);
-      if (!path) throw new HttpError(404, 'Learning path not found.', 'not_found');
+      if (!path) throw new HttpError(404, 'Không tìm thấy lộ trình.', 'not_found');
       if ((await store.listCertificates(u.id)).some((c) => c.pathId === pathId))
-        throw new HttpError(409, 'This account already has that certificate.', 'conflict');
+        throw new HttpError(409, 'Tài khoản này đã có chứng chỉ đó.', 'conflict');
       const solved = new Set(
         (await store.listUserProgress(u.id)).filter((e) => e.progress.solvedAt).map((e) => e.labId),
       );
@@ -490,8 +513,8 @@ export function adminControlRoutes(
     '/certificates/:certId/restore',
     wrap(async (req, res) => {
       const found = await store.findCertificateById(String(req.params.certId));
-      if (!found) throw new HttpError(404, 'Certificate not found.', 'not_found');
-      if (!found.revoked) throw new HttpError(409, 'This certificate is not revoked.', 'conflict');
+      if (!found) throw new HttpError(404, 'Không tìm thấy chứng chỉ.', 'not_found');
+      if (!found.revoked) throw new HttpError(409, 'Chứng chỉ này chưa bị thu hồi.', 'conflict');
       const { revoked: _r, revokedAt, revokedReason, ...valid } = found;
       await store.putCertificate(valid);
       await audit((req as Authed).user, 'admin_certificate_restored', found.id, {

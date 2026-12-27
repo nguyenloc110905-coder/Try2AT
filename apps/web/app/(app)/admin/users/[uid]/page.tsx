@@ -20,6 +20,7 @@ import type { AdminUserDetailResponse } from '../../../../../lib/admin-types';
 import { ApiError, api } from '../../../../../lib/api';
 import type { Me } from '../../../../../lib/types';
 import { useApi } from '../../../../../lib/use-api';
+import { vi } from '../../../../../lib/admin-vi';
 
 type DetailTab = 'access' | 'plan' | 'certificates' | 'labs' | 'notes' | 'hints' | 'submissions';
 const SUB_PAGE_SIZE = 15;
@@ -54,7 +55,7 @@ export default function AdminUserDetailPage() {
       <InlineError
         message={detail.error.message}
         onRetry={() => void detail.reload()}
-        retryLabel="Retry"
+        retryLabel="Thử lại"
       />
     );
   }
@@ -84,7 +85,7 @@ export default function AdminUserDetailPage() {
       setRoleModalOpen(false);
       setNotice({
         tone: 'ok',
-        text: `Role updated to ${targetRole === 'instructor' ? 'Instructor (staff)' : 'Student'} and recorded in audit logs.`,
+        text: `Đã đổi vai trò thành ${targetRole === 'instructor' ? 'Quản trị (staff)' : 'Học viên'} và ghi vào nhật ký.`,
       });
       await detail.reload();
     } catch (e) {
@@ -110,8 +111,8 @@ export default function AdminUserDetailPage() {
       setNotice({
         tone: 'ok',
         text: nextDisabled
-          ? `Account disabled. Revoked ${res.revokedSessions ?? 0} active session(s) and auth tokens.`
-          : 'Account re-enabled. Learner may sign in again with preserved progress.',
+          ? `Đã khóa tài khoản. Đã kết thúc ${res.revokedSessions ?? 0} phiên đăng nhập và thu hồi mọi token.`
+          : 'Đã mở lại tài khoản. Học viên đăng nhập lại được và tiến độ vẫn còn.',
       });
       await detail.reload();
     } catch (e) {
@@ -131,13 +132,17 @@ export default function AdminUserDetailPage() {
         `/admin/users/${encodeURIComponent(user.id)}/progress/${encodeURIComponent(labId)}`,
         { method: 'PATCH', body: { action } },
       );
-      const what = { reset: 'reset', solve: 'marked solved', unsolve: 'marked not solved' }[action];
+      const what = {
+        reset: 'đã được đặt lại',
+        solve: 'được đánh dấu đã giải',
+        unsolve: 'được đánh dấu chưa giải',
+      }[action];
       setNotice({
         tone: 'ok',
         text:
           `${labId} ${what}.` +
           (res.certificatesUsingLab.length
-            ? ` Certificate ${res.certificatesUsingLab.join(', ')} still counts this lab; revoke it if it should not stand.`
+            ? ` Chứng chỉ ${res.certificatesUsingLab.join(', ')} vẫn tính lab này; hãy thu hồi nếu không còn phù hợp.`
             : ''),
       });
       await reloadAll();
@@ -156,7 +161,7 @@ export default function AdminUserDetailPage() {
         `/admin/users/${encodeURIComponent(user.id)}/progress/reset-all`,
         { method: 'POST', body: { confirm: user.id } },
       );
-      setNotice({ tone: 'ok', text: `Progress reset on ${res.reset} lab(s).` });
+      setNotice({ tone: 'ok', text: `Đã đặt lại tiến độ của ${res.reset} lab.` });
       await reloadAll();
     } catch (e) {
       setNotice({ tone: 'err', text: (e as ApiError).message });
@@ -188,25 +193,33 @@ export default function AdminUserDetailPage() {
       <div className="page-head">
         <div>
           <Link href="/admin/users" className="link small">
-            ← Back to learners
+            ← Về danh sách học viên
           </Link>
           <h1 id="adm-u-title" className="h-page" style={{ marginTop: 6 }}>
             {user.name} <code className="small muted">({user.id})</code>
           </h1>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
             <Badge
-              label={user.role === 'staff' ? 'Instructor / Staff' : 'Student'}
+              label={user.role === 'staff' ? 'Quản trị (staff)' : 'Học viên'}
               tone={user.role === 'staff' ? 'warning' : 'neutral'}
             />
             <Badge
-              label={user.disabled ? 'Disabled' : 'Active'}
+              label={user.disabled ? 'Bị khóa' : 'Đang hoạt động'}
               tone={user.disabled ? 'danger' : 'success'}
             />
+            {control.data && (
+              <>
+                <Badge label={`Gói ${vi(control.data.plan.effectivePlan)}`} />
+                <span className="small muted">
+                  Đăng nhập bằng: {control.data.signInMethods.map(vi).join(', ') || 'Mã mời'} ·
+                </span>
+              </>
+            )}
             {user.handle && <span className="small muted">@{user.handle}</span>}
             {user.organization && <span className="small muted">· {user.organization}</span>}
             {user.lastLoginAt && (
               <span className="small muted">
-                · Last login: {new Date(user.lastLoginAt).toLocaleString()}
+                · Đăng nhập gần nhất: {new Date(user.lastLoginAt).toLocaleString('vi-VN')}
               </span>
             )}
           </div>
@@ -217,24 +230,27 @@ export default function AdminUserDetailPage() {
             className="btn btn-secondary"
             download
           >
-            Export CSV
+            Xuất CSV
           </a>
+          <Button variant="secondary" onClick={() => setTab('plan')}>
+            Đổi gói
+          </Button>
           <Button
             variant="secondary"
             disabled={isSelf || busy}
             onClick={() => setRoleModalOpen(true)}
-            title={isSelf ? 'You cannot change your own role' : undefined}
+            title={isSelf ? 'Không thể tự đổi vai trò của mình' : undefined}
           >
-            {user.role === 'staff' ? 'Demote to Student' : 'Promote to Instructor'}
+            {user.role === 'staff' ? 'Hạ xuống học viên' : 'Nâng lên quản trị'}
           </Button>
           <button
             type="button"
             className={user.disabled ? 'btn btn-primary' : 'btn btn-danger'}
             disabled={isSelf || busy}
             onClick={() => setDisableModalOpen(true)}
-            title={isSelf ? 'You cannot disable your own account' : undefined}
+            title={isSelf ? 'Không thể tự khóa tài khoản của mình' : undefined}
           >
-            {user.disabled ? 'Re-enable account' : 'Disable & revoke sessions'}
+            {user.disabled ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
           </button>
           <button
             type="button"
@@ -245,15 +261,14 @@ export default function AdminUserDetailPage() {
               setDeleteModalOpen(true);
             }}
           >
-            Delete account
+            Xóa tài khoản
           </button>
         </div>
       </div>
 
       {isSelf && (
         <div className="notice">
-          Viewing your own account. Self-role changes, self-disable, and self-deletion are blocked
-          for safety.
+          Đây là tài khoản của bạn. Để an toàn, bạn không thể tự đổi vai trò, tự khóa hay tự xóa.
         </div>
       )}
 
@@ -265,35 +280,35 @@ export default function AdminUserDetailPage() {
 
       <div className="grid-4">
         <Card>
-          <div className="muted small">Labs solved</div>
+          <div className="muted small">Lab đã giải</div>
           <strong>
             {solvedCount}/{labs.length}
           </strong>
         </Card>
         <Card>
-          <div className="muted small">Active time</div>
-          <strong>{totalMinutes}m</strong>
+          <div className="muted small">Thời gian học</div>
+          <strong>{totalMinutes} phút</strong>
         </Card>
         <Card>
-          <div className="muted small">Reflection notes</div>
-          <strong>{labIdsWithNotes.length} lab(s)</strong>
+          <div className="muted small">Ghi chú</div>
+          <strong>{labIdsWithNotes.length} lab</strong>
         </Card>
         <Card>
-          <div className="muted small">Flag submissions</div>
+          <div className="muted small">Lần nộp flag</div>
           <strong>{detail.data.totalSubmissions ?? submissions.length}</strong>
         </Card>
       </div>
 
-      <div className="admin-tabs" role="tablist" aria-label="Learner detail sections">
+      <div className="admin-tabs" role="tablist" aria-label="Các mục của học viên">
         {(
           [
-            ['access', 'Account & access'],
-            ['plan', 'Plan & exams'],
-            ['certificates', `Certificates (${control.data?.certificates.length ?? 0})`],
-            ['labs', `Lab progress (${labs.length})`],
-            ['notes', `Reflection notes (${labIdsWithNotes.length})`],
-            ['hints', `Hint history (${hintHistory.length})`],
-            ['submissions', `Flag submissions (${submissions.length})`],
+            ['access', 'Tài khoản và truy cập'],
+            ['plan', 'Gói và bài thi'],
+            ['certificates', `Chứng chỉ (${control.data?.certificates.length ?? 0})`],
+            ['labs', `Tiến độ lab (${labs.length})`],
+            ['notes', `Ghi chú (${labIdsWithNotes.length})`],
+            ['hints', `Lịch sử gợi ý (${hintHistory.length})`],
+            ['submissions', `Lần nộp flag (${submissions.length})`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -329,7 +344,7 @@ export default function AdminUserDetailPage() {
             disabled={busy || !labs.some((l) => l.started || l.solved)}
             onClick={() => setResetAllOpen(true)}
           >
-            Reset all progress
+            Đặt lại toàn bộ tiến độ
           </Button>
         </div>
       )}
@@ -338,14 +353,14 @@ export default function AdminUserDetailPage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th scope="col">Chapter</th>
+                <th scope="col">Chương</th>
                 <th scope="col">Lab</th>
-                <th scope="col">Status</th>
-                <th scope="col">Hint level</th>
-                <th scope="col">Wrong submits</th>
-                <th scope="col">Active min</th>
-                <th scope="col">Solved at</th>
-                <th scope="col">Change</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Mức gợi ý</th>
+                <th scope="col">Lần nộp sai</th>
+                <th scope="col">Phút học</th>
+                <th scope="col">Giải lúc</th>
+                <th scope="col">Thay đổi</th>
               </tr>
             </thead>
             <tbody>
@@ -360,15 +375,15 @@ export default function AdminUserDetailPage() {
                     </td>
                     <td>
                       <Badge
-                        label={l.solved ? 'Solved' : l.started ? 'In progress' : 'Not started'}
+                        label={l.solved ? 'Đã giải' : l.started ? 'Đang làm' : 'Chưa bắt đầu'}
                         tone={l.solved ? 'success' : l.started ? 'warning' : 'neutral'}
                       />
                     </td>
-                    <td>{lv === -1 ? 'Capstone (none)' : `L${lv ?? 0}`}</td>
+                    <td>{lv === -1 ? 'Capstone (không có)' : `L${lv ?? 0}`}</td>
                     <td>{l.wrongSubmits}</td>
-                    <td>{Math.floor(l.activeMinutes)}m</td>
+                    <td>{Math.floor(l.activeMinutes)} phút</td>
                     <td className="small muted">
-                      {l.solvedAt ? new Date(l.solvedAt).toLocaleString() : '—'}
+                      {l.solvedAt ? new Date(l.solvedAt).toLocaleString('vi-VN') : '—'}
                     </td>
                     <td>
                       <div className="row" style={{ gap: 6 }}>
@@ -377,7 +392,7 @@ export default function AdminUserDetailPage() {
                           disabled={busy}
                           onClick={() => void changeProgress(l.id, l.solved ? 'unsolve' : 'solve')}
                         >
-                          {l.solved ? 'Mark not solved' : 'Mark solved'}
+                          {l.solved ? 'Đánh dấu chưa giải' : 'Đánh dấu đã giải'}
                         </Button>
                         {(l.started || l.solved) && (
                           <Button
@@ -385,7 +400,7 @@ export default function AdminUserDetailPage() {
                             disabled={busy}
                             onClick={() => void changeProgress(l.id, 'reset')}
                           >
-                            Reset
+                            Đặt lại
                           </Button>
                         )}
                       </div>
@@ -401,10 +416,7 @@ export default function AdminUserDetailPage() {
       {tab === 'notes' && (
         <div className="stack">
           {labIdsWithNotes.length === 0 ? (
-            <EmptyState
-              title="No reflection notes recorded"
-              description="This learner has not saved any 'What I tried' reflection notes yet."
-            />
+            <EmptyState title="Chưa có ghi chú" description="Học viên này chưa lưu ghi chú nào." />
           ) : (
             labIdsWithNotes.map((labId) => {
               const entries = noteEntries?.[labId];
@@ -428,11 +440,11 @@ export default function AdminUserDetailPage() {
                         >
                           <div className="row between" style={{ marginBottom: 6 }}>
                             <span className="small muted">
-                              Created: {new Date(entry.createdAt).toLocaleString()}
+                              Tạo lúc: {new Date(entry.createdAt).toLocaleString('vi-VN')}
                             </span>
                             {entry.updatedAt !== entry.createdAt && (
                               <span className="small muted">
-                                Updated: {new Date(entry.updatedAt).toLocaleString()}
+                                Sửa lúc: {new Date(entry.updatedAt).toLocaleString('vi-VN')}
                               </span>
                             )}
                           </div>
@@ -440,13 +452,13 @@ export default function AdminUserDetailPage() {
                           {entry.revisions.length > 1 && (
                             <details style={{ marginTop: 8 }}>
                               <summary className="small muted">
-                                Revision history ({entry.revisions.length} versions)
+                                Lịch sử sửa ({entry.revisions.length} phiên bản)
                               </summary>
                               <ul className="stack" style={{ gap: 6, marginTop: 8 }}>
                                 {entry.revisions.map((rev, idx) => (
                                   <li key={`${entry.id}_${idx}`} className="small">
                                     <span className="muted">
-                                      {new Date(rev.ts).toLocaleString()}:
+                                      {new Date(rev.ts).toLocaleString('vi-VN')}:
                                     </span>{' '}
                                     {rev.text}
                                   </li>
@@ -477,32 +489,32 @@ export default function AdminUserDetailPage() {
         <>
           {hintHistory.length === 0 ? (
             <EmptyState
-              title="No hint unlock events logged"
-              description="Hint unlock levels, timestamps, and unlock reasons appear here."
+              title="Chưa mở gợi ý nào"
+              description="Mức gợi ý, thời gian và lý do mở sẽ hiện ở đây."
             />
           ) : (
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th scope="col">Time</th>
+                    <th scope="col">Thời gian</th>
                     <th scope="col">Lab</th>
-                    <th scope="col">Unlocked level</th>
-                    <th scope="col">Unlock reason</th>
+                    <th scope="col">Mức đã mở</th>
+                    <th scope="col">Lý do mở</th>
                   </tr>
                 </thead>
                 <tbody>
                   {hintHistory.map((h, idx) => (
                     <tr key={`${h.labId}_${h.level}_${h.ts}_${idx}`}>
-                      <td className="small muted">{new Date(h.ts).toLocaleString()}</td>
+                      <td className="small muted">{new Date(h.ts).toLocaleString('vi-VN')}</td>
                       <td className="mono small">{h.labId}</td>
                       <td>
                         <Badge
-                          label={`Level ${h.level}`}
+                          label={`Mức ${h.level}`}
                           tone={h.level >= 3 ? 'warning' : 'neutral'}
                         />
                       </td>
-                      <td>{h.reason}</td>
+                      <td>{vi(h.reason)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -516,8 +528,8 @@ export default function AdminUserDetailPage() {
         <div className="stack">
           {pagedSubs.length === 0 ? (
             <EmptyState
-              title="No flag submissions yet"
-              description="Submitted flag attempts and outcomes appear here."
+              title="Chưa nộp flag nào"
+              description="Các lần nộp flag và kết quả sẽ hiện ở đây."
             />
           ) : (
             <>
@@ -525,24 +537,26 @@ export default function AdminUserDetailPage() {
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th scope="col">Time</th>
+                      <th scope="col">Thời gian</th>
                       <th scope="col">Lab</th>
-                      <th scope="col">Result</th>
-                      <th scope="col">Mismatch note</th>
+                      <th scope="col">Kết quả</th>
+                      <th scope="col">Ghi chú khi sai</th>
                     </tr>
                   </thead>
                   <tbody>
                     {pagedSubs.map((s, idx) => (
                       <tr key={`${s.ts}_${idx}`}>
-                        <td className="small muted">{new Date(s.ts).toLocaleString()}</td>
+                        <td className="small muted">{new Date(s.ts).toLocaleString('vi-VN')}</td>
                         <td className="mono small">{s.labId}</td>
                         <td>
                           <Badge
-                            label={s.correct ? 'Correct' : 'Incorrect'}
+                            label={s.correct ? 'Đúng' : 'Sai'}
                             tone={s.correct ? 'success' : 'neutral'}
                           />
                         </td>
-                        <td className="small muted">{s.mismatchReason ?? '—'}</td>
+                        <td className="small muted">
+                          {s.mismatchReason ? vi(s.mismatchReason) : '—'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -556,13 +570,13 @@ export default function AdminUserDetailPage() {
 
       <ConfirmDialog
         open={resetAllOpen}
-        title={`Reset all progress of ${user.name}?`}
-        description="Solved labs, hint levels, wrong submissions and active time go back to zero."
+        title={`Đặt lại toàn bộ tiến độ của ${user.name}?`}
+        description="Lab đã giải, mức gợi ý, số lần nộp sai và thời gian học đều về 0."
         bullets={[
-          'Certificates, notes and submission history stay.',
-          'The previous values are kept in the audit trail.',
+          'Chứng chỉ, ghi chú và lịch sử nộp vẫn được giữ.',
+          'Giá trị cũ được lưu trong nhật ký.',
         ]}
-        confirmLabel="Reset all progress"
+        confirmLabel="Đặt lại toàn bộ tiến độ"
         tone="danger"
         busy={busy}
         onConfirm={() => void handleResetAll()}
@@ -572,14 +586,14 @@ export default function AdminUserDetailPage() {
       {/* ADM-015: Role change confirmation */}
       <ConfirmDialog
         open={roleModalOpen}
-        title={`Change role for ${user.name}?`}
-        description={`You are changing ${user.id} from ${user.role} to ${targetRole}.`}
+        title={`Đổi vai trò của ${user.name}?`}
+        description={`Bạn đang đổi ${user.id} từ ${user.role} thành ${targetRole}.`}
         bullets={[
-          'Firebase custom claims and portal role permissions sync immediately.',
-          'Existing auth tokens are revoked so the new role takes effect on next refresh.',
-          'Recorded in the security audit trail.',
+          'Quyền trên Firebase và trên web được cập nhật ngay.',
+          'Token cũ bị thu hồi để vai trò mới có hiệu lực ở lần tải sau.',
+          'Được ghi vào nhật ký.',
         ]}
-        confirmLabel={targetRole === 'instructor' ? 'Promote to Instructor' : 'Change to Student'}
+        confirmLabel={targetRole === 'instructor' ? 'Nâng lên quản trị' : 'Đổi thành học viên'}
         tone="primary"
         busy={busy}
         onConfirm={() => void handleRoleChange()}
@@ -589,24 +603,22 @@ export default function AdminUserDetailPage() {
       {/* ADM-016: Disable / Re-enable confirmation */}
       <ConfirmDialog
         open={disableModalOpen}
-        title={
-          user.disabled ? `Re-enable ${user.name}?` : `Disable ${user.name} & revoke sessions?`
-        }
+        title={user.disabled ? `Mở lại ${user.name}?` : `Khóa ${user.name} và đăng xuất?`}
         description={
           user.disabled
-            ? `Re-enabling ${user.id} allows the learner to sign in again. All previous progress and notes remain intact.`
-            : `Disabling ${user.id} immediately blocks access and revokes all active browser sessions and tokens.`
+            ? `Mở lại ${user.id} cho phép học viên đăng nhập lại. Tiến độ và ghi chú cũ vẫn còn nguyên.`
+            : `Khóa ${user.id} sẽ chặn truy cập ngay, kết thúc mọi phiên đăng nhập và thu hồi token.`
         }
         bullets={
           user.disabled
-            ? ['Previous solved labs and notes remain preserved.', 'Learner must sign in again.']
+            ? ['Lab đã giải và ghi chú vẫn được giữ.', 'Học viên phải đăng nhập lại.']
             : [
-                'All active sessions and Firebase refresh tokens are revoked immediately.',
-                'Social login and invite-code login are blocked while disabled.',
-                'Progress is preserved and can be restored by re-enabling the account.',
+                'Mọi phiên đăng nhập và token Firebase bị thu hồi ngay.',
+                'Không đăng nhập được bằng mạng xã hội hay mã mời khi đang bị khóa.',
+                'Tiến độ vẫn được giữ và dùng lại được khi mở lại tài khoản.',
               ]
         }
-        confirmLabel={user.disabled ? 'Re-enable account' : 'Disable & revoke sessions'}
+        confirmLabel={user.disabled ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
         tone={user.disabled ? 'primary' : 'danger'}
         busy={busy}
         onConfirm={() => void handleToggleDisable()}
@@ -616,21 +628,20 @@ export default function AdminUserDetailPage() {
       {/* ADM-017: Two-step permanent account deletion */}
       <Modal
         open={deleteModalOpen}
-        title={`Permanently delete ${user.name}?`}
+        title={`Xóa vĩnh viễn ${user.name}?`}
         onClose={() => setDeleteModalOpen(false)}
       >
         <p style={{ margin: 0 }}>
-          This permanently removes the account and all associated training records. This cannot be
-          undone.
+          Thao tác này xóa vĩnh viễn tài khoản và mọi dữ liệu học tập liên quan. Không thể hoàn tác.
         </p>
         <ul className="checks">
-          <li>All solved lab progress, active minutes, and certificates</li>
-          <li>All reflection notes and revision history</li>
-          <li>All flag submission records, sessions, API tokens, and linked identities</li>
+          <li>Toàn bộ tiến độ lab, thời gian học và chứng chỉ</li>
+          <li>Toàn bộ ghi chú và lịch sử sửa</li>
+          <li>Toàn bộ lần nộp flag, phiên đăng nhập, API token và tài khoản liên kết</li>
         </ul>
         <TextInput
           id="confirm-delete-uid"
-          label={`Type "${user.id}" to confirm permanent deletion`}
+          label={`Nhập "${user.id}" để xác nhận xóa vĩnh viễn`}
           placeholder={user.id}
           value={deleteConfirmText}
           onChange={(e) => setDeleteConfirmText(e.target.value)}
@@ -642,7 +653,7 @@ export default function AdminUserDetailPage() {
             onClick={() => setDeleteModalOpen(false)}
             disabled={busy}
           >
-            Cancel
+            Hủy
           </button>
           <button
             type="button"
@@ -650,7 +661,7 @@ export default function AdminUserDetailPage() {
             disabled={busy || deleteConfirmText.trim() !== user.id}
             onClick={() => void handleDeleteUser()}
           >
-            {busy ? 'Deleting…' : 'Permanently delete account'}
+            {busy ? 'Đang xóa…' : 'Xóa vĩnh viễn tài khoản'}
           </button>
         </div>
       </Modal>

@@ -16,6 +16,10 @@ export interface AdminPlan {
   updatedAt: number;
 }
 
+export interface AdminAccountsResponse {
+  accounts: { uid: string; email: string | null; signInMethods: string[]; plan: AdminPlan }[];
+}
+
 export interface AdminSubscriptionsResponse {
   summary: { pro: number; enterprise: number; expiringSoon: number; needsAttention: number };
   rows: (AdminPlan & { userName: string; email: string | null })[];

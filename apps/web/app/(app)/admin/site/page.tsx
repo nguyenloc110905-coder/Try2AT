@@ -17,29 +17,29 @@ type Mode = 'off' | 'banner' | 'lock';
 
 const FEATURE: Record<SiteFeature, { title: string; effect: string }> = {
   signups: {
-    title: 'New sign-ups',
-    effect: 'New accounts are refused. Existing learners and invite codes still work.',
+    title: 'Đăng ký mới',
+    effect: 'Không nhận tài khoản mới. Học viên cũ và mã mời vẫn dùng được.',
   },
   labLaunch: {
-    title: 'Starting labs',
-    effect: 'No lab can be started or reset. Labs already running continue until they expire.',
+    title: 'Mở lab',
+    effect: 'Không mở hoặc đặt lại được lab nào. Lab đang chạy vẫn tiếp tục đến khi hết giờ.',
   },
-  flagSubmit: { title: 'Flag submission', effect: 'Flags are not accepted.' },
+  flagSubmit: { title: 'Nộp flag', effect: 'Không nhận flag.' },
   exams: {
-    title: 'Starting exams',
-    effect: 'No new exam can start. Exams in progress continue.',
+    title: 'Bắt đầu bài thi',
+    effect: 'Không bắt đầu được bài thi mới. Bài đang thi vẫn tiếp tục.',
   },
   billing: {
-    title: 'Purchases',
-    effect: 'Checkout is closed. Payments already made are still recorded.',
+    title: 'Mua gói',
+    effect: 'Đóng trang thanh toán. Khoản đã trả vẫn được ghi nhận.',
   },
-  community: { title: 'Community posting', effect: 'Writeups and votes are refused.' },
+  community: { title: 'Đăng bài cộng đồng', effect: 'Không nhận bài viết và lượt bình chọn.' },
 };
 
 const MODE_LABEL: Record<Mode, string> = {
-  off: 'Open',
-  banner: 'Open with notice',
-  lock: 'Locked',
+  off: 'Đang mở',
+  banner: 'Mở, có thông báo',
+  lock: 'Đã khóa',
 };
 
 export default function AdminSitePage() {
@@ -74,21 +74,21 @@ export default function AdminSitePage() {
             eta: eta.trim() || null,
           },
         }),
-      'Saved. The live site follows within a minute.',
+      'Đã lưu. Web thật cập nhật trong vòng một phút.',
     );
   }
 
   return (
     <section aria-labelledby="site-title" className="stack">
       <div className="page-head">
-        <PageTitle id="site-title" className="h-page" text="Site control" />
+        <PageTitle id="site-title" className="h-page" text="Điều khiển trang" />
       </div>
       <Notice notice={notice} />
       <div className="admin-grid-2">
         <section className="panel" aria-labelledby="site-maint">
           <div className="row between" style={{ marginBottom: 12 }}>
             <h2 id="site-maint" className="h-panel" style={{ margin: 0 }}>
-              Maintenance
+              Bảo trì
             </h2>
             <Badge
               label={MODE_LABEL[live]}
@@ -98,36 +98,36 @@ export default function AdminSitePage() {
           <form onSubmit={save} className="stack">
             <Select
               id="site-mode"
-              label="Site state"
+              label="Trạng thái trang"
               required
               value={mode}
               onChange={(e) => setMode(e.target.value as Mode)}
               options={[
-                { value: 'off', label: 'Open' },
-                { value: 'banner', label: 'Open, show a notice' },
-                { value: 'lock', label: 'Locked, staff only' },
+                { value: 'off', label: 'Đang mở' },
+                { value: 'banner', label: 'Mở, hiện thông báo' },
+                { value: 'lock', label: 'Khóa, chỉ quản trị vào được' },
               ]}
             />
             {mode === 'lock' && (
               <p className="small muted" style={{ margin: 0 }}>
-                Learners see the maintenance page and cannot start labs, submit flags, take exams or
-                open their account. Labs already open keep running until they expire. Certificate
-                checks and payment confirmations keep working.
+                Học viên thấy trang bảo trì và không mở lab, nộp flag, thi hay vào tài khoản được.
+                Lab đang mở vẫn chạy đến khi hết giờ. Kiểm tra chứng chỉ và xác nhận thanh toán vẫn
+                hoạt động.
               </p>
             )}
             {mode !== 'off' && (
               <>
                 <TextInput
                   id="site-msg"
-                  label="Message to learners"
+                  label="Thông báo cho học viên"
                   maxLength={500}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                 />
                 <TextInput
                   id="site-eta"
-                  label="Expected end"
-                  placeholder="e.g. 14:30 today"
+                  label="Dự kiến xong"
+                  placeholder="ví dụ: 14:30 hôm nay"
                   maxLength={100}
                   value={eta}
                   onChange={(e) => setEta(e.target.value)}
@@ -140,7 +140,7 @@ export default function AdminSitePage() {
                 variant={mode === 'lock' ? 'danger' : 'primary'}
                 disabled={busy || (mode === 'off' && live === 'off')}
               >
-                {mode === 'lock' ? 'Lock the site' : 'Save'}
+                {mode === 'lock' ? 'Khóa trang' : 'Lưu'}
               </Button>
             </div>
           </form>
@@ -148,7 +148,7 @@ export default function AdminSitePage() {
 
         <section className="panel" aria-labelledby="site-features">
           <h2 id="site-features" className="h-panel">
-            Features
+            Tính năng
           </h2>
           <ul className="labs">
             {data.features.map((f) => {
@@ -159,18 +159,18 @@ export default function AdminSitePage() {
                     <div className="row" style={{ gap: 8 }}>
                       <strong>{FEATURE[f].title}</strong>
                       <Badge
-                        label={paused ? 'Paused' : 'On'}
+                        label={paused ? 'Đang tạm dừng' : 'Đang bật'}
                         tone={paused ? 'warning' : 'success'}
                       />
                     </div>
                     <p className="small muted" style={{ margin: '4px 0 0' }}>
-                      When paused: {FEATURE[f].effect}
+                      Khi tạm dừng: {FEATURE[f].effect}
                     </p>
                   </div>
                   <Button
                     variant={paused ? 'primary' : 'secondary'}
                     disabled={busy}
-                    aria-label={`${paused ? 'Resume' : 'Pause'} ${FEATURE[f].title.toLowerCase()}`}
+                    aria-label={`${paused ? 'Bật lại' : 'Tạm dừng'} ${FEATURE[f].title.toLowerCase()}`}
                     onClick={() =>
                       void run(
                         () =>
@@ -178,11 +178,11 @@ export default function AdminSitePage() {
                             method: 'PATCH',
                             body: { feature: f, paused: !paused },
                           }),
-                        `${FEATURE[f].title} ${paused ? 'resumed' : 'paused'}. The live site follows within a minute.`,
+                        `${paused ? 'Đã bật lại' : 'Đã tạm dừng'}: ${FEATURE[f].title}. Web thật cập nhật trong vòng một phút.`,
                       )
                     }
                   >
-                    {paused ? 'Resume' : 'Pause'}
+                    {paused ? 'Bật lại' : 'Tạm dừng'}
                   </Button>
                 </li>
               );

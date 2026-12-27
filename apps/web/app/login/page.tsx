@@ -6,7 +6,7 @@ import Logo from '../../components/Logo';
 import ThemeToggle from '../../components/ThemeToggle';
 import { IS_LOCAL_ADMIN } from '../../lib/admin-surface';
 
-export const metadata: Metadata = { title: 'Sign in' };
+export const metadata: Metadata = { title: IS_LOCAL_ADMIN ? 'Quản trị' : 'Sign in' };
 
 export default function LoginPage() {
   return (
@@ -15,10 +15,13 @@ export default function LoginPage() {
         <ThemeToggle />
       </div>
       <Logo size={40} />
-      <PageTitle className="h-page" text={IS_LOCAL_ADMIN ? 'Admin sign in' : 'Sign in to Try2AT'} />
+      <PageTitle
+        className="h-page"
+        text={IS_LOCAL_ADMIN ? 'Đăng nhập quản trị' : 'Sign in to Try2AT'}
+      />
       <p className="muted">
         {IS_LOCAL_ADMIN
-          ? 'Only the accounts set up for this machine can open the console.'
+          ? 'Chỉ tài khoản đã cài đặt cho máy này mới vào được.'
           : 'Create a free account to track your progress across all web security topics, or sign in with an access code.'}
       </p>
       <LoginPanel />

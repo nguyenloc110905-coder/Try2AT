@@ -309,7 +309,7 @@ p {
 }
 .btn-primary:disabled {
   opacity: 0.6;
-  cursor: wait;
+  cursor: not-allowed;
 }
 .btn-ghost {
   border-color: var(--line);
@@ -1100,7 +1100,7 @@ td.mono {
 }
 .btn-social:disabled {
   opacity: 0.6;
-  cursor: wait;
+  cursor: not-allowed;
   transform: none;
 }
 .or {
@@ -1456,6 +1456,11 @@ td.mono {
 }
 .btn-danger:hover {
   filter: brightness(0.92);
+}
+.btn-danger:disabled,
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 .btn-secondary {
   border: 1px solid var(--line);

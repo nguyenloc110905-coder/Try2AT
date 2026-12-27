@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import robots from './app/robots.ts';
 import sitemap from './app/sitemap.ts';
 import { PUBLIC_PAGES } from './lib.ts';
+import { localText, vi } from './lib/admin-vi.ts';
 import { formatActionableError, formatWrongFlagMessage } from './lib/error-messages.ts';
 import { parseInlineMarkdown, parseMarkdownBlocks } from './lib/markdown.ts';
 import {
@@ -378,8 +379,22 @@ describe('PAG — Required portal routes & global states', () => {
     assert.match(dsPage, /notFound\(\)/);
 
     const skeleton = readWeb('components/Skeleton.tsx');
-    assert.match(skeleton, /aria-label="Loading\.\.\."/);
+    assert.match(skeleton, /localText\('Loading\.\.\.'\)/);
     assert.doesNotMatch(skeleton, /Đang tải/);
+  });
+
+  it('keeps the learner site in English while the local admin console is Vietnamese', () => {
+    assert.equal(localText('Cancel'), 'Cancel');
+    assert.equal(vi('Cancel'), 'Hủy');
+    assert.equal(vi('admin_update_role'), 'Đổi vai trò');
+    assert.equal(vi('something new'), 'something new');
+  });
+
+  it('never leaves the reason dialog with a dead save button', () => {
+    const prompt = readWeb('components/admin/ReasonPrompt.tsx');
+    assert.match(prompt, /<Button type="submit">/);
+    assert.match(prompt, /setTooShort\(true\)/);
+    assert.doesNotMatch(readWeb('app/globals.css'), /:disabled \{\s*opacity: 0\.6;\s*cursor: wait/);
   });
 
   it('labs catalog persists filters in URL and lab detail supports draft auto-save & capstone isolation', () => {

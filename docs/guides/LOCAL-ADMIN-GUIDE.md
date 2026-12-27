@@ -37,30 +37,30 @@ npm run admin
 
 ## Các lớp khóa
 
-| Lớp           | Quy tắc                                                                              |
-| ------------- | ------------------------------------------------------------------------------------ |
-| Mạng          | API và web chỉ nghe ở `127.0.0.1`                                                    |
-| Tài khoản     | Phải là staff và có trong `ADMIN_UIDS`; API token bị từ chối                         |
-| Mã xác thực   | Mã 6 số khi mở khóa, mỗi mã dùng một lần, sai 5 lần thì chờ 15 phút                  |
-| Tự khóa       | Sau 15 phút không thao tác, hoặc 8 giờ kể từ lúc mở                                  |
-| Lý do         | Mọi thay đổi phải ghi lý do; lý do nằm trong Audit trail cùng người làm và thời điểm |
-| Xóa tài khoản | Bản sao được lưu vào `.admin-backups/` trước khi xóa; file này chứa dữ liệu cá nhân  |
+| Lớp           | Quy tắc                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| Mạng          | API và web chỉ nghe ở `127.0.0.1`                                                                 |
+| Tài khoản     | Phải là staff và có trong `ADMIN_UIDS`; API token bị từ chối                                      |
+| Mã xác thực   | Mã 6 số khi mở khóa, mỗi mã dùng một lần, sai 5 lần thì chờ 15 phút                               |
+| Tự khóa       | Sau 15 phút không thao tác, hoặc 8 giờ kể từ lúc mở                                               |
+| Lý do         | Mọi thay đổi phải ghi lý do, ít nhất 5 ký tự; lý do nằm trong Nhật ký cùng người làm và thời điểm |
+| Xóa tài khoản | Bản sao được lưu vào `.admin-backups/` trước khi xóa; file này chứa dữ liệu cá nhân               |
 
 ## Bạn điều khiển được gì
 
-| Trang            | Việc                                                                                                  |
-| ---------------- | ----------------------------------------------------------------------------------------------------- |
-| Learners         | Hồ sơ, vai trò, khóa/xóa, phiên đăng nhập, API token, đặt lại xác thực hai bước, tiến độ từng lab     |
-| Plans            | Gói Free/Pro/Enterprise kèm ngày hết hạn, voucher thi, thời gian chờ thi lại                          |
-| Certificates     | Cấp, thu hồi, khôi phục                                                                               |
-| Site control     | Thông báo bảo trì, khóa toàn site, tạm dừng riêng đăng ký, mở lab, nộp flag, thi, mua hàng, cộng đồng |
-| Lab ops & health | Ẩn/hiện lab, bài viết cộng đồng, phản hồi                                                             |
-| Audit trail      | Ai làm gì, lúc nào, vì sao                                                                            |
+| Trang            | Việc                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Học viên         | Đổi gói và khóa ngay trong danh sách, xem cách đăng nhập, hồ sơ, vai trò, xóa, phiên đăng nhập, API token, đặt lại xác thực hai bước, tiến độ từng lab |
+| Gói nâng cấp     | Gói Free/Pro/Enterprise kèm ngày hết hạn, voucher thi, thời gian chờ thi lại                                                                           |
+| Chứng chỉ        | Cấp, thu hồi, khôi phục                                                                                                                                |
+| Điều khiển trang | Thông báo bảo trì, khóa toàn site, tạm dừng riêng đăng ký, mở lab, nộp flag, thi, mua hàng, cộng đồng                                                  |
+| Vận hành lab     | Ẩn/hiện lab, bài viết cộng đồng, phản hồi                                                                                                              |
+| Nhật ký          | Ai làm gì, lúc nào, vì sao                                                                                                                             |
 
 ## Cần biết
 
 - Web thật đọc lại trạng thái tối đa sau 60 giây; kết thúc phiên đăng nhập có hiệu lực tối đa sau 30 giây.
 - Khi khóa site, học viên thấy trang bảo trì. Staff vẫn vào được. Lab đang mở chạy tiếp cho tới khi hết giờ.
-- Không thấy và không dừng được từng lab đang chạy từ đây, vì danh sách đó nằm trong bộ nhớ của server Render. Dùng "Starting labs" ở Site control để chặn lab mới.
+- Không thấy và không dừng được từng lab đang chạy từ đây, vì danh sách đó nằm trong bộ nhớ của server Render. Dùng "Mở lab" ở Điều khiển trang để chặn lab mới.
 - Gói từ Stripe không tự hết hạn theo ngày; Stripe quyết định qua webhook. Gói bạn cấp tay và gói PayOS hết hạn đúng ngày ghi trên gói.
 - Mất máy hoặc lộ file khóa: xóa khóa đó ở Google Cloud > IAM > Service accounts ngay, rồi làm theo [SECRET-LEAK](../runbooks/SECRET-LEAK.md).

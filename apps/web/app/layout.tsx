@@ -7,6 +7,8 @@ import ThemeSync from '../components/ThemeSync';
 import { BRAND, DESCRIPTION, SITE_URL, TAGLINE } from '../lib';
 import './globals.css';
 import './cyber.css';
+import { IS_LOCAL_ADMIN } from '../lib/admin-surface';
+import { localText } from '../lib/admin-vi';
 
 const geist = Geist({
   subsets: ['latin'],
@@ -31,7 +33,10 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   // Relative to the current page, so /login?next=... counts as /login in search results.
   alternates: { canonical: './' },
-  title: { default: `${BRAND} — ${TAGLINE}`, template: `%s · ${BRAND}` },
+  title: {
+    default: IS_LOCAL_ADMIN ? `Quản trị ${BRAND}` : `${BRAND} — ${TAGLINE}`,
+    template: `%s · ${BRAND}`,
+  },
   description: DESCRIPTION,
   applicationName: BRAND,
   icons: {
@@ -59,14 +64,14 @@ export const viewport: Viewport = { themeColor: '#14131d', colorScheme: 'dark li
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
-      lang="en"
+      lang={IS_LOCAL_ADMIN ? 'vi' : 'en'}
       data-theme="dark"
       className={`${geist.variable} ${jetbrainsMono.variable} ${chakra.variable}`}
     >
       <body>
         <ThemeSync />
         <a href="#main-content" className="skip">
-          Skip to main content
+          {localText('Skip to main content')}
         </a>
         <ServerWakeNotice />
         {children}

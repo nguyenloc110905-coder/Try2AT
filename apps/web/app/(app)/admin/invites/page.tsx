@@ -13,6 +13,7 @@ import TextInput from '../../../../components/TextInput';
 import type { AdminInviteItem } from '../../../../lib/admin-types';
 import { ApiError, api } from '../../../../lib/api';
 import { useApi } from '../../../../lib/use-api';
+import { vi } from '../../../../lib/admin-vi';
 
 type InviteStatus = 'active' | 'used' | 'expired' | 'revoked';
 
@@ -65,9 +66,9 @@ export default function AdminInvitesPage() {
   async function copyText(value: string, label: string) {
     try {
       await navigator.clipboard.writeText(value);
-      setNotice({ tone: 'ok', text: `${label} copied to clipboard.` });
+      setNotice({ tone: 'ok', text: `${label} đã được sao chép.` });
     } catch {
-      setNotice({ tone: 'err', text: 'Clipboard unavailable; copy manually from the code box.' });
+      setNotice({ tone: 'err', text: 'Không sao chép được, hãy tự chép từ khung mã.' });
     }
   }
 
@@ -90,7 +91,7 @@ export default function AdminInvitesPage() {
       setLatestCreated([created]);
       setUid('');
       setName('');
-      setNotice({ tone: 'ok', text: `Invite created for ${created.name}.` });
+      setNotice({ tone: 'ok', text: `Đã tạo mã mời cho ${created.name}.` });
       await reload();
     } catch (err) {
       setNotice({ tone: 'err', text: (err as ApiError).message });
@@ -141,7 +142,7 @@ export default function AdminInvitesPage() {
       });
       setLatestCreated(res.invites);
       setBulkText('');
-      setNotice({ tone: 'ok', text: `Created ${res.invites.length} class invite(s).` });
+      setNotice({ tone: 'ok', text: `Đã tạo ${res.invites.length} mã mời cho lớp.` });
       await reload();
     } catch (err) {
       setNotice({ tone: 'err', text: (err as ApiError).message });
@@ -164,7 +165,7 @@ export default function AdminInvitesPage() {
       setLatestCreated([rotated]);
       setNotice({
         tone: 'ok',
-        text: `Generated a fresh invite code for ${rotated.name}. Previous code has been revoked.`,
+        text: `Đã tạo mã mời mới cho ${rotated.name}. Mã cũ đã bị thu hồi.`,
       });
       await reload();
     } catch (err) {
@@ -180,7 +181,7 @@ export default function AdminInvitesPage() {
     setNotice(null);
     try {
       await api(`/admin/invites/${encodeURIComponent(revokeTarget.code)}`, { method: 'DELETE' });
-      setNotice({ tone: 'ok', text: `Invite for ${revokeTarget.name} revoked.` });
+      setNotice({ tone: 'ok', text: `Mã mời của ${revokeTarget.name} đã bị thu hồi.` });
       setRevokeTarget(null);
       await reload();
     } catch (err) {
@@ -192,16 +193,18 @@ export default function AdminInvitesPage() {
 
   if (loading && !data) return <Skeleton lines={5} />;
   if (error) {
-    return <InlineError message={error.message} onRetry={() => void reload()} retryLabel="Retry" />;
+    return (
+      <InlineError message={error.message} onRetry={() => void reload()} retryLabel="Thử lại" />
+    );
   }
 
   return (
     <section aria-labelledby="adm-invites-title" className="stack">
       <div className="page-head">
         <div>
-          <PageTitle id="adm-invites-title" className="h-page" text="Learner Invites" />
+          <PageTitle id="adm-invites-title" className="h-page" text="Mã mời học viên" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
-            Generate single-use or timed activation links for individuals or an entire cohort.
+            Tạo liên kết mời dùng một lần hoặc có thời hạn, cho một người hoặc cả lớp.
           </p>
         </div>
       </div>
@@ -213,9 +216,9 @@ export default function AdminInvitesPage() {
       )}
 
       {latestCreated.length > 0 && (
-        <section className="panel" aria-label="Newly created invites">
+        <section className="panel" aria-label="Mã mời vừa tạo">
           <div className="row between" style={{ marginBottom: 10 }}>
-            <strong>Generated activation link(s)</strong>
+            <strong>Liên kết mời vừa tạo</strong>
             <Button
               variant="secondary"
               onClick={() =>
@@ -223,11 +226,11 @@ export default function AdminInvitesPage() {
                   latestCreated
                     .map((i) => `${i.name} (${i.uid}): ${buildInviteLink(i.code)}`)
                     .join('\n'),
-                  'All links',
+                  'Tất cả liên kết',
                 )
               }
             >
-              Copy all links
+              Sao chép tất cả
             </Button>
           </div>
           <ul className="stack" style={{ gap: 8 }}>
@@ -239,9 +242,11 @@ export default function AdminInvitesPage() {
                 </div>
                 <Button
                   variant="secondary"
-                  onClick={() => void copyText(buildInviteLink(inv.code), `Link for ${inv.name}`)}
+                  onClick={() =>
+                    void copyText(buildInviteLink(inv.code), `Liên kết của ${inv.name}`)
+                  }
                 >
-                  Copy link
+                  Sao chép
                 </Button>
               </li>
             ))}
@@ -253,20 +258,20 @@ export default function AdminInvitesPage() {
         {/* ADM-020: Single Invite */}
         <form className="panel stack" onSubmit={(e) => void handleCreateSingle(e)}>
           <h2 className="h-panel" style={{ margin: 0 }}>
-            Invite one learner
+            Mời một học viên
           </h2>
           <TextInput
             id="inv-uid"
-            label="Learner ID or email"
-            placeholder="e.g. u_sv01 or sv01@class.edu"
+            label="ID hoặc email học viên"
+            placeholder="ví dụ: u_sv01 hoặc sv01@class.edu"
             value={uid}
             onChange={(e) => setUid(e.target.value)}
             required
           />
           <TextInput
             id="inv-name"
-            label="Display name"
-            placeholder="e.g. Nguyen Minh An"
+            label="Tên hiển thị"
+            placeholder="ví dụ: Nguyễn Minh An"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -274,17 +279,17 @@ export default function AdminInvitesPage() {
           <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
             <Select
               id="inv-role"
-              label="Role"
+              label="Vai trò"
               value={role}
               onChange={(e) => setRole(e.target.value as 'student' | 'staff')}
               options={[
-                { value: 'student', label: 'Student' },
-                { value: 'staff', label: 'Instructor / Staff' },
+                { value: 'student', label: 'Học viên' },
+                { value: 'staff', label: 'Quản trị (staff)' },
               ]}
             />
             <TextInput
               id="inv-ttl"
-              label="Expires in (hours)"
+              label="Hết hạn sau (giờ)"
               type="number"
               min={1}
               max={2160}
@@ -298,11 +303,11 @@ export default function AdminInvitesPage() {
               checked={singleUse}
               onChange={(e) => setSingleUse(e.target.checked)}
             />
-            <span className="small">Single-use invite (expires immediately after activation)</span>
+            <span className="small">Dùng một lần (hết hiệu lực ngay sau khi kích hoạt)</span>
           </label>
           <div>
             <Button type="submit" variant="primary" disabled={creating}>
-              {creating ? 'Generating…' : 'Generate invite link'}
+              {creating ? 'Đang tạo…' : 'Tạo liên kết mời'}
             </Button>
           </div>
         </form>
@@ -310,15 +315,15 @@ export default function AdminInvitesPage() {
         {/* ADM-021: Bulk Class Invite */}
         <section className="panel stack">
           <h2 className="h-panel" style={{ margin: 0 }}>
-            Bulk invite class
+            Mời cả lớp
           </h2>
           <p className="muted small" style={{ margin: 0 }}>
-            Paste one learner per line as <code>uid, Full Name</code> or one email per line (up to
-            50 active invites per instructor).
+            Dán mỗi dòng một học viên theo dạng <code>uid, Họ tên</code> hoặc mỗi dòng một email
+            (tối đa 50 mã mời còn hiệu lực cho mỗi quản trị viên).
           </p>
           <TextArea
             id="inv-bulk"
-            label="Learner list"
+            label="Danh sách học viên"
             rows={5}
             placeholder={'u_an, Nguyen An\nu_binh, Tran Binh\nchi@university.edu'}
             value={bulkText}
@@ -331,7 +336,7 @@ export default function AdminInvitesPage() {
               disabled={bulkBusy || !bulkText.trim()}
               onClick={() => void handleBulkCreate()}
             >
-              {bulkBusy ? 'Creating batch…' : 'Invite entire list'}
+              {bulkBusy ? 'Đang tạo…' : 'Mời cả danh sách'}
             </Button>
           </div>
         </section>
@@ -341,35 +346,35 @@ export default function AdminInvitesPage() {
       <div className="filters">
         <Select
           id="inv-status-filter"
-          label="Status filter"
+          label="Lọc trạng thái"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'all' | InviteStatus)}
           options={[
-            { value: 'all', label: `All (${invites.length})` },
-            { value: 'active', label: 'Active' },
-            { value: 'used', label: 'Used' },
-            { value: 'expired', label: 'Expired' },
-            { value: 'revoked', label: 'Revoked' },
+            { value: 'all', label: `Tất cả (${invites.length})` },
+            { value: 'active', label: 'Đang hoạt động' },
+            { value: 'used', label: 'Đã dùng' },
+            { value: 'expired', label: 'Hết hạn' },
+            { value: 'revoked', label: 'Đã thu hồi' },
           ]}
         />
       </div>
 
       {filtered.length === 0 ? (
         <EmptyState
-          title="No invites found"
-          description="Create an invite above to onboard learners into your training cohort."
+          title="Không có mã mời nào"
+          description="Tạo mã mời ở phía trên để thêm học viên."
         />
       ) : (
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
-                <th scope="col">Learner</th>
-                <th scope="col">Role</th>
-                <th scope="col">Status</th>
-                <th scope="col">Expires</th>
-                <th scope="col">Code</th>
-                <th scope="col">Actions</th>
+                <th scope="col">Học viên</th>
+                <th scope="col">Vai trò</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Hết hạn</th>
+                <th scope="col">Mã</th>
+                <th scope="col">Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -382,16 +387,21 @@ export default function AdminInvitesPage() {
                       <div className="small muted mono">{inv.uid}</div>
                     </td>
                     <td>
-                      <Badge label={inv.role} tone={inv.role === 'staff' ? 'warning' : 'neutral'} />
+                      <Badge
+                        label={vi(inv.role)}
+                        tone={inv.role === 'staff' ? 'warning' : 'neutral'}
+                      />
                     </td>
                     <td>
                       <Badge
-                        label={st}
+                        label={vi(st)}
                         tone={st === 'active' ? 'success' : st === 'revoked' ? 'danger' : 'neutral'}
                       />
                     </td>
                     <td className="small muted">
-                      {inv.expiresAt ? new Date(inv.expiresAt).toLocaleString() : 'No expiry'}
+                      {inv.expiresAt
+                        ? new Date(inv.expiresAt).toLocaleString('vi-VN')
+                        : 'Không hết hạn'}
                     </td>
                     <td className="mono small">{inv.code.slice(0, 10)}…</td>
                     <td>
@@ -403,11 +413,11 @@ export default function AdminInvitesPage() {
                             onClick={() =>
                               void copyText(
                                 buildInviteLink(inv.code),
-                                `Invite link for ${inv.name}`,
+                                `Liên kết mời của ${inv.name}`,
                               )
                             }
                           >
-                            Copy link
+                            Sao chép
                           </button>
                         )}
                         {!inv.revoked && (
@@ -417,7 +427,7 @@ export default function AdminInvitesPage() {
                             disabled={actionBusy === inv.code}
                             onClick={() => void handleResend(inv)}
                           >
-                            Resend (new code)
+                            Gửi lại (mã mới)
                           </button>
                         )}
                         {!inv.revoked && (
@@ -427,7 +437,7 @@ export default function AdminInvitesPage() {
                             disabled={actionBusy === inv.code}
                             onClick={() => setRevokeTarget(inv)}
                           >
-                            Revoke
+                            Thu hồi
                           </button>
                         )}
                       </div>
@@ -442,9 +452,9 @@ export default function AdminInvitesPage() {
 
       <ConfirmDialog
         open={Boolean(revokeTarget)}
-        title={`Revoke invite for ${revokeTarget?.name ?? ''}?`}
-        description="Once revoked, this invite code immediately stops working and cannot be redeemed."
-        confirmLabel="Revoke invite"
+        title={`Thu hồi mã mời của ${revokeTarget?.name ?? ''}?`}
+        description="Sau khi thu hồi, mã mời này ngừng hoạt động ngay và không dùng được nữa."
+        confirmLabel="Thu hồi mã mời"
         tone="danger"
         busy={Boolean(actionBusy)}
         onConfirm={() => void handleRevoke()}

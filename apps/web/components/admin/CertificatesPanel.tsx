@@ -27,8 +27,8 @@ export default function CertificatesPanel({
       <Notice notice={notice} />
       {data.certificates.length === 0 ? (
         <EmptyState
-          title="No certificates"
-          description="Certificates appear here when a learning path or exam is completed."
+          title="Chưa có chứng chỉ"
+          description="Chứng chỉ hiện ở đây khi học viên hoàn thành lộ trình hoặc bài thi."
         />
       ) : (
         <CertificateTable certificates={data.certificates} busy={busy} run={run} />
@@ -36,16 +36,15 @@ export default function CertificatesPanel({
       {pathId && (
         <section className="panel" aria-labelledby="ce-issue">
           <h2 id="ce-issue" className="h-panel">
-            Issue a path certificate
+            Cấp chứng chỉ lộ trình
           </h2>
           <p className="muted small">
-            Works even if the path is not finished. The audit trail records how many labs were
-            solved.
+            Cấp được cả khi chưa học xong lộ trình. Nhật ký sẽ ghi số lab đã giải.
           </p>
           <div className="stack">
             <Select
               id="ce-path"
-              label="Learning path"
+              label="Lộ trình"
               required
               value={pathId}
               onChange={(e) => setPicked(e.target.value)}
@@ -61,11 +60,11 @@ export default function CertificatesPanel({
                         method: 'POST',
                         body: { pathId },
                       }),
-                    'Certificate issued.',
+                    'Đã cấp chứng chỉ.',
                   )
                 }
               >
-                Issue certificate
+                Cấp chứng chỉ
               </Button>
             </div>
           </div>

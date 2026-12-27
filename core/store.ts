@@ -514,6 +514,8 @@ export interface PortalStore {
   addAuditLog?(entry: AuditLogEntry): Promise<void>;
   listAuditLogs?(limit?: number): Promise<AuditLogEntry[]>;
   listUserIdentities?(uid: string): Promise<string[]>;
+  /** Every linked sign-in, for the admin account list. */
+  listIdentities?(): Promise<{ uid: string; key: string }[]>;
   addSubmission(s: Submission): Promise<void>;
   addNote(uid: string, labId: string, text: string): Promise<void>;
   listNotes(uid: string, labId: string): Promise<string[]>;
@@ -1552,6 +1554,9 @@ export class MemoryStore implements PortalStore {
       .filter(([, u]) => u === uid)
       .map(([k]) => k);
   }
+  async listIdentities() {
+    return Object.entries(this.d.identities).map(([key, uid]) => ({ uid, key }));
+  }
   async claimInvite(h: string, k: string) {
     const cur = this.d.claims[h];
     if (cur && cur !== k) return false;
@@ -2172,6 +2177,12 @@ export async function firestoreStore(): Promise<PortalStore> {
       return (await db.collection(C.identities).where('userId', '==', uid).get()).docs.map(
         (d) => d.id,
       );
+    },
+    async listIdentities() {
+      return (await db.collection(C.identities).get()).docs.map((d) => ({
+        uid: d.data().userId as string,
+        key: d.id,
+      }));
     },
     async claimInvite(h, k) {
       const ref = db.doc(docPath.inviteClaim(h));

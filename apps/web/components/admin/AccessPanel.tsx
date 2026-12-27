@@ -8,8 +8,9 @@ import EmptyState from '../EmptyState';
 import TextInput from '../TextInput';
 import Notice from './Notice';
 import { useAdminAction } from './use-admin-action';
+import { vi } from '../../lib/admin-vi';
 
-const time = (ts: number | null) => (ts ? new Date(ts).toLocaleString() : 'Never');
+const time = (ts: number | null) => (ts ? new Date(ts).toLocaleString('vi-VN') : 'Chưa bao giờ');
 
 /** Identity, sign-in security, sessions, tokens and the change history of one account. */
 export default function AccessPanel({
@@ -38,7 +39,7 @@ export default function AccessPanel({
 
   function saveProfile(e: FormEvent) {
     e.preventDefault();
-    void run(() => api(`${base}/profile`, { method: 'PATCH', body: patch }), 'Profile updated.');
+    void run(() => api(`${base}/profile`, { method: 'PATCH', body: patch }), 'Đã cập nhật hồ sơ.');
   }
 
   return (
@@ -47,12 +48,12 @@ export default function AccessPanel({
       <div className="admin-grid-2">
         <section className="panel" aria-labelledby="ac-profile">
           <h2 id="ac-profile" className="h-panel">
-            Profile
+            Hồ sơ
           </h2>
           <form onSubmit={saveProfile} className="stack">
             <TextInput
               id="ac-name"
-              label="Name"
+              label="Tên"
               required
               maxLength={80}
               value={name}
@@ -60,14 +61,14 @@ export default function AccessPanel({
             />
             <TextInput
               id="ac-handle"
-              label="Handle"
+              label="Biệt danh"
               maxLength={24}
               value={handle}
               onChange={(e) => setHandle(e.target.value)}
             />
             <TextInput
               id="ac-org"
-              label="Organization"
+              label="Tổ chức"
               maxLength={100}
               value={organization}
               onChange={(e) => setOrganization(e.target.value)}
@@ -78,11 +79,11 @@ export default function AccessPanel({
                 checked={listed}
                 onChange={(e) => setListed(e.target.checked)}
               />
-              Show on the leaderboard
+              Hiện trên bảng xếp hạng
             </label>
             <div>
               <Button type="submit" disabled={busy || Object.keys(patch).length === 0}>
-                Save profile
+                Lưu hồ sơ
               </Button>
             </div>
           </form>
@@ -90,41 +91,41 @@ export default function AccessPanel({
 
         <section className="panel" aria-labelledby="ac-signin">
           <h2 id="ac-signin" className="h-panel">
-            Sign-in
+            Đăng nhập
           </h2>
           <dl className="stats">
             <div>
               <dt>Email</dt>
-              <dd style={{ overflowWrap: 'anywhere' }}>{p.email ?? 'None'}</dd>
+              <dd style={{ overflowWrap: 'anywhere' }}>{p.email ?? 'Không có'}</dd>
             </div>
             <div>
-              <dt>Methods</dt>
-              <dd>{data.signInMethods.join(', ') || 'Invite code'}</dd>
+              <dt>Cách đăng nhập</dt>
+              <dd>{data.signInMethods.map(vi).join(', ') || 'Mã mời'}</dd>
             </div>
             <div>
-              <dt>Created</dt>
+              <dt>Đã tạo</dt>
               <dd>{time(p.createdAt)}</dd>
             </div>
             <div>
-              <dt>Last sign-in</dt>
+              <dt>Đăng nhập gần nhất</dt>
               <dd>{time(p.lastLoginAt)}</dd>
             </div>
             <div>
-              <dt>Rules accepted</dt>
+              <dt>Đồng ý nội quy</dt>
               <dd>{time(p.rulesAcceptedAt)}</dd>
             </div>
             <div>
-              <dt>Two-factor</dt>
+              <dt>Xác thực 2 bước</dt>
               <dd>
                 <Badge
-                  label={p.mfaEnabled ? 'On' : 'Off'}
+                  label={p.mfaEnabled ? 'Đang bật' : 'Đang tắt'}
                   tone={p.mfaEnabled ? 'success' : 'neutral'}
                 />
               </dd>
             </div>
             {data.organizations.length > 0 && (
               <div>
-                <dt>Organizations</dt>
+                <dt>Tổ chức</dt>
                 <dd>{data.organizations.map((o) => `${o.name} (${o.role})`).join(', ')}</dd>
               </div>
             )}
@@ -136,11 +137,11 @@ export default function AccessPanel({
               onClick={() =>
                 void run(
                   () => api(`${base}/mfa/reset`, { method: 'POST', body: {} }),
-                  'Two-factor sign-in turned off. The learner can set it up again.',
+                  'Đã tắt xác thực 2 bước. Học viên có thể cài lại.',
                 )
               }
             >
-              Reset two-factor
+              Tắt xác thực 2 bước
             </Button>
           )}
         </section>
@@ -149,7 +150,7 @@ export default function AccessPanel({
       <section className="panel" aria-labelledby="ac-sessions">
         <div className="row between" style={{ marginBottom: 12 }}>
           <h2 id="ac-sessions" className="h-panel" style={{ margin: 0 }}>
-            Active sessions ({data.sessions.length})
+            Phiên đăng nhập ({data.sessions.length})
           </h2>
           <Button
             variant="danger"
@@ -157,35 +158,35 @@ export default function AccessPanel({
             onClick={() =>
               void run(
                 () => api(`${base}/sessions/revoke`, { method: 'POST', body: {} }),
-                'All other sessions ended. The live site follows within a minute.',
+                'Đã kết thúc mọi phiên khác. Web thật cập nhật trong vòng một phút.',
               )
             }
           >
-            End all sessions
+            Kết thúc tất cả
           </Button>
         </div>
         {data.sessions.length === 0 ? (
-          <p className="muted small">Not signed in anywhere.</p>
+          <p className="muted small">Không đăng nhập ở đâu.</p>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Device</th>
-                  <th scope="col">Signed in</th>
-                  <th scope="col">Last seen</th>
-                  <th scope="col">Action</th>
+                  <th scope="col">Thiết bị</th>
+                  <th scope="col">Đăng nhập lúc</th>
+                  <th scope="col">Hoạt động gần nhất</th>
+                  <th scope="col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {data.sessions.map((s) => (
                   <tr key={s.id}>
-                    <td className="small">{s.userAgent ?? 'Unknown'}</td>
+                    <td className="small">{s.userAgent ?? 'Không rõ'}</td>
                     <td className="small muted">{time(s.createdAt)}</td>
                     <td className="small muted">{time(s.lastSeenAt)}</td>
                     <td>
                       {s.current ? (
-                        <span className="small muted">This session</span>
+                        <span className="small muted">Phiên này</span>
                       ) : (
                         <Button
                           variant="ghost"
@@ -197,11 +198,11 @@ export default function AccessPanel({
                                   method: 'POST',
                                   body: { sessionId: s.id },
                                 }),
-                              'Session ended.',
+                              'Đã kết thúc phiên.',
                             )
                           }
                         >
-                          End
+                          Kết thúc
                         </Button>
                       )}
                     </td>
@@ -216,14 +217,14 @@ export default function AccessPanel({
       {data.tokens.length > 0 && (
         <section className="panel" aria-labelledby="ac-tokens">
           <h2 id="ac-tokens" className="h-panel">
-            API tokens ({data.tokens.length})
+            API token ({data.tokens.length})
           </h2>
           <ul className="labs">
             {data.tokens.map((t) => (
               <li key={t.id} className="lab-row">
                 <div>
                   <strong>{t.name}</strong> <code className="small muted">{t.prefix}…</code>
-                  <div className="small muted">Last used: {time(t.lastUsedAt)}</div>
+                  <div className="small muted">Dùng lần cuối: {time(t.lastUsedAt)}</div>
                 </div>
                 <Button
                   variant="ghost"
@@ -235,11 +236,11 @@ export default function AccessPanel({
                           method: 'POST',
                           body: {},
                         }),
-                      `Token “${t.name}” revoked.`,
+                      `Token “${t.name}” đã bị thu hồi.`,
                     )
                   }
                 >
-                  Revoke
+                  Thu hồi
                 </Button>
               </li>
             ))}
@@ -249,29 +250,29 @@ export default function AccessPanel({
 
       <section className="panel" aria-labelledby="ac-history">
         <h2 id="ac-history" className="h-panel">
-          Account history
+          Lịch sử tài khoản
         </h2>
         {data.history.length === 0 ? (
           <EmptyState
-            title="Nothing recorded yet"
-            description="Changes and sign-ins appear here."
+            title="Chưa có gì"
+            description="Các thay đổi và lần đăng nhập sẽ hiện ở đây."
           />
         ) : (
           <div className="table-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Time</th>
-                  <th scope="col">Action</th>
-                  <th scope="col">By</th>
-                  <th scope="col">Reason</th>
+                  <th scope="col">Thời gian</th>
+                  <th scope="col">Thao tác</th>
+                  <th scope="col">Bởi</th>
+                  <th scope="col">Lý do</th>
                 </tr>
               </thead>
               <tbody>
                 {data.history.map((h, i) => (
                   <tr key={`${h.ts}_${i}`}>
                     <td className="small muted">{time(h.ts)}</td>
-                    <td className="mono small">{h.action}</td>
+                    <td className="small">{vi(h.action)}</td>
                     <td className="mono small">{h.actor}</td>
                     <td className="small">{String(h.metadata?.reason ?? '—')}</td>
                   </tr>

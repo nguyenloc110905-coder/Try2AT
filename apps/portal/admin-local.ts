@@ -54,9 +54,9 @@ const LOCAL_PATHS =
 
 export const localSurfaceOnly: RequestHandler = (req, _res, next) => {
   if (!isLoopback(req.socket.remoteAddress))
-    return next(new HttpError(403, 'This console only answers on its own machine.', 'forbidden'));
+    return next(new HttpError(403, 'Trang quản trị chỉ mở được trên chính máy này.', 'forbidden'));
   if (!LOCAL_PATHS.test(req.path) && !(req.method === 'GET' && req.path === '/api/me'))
-    return next(new HttpError(404, 'Not available in the local admin console.', 'not_found'));
+    return next(new HttpError(404, 'Không dùng được trong trang quản trị nội bộ.', 'not_found'));
   next();
 };
 
@@ -71,7 +71,7 @@ function readReason(req: Request): string {
   if (reason.length < MIN_REASON || reason.length > MAX_REASON)
     throw new HttpError(
       400,
-      `Write a reason of ${MIN_REASON} to ${MAX_REASON} characters for this change.`,
+      `Lý do cần từ ${MIN_REASON} đến ${MAX_REASON} ký tự.`,
       'reason_required',
     );
   return reason;
@@ -91,9 +91,9 @@ export class AdminLocalGate {
   private assertOperator(req: Request): { uid: string; sid: string } {
     const { user, sessionId, authMethod } = req as Authed;
     if (authMethod !== 'session' || !sessionId)
-      throw new HttpError(403, 'API tokens cannot operate the admin console.', 'forbidden');
+      throw new HttpError(403, 'Không dùng API token cho trang quản trị được.', 'forbidden');
     if (user.role !== 'staff' || !this.cfg.adminUids?.includes(user.id))
-      throw new HttpError(403, 'This account may not operate the admin console.', 'forbidden');
+      throw new HttpError(403, 'Tài khoản này không được phép dùng trang quản trị.', 'forbidden');
     return { uid: user.id, sid: sessionId };
   }
 
@@ -111,7 +111,7 @@ export class AdminLocalGate {
     try {
       const { sid } = this.assertOperator(req);
       if (!this.expiresAt(sid))
-        throw new HttpError(403, 'The admin console is locked.', 'admin_locked');
+        throw new HttpError(403, 'Trang quản trị đang khóa.', 'admin_locked');
       this.unlocked.get(sid)!.lastUsed = this.now();
       if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
       reasonContext.run({ reason: readReason(req) }, next);
@@ -156,7 +156,7 @@ export class AdminLocalGate {
               action: 'admin_unlock_failed',
               createdAt: now,
             });
-            throw new HttpError(401, 'That code is wrong or already used.', 'invalid_mfa_code');
+            throw new HttpError(401, 'Mã sai hoặc đã dùng rồi.', 'invalid_mfa_code');
           }
         }
         this.unlocked.set(sid, { since: now, lastUsed: now });
@@ -180,7 +180,7 @@ export class AdminLocalGate {
   private async acceptCode(uid: string, code: string, now: number): Promise<boolean> {
     const user = await this.store.getUser(uid);
     if (!user?.mfaEnabled || !user.mfaSecret)
-      throw new HttpError(403, 'Set up an authenticator app first.', 'mfa_not_enabled');
+      throw new HttpError(403, 'Hãy cài ứng dụng xác thực trước.', 'mfa_not_enabled');
     for (const [k, until] of this.usedCodes) if (until <= now) this.usedCodes.delete(k);
     const digits = code.replace(/[\s-]+/g, ''); // same normalization as verifyTotp
     if (verifyTotp(user.mfaSecret, digits, { timeMs: now })) {

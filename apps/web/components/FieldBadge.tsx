@@ -1,3 +1,5 @@
+import { localText } from '../lib/admin-vi';
+
 export interface FieldBadgeProps {
   required?: boolean;
 }
@@ -5,10 +7,10 @@ export interface FieldBadgeProps {
 /** Consistent required (*) or (optional) indicator for form fields. */
 export default function FieldBadge({ required }: FieldBadgeProps) {
   return required ? (
-    <span className="field-req" aria-label="required">
+    <span className="field-req" aria-label={localText('required')}>
       *
     </span>
   ) : (
-    <span className="muted field-opt">(optional)</span>
+    <span className="muted field-opt">{localText('(optional)')}</span>
   );
 }

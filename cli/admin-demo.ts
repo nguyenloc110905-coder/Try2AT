@@ -25,6 +25,9 @@ export async function seedAdminDemo(file: string, now = Date.now()): Promise<voi
       createdAt: now - (30 - i) * DAY,
       lastLoginAt: now - i * DAY,
     });
+  await store.linkIdentity('google.com_demo-an', 'u_demo_an');
+  await store.linkIdentity('password_demo-an', 'u_demo_an');
+  await store.linkIdentity('github.com_demo-binh', 'u_demo_binh');
   for (const [i, labId] of path.labIds.entries())
     await store.putProgress('u_demo_an', labId, {
       ...emptyProgress(),

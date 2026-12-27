@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { localText } from '../lib/admin-vi';
 
 export interface ModalProps {
   open: boolean;
@@ -53,7 +54,7 @@ export default function Modal({ open, title, onClose, children }: ModalProps) {
             type="button"
             className="btn btn-ghost"
             onClick={onClose}
-            aria-label="Close dialog"
+            aria-label={localText('Close dialog')}
           >
             ✕
           </button>

@@ -22,5 +22,5 @@ export function useAdminAction(reload: () => unknown) {
       setBusy(false);
     }
   }
-  return { busy, notice, run };
+  return { busy, notice, run, clear: () => setNotice(null) };
 }

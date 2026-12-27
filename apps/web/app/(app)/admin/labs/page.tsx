@@ -22,6 +22,7 @@ import type {
 import { IS_LOCAL_ADMIN } from '../../../../lib/admin-surface';
 import { ApiError, api } from '../../../../lib/api';
 import { useApi } from '../../../../lib/use-api';
+import { vi } from '../../../../lib/admin-vi';
 
 type OpsTab = 'catalog' | 'instances' | 'writeups' | 'feedback';
 type LabSortKey =
@@ -111,7 +112,7 @@ export default function AdminLabsOpsPage() {
       });
       setNotice({
         tone: 'ok',
-        text: `Lab "${publishTarget.title}" is now ${nextPublished ? 'Published' : 'Unpublished'}.`,
+        text: `Lab "${publishTarget.title}" hiện đang ${nextPublished ? 'Đang hiện' : 'Đang ẩn'}.`,
       });
       setPublishTarget(null);
       await labsApi.reload();
@@ -132,7 +133,7 @@ export default function AdminLabsOpsPage() {
       );
       setNotice({
         tone: res.verifierStatus === 'healthy' ? 'ok' : 'err',
-        text: `Health check for ${lab.id}: ${res.verifierStatus.toUpperCase()} (${res.durationMs}ms)${res.error ? ` — ${res.error}` : ''}`,
+        text: `Kết quả kiểm tra ${lab.id}: ${res.verifierStatus.toUpperCase()} (${res.durationMs}ms)${res.error ? ` — ${res.error}` : ''}`,
       });
       await labsApi.reload();
     } catch (e) {
@@ -153,7 +154,7 @@ export default function AdminLabsOpsPage() {
       });
       setNotice({
         tone: 'ok',
-        text: `Stopped instance ${stopInstTarget.instanceId} (${stopInstTarget.labId}).`,
+        text: `Đã dừng phiên ${stopInstTarget.instanceId} (${stopInstTarget.labId}).`,
       });
       setStopInstTarget(null);
       await instancesApi.reload();
@@ -174,7 +175,7 @@ export default function AdminLabsOpsPage() {
       });
       setNotice({
         tone: 'ok',
-        text: `Extended instance ${inst.instanceId} by +15 minutes (within TTL cap).`,
+        text: `Đã gia hạn phiên ${inst.instanceId} thêm 15 phút (trong giới hạn cho phép).`,
       });
       await instancesApi.reload();
     } catch (e) {
@@ -193,7 +194,7 @@ export default function AdminLabsOpsPage() {
         body: {},
       });
       setStopAllOpen(false);
-      setNotice({ tone: 'ok', text: `Stopped ${res.stoppedCount} active/queued instance(s).` });
+      setNotice({ tone: 'ok', text: `Đã dừng ${res.stoppedCount} phiên đang chạy hoặc đang chờ.` });
       await instancesApi.reload();
     } catch (e) {
       setNotice({ tone: 'err', text: (e as ApiError).message });
@@ -218,7 +219,7 @@ export default function AdminLabsOpsPage() {
       setRejectReason('');
       setNotice({
         tone: 'ok',
-        text: `Writeup "${item.title}" marked as ${status}.`,
+        text: `Bài viết "${item.title}" đã chuyển thành ${status}.`,
       });
       await writeupsApi.reload();
     } catch (e) {
@@ -238,7 +239,7 @@ export default function AdminLabsOpsPage() {
       });
       setNotice({
         tone: 'ok',
-        text: `Feedback item marked as ${!item.resolved ? 'resolved' : 'open'}.`,
+        text: `Góp ý đã chuyển thành ${!item.resolved ? 'đã xử lý' : 'chưa xử lý'}.`,
       });
       await feedbackApi.reload();
     } catch (e) {
@@ -254,7 +255,7 @@ export default function AdminLabsOpsPage() {
       <InlineError
         message={labsApi.error.message}
         onRetry={() => void labsApi.reload()}
-        retryLabel="Retry"
+        retryLabel="Thử lại"
       />
     );
   }
@@ -265,19 +266,14 @@ export default function AdminLabsOpsPage() {
     <section aria-labelledby="adm-labs-title" className="stack">
       <div className="page-head">
         <div>
-          <PageTitle
-            id="adm-labs-title"
-            className="h-page"
-            text="Lab Operations &amp; Verifier Health"
-          />
+          <PageTitle id="adm-labs-title" className="h-page" text="Vận hành lab và bộ kiểm" />
           <p className="muted small" style={{ margin: '4px 0 0' }}>
-            Publish controls, verifier diagnostics, difficulty telemetry, active instances, and
-            learner content queues.
+            Ẩn/hiện lab, kết quả bộ kiểm, độ khó, phiên đang chạy và nội dung học viên gửi.
           </p>
         </div>
         {!IS_LOCAL_ADMIN && (
           <button type="button" className="btn btn-danger" onClick={() => setStopAllOpen(true)}>
-            Stop all running labs (
+            Dừng mọi lab đang chạy (
             {(instancesApi.data?.totalRunning ?? 0) + (instancesApi.data?.totalQueued ?? 0)})
           </button>
         )}
@@ -291,41 +287,41 @@ export default function AdminLabsOpsPage() {
 
       <div className="grid-4">
         <Card>
-          <div className="muted small">Published labs</div>
+          <div className="muted small">Lab đang hiện</div>
           <strong>
             {summary.published}/{summary.total}
           </strong>
         </Card>
         <Card>
-          <div className="muted small">Verifier healthy</div>
+          <div className="muted small">Bộ kiểm đạt</div>
           <strong>{summary.healthy}</strong>
-          <span className="small muted">{summary.untested} untested</span>
+          <span className="small muted">{summary.untested} chưa kiểm</span>
         </Card>
         <Card>
-          <div className="muted small">Verifier failing</div>
+          <div className="muted small">Bộ kiểm lỗi</div>
           <strong>{summary.failing}</strong>
         </Card>
         <Card>
-          <div className="muted small">High-L3 hint alerts</div>
+          <div className="muted small">Lab bị mở nhiều gợi ý L3</div>
           <strong>{summary.highL3Count}</strong>
         </Card>
       </div>
 
-      <div className="admin-tabs" role="tablist" aria-label="Lab operations sections">
+      <div className="admin-tabs" role="tablist" aria-label="Các mục vận hành lab">
         {(
           [
-            ['catalog', `Labs & verifiers (${summary.total})`],
+            ['catalog', `Lab và bộ kiểm (${summary.total})`],
             // Running labs exist only in the hosted server's memory.
             ...(IS_LOCAL_ADMIN
               ? []
               : ([
                   [
                     'instances',
-                    `Instances & queue (${(instancesApi.data?.totalRunning ?? 0) + (instancesApi.data?.totalQueued ?? 0)})`,
+                    `Phiên lab và hàng chờ (${(instancesApi.data?.totalRunning ?? 0) + (instancesApi.data?.totalQueued ?? 0)})`,
                   ],
                 ] as const)),
-            ['writeups', `Writeup moderation (${writeupsApi.data?.length ?? 0})`],
-            ['feedback', `Learner feedback (${feedbackApi.data?.length ?? 0})`],
+            ['writeups', `Duyệt bài viết (${writeupsApi.data?.length ?? 0})`],
+            ['feedback', `Góp ý học viên (${feedbackApi.data?.length ?? 0})`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -362,14 +358,14 @@ export default function AdminLabsOpsPage() {
                       Lab {arrow('title')}
                     </button>
                   </th>
-                  <th scope="col">Visibility</th>
+                  <th scope="col">Hiển thị</th>
                   <th scope="col">
                     <button
                       type="button"
                       className="sort-btn"
                       onClick={() => toggleSort('verifierStatus')}
                     >
-                      Verifier {arrow('verifierStatus')}
+                      Bộ kiểm {arrow('verifierStatus')}
                     </button>
                   </th>
                   <th scope="col">
@@ -378,7 +374,7 @@ export default function AdminLabsOpsPage() {
                       className="sort-btn"
                       onClick={() => toggleSort('solveRate')}
                     >
-                      Solve rate {arrow('solveRate')}
+                      Tỉ lệ giải {arrow('solveRate')}
                     </button>
                   </th>
                   <th scope="col">
@@ -387,15 +383,15 @@ export default function AdminLabsOpsPage() {
                       className="sort-btn"
                       onClick={() => toggleSort('medianActiveMinutes')}
                     >
-                      Median TTS {arrow('medianActiveMinutes')}
+                      Thời gian giải (trung vị) {arrow('medianActiveMinutes')}
                     </button>
                   </th>
                   <th scope="col">
                     <button type="button" className="sort-btn" onClick={() => toggleSort('l3Rate')}>
-                      L3 hint rate {arrow('l3Rate')}
+                      Tỉ lệ gợi ý L3 {arrow('l3Rate')}
                     </button>
                   </th>
-                  <th scope="col">Controls</th>
+                  <th scope="col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -405,22 +401,20 @@ export default function AdminLabsOpsPage() {
                     <td>
                       <strong>{lab.title}</strong>
                       <div className="small muted mono">
-                        {lab.id} · Class {lab.class}
+                        {lab.id} · Loại {lab.class}
                         {lab.mode === 'capstone' ? ' · Capstone' : ''}
                       </div>
                     </td>
                     <td>
                       <Badge
-                        label={lab.published ? 'Published' : 'Unpublished'}
+                        label={lab.published ? 'Đang hiện' : 'Đang ẩn'}
                         tone={lab.published ? 'success' : 'neutral'}
                       />
-                      {lab.publishOverride !== null && (
-                        <div className="small muted">Manual override</div>
-                      )}
+                      {lab.publishOverride !== null && <div className="small muted">Chỉnh tay</div>}
                     </td>
                     <td>
                       <Badge
-                        label={lab.verifierStatus}
+                        label={vi(lab.verifierStatus)}
                         tone={
                           lab.verifierStatus === 'healthy'
                             ? 'success'
@@ -430,7 +424,7 @@ export default function AdminLabsOpsPage() {
                         }
                       />
                       {lab.failedStep && (
-                        <div className="small form-err">Failed: {lab.failedStep}</div>
+                        <div className="small form-err">Lỗi ở: {lab.failedStep}</div>
                       )}
                     </td>
                     <td>
@@ -441,14 +435,14 @@ export default function AdminLabsOpsPage() {
                     </td>
                     <td>
                       {lab.medianActiveMinutes !== null ? `${lab.medianActiveMinutes}m` : '—'}
-                      <div className="small muted">avg {lab.avgActiveMinutes}m</div>
+                      <div className="small muted">TB {lab.avgActiveMinutes}m</div>
                     </td>
                     <td>
                       <Badge
                         label={`${Math.round(lab.l3Rate * 100)}%`}
                         tone={lab.highL3Alert ? 'warning' : 'neutral'}
                       />
-                      {lab.highL3Alert && <div className="small muted">High L3 signal</div>}
+                      {lab.highL3Alert && <div className="small muted">L3 cao</div>}
                     </td>
                     <td>
                       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -457,7 +451,7 @@ export default function AdminLabsOpsPage() {
                           className="btn btn-secondary"
                           onClick={() => setInspectLab(lab)}
                         >
-                          Inspect
+                          Xem
                         </button>
                         <button
                           type="button"
@@ -465,14 +459,14 @@ export default function AdminLabsOpsPage() {
                           disabled={verifyingId === lab.id}
                           onClick={() => void handleRunVerify(lab)}
                         >
-                          {verifyingId === lab.id ? 'Checking…' : 'Run check'}
+                          {verifyingId === lab.id ? 'Đang kiểm…' : 'Kiểm tra'}
                         </button>
                         <button
                           type="button"
                           className={lab.published ? 'btn btn-ghost' : 'btn btn-primary'}
                           onClick={() => setPublishTarget(lab)}
                         >
-                          {lab.published ? 'Unpublish' : 'Publish'}
+                          {lab.published ? 'Ẩn' : 'Hiện'}
                         </button>
                       </div>
                     </td>
@@ -485,27 +479,28 @@ export default function AdminLabsOpsPage() {
           {/* ADM-036: Chapter-level difficulty comparison */}
           <section className="panel" aria-labelledby="adm-chap-compare">
             <h2 id="adm-chap-compare" className="h-panel" style={{ marginTop: 0 }}>
-              Chapter difficulty comparison
+              So sánh độ khó giữa các chương
             </h2>
             <p className="muted small" style={{ marginTop: 0 }}>
-              Compare average solve rate and L3 hint usage across chapters to identify outlier labs.
+              So sánh tỉ lệ giải và mức dùng gợi ý L3 trung bình của các chương để tìm lab lệch
+              chuẩn.
             </p>
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th scope="col">Chapter</th>
-                    <th scope="col">Published / Total</th>
-                    <th scope="col">Avg solve rate</th>
-                    <th scope="col">Avg L3 rate</th>
-                    <th scope="col">Outlier labs</th>
+                    <th scope="col">Chương</th>
+                    <th scope="col">Đang hiện / Tổng</th>
+                    <th scope="col">Tỉ lệ giải TB</th>
+                    <th scope="col">Tỉ lệ L3 TB</th>
+                    <th scope="col">Lab lệch chuẩn</th>
                   </tr>
                 </thead>
                 <tbody>
                   {chapters.map((ch) => (
                     <tr key={ch.chapter}>
                       <td>
-                        <strong>Chapter {ch.chapter}</strong>
+                        <strong>Chương {ch.chapter}</strong>
                       </td>
                       <td>
                         {ch.publishedCount}/{ch.labCount}
@@ -514,7 +509,7 @@ export default function AdminLabsOpsPage() {
                       <td>{Math.round(ch.avgL3Rate * 100)}%</td>
                       <td>
                         {ch.outlierLabs.length === 0 ? (
-                          <span className="muted small">Balanced</span>
+                          <span className="muted small">Cân bằng</span>
                         ) : (
                           ch.outlierLabs.map((id) => (
                             <code key={id} className="small" style={{ marginRight: 6 }}>
@@ -537,24 +532,24 @@ export default function AdminLabsOpsPage() {
         <div className="stack">
           <section className="panel">
             <h2 className="h-panel" style={{ marginTop: 0 }}>
-              Running instances ({instancesApi.data?.totalRunning ?? 0})
+              Phiên đang chạy ({instancesApi.data?.totalRunning ?? 0})
             </h2>
             {(instancesApi.data?.running ?? []).length === 0 ? (
               <EmptyState
-                title="No active instances"
-                description="Live learner lab containers and sandbox sessions will appear here."
+                title="Không có phiên nào"
+                description="Phiên lab đang chạy của học viên sẽ hiện ở đây."
               />
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th scope="col">Instance ID</th>
-                      <th scope="col">Learner</th>
+                      <th scope="col">ID phiên</th>
+                      <th scope="col">Học viên</th>
                       <th scope="col">Lab</th>
-                      <th scope="col">State</th>
-                      <th scope="col">Remaining TTL</th>
-                      <th scope="col">Actions</th>
+                      <th scope="col">Trạng thái</th>
+                      <th scope="col">Còn lại</th>
+                      <th scope="col">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -570,7 +565,7 @@ export default function AdminLabsOpsPage() {
                           <div className="small muted mono">{inst.labId}</div>
                         </td>
                         <td>
-                          <Badge label={inst.state} tone="success" />
+                          <Badge label={vi(inst.state)} tone="success" />
                         </td>
                         <td className="mono small">{formatSeconds(inst.remainingSeconds)}</td>
                         <td>
@@ -581,7 +576,7 @@ export default function AdminLabsOpsPage() {
                               disabled={busy}
                               onClick={() => void handleExtendInstance(inst)}
                             >
-                              +15m TTL
+                              +15 phút
                             </button>
                             <button
                               type="button"
@@ -589,7 +584,7 @@ export default function AdminLabsOpsPage() {
                               disabled={busy}
                               onClick={() => setStopInstTarget(inst)}
                             >
-                              Stop
+                              Dừng
                             </button>
                           </div>
                         </td>
@@ -603,22 +598,22 @@ export default function AdminLabsOpsPage() {
 
           <section className="panel">
             <h2 className="h-panel" style={{ marginTop: 0 }}>
-              Waiting queue ({instancesApi.data?.totalQueued ?? 0})
+              Hàng chờ ({instancesApi.data?.totalQueued ?? 0})
             </h2>
             {(instancesApi.data?.queued ?? []).length === 0 ? (
               <EmptyState
-                title="Queue is empty"
-                description="No learners are currently waiting for a lab sandbox slot."
+                title="Hàng chờ trống"
+                description="Không có học viên nào đang chờ mở lab."
               />
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th scope="col">Learner</th>
+                      <th scope="col">Học viên</th>
                       <th scope="col">Lab</th>
-                      <th scope="col">Waiting duration</th>
-                      <th scope="col">Actions</th>
+                      <th scope="col">Đã chờ</th>
+                      <th scope="col">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -633,7 +628,7 @@ export default function AdminLabsOpsPage() {
                             className="btn btn-danger"
                             onClick={() => setStopInstTarget(inst)}
                           >
-                            Cancel
+                            Hủy
                           </button>
                         </td>
                       </tr>
@@ -652,22 +647,22 @@ export default function AdminLabsOpsPage() {
           <div className="filters">
             <Select
               id="writeup-status-filter"
-              label="Moderation status"
+              label="Trạng thái duyệt"
               value={writeupFilter}
               onChange={(e) =>
                 setWriteupFilter(e.target.value as 'pending' | 'approved' | 'rejected')
               }
               options={[
-                { value: 'pending', label: 'Pending review' },
-                { value: 'approved', label: 'Approved' },
-                { value: 'rejected', label: 'Rejected' },
+                { value: 'pending', label: 'Chờ duyệt' },
+                { value: 'approved', label: 'Đã duyệt' },
+                { value: 'rejected', label: 'Đã từ chối' },
               ]}
             />
           </div>
           {(writeupsApi.data ?? []).length === 0 ? (
             <EmptyState
-              title="No writeups in this queue"
-              description="Learner-submitted writeups waiting for moderation appear here."
+              title="Không có bài viết nào"
+              description="Bài viết học viên gửi sẽ hiện ở đây."
             />
           ) : (
             <div className="stack">
@@ -677,12 +672,12 @@ export default function AdminLabsOpsPage() {
                     <div>
                       <strong>{wu.title}</strong>
                       <div className="small muted">
-                        By {wu.authorName ?? wu.uid} · <code>{wu.labId}</code> ·{' '}
-                        {new Date(wu.createdAt).toLocaleString()}
+                        Bởi {wu.authorName ?? wu.uid} · <code>{wu.labId}</code> ·{' '}
+                        {new Date(wu.createdAt).toLocaleString('vi-VN')}
                       </div>
                     </div>
                     <Badge
-                      label={wu.status}
+                      label={vi(wu.status)}
                       tone={
                         wu.status === 'approved'
                           ? 'success'
@@ -706,7 +701,7 @@ export default function AdminLabsOpsPage() {
                     {wu.content}
                   </pre>
                   {wu.reviewNote && (
-                    <div className="small muted">Instructor note: {wu.reviewNote}</div>
+                    <div className="small muted">Ghi chú của quản trị: {wu.reviewNote}</div>
                   )}
                   {wu.status === 'pending' && (
                     <div className="row" style={{ gap: 8 }}>
@@ -715,7 +710,7 @@ export default function AdminLabsOpsPage() {
                         disabled={busy}
                         onClick={() => void handleModerateWriteup(wu, 'approved')}
                       >
-                        Approve for cohort
+                        Duyệt
                       </Button>
                       <button
                         type="button"
@@ -726,7 +721,7 @@ export default function AdminLabsOpsPage() {
                           setRejectReason('');
                         }}
                       >
-                        Reject with reason
+                        Từ chối, ghi lý do
                       </button>
                     </div>
                   )}
@@ -743,52 +738,54 @@ export default function AdminLabsOpsPage() {
           <div className="filters">
             <Select
               id="fb-filter"
-              label="Resolution filter"
+              label="Lọc góp ý"
               value={feedbackFilter}
               onChange={(e) => setFeedbackFilter(e.target.value as 'false' | 'true' | 'all')}
               options={[
-                { value: 'false', label: 'Unresolved' },
-                { value: 'true', label: 'Resolved' },
-                { value: 'all', label: 'All feedback' },
+                { value: 'false', label: 'Chưa xử lý' },
+                { value: 'true', label: 'Đã xử lý' },
+                { value: 'all', label: 'Tất cả góp ý' },
               ]}
             />
           </div>
           {(feedbackApi.data ?? []).length === 0 ? (
             <EmptyState
-              title="No learner feedback items"
-              description="Feedback submitted by learners from lab pages appears here."
+              title="Không có góp ý nào"
+              description="Góp ý học viên gửi từ trang lab sẽ hiện ở đây."
             />
           ) : (
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th scope="col">Time</th>
+                    <th scope="col">Thời gian</th>
                     <th scope="col">Lab</th>
-                    <th scope="col">Learner</th>
-                    <th scope="col">Category</th>
-                    <th scope="col">Message</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Action</th>
+                    <th scope="col">Học viên</th>
+                    <th scope="col">Loại</th>
+                    <th scope="col">Nội dung</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {feedbackApi.data!.map((fb) => (
                     <tr key={fb.id}>
-                      <td className="small muted">{new Date(fb.createdAt).toLocaleString()}</td>
+                      <td className="small muted">
+                        {new Date(fb.createdAt).toLocaleString('vi-VN')}
+                      </td>
                       <td>
                         <strong>{fb.labTitle ?? fb.labId}</strong>
                         <div className="small muted mono">{fb.labId}</div>
                       </td>
                       <td>{fb.userName ?? fb.uid}</td>
                       <td>
-                        <Badge label={fb.category} tone="neutral" />
+                        <Badge label={vi(fb.category)} tone="neutral" />
                         {fb.rating ? <div className="small muted">{fb.rating}/5 ★</div> : null}
                       </td>
                       <td style={{ whiteSpace: 'pre-wrap' }}>{fb.message}</td>
                       <td>
                         <Badge
-                          label={fb.resolved ? 'Resolved' : 'Open'}
+                          label={fb.resolved ? 'Đã xử lý' : 'Chưa xử lý'}
                           tone={fb.resolved ? 'success' : 'warning'}
                         />
                       </td>
@@ -799,7 +796,7 @@ export default function AdminLabsOpsPage() {
                           disabled={busy}
                           onClick={() => void handleToggleFeedback(fb)}
                         >
-                          {fb.resolved ? 'Reopen' : 'Mark resolved'}
+                          {fb.resolved ? 'Mở lại' : 'Đánh dấu đã xử lý'}
                         </button>
                       </td>
                     </tr>
@@ -814,16 +811,16 @@ export default function AdminLabsOpsPage() {
       {/* ADM-032 & ADM-035: Lab Verifier Error Report + Solve-Time Distribution Modal */}
       <Modal
         open={Boolean(inspectLab)}
-        title={inspectLab ? `${inspectLab.title} (${inspectLab.id})` : 'Lab details'}
+        title={inspectLab ? `${inspectLab.title} (${inspectLab.id})` : 'Chi tiết lab'}
         onClose={() => setInspectLab(null)}
       >
         {inspectLab && (
           <div className="stack" style={{ gap: 14 }}>
             <div>
-              <h3 style={{ margin: '0 0 6px', fontSize: '0.95rem' }}>Verifier report</h3>
+              <h3 style={{ margin: '0 0 6px', fontSize: '0.95rem' }}>Kết quả bộ kiểm</h3>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                 <Badge
-                  label={`Status: ${inspectLab.verifierStatus}`}
+                  label={`Trạng thái: ${vi(inspectLab.verifierStatus)}`}
                   tone={
                     inspectLab.verifierStatus === 'healthy'
                       ? 'success'
@@ -833,17 +830,17 @@ export default function AdminLabsOpsPage() {
                   }
                 />
                 <Badge
-                  label={`intended: ${inspectLab.steps.intended ?? 'unknown'}`}
+                  label={`Giải đúng cách: ${vi(inspectLab.steps.intended ?? 'unknown')}`}
                   tone={inspectLab.steps.intended === 'pass' ? 'success' : 'neutral'}
                 />
                 <Badge
-                  label={`negative: ${inspectLab.steps.negative ?? 'unknown'}`}
+                  label={`Chặn sai cách: ${vi(inspectLab.steps.negative ?? 'unknown')}`}
                   tone={inspectLab.steps.negative === 'pass' ? 'success' : 'neutral'}
                 />
               </div>
               {inspectLab.checkedAt && (
                 <div className="small muted">
-                  Last checked: {new Date(inspectLab.checkedAt).toLocaleString()}
+                  Kiểm lần cuối: {new Date(inspectLab.checkedAt).toLocaleString('vi-VN')}
                   {inspectLab.durationMs ? ` (${inspectLab.durationMs}ms)` : ''}
                 </div>
               )}
@@ -851,24 +848,24 @@ export default function AdminLabsOpsPage() {
                 <div className="notice err" style={{ marginTop: 8 }}>
                   {inspectLab.failedStep && (
                     <div>
-                      <strong>Failed step:</strong> {inspectLab.failedStep}
+                      <strong>Bước lỗi:</strong> {inspectLab.failedStep}
                     </div>
                   )}
                   <code style={{ whiteSpace: 'pre-wrap' }}>{inspectLab.error}</code>
                 </div>
               ) : (
-                <p className="small muted">No verifier failure details recorded.</p>
+                <p className="small muted">Không có thông tin lỗi.</p>
               )}
             </div>
 
             {/* ADM-035: Solve-time distribution histogram */}
             <div>
               <h3 style={{ margin: '0 0 6px', fontSize: '0.95rem' }}>
-                Solve-time distribution ({inspectLab.solved} solved)
+                Phân bố thời gian giải ({inspectLab.solved} lượt giải)
               </h3>
               <p className="small muted" style={{ margin: '0 0 8px' }}>
-                Median: {inspectLab.medianActiveMinutes ?? '—'}m · Average:{' '}
-                {inspectLab.avgActiveMinutes}m · Avg wrong submits: {inspectLab.avgWrongSubmits}
+                Trung vị: {inspectLab.medianActiveMinutes ?? '—'}phút · Trung bình:{' '}
+                {inspectLab.avgActiveMinutes}phút · Số lần nộp sai TB: {inspectLab.avgWrongSubmits}
               </p>
               <div className="dist-bars">
                 {inspectLab.solveDurationBuckets.map((b) => {
@@ -901,15 +898,15 @@ export default function AdminLabsOpsPage() {
         open={Boolean(publishTarget)}
         title={
           publishTarget?.published
-            ? `Unpublish "${publishTarget.title}"?`
-            : `Publish "${publishTarget?.title}"?`
+            ? `Ẩn "${publishTarget.title}"?`
+            : `Hiện "${publishTarget?.title}"?`
         }
         description={
           publishTarget?.published
-            ? 'Unpublishing hides this lab immediately from learners (returns 404). Existing learner progress is preserved.'
-            : 'Publishing overrides verifier gating and makes this lab immediately visible to learners.'
+            ? 'Học viên sẽ không thấy lab này nữa (báo 404). Tiến độ đã có vẫn được giữ.'
+            : 'Lab sẽ hiện cho học viên kể cả khi bộ kiểm chưa đạt.'
         }
-        confirmLabel={publishTarget?.published ? 'Unpublish lab' : 'Publish lab'}
+        confirmLabel={publishTarget?.published ? 'Ẩn lab' : 'Hiện lab'}
         tone={publishTarget?.published ? 'danger' : 'primary'}
         busy={busy}
         onConfirm={() => void confirmPublishToggle()}
@@ -919,9 +916,9 @@ export default function AdminLabsOpsPage() {
       {/* ADM-039: Stop single instance confirmation */}
       <ConfirmDialog
         open={Boolean(stopInstTarget)}
-        title={`Stop instance ${stopInstTarget?.instanceId ?? ''}?`}
-        description={`This stops ${stopInstTarget?.userName ?? stopInstTarget?.uid}'s session on ${stopInstTarget?.labId}. Learner solved progress remains intact.`}
-        confirmLabel="Stop instance"
+        title={`Dừng phiên ${stopInstTarget?.instanceId ?? ''}?`}
+        description={`Dừng phiên của ${stopInstTarget?.userName ?? stopInstTarget?.uid}trên lab ${stopInstTarget?.labId}. Tiến độ đã giải vẫn được giữ.`}
+        confirmLabel="Dừng phiên"
         tone="danger"
         busy={busy}
         onConfirm={() => void handleStopInstance()}
@@ -931,9 +928,9 @@ export default function AdminLabsOpsPage() {
       {/* Emergency Stop All confirmation */}
       <ConfirmDialog
         open={stopAllOpen}
-        title="Stop all running and queued lab instances?"
-        description="Immediately terminates every active and queued lab container across all learners."
-        confirmLabel="Stop all labs"
+        title="Dừng mọi phiên lab đang chạy và đang chờ?"
+        description="Dừng ngay mọi phiên lab của tất cả học viên."
+        confirmLabel="Dừng mọi lab"
         tone="danger"
         busy={busy}
         onConfirm={() => void handleStopAll()}
@@ -943,18 +940,17 @@ export default function AdminLabsOpsPage() {
       {/* ADM-044: Reject writeup modal with required reason */}
       <Modal
         open={Boolean(rejectWriteupTarget)}
-        title="Reject learner writeup"
+        title="Từ chối bài viết"
         onClose={() => setRejectWriteupTarget(null)}
       >
         <p className="small muted" style={{ margin: 0 }}>
-          Provide a constructive reason explaining why &ldquo;{rejectWriteupTarget?.title}&rdquo;
-          was not published to the cohort.
+          Ghi lý do vì sao bài &ldquo;{rejectWriteupTarget?.title}&rdquo; không được đăng.
         </p>
         <TextArea
           id="reject-writeup-reason"
-          label="Rejection reason (required)"
+          label="Lý do từ chối (bắt buộc)"
           rows={3}
-          placeholder="e.g. Please redact full exploit payloads or clarify the remediation steps."
+          placeholder="ví dụ: Hãy che payload đầy đủ hoặc nói rõ hơn cách khắc phục."
           value={rejectReason}
           onChange={(e) => setRejectReason(e.target.value)}
         />
@@ -964,7 +960,7 @@ export default function AdminLabsOpsPage() {
             className="btn btn-ghost"
             onClick={() => setRejectWriteupTarget(null)}
           >
-            Cancel
+            Hủy
           </button>
           <button
             type="button"
@@ -975,7 +971,7 @@ export default function AdminLabsOpsPage() {
               void handleModerateWriteup(rejectWriteupTarget, 'rejected', rejectReason.trim())
             }
           >
-            Reject writeup
+            Từ chối bài viết
           </button>
         </div>
       </Modal>
