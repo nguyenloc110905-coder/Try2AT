@@ -191,7 +191,12 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
         <div key={sendPulseId} className={styles.repeaterSweepBar} aria-hidden="true" />
       )}
       <div className={styles.repeaterBar}>
-        <div className={styles.modeSwitch} role="group" aria-label="Forge editor mode">
+        <div
+          className={styles.modeSwitch}
+          role="group"
+          aria-label="Forge editor mode"
+          data-tour="forge-mode"
+        >
           <button
             type="button"
             className={`${styles.modeBtn} ${repeaterMode === 'raw' ? styles.modeBtnActive : ''}`}
@@ -257,6 +262,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           className={styles.toolBtn}
           onClick={onOpenVolley}
           title="Vary this request many times in Volley"
+          data-tour="forge-volley"
         >
           → Volley
         </button>
@@ -265,6 +271,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           className={styles.toolBtn}
           onClick={onFlipMethod}
           title="Turn a GET into a form POST, or the other way round"
+          data-tour="forge-flip"
         >
           GET ⇄ POST
         </button>
@@ -277,6 +284,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           }}
           disabled={sending}
           title="Send request (Ctrl+Enter)"
+          data-tour="forge-send"
         >
           {sending ? 'Sending…' : 'Send (Ctrl+Enter)'}
         </button>
@@ -284,6 +292,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           type="button"
           className={styles.toolBtn}
           title="Reset Forge lab cookie jar and re-initialize tenant session"
+          data-tour="forge-fresh"
           onClick={() => {
             triggerSendProxy({ resetCookies: true });
           }}
@@ -306,6 +315,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
               className={styles.quickPill}
               onClick={() => applyHeaderPreset(preset.key, preset.value)}
               title={`Add or replace ${preset.key}: ${preset.value}`}
+              data-tour="forge-presets"
             >
               {preset.label}
             </button>
@@ -327,6 +337,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
               className={styles.quickPill}
               onClick={handleSyncTargetCookies}
               title="Refresh Cookie header in Forge from the latest captured Target App traffic"
+              data-tour="forge-cookies"
             >
               Sync Cookies
             </button>

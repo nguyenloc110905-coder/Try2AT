@@ -132,7 +132,7 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
         </div>
       </div>
 
-      <div className={styles.decoderActions}>
+      <div className={styles.decoderActions} data-tour="cipher-actions">
         <button type="button" className={styles.toolBtn} onClick={() => runTransform(encodeBase64)}>
           Base64 Encode
         </button>
@@ -190,7 +190,7 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
       {extras}
 
       {/* JWT Visual Inspector */}
-      <div className={styles.sectionBox}>
+      <div className={styles.sectionBox} data-tour="cipher-jwt">
         <div className={styles.sectionHead}>
           <span>JWT Visual Inspector</span>
           <button

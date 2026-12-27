@@ -186,7 +186,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
     <>
       {/* Mobile docked compact Flag submission bar */}
       {isMobile && onSubmitFlag && onChangeFlagInput && (
-        <div className={styles.mobileFlagCard} aria-label="Submit lab flag">
+        <div className={styles.mobileFlagCard} aria-label="Submit lab flag" data-tour="brief-flag">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <strong style={{ fontSize: '0.82rem' }}>
               {replayMode
@@ -308,7 +308,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
       {/* Strictly omit hints for Capstone & Exam labs */}
       {!isCapstone && !isExamMode && (
         <div className={styles.briefSectionBox}>
-          <div className={styles.sectionHead}>
+          <div className={styles.sectionHead} data-tour="brief-hints">
             <span>Progressive Hint Ladder</span>
             {hintsData && <span className="muted mono">Unlocked: L{hintsData.level}</span>}
           </div>
@@ -390,6 +390,7 @@ const BriefHintsPanel = memo(function BriefHintsPanel({
               type="button"
               className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
               onClick={() => void saveNoteToPortal()}
+              data-tour="brief-notes"
               disabled={savingNote}
             >
               {savingNote ? 'Saving…' : 'Save to Journal'}

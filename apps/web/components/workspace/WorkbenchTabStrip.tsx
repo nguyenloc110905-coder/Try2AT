@@ -92,6 +92,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
               type="button"
               role="tab"
               aria-selected={activeTab === tabKey}
+              data-tour={`tab-${tabKey}`}
               className={`${styles.tab} ${activeTab === tabKey ? styles.tabActive : ''}`}
               onClick={() => onSelectTab(tabKey)}
             >
@@ -142,6 +143,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
                 type="button"
                 role="tab"
                 aria-selected={effectiveLeftTab === tKey}
+                data-tour={`tab-${tKey}`}
                 className={`${styles.modeBtn} ${effectiveLeftTab === tKey ? styles.modeBtnActive : ''}`}
                 onClick={() => onSelectTab(tKey)}
               >

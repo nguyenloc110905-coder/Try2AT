@@ -21,6 +21,7 @@ import {
   getEffectiveCookieNames,
   rewritePreviewHtmlUrls,
 } from './components/workspace/types.ts';
+import { LAB_TOUR, workspaceTour } from './lib/lab-tour.ts';
 import { LAB_TOPIC_MAP, LIVE_PRACTICE_LAB_COUNT, SECURITY_TOPICS } from './lib/topics.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -411,6 +412,36 @@ describe('PAG — Required portal routes & global states', () => {
     assert.match(detailPage, /HintConfirmModal/);
     assert.match(detailPage, /fetchCapstoneSteps/);
     assert.match(detailPage, /!isCapstone && \(/);
+  });
+
+  it('points every step of the first-visit guide at a control that exists', () => {
+    const read = (dir: string) =>
+      fs
+        .readdirSync(path.join(WEB_ROOT, dir), { recursive: true, encoding: 'utf8' })
+        .filter((f) => f.endsWith('.tsx'))
+        .map((f) => readWeb(path.join(dir, f)))
+        .join('\n');
+    const source = read('app/(app)/labs/[id]') + read('components/workspace');
+    for (const step of [...LAB_TOUR, ...workspaceTour(false), ...workspaceTour(true)]) {
+      const tab = step.id.startsWith('tab-') && step.id.slice(4);
+      const wanted = tab
+        ? `'${tab}'`
+        : step.selector
+          ? 'data-tour="gate-panel"'
+          : `data-tour="${step.id}"`;
+      assert.ok(source.includes(wanted), `${step.id} is not on the page`);
+      assert.ok(step.title && step.text);
+    }
+    for (const mobile of [false, true]) {
+      const ids = workspaceTour(mobile).map((s) => s.id);
+      assert.equal(new Set(ids).size, ids.length);
+    }
+  });
+
+  it('sends lab feedback to the operators instead of keeping it in the browser', () => {
+    const page = readWeb('app/(app)/labs/[id]/page.tsx');
+    assert.match(page, /api\(`\/labs\/\$\{labId\}\/feedback`/);
+    assert.doesNotMatch(page, /try2at:lab-feedback/);
   });
 
   it('rules page implements scroll-to-bottom acceptance wired to /me/accept-rules (PAG-065)', () => {

@@ -1,10 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InlineError from '@/components/InlineError';
 import Skeleton from '@/components/Skeleton';
+import SpotlightTour from '@/components/SpotlightTour';
 import BriefHintsPanel from '@/components/workspace/BriefHintsPanel';
 import DecoderJwtPanel from '@/components/workspace/DecoderJwtPanel';
 import HttpHistoryPanel from '@/components/workspace/HttpHistoryPanel';
@@ -24,10 +25,12 @@ import { useTrafficStream } from '@/components/workspace/useTrafficStream';
 import { useWorkspaceController } from '@/components/workspace/useWorkspaceController';
 import { useWorkspaceLayout } from '@/components/workspace/useWorkspaceLayout';
 import { formatActionableError } from '@/lib/error-messages';
+import { type TourStep, workspaceTour } from '@/lib/lab-tour';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
 import type { BillingMeResponse, Hints, LabDetail, Me } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import { useSolvedWatch } from '@/lib/use-solved-watch';
+import { useTour } from '@/lib/use-tour';
 import styles from './workspace.module.css';
 
 const DIFFICULTY_XP: Record<Difficulty, number> = {
@@ -106,6 +109,40 @@ export default function LabWorkspacePage() {
     setMobilePane: ui.setMobilePane,
   });
   setPathRef.current = ctrl.setIframePathLabel;
+
+  // Not during an exam: its clock is running.
+  const tour = useTour(
+    'workspace',
+    Boolean(lab.data) &&
+      !isExamMode &&
+      Boolean(ctrl.launchUrl || ctrl.launchError) &&
+      !ctrl.celebration,
+  );
+  const tourSteps = useMemo(() => workspaceTour(ui.isMobile), [ui.isMobile]);
+  const viewBeforeTour = useRef<Pick<typeof ui, 'activeTab' | 'mobilePane' | 'layoutMode'> | null>(
+    null,
+  );
+  const showTourStep = (step: TourStep) => {
+    viewBeforeTour.current ??= {
+      activeTab: ui.activeTab,
+      mobilePane: ui.mobilePane,
+      layoutMode: ui.layoutMode,
+    };
+    if (!step.pane) return;
+    ui.setMobilePane(step.pane);
+    if (step.tab) ui.setActiveTab(step.tab);
+    if (ui.layoutMode === (step.pane === 'target' ? 'tools' : 'app')) ui.applyLayoutPreset('split');
+  };
+  const closeTour = () => {
+    const before = viewBeforeTour.current;
+    viewBeforeTour.current = null;
+    if (before) {
+      ui.setActiveTab(before.activeTab);
+      ui.setMobilePane(before.mobilePane);
+      if (before.layoutMode !== ui.layoutMode) ui.applyLayoutPreset(before.layoutMode);
+    }
+    tour.close();
+  };
 
   const handleSubmitFlag = useCallback(
     (e: React.FormEvent) => {
@@ -210,9 +247,14 @@ export default function LabWorkspacePage() {
         submittingFlag={ctrl.submittingFlag}
         onSubmitFlag={handleSubmitFlag}
         onMobileStatusClick={ui.isMobile ? () => ui.setMobilePane('brief') : undefined}
+        onOpenGuide={isExamMode ? undefined : tour.start}
       />
 
-      <nav className={styles.mobileNavBar} aria-label="Mobile workspace sections">
+      <nav
+        className={styles.mobileNavBar}
+        aria-label="Mobile workspace sections"
+        data-tour="ws-panes"
+      >
         {(
           [
             ['target', 'Target App'],
@@ -223,6 +265,7 @@ export default function LabWorkspacePage() {
           <button
             key={pane}
             type="button"
+            data-tour={pane === 'brief' ? 'tab-brief' : undefined}
             className={`${styles.mobileNavBtn} ${ui.mobilePane === pane ? styles.mobileNavBtnActive : ''}`}
             onClick={() => {
               ui.setMobilePane(pane);
@@ -289,7 +332,11 @@ export default function LabWorkspacePage() {
                 />
               )}
 
-              <div hidden={effectiveLeftTab !== 'gate'} style={{ height: '100%', minHeight: 0 }}>
+              <div
+                hidden={effectiveLeftTab !== 'gate'}
+                style={{ height: '100%', minHeight: 0 }}
+                data-tour="gate-panel"
+              >
                 <GatePanel
                   onHeld={showGate}
                   onCountChange={setGateCount}
@@ -459,6 +506,8 @@ export default function LabWorkspacePage() {
         onConfirm={() => void ctrl.handleConfirmReset()}
         onCancel={() => ctrl.setResetOpen(false)}
       />
+
+      {tour.open && <SpotlightTour steps={tourSteps} onStep={showTourStep} onClose={closeTour} />}
 
       {ctrl.celebration && (
         <SolveCelebration

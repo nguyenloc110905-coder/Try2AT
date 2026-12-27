@@ -70,6 +70,7 @@ export default function EchoPanel({ labId }: { labId: string }) {
           type="button"
           className={styles.toolBtn}
           disabled={!address}
+          data-tour="echo-actions"
           onClick={() => {
             void navigator.clipboard?.writeText(address ?? '');
             setCopied(true);
@@ -78,7 +79,12 @@ export default function EchoPanel({ labId }: { labId: string }) {
         >
           {copied ? 'Copied' : 'Copy'}
         </button>
-        <button type="button" className={styles.toolBtn} onClick={() => void poll()}>
+        <button
+          type="button"
+          className={styles.toolBtn}
+          onClick={() => void poll()}
+          data-tour="echo-actions"
+        >
           Listen now
         </button>
       </div>

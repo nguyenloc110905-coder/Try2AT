@@ -10,6 +10,7 @@ import HintConfirmModal from '@/components/HintConfirmModal';
 import InlineError from '@/components/InlineError';
 import Markdown from '@/components/Markdown';
 import Skeleton from '@/components/Skeleton';
+import SpotlightTour from '@/components/SpotlightTour';
 import {
   type ConfirmableHintLevel,
   countValidNoteLines,
@@ -29,6 +30,7 @@ import {
   formatActionableError,
   formatWrongFlagMessage,
 } from '@/lib/error-messages';
+import { LAB_LINK_TOUR, LAB_TOUR } from '@/lib/lab-tour';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
 import type {
   AnalyticsResponse,
@@ -40,6 +42,7 @@ import type {
 } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import { useSolvedWatch } from '@/lib/use-solved-watch';
+import { useTour } from '@/lib/use-tour';
 import styles from './lab-detail.module.css';
 
 type Msg =
@@ -206,7 +209,7 @@ export default function LabPage() {
 
       <PageTitle className="h-page" text={displayTitle} />
 
-      <section className={styles.briefBox} aria-labelledby="de">
+      <section className={styles.briefBox} aria-labelledby="de" data-tour="brief">
         <h2 id="de" className="sr-only">
           Lab description
         </h2>
@@ -257,7 +260,7 @@ export default function LabPage() {
       {!isCapstone && (
         <div className={styles.accordionStack}>
           {l0 && !hideSpoilers && (
-            <details className={styles.accordion}>
+            <details className={styles.accordion} data-tour="theory">
               <summary className={styles.accordionSummary}>
                 <span className={styles.accordionTitle}>▸ Background theory (L0)</span>
                 <span className={styles.accordionMeta}>Always open · No spoilers</span>
@@ -278,7 +281,11 @@ export default function LabPage() {
             />
           )}
 
-          <details className={styles.accordion} open={d.solved || Boolean(solution?.unlocked)}>
+          <details
+            className={styles.accordion}
+            open={d.solved || Boolean(solution?.unlocked)}
+            data-tour="solution"
+          >
             <summary className={styles.accordionSummary}>
               <span className={styles.accordionTitle}>▸ Solution (L4)</span>
               <span className={styles.accordionMeta}>
@@ -347,6 +354,10 @@ function LaunchAndSubmit({
   const [busyFlag, setBusyFlag] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [rateLimitLeft, setRateLimitLeft] = useState(0);
+
+  const tour = useTour('lab', enabled);
+  // The link and its buttons only exist after the first launch, so they get their own short guide.
+  const linkTour = useTour('lab-link', Boolean(url && expiresAt) && tour.seen && !tour.open);
 
   const pollInstance = useCallback(async () => {
     try {
@@ -520,10 +531,26 @@ function LaunchAndSubmit({
 
   return (
     <section className={styles.actionCard} aria-label="Access lab and submit flag">
+      {tour.open && (
+        <SpotlightTour
+          steps={LAB_TOUR}
+          onClose={() => {
+            tour.close();
+            if (url && expiresAt) linkTour.markSeen();
+          }}
+        />
+      )}
+      {linkTour.open && !tour.open && (
+        <SpotlightTour steps={LAB_LINK_TOUR} onClose={linkTour.close} />
+      )}
       <div className={styles.launchRow}>
         {enabled ? (
           <>
-            <Link href={`/labs/${id}/workspace`} className={`btn btn-primary ${styles.launchBtn}`}>
+            <Link
+              href={`/labs/${id}/workspace`}
+              className={`btn btn-primary ${styles.launchBtn}`}
+              data-tour="jump-in"
+            >
               Jump in!!
             </Link>
             <button
@@ -531,6 +558,7 @@ function LaunchAndSubmit({
               className="btn btn-ghost"
               onClick={() => void launch(false)}
               disabled={busyLaunch}
+              data-tour="open-tab"
             >
               {busyLaunch
                 ? 'Starting target…'
@@ -543,8 +571,12 @@ function LaunchAndSubmit({
               className="btn btn-ghost"
               onClick={() => setResetConfirmOpen(true)}
               disabled={busyReset}
+              data-tour="reset"
             >
               Reset
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={tour.start} data-tour="guide">
+              Show guide
             </button>
           </>
         ) : (
@@ -597,6 +629,7 @@ function LaunchAndSubmit({
               rel="noopener noreferrer"
               className="link small mono"
               style={{ wordBreak: 'break-all' }}
+              data-tour="lab-link"
             >
               Open lab in new tab ↗
             </a>
@@ -605,6 +638,7 @@ function LaunchAndSubmit({
               className="btn btn-ghost"
               style={{ padding: '4px 10px' }}
               onClick={copyUrl}
+              data-tour="copy-url"
             >
               {copiedUrl ? 'Copied ✓' : 'Copy URL'}
             </button>
@@ -614,7 +648,10 @@ function LaunchAndSubmit({
             itself. Anyone with this link can use your lab, so keep it to yourself.
           </p>
           {expiresAt && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div
+              style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+              data-tour="extend"
+            >
               <Countdown targetMs={expiresAt} label="Session" warnThresholdSec={300} />
               <button
                 type="button"
@@ -677,7 +714,7 @@ function LaunchAndSubmit({
           </div>
         </div>
       ) : (
-        <form onSubmit={submitFlag} className={styles.flagForm}>
+        <form onSubmit={submitFlag} className={styles.flagForm} data-tour="flag">
           <label htmlFor="flag" className="sr-only">
             Submit flag
           </label>
@@ -874,7 +911,7 @@ function HintsAccordion({
   }
 
   return (
-    <details className={styles.accordion}>
+    <details className={styles.accordion} data-tour="hints">
       <summary className={styles.accordionSummary}>
         <span className={styles.accordionTitle}>▸ Progressive hints (L1 – L3)</span>
         <span className={styles.accordionMeta}>
@@ -1020,32 +1057,33 @@ function HintsAccordion({
 
 /** PAG-074 / UXP-028: Collapsible in-lab feedback & broken-check report box. */
 function LabFeedbackBox({ labId }: { labId: string }) {
-  const [category, setCategory] = useState<'bug' | 'brief' | 'hint' | 'other'>('bug');
+  const [category, setCategory] = useState<'bug' | 'clarity' | 'difficulty' | 'other'>('bug');
   const [comment, setComment] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!comment.trim()) return;
+    setBusy(true);
+    setError('');
     try {
-      const key = 'try2at:lab-feedback';
-      const existing = JSON.parse(window.localStorage.getItem(key) ?? '[]') as unknown[];
-      existing.push({
-        labId,
-        category,
-        comment: comment.trim(),
-        ts: Date.now(),
+      await api(`/labs/${labId}/feedback`, {
+        method: 'POST',
+        body: { category, message: comment.trim() },
       });
-      window.localStorage.setItem(key, JSON.stringify(existing.slice(-50)));
-    } catch {
-      // Ignore storage error.
+      setComment('');
+      setSubmitted(true);
+    } catch (err) {
+      setError((err as ApiError).message || 'Your report was not sent. Try again.');
+    } finally {
+      setBusy(false);
     }
-    setComment('');
-    setSubmitted(true);
   }
 
   return (
-    <details className={styles.accordion} style={{ marginTop: 16 }}>
+    <details className={styles.accordion} style={{ marginTop: 16 }} data-tour="report">
       <summary className={styles.accordionSummary}>
         <span className={styles.accordionTitle}>▸ Report lab issue or send feedback</span>
         <span className={styles.accordionMeta}>Suspect a broken check? Let us know</span>
@@ -1059,11 +1097,11 @@ function LabFeedbackBox({ labId }: { labId: string }) {
             id="fb-cat"
             className="input"
             value={category}
-            onChange={(e) => setCategory(e.target.value as 'bug' | 'brief' | 'hint' | 'other')}
+            onChange={(e) => setCategory(e.target.value as typeof category)}
           >
             <option value="bug">Lab bug / broken health check</option>
-            <option value="brief">Unclear description or scope</option>
-            <option value="hint">Hint or writeup feedback</option>
+            <option value="clarity">Unclear description or scope</option>
+            <option value="difficulty">Too hard, too easy, or hints not helpful</option>
             <option value="other">Other</option>
           </select>
           <label htmlFor="fb-text" className="small muted">
@@ -1079,18 +1117,24 @@ function LabFeedbackBox({ labId }: { labId: string }) {
               setSubmitted(false);
             }}
             placeholder="Describe what you observed, expected behavior, and any HTTP status or error message…"
+            minLength={5}
             maxLength={2000}
             required
           />
           <div className="row between">
             <span className="small muted">Feedback is tagged with lab ID {labId}.</span>
-            <button type="submit" className="btn btn-ghost">
-              Send feedback
+            <button type="submit" className="btn btn-ghost" disabled={busy}>
+              {busy ? 'Sending…' : 'Send feedback'}
             </button>
           </div>
           {submitted && (
             <p className="form-ok" role="status" aria-live="polite" style={{ margin: 0 }}>
-              Thank you — your report for <code>{labId}</code> has been recorded.
+              Thank you. Your report for <code>{labId}</code> has been sent.
+            </p>
+          )}
+          {error && (
+            <p className="form-err" role="alert" style={{ margin: 0 }}>
+              {error}
             </p>
           )}
         </form>

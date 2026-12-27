@@ -68,7 +68,12 @@ const TargetFramePane = memo(function TargetFramePane({
       aria-label="Live target application browser"
     >
       <div className={styles.browserBar}>
-        <div className={styles.browserSwitch} role="group" aria-label="Target companion views">
+        <div
+          className={styles.browserSwitch}
+          role="group"
+          aria-label="Target companion views"
+          data-tour="ws-views"
+        >
           {COMPANION_TARGETS.map((t) => (
             <button
               key={t.key}
@@ -85,7 +90,7 @@ const TargetFramePane = memo(function TargetFramePane({
           ))}
         </div>
 
-        <form onSubmit={handleAddressSubmit} className={styles.addressForm}>
+        <form onSubmit={handleAddressSubmit} className={styles.addressForm} data-tour="ws-address">
           <input
             type="text"
             aria-label="Target application path"
@@ -118,6 +123,7 @@ const TargetFramePane = memo(function TargetFramePane({
             className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
             onClick={onSendCurrentToRepeater}
             title="Load current target page request into Forge"
+            data-tour="ws-to-forge"
           >
             → Forge
           </button>
@@ -128,6 +134,7 @@ const TargetFramePane = memo(function TargetFramePane({
             disabled={!iframeSrc}
             title="Reload target frame"
             aria-label="Reload target frame"
+            data-tour="ws-reload"
           >
             ↻
           </button>

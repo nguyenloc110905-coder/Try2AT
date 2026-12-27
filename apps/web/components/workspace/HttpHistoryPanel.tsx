@@ -108,8 +108,14 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
           value={historySearch}
           onChange={(e) => setHistorySearch(e.target.value)}
           placeholder="Filter requests…"
+          data-tour="traffic-filter"
         />
-        <div className={styles.modeSwitch} role="group" aria-label="Filter traffic source">
+        <div
+          className={styles.modeSwitch}
+          role="group"
+          aria-label="Filter traffic source"
+          data-tour="traffic-filter"
+        >
           {(
             [
               ['all', 'All'],
@@ -144,13 +150,19 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
             {streamMode === 'sse' ? 'SSE Live' : 'Live'}
           </span>
         )}
-        <button type="button" className={styles.toolBtn} onClick={onToggleCapturePaused}>
+        <button
+          type="button"
+          className={styles.toolBtn}
+          onClick={onToggleCapturePaused}
+          data-tour="traffic-control"
+        >
           {capturePaused ? '▶ Resume' : '⏸ Pause'}
         </button>
         <button
           type="button"
           className={styles.toolBtn}
           onClick={onClearHistory}
+          data-tour="traffic-control"
           disabled={history.length === 0}
         >
           Clear
@@ -159,7 +171,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
 
       {/* Top Half: Zero-Clipping Live Traffic Table */}
       <div className={styles.sectionBox}>
-        <div className={styles.historyTableScroll}>
+        <div className={styles.historyTableScroll} data-tour="traffic-list">
           <table className={styles.historyTable}>
             <colgroup>
               <col className={styles.colSeq} />
