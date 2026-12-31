@@ -239,6 +239,8 @@ jobs:
             fs.writeFileSync('.env', env, { mode: 0o600 });
           "
       - name: Run Playwright Golden E2E suite
+        env:
+          E2E_INVITE_CODE: DEMO-HOCVIEN
         run: npm run test:e2e
       - name: Upload Playwright report on failure
         if: failure()

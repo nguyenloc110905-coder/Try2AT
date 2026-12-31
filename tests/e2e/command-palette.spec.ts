@@ -57,6 +57,7 @@ test('keyboard retry reloads the lab catalog and exact ID opens the workspace', 
 
   await expect(search).toBeVisible();
   await search.fill('ch01-negative-quantity');
+  await search.focus();
   const result = palette.getByRole('option').filter({ hasText: 'ch01-negative-quantity' });
   await expect(result).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Shift+Enter');
