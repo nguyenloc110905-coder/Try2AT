@@ -81,6 +81,16 @@ if (demo) {
 }
 
 const common = { ...inherited, NODE_ENV: 'development', NEXT_TELEMETRY_DISABLED: '1' };
+const learnerOrigin = new URL(
+  demo ? 'http://localhost:3001' : (target.NEXT_PUBLIC_APP_URL ?? 'https://try2at.online'),
+);
+if (
+  !['http:', 'https:'].includes(learnerOrigin.protocol) ||
+  learnerOrigin.username ||
+  learnerOrigin.password
+) {
+  throw new Error('NEXT_PUBLIC_APP_URL phải là địa chỉ HTTP hoặc HTTPS của web học viên.');
+}
 runTogether([
   {
     name: 'admin-api',
@@ -112,6 +122,8 @@ runTogether([
     env: {
       ...common,
       NEXT_PUBLIC_ADMIN_SURFACE: 'local',
+      NEXT_PUBLIC_APP_URL: learnerOrigin.origin,
+      NEXT_PUBLIC_ADMIN_DEMO: demo ? '1' : '0',
       PORTAL_API_URL: `http://127.0.0.1:${PORTAL_PORT}`,
     },
   },

@@ -558,7 +558,7 @@ describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N AC
       { redirect: 'manual' },
     );
     assert.equal(cbRes.status, 302);
-    assert.equal(cbRes.headers.get('location'), 'http://localhost:3001/org?sso=ok');
+    assert.equal(cbRes.headers.get('location'), 'http://localhost:3001/session-handoff');
 
     // Verify PKCE code_verifier sent to token endpoint matches S256 code_challenge!
     const tokenParams = new URLSearchParams(lastTokenExchangeBody);
@@ -780,7 +780,7 @@ describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N AC
         redirect: 'manual',
       });
 
-    // 2) Valid Exclusive C14N signed SAML 2.0 assertion with unordered attributes, extra namespaces & XML comments -> 302 /org?sso=ok + psess
+    // 2) A valid SAML response creates a session and redirects to the handoff page.
     const validSaml = buildSignedSamlResponse({
       issuer: 'urn:samlcorp:idp',
       audience: spAudience,
@@ -795,7 +795,7 @@ describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N AC
     });
     const okRes = await postAcs(validSaml);
     assert.equal(okRes.status, 302);
-    assert.equal(okRes.headers.get('location'), 'http://localhost:3001/org?sso=ok');
+    assert.equal(okRes.headers.get('location'), 'http://localhost:3001/session-handoff');
 
     const psessMatch = /psess=[^;]+/.exec(okRes.headers.get('set-cookie') ?? '');
     assert.ok(psessMatch, 'Valid SAML ACS must issue psess cookie');
@@ -814,7 +814,7 @@ describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N AC
     assert.equal(replayRes.status, 401);
     assert.equal(((await replayRes.json()) as { code: string }).code, 'assertion_replayed');
 
-    // 4) Valid Response-level Exclusive C14N signature (Reference URI="#_resp_signed_01") -> 302 /org?sso=ok
+    // 4) A valid response-level signature also establishes a session.
     const responseSignedSaml = buildSignedSamlResponse({
       issuer: 'urn:samlcorp:idp',
       audience: spAudience,
@@ -1227,7 +1227,7 @@ describe('Enterprise SSO Runtime — OIDC JWKS PKCE & SAML 2.0 Exclusive C14N AC
         { redirect: 'manual' },
       );
       assert.equal(cbRes.status, 302);
-      assert.equal(cbRes.headers.get('location'), 'http://localhost:3001/org?sso=ok');
+      assert.equal(cbRes.headers.get('location'), 'http://localhost:3001/session-handoff');
       assert.equal(entraTokenUrlCalled, entraTokenEndpoint);
       const exchangedParams = new URLSearchParams(entraTokenBody);
       assert.equal(exchangedParams.get('client_secret'), plaintextSecret);

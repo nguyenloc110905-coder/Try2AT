@@ -37,7 +37,12 @@ export default function LearningPathDetailPage() {
   const radius = 50;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - Math.min(100, Math.max(0, data.percent)) / 100);
-  const remainingCount = Math.max(0, data.liveSteps - data.solvedSteps);
+  const remainingCount =
+    data.certificateRemaining ?? Math.max(0, data.liveSteps - data.solvedSteps);
+  const unavailable = data.certificateUnavailable ?? 0;
+  const credential = data.certificateId;
+  const revoked = data.certificateRevoked;
+  const canDownload = Boolean(credential && !revoked);
 
   return (
     <section aria-labelledby="path-detail-title">
@@ -83,11 +88,15 @@ export default function LearningPathDetailPage() {
               <div className={styles.heroStatLabel}>Certificate</div>
               <div
                 className={styles.heroStatValue}
-                style={{ color: data.completed ? 'var(--accent)' : 'var(--muted)' }}
+                style={{
+                  color: revoked ? 'var(--warn)' : canDownload ? 'var(--accent)' : 'var(--muted)',
+                }}
               >
-                {data.completed
-                  ? 'Earned'
-                  : `${remainingCount} lab${remainingCount === 1 ? '' : 's'} left`}
+                {revoked
+                  ? 'Revoked'
+                  : canDownload
+                    ? 'Earned'
+                    : `${remainingCount} lab${remainingCount === 1 ? '' : 's'} left`}
               </div>
             </div>
           </div>
@@ -125,9 +134,9 @@ export default function LearningPathDetailPage() {
             <Link href={`/labs/${data.nextLabId}`} className="btn btn-primary">
               Continue Path →
             </Link>
-          ) : data.certificateId ? (
+          ) : credential && !revoked ? (
             <a
-              href={`/api/certificates/${encodeURIComponent(data.certificateId)}/pdf`}
+              href={`/api/certificates/${encodeURIComponent(credential)}/pdf`}
               className="btn btn-primary"
               download
             >
@@ -137,17 +146,23 @@ export default function LearningPathDetailPage() {
         </div>
       </header>
 
-      <div className={`${styles.certBanner} ${data.completed ? styles.certBannerEarned : ''}`}>
+      <div className={`${styles.certBanner} ${canDownload ? styles.certBannerEarned : ''}`}>
         <div>
           <div className={styles.certEyebrow}>
-            {data.completed
-              ? 'Verified Academy Credential Unlocked'
-              : 'Verifiable Certificate Track'}
+            {revoked
+              ? 'Credential Revoked'
+              : canDownload
+                ? 'Verified Academy Credential Unlocked'
+                : 'Verifiable Certificate Track'}
           </div>
-          {data.completed && data.certificateId ? (
+          {revoked ? (
+            <p className="muted small">
+              This credential was revoked. View its public record for details.
+            </p>
+          ) : credential ? (
             <>
               <div style={{ fontWeight: 700, fontSize: '1.08rem', marginTop: '0.2rem' }}>
-                Credential ID: <code style={{ color: 'var(--accent)' }}>{data.certificateId}</code>
+                Credential ID: <code style={{ color: 'var(--accent)' }}>{credential}</code>
               </div>
               <div className="muted small">
                 Issued{' '}
@@ -163,26 +178,27 @@ export default function LearningPathDetailPage() {
             </>
           ) : (
             <div className="muted small" style={{ marginTop: '0.2rem' }}>
-              Solve all {data.liveSteps} live labs in this roadmap ({remainingCount} remaining) to
-              automatically unlock your downloadable PDF certificate and public verification link.
+              Complete the required labs in this roadmap ({remainingCount} remaining) to earn the
+              certificate.{' '}
+              {unavailable > 0 &&
+                `${unavailable} required lab${unavailable === 1 ? ' is' : 's are'} temporarily unavailable.`}
             </div>
           )}
         </div>
 
         <div className={styles.certActions}>
-          {data.completed && data.certificateId ? (
+          {credential ? (
             <>
-              <a
-                href={`/api/certificates/${encodeURIComponent(data.certificateId)}/pdf`}
-                className="btn btn-primary"
-                download
-              >
-                Download Official PDF
-              </a>
-              <Link
-                href={`/verify/${encodeURIComponent(data.certificateId)}`}
-                className="btn btn-ghost"
-              >
+              {!revoked && (
+                <a
+                  href={`/api/certificates/${encodeURIComponent(credential)}/pdf`}
+                  className="btn btn-primary"
+                  download
+                >
+                  Download Official PDF
+                </a>
+              )}
+              <Link href={`/verify/${encodeURIComponent(credential)}`} className="btn btn-ghost">
                 Public Verification Page →
               </Link>
             </>

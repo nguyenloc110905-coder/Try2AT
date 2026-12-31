@@ -62,6 +62,7 @@ export interface AdminOverviewResponse {
     passing: number;
     failing: number;
     unverified: number;
+    latestCheckAt: number | null;
   };
 }
 

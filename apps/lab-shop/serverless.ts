@@ -20,6 +20,8 @@ export interface ServerlessLabOptions {
   dataDir?: string;
   /** Portal origin for Academy "Back to lab description" links. */
   portalOrigin?: string;
+  /** Portal address told when a learner solves a lab. */
+  solveReportUrl?: string;
   /** LRU / TTL cache configuration for tenant SQLite databases. */
   tenantOptions?: TenantsOptions;
 }
@@ -160,6 +162,7 @@ export function createServerlessLabHandler(opts: ServerlessLabOptions = {}): Ser
             basePath: mountPath,
             dataDir: labDataDir,
             portalOrigin,
+            solveReportUrl: opts.solveReportUrl,
             tenantOptions: {
               ...opts.tenantOptions,
               memory: isMemory,

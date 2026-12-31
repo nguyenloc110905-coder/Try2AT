@@ -90,10 +90,18 @@ describe('Phase 1A Integrity Suite (Accuracy/Precision, Opaque Exams, Dynamic Se
   it('1. Wrong malformed flag TRY2AT{wrong} increments wrongSubmits, drops firstTryAccuracyPct to 0%, and keeps daily-precision incomplete (even after lab reset)', async () => {
     const specs = [loadLab('ch01-orders-idor'), loadLab('ch01-info-errors')];
     const store = new MemoryStore();
+    const labServer = createServer((req, res) => {
+      const validReset = req.method === 'POST' && req.url === '/lab/ch01-orders-idor/api/reset';
+      res.writeHead(validReset ? 200 : 404);
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => labServer.listen(0, '127.0.0.1', resolve));
+    const labAddress = labServer.address();
+    assert.ok(labAddress && typeof labAddress === 'object');
     const cfg: Config = {
       master: MASTER,
       port: 0,
-      labUrlTemplate: 'http://127.0.0.1:4100/lab/{lab}',
+      labUrlTemplate: `http://127.0.0.1:${labAddress.port}/lab/{lab}`,
       webOrigin: 'http://localhost:3001',
       allowUnverified: true,
       secureCookies: false,
@@ -164,7 +172,9 @@ describe('Phase 1A Integrity Suite (Accuracy/Precision, Opaque Exams, Dynamic Se
         (await bob.post('/api/labs/ch01-orders-idor/submit', { flag: 'TRY2AT{wrong}' })).status,
         200,
       );
-      assert.equal((await bob.post('/api/labs/ch01-orders-idor/reset', {})).status, 200);
+      const reset = await bob.post('/api/labs/ch01-orders-idor/reset', {});
+      assert.equal(reset.status, 200);
+      assert.equal(reset.json.runtimeReset, true);
       assert.equal((await store.getProgress('u_p1_bob', 'ch01-orders-idor')).wrongSubmits, 0);
 
       const bobFlag = flagFor(labSecret(MASTER, 'ch01-orders-idor'), 'u_p1_bob');
@@ -180,6 +190,9 @@ describe('Phase 1A Integrity Suite (Accuracy/Precision, Opaque Exams, Dynamic Se
       assert.equal(bobPrecision.completed, false);
     } finally {
       await srv.close();
+      await new Promise<void>((resolve, reject) =>
+        labServer.close((err) => (err ? reject(err) : resolve())),
+      );
     }
   });
 

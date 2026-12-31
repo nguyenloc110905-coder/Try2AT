@@ -11,7 +11,7 @@ import {
   readTopicProgress,
   type TopicProgressMap,
 } from '../../../lib/topic-progress';
-import type { LabSummary } from '../../../lib/types';
+import type { LabSummary, Me } from '../../../lib/types';
 import { useApi } from '../../../lib/use-api';
 import styles from './topics.module.css';
 
@@ -43,17 +43,22 @@ export default function TopicsHubClient({
   liveLabTopicSlugById,
 }: TopicsHubClientProps) {
   const { data: rawLabs } = useApi<LabSummary[] | { labs?: LabSummary[] }>('/labs');
+  const uid = useApi<Me>('/me', true).data?.id;
   const [selectedTrack, setSelectedTrack] = useState<AcademyTrack | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
   const [progress, setProgress] = useState<TopicProgressMap>({});
 
   useEffect(() => {
+    if (!uid) {
+      setProgress({});
+      return;
+    }
     let active = true;
-    const sync = () => setProgress(readTopicProgress());
+    const sync = () => setProgress(readTopicProgress(uid));
     sync();
-    void hydrateTopicProgressFromBackend().then((merged) => {
-      if (active) setProgress(merged);
+    void hydrateTopicProgressFromBackend(uid).then((topics) => {
+      if (active) setProgress(topics);
     });
     window.addEventListener(TOPIC_PROGRESS_EVENT, sync);
     window.addEventListener('storage', sync);
@@ -62,7 +67,7 @@ export default function TopicsHubClient({
       window.removeEventListener(TOPIC_PROGRESS_EVENT, sync);
       window.removeEventListener('storage', sync);
     };
-  }, []);
+  }, [uid]);
 
   const liveLabs = useMemo<LabSummary[]>(() => {
     if (!rawLabs) return [];

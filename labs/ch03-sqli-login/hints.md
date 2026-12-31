@@ -8,7 +8,7 @@ Sign in as clerk first and note the response fields.
 
 ## L2
 
-Put a quote in the username and compare the error with a normal failure.
+How does the error after a quote in the username compare with a normal login failure?
 
 ## L3
 

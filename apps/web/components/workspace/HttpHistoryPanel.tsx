@@ -37,6 +37,8 @@ export interface HttpHistoryPanelProps {
   streamMode: TrafficStreamMode;
   onToggleCapturePaused: () => void;
   onClearHistory: () => void;
+  clearError: string | null;
+  clearing: boolean;
   inspectorLayout: InspectorLayout;
   onChangeInspectorLayout: (layout: InspectorLayout) => void;
   onSendToRepeater: (entry: HistoryEntry) => void;
@@ -55,6 +57,8 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
   streamMode,
   onToggleCapturePaused,
   onClearHistory,
+  clearError,
+  clearing,
   inspectorLayout,
   onChangeInspectorLayout,
   onSendToRepeater,
@@ -67,7 +71,22 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
   const [historySourceFilter, setHistorySourceFilter] = useState<HistorySourceFilter>('all');
   const [inspectorReqTab, setInspectorReqTab] = useState<InspectorReqTab>('raw');
   const [inspectorResTab, setInspectorResTab] = useState<InspectorResTab>('raw');
-  const [copiedInspectorPart, setCopiedInspectorPart] = useState<'req' | 'res' | null>(null);
+  const [copiedInspectorPart, setCopiedInspectorPart] = useState<'req' | 'res' | 'flag' | null>(
+    null,
+  );
+  const [copyError, setCopyError] = useState(false);
+  const copyText = async (text: string, part: 'req' | 'res' | 'flag') => {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(text);
+      setCopyError(false);
+      setCopiedInspectorPart(part);
+      setTimeout(() => setCopiedInspectorPart(null), 1400);
+    } catch {
+      setCopiedInspectorPart(null);
+      setCopyError(true);
+    }
+  };
 
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
@@ -86,8 +105,11 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
 
   const selectedHistoryEntry = useMemo(
     () =>
-      history.find((h) => h.key === selectedHistoryKey) ??
-      (history.length > 0 ? history[history.length - 1] : null),
+      selectedHistoryKey === null
+        ? history.length > 0
+          ? history[history.length - 1]
+          : null
+        : (history.find((h) => h.key === selectedHistoryKey) ?? null),
     [history, selectedHistoryKey],
   );
 
@@ -101,6 +123,11 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
 
   return (
     <>
+      {copyError && (
+        <div className={styles.bannerErr} role="alert">
+          Could not copy. Select and copy the text manually.
+        </div>
+      )}
       <div className={styles.historyToolbar}>
         <input
           aria-label="Filter traffic"
@@ -108,8 +135,14 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
           value={historySearch}
           onChange={(e) => setHistorySearch(e.target.value)}
           placeholder="Filter requests…"
+          data-tour="traffic-filter"
         />
-        <div className={styles.modeSwitch} role="group" aria-label="Filter traffic source">
+        <div
+          className={styles.modeSwitch}
+          role="group"
+          aria-label="Filter traffic source"
+          data-tour="traffic-filter"
+        >
           {(
             [
               ['all', 'All'],
@@ -120,6 +153,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
             <button
               key={src}
               type="button"
+              aria-pressed={historySourceFilter === src}
               className={`${styles.modeBtn} ${historySourceFilter === src ? styles.modeBtnActive : ''}`}
               onClick={() => setHistorySourceFilter(src)}
             >
@@ -133,33 +167,65 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
           </span>
         ) : (
           <span
-            className={styles.livePill}
+            className={
+              streamMode === 'sse' || streamMode === 'polling' ? styles.livePill : styles.pausedPill
+            }
             title={
               streamMode === 'sse'
                 ? 'Real-time Server-Sent Events stream connected'
-                : 'Live traffic polling fallback active'
+                : streamMode === 'unavailable'
+                  ? 'Traffic is unavailable for this lab'
+                  : streamMode === 'error'
+                    ? 'Traffic updates failed; retrying automatically'
+                    : streamMode === 'connecting'
+                      ? 'Connecting to traffic updates'
+                      : 'Live traffic polling fallback active'
             }
           >
-            <span className={styles.liveDot} />
-            {streamMode === 'sse' ? 'SSE Live' : 'Live'}
+            {(streamMode === 'sse' || streamMode === 'polling') && (
+              <span className={styles.liveDot} />
+            )}
+            {streamMode === 'sse'
+              ? 'SSE Live'
+              : streamMode === 'unavailable'
+                ? 'Traffic unavailable'
+                : streamMode === 'error'
+                  ? 'Updates unavailable'
+                  : streamMode === 'connecting'
+                    ? 'Connecting…'
+                    : 'Live'}
           </span>
         )}
-        <button type="button" className={styles.toolBtn} onClick={onToggleCapturePaused}>
+        {streamMode === 'error' && (
+          <span role="alert">Traffic may be out of date. Retrying automatically.</span>
+        )}
+        <button
+          type="button"
+          className={styles.toolBtn}
+          onClick={onToggleCapturePaused}
+          data-tour="traffic-control"
+        >
           {capturePaused ? '▶ Resume' : '⏸ Pause'}
         </button>
         <button
           type="button"
           className={styles.toolBtn}
           onClick={onClearHistory}
-          disabled={history.length === 0}
+          data-tour="traffic-control"
+          disabled={history.length === 0 || clearing}
         >
-          Clear
+          {clearing ? 'Clearing…' : 'Clear'}
         </button>
       </div>
+      {clearError && (
+        <p className="form-err" role="alert">
+          {clearError}
+        </p>
+      )}
 
       {/* Top Half: Zero-Clipping Live Traffic Table */}
       <div className={styles.sectionBox}>
-        <div className={styles.historyTableScroll}>
+        <div className={styles.historyTableScroll} data-tour="traffic-list">
           <table className={styles.historyTable}>
             <colgroup>
               <col className={styles.colSeq} />
@@ -216,7 +282,14 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                         className={styles.pathCell}
                         title={`${h.source === 'repeater' ? '[Forge] ' : ''}${h.path}`}
                       >
-                        {h.path}
+                        <button
+                          type="button"
+                          className={styles.toolBtn}
+                          onClick={() => onSelectHistoryKey(h.key)}
+                          aria-label={`Inspect request #${h.seq}: ${h.method} ${h.path}`}
+                        >
+                          {h.path}
+                        </button>
                       </td>
                       <td className={`mono ${statusToneClass(h.status)}`}>{h.status}</td>
                       <td className="mono">{formatBytes(h.sizeBytes)}</td>
@@ -242,6 +315,12 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
       </div>
 
       {/* Bottom Half: Full Raw Request & Response Inspector */}
+      {selectedHistoryKey !== null && !selectedHistoryEntry && history.length > 0 && (
+        <p role="status">
+          The selected request is no longer in the recent traffic list. Select another request to
+          inspect it.
+        </p>
+      )}
       {selectedHistoryEntry && (
         <div className={`${styles.sectionBox} ${styles.inspectorCard}`}>
           <div className={styles.inspectorTopHead}>
@@ -331,9 +410,9 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                   <button
                     type="button"
                     className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
-                    onClick={() => void navigator.clipboard?.writeText(detectedHistoryFlag)}
+                    onClick={() => void copyText(detectedHistoryFlag, 'flag')}
                   >
-                    Copy
+                    {copiedInspectorPart === 'flag' ? 'Copied ✓' : 'Copy'}
                   </button>
                 </div>
               </div>
@@ -365,11 +444,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                   <button
                     type="button"
                     className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(selectedHistoryEntry.rawRequest);
-                      setCopiedInspectorPart('req');
-                      setTimeout(() => setCopiedInspectorPart(null), 1400);
-                    }}
+                    onClick={() => void copyText(selectedHistoryEntry.rawRequest, 'req')}
                   >
                     {copiedInspectorPart === 'req' ? 'Copied ✓' : 'Copy'}
                   </button>
@@ -423,9 +498,7 @@ const HttpHistoryPanel = memo(function HttpHistoryPanel({
                               selectedHistoryEntry.contentType,
                             )
                           : selectedHistoryEntry.rawResponse;
-                      void navigator.clipboard?.writeText(text);
-                      setCopiedInspectorPart('res');
-                      setTimeout(() => setCopiedInspectorPart(null), 1400);
+                      void copyText(text, 'res');
                     }}
                   >
                     {copiedInspectorPart === 'res' ? 'Copied ✓' : 'Copy'}

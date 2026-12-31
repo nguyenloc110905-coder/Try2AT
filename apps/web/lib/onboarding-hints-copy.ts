@@ -54,15 +54,15 @@ export const ONBOARDING_HINTS_COPY: OnboardingHintsCopy = {
     },
     {
       level: 'L2',
-      title: 'Guiding question',
+      title: 'Guided investigation',
       unlockCondition: '30 active minutes or 5 wrong submissions',
-      summary: 'Poses a targeted question to help you validate your hypothesis against the server.',
+      summary: 'Provides a prompt to help you validate your hypothesis against the server.',
     },
     {
       level: 'L3',
-      title: 'Technique and references',
-      unlockCondition: 'After L2 and a reflection note of at least 3 lines',
-      summary: 'Names the technique and external documentation without providing exploit payloads.',
+      title: 'Technique',
+      unlockCondition: 'After L2 and an accepted reflection note',
+      summary: 'Describes a relevant technique; some labs also link to documentation.',
     },
     {
       level: 'L4',

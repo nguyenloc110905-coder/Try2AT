@@ -23,15 +23,10 @@ const extraFrameOrigins = [process.env.LAB_ORIGIN, process.env.LAB_ORCHESTRATOR_
     }
   })
   .filter(Boolean);
+const targetOrigins = [...new Set([...devLabOrigins, ...extraFrameOrigins])];
 
 const frameSrcDirective = `frame-src ${Array.from(
-  new Set([
-    "'self'",
-    ...devLabOrigins,
-    ...extraFrameOrigins,
-    'https://*.firebaseapp.com',
-    'https://accounts.google.com',
-  ]),
+  new Set(["'self'", ...targetOrigins, 'https://*.firebaseapp.com', 'https://accounts.google.com']),
 ).join(' ')}`;
 
 const styleSrcDirective = `style-src ${Array.from(
@@ -51,7 +46,7 @@ const webCsp = [
   styleSrcDirective,
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: https: blob:",
-  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseio.com https://*.googleapis.com",
+  `connect-src 'self' ${targetOrigins.join(' ')} https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseio.com https://*.googleapis.com`,
   frameSrcDirective,
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -69,7 +64,10 @@ export default {
   reactStrictMode: true,
   poweredByHeader: false,
   // The local admin console builds beside `npm run dev`, so the two must not share a folder.
-  ...(process.env.NEXT_PUBLIC_ADMIN_SURFACE === 'local' ? { distDir: '.next-admin' } : {}),
+  // A lab check started there can also outlast the usual 30 seconds.
+  ...(process.env.NEXT_PUBLIC_ADMIN_SURFACE === 'local'
+    ? { distDir: '.next-admin', experimental: { proxyTimeout: 240_000 } }
+    : {}),
   // Trình duyệt chỉ nói chuyện với web; API portal đi qua rewrite cùng origin (cookie không cần CORS).
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${portal}/api/:path*` }];

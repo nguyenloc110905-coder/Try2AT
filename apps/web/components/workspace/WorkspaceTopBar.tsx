@@ -5,9 +5,9 @@ import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
 import type { LayoutMode } from './types';
 
 export interface WorkspaceTopBarProps {
-  labId: string;
+  detailHref: string;
   displayTitle: string;
-  difficultyLabel: string;
+  difficultyLabel?: string;
   solved: boolean;
   replayMode?: boolean;
   isExamMode: boolean;
@@ -22,6 +22,7 @@ export interface WorkspaceTopBarProps {
   submittingFlag: boolean;
   onSubmitFlag: (e: React.FormEvent) => void;
   onMobileStatusClick?: () => void;
+  onOpenGuide?: () => void;
 }
 
 const LAYOUT_PRESETS = [
@@ -32,7 +33,7 @@ const LAYOUT_PRESETS = [
 ] as const;
 
 const WorkspaceTopBar = memo(function WorkspaceTopBar({
-  labId,
+  detailHref,
   displayTitle,
   difficultyLabel,
   solved,
@@ -49,22 +50,26 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
   submittingFlag,
   onSubmitFlag,
   onMobileStatusClick,
+  onOpenGuide,
 }: WorkspaceTopBarProps) {
   const backHref = examAttemptId
     ? `/exam/${encodeURIComponent(examAttemptId)}`
     : isExamMode
       ? '/exam'
-      : `/labs/${labId}`;
+      : detailHref;
   const backLabel = examAttemptId ? '← Exam Room' : isExamMode ? '← Exam' : '← Lab';
   const flagLocked = solved && !replayMode;
 
   return (
     <header className={styles.toolbar}>
       <div className={styles.toolbarLeft}>
-        <Link href={backHref} className={styles.backLink}>
+        <Link href={backHref} className={styles.backLink} data-tour="ws-back">
           {backLabel}
         </Link>
-        <h1 className={styles.labTitle} title={`${displayTitle} (${difficultyLabel})`}>
+        <h1
+          className={styles.labTitle}
+          title={difficultyLabel ? `${displayTitle} (${difficultyLabel})` : displayTitle}
+        >
           {displayTitle}
         </h1>
         {onMobileStatusClick ? (
@@ -89,10 +94,26 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
             {solved ? 'SOLVED ✓' : 'NOT SOLVED'}
           </span>
         )}
+        {onOpenGuide && (
+          <button
+            type="button"
+            className={styles.toolBtn}
+            onClick={onOpenGuide}
+            title="Show what each button does"
+            data-tour="ws-guide"
+          >
+            Guide
+          </button>
+        )}
       </div>
 
       <div className={styles.toolbarCenter}>
-        <div className={styles.layoutGroup} role="group" aria-label="Workspace layout mode">
+        <div
+          className={styles.layoutGroup}
+          role="group"
+          aria-label="Workspace layout mode"
+          data-tour="ws-layout"
+        >
           {LAYOUT_PRESETS.map(([mode, label, title]) => (
             <button
               key={mode}
@@ -112,6 +133,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
           onClick={onOpenReset}
           disabled={resetBusy}
           title="Reset lab state, traffic history, and Forge cookies"
+          data-tour="ws-reset"
         >
           Reset
         </button>
@@ -124,6 +146,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
             className={styles.toolBtn}
             title="Open Target App in New Tab"
             aria-label="Open Target App in New Tab"
+            data-tour="ws-newtab"
           >
             ↗
           </a>
@@ -131,7 +154,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
       </div>
 
       <div className={styles.toolbarRight}>
-        <form onSubmit={onSubmitFlag} className={styles.flagForm}>
+        <form onSubmit={onSubmitFlag} className={styles.flagForm} data-tour="ws-flag">
           <label htmlFor="workspace-flag" className="sr-only">
             Submit flag
           </label>
@@ -164,7 +187,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
             className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
             disabled={submittingFlag || flagLocked || !flagInput.trim()}
           >
-            {submittingFlag ? '…' : flagLocked ? 'Pwned ✓' : replayMode ? 'Verify' : 'Pwn it!'}
+            {submittingFlag ? '…' : flagLocked ? 'Solved ✓' : replayMode ? 'Verify' : 'Submit flag'}
           </button>
         </form>
       </div>

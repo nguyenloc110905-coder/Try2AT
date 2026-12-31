@@ -17,7 +17,7 @@ export default async function negative(ctx: Ctx) {
     );
   clean(await c.get('/workbench'), 'workbench');
   clean(await c.get('/static/app.min.js'), 'bundle');
-  clean(await c.get('/api/internal/cache-dump'), 'no key');
+  clean(await c.get('/api/support/cache-dump'), 'no key');
   clean(await c.get('/api/metrics'), 'metrics');
   assert(ctx.flag('u_normal') !== ctx.flag('u_other'), 'flags differ per tenant');
 }

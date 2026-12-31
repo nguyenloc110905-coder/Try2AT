@@ -3,7 +3,7 @@ import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Skeleton from '../../../components/Skeleton';
-import { fetchPublicCertificate } from '../../../lib/api';
+import { ApiError, fetchPublicCertificate } from '../../../lib/api';
 import type { PublicCertificateResponse } from '../../../lib/types';
 import styles from './verify.module.css';
 
@@ -31,32 +31,39 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
   const [cert, setCert] = useState<PublicCertificateResponse | null>(initialCert);
   const [loading, setLoading] = useState(initialCert === null && Boolean(certId));
   const [notFound, setNotFound] = useState(!certId);
+  const [unavailable, setUnavailable] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!certId) {
       setLoading(false);
       setNotFound(true);
+      setUnavailable(false);
       return;
     }
     if (initialCert && initialCert.certId === certId) {
       setCert(initialCert);
       setLoading(false);
       setNotFound(false);
+      setUnavailable(false);
       return;
     }
     let active = true;
     setLoading(true);
     setNotFound(false);
+    setUnavailable(false);
     fetchPublicCertificate(certId)
       .then((res) => {
         if (!active) return;
         setCert(res);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!active) return;
         setCert(null);
-        setNotFound(true);
+        const missing = error instanceof ApiError && error.status === 404;
+        setNotFound(missing);
+        setUnavailable(!missing);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -64,7 +71,7 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
     return () => {
       active = false;
     };
-  }, [certId, initialCert]);
+  }, [certId, initialCert, retry]);
 
   const handleCopy = async () => {
     try {
@@ -99,6 +106,23 @@ export default function VerifyCertClient({ certId, initialCert }: VerifyCertClie
       <main id="main-content" tabIndex={-1} className={styles.container}>
         {loading ? (
           <Skeleton lines={8} />
+        ) : unavailable ? (
+          <section className={styles.notFoundCard} aria-labelledby="verification-unavailable-title">
+            <PageTitle
+              id="verification-unavailable-title"
+              text="Verification temporarily unavailable"
+            />
+            <p className="muted" role="status">
+              The verification service could not check this credential. Try again in a moment.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setRetry((n) => n + 1)}
+            >
+              Retry verification
+            </button>
+          </section>
         ) : notFound || !cert ? (
           <section className={styles.notFoundCard} aria-labelledby="unverified-title">
             <div

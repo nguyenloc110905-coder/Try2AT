@@ -10,6 +10,10 @@ import {
 } from '@/lib/decoder';
 import type { LabProxyMethod } from '@/lib/types';
 import {
+  retryWorkspaceSessionStorage,
+  useWorkspaceSessionState,
+} from '@/lib/use-workspace-session-state';
+import {
   HEADER_PRESETS,
   HTTP_METHODS,
   QUICK_REPEATER_PATHS,
@@ -32,6 +36,7 @@ function statusToneClass(status: number): string {
 }
 
 export interface RepeaterWorkbenchProps {
+  sessionScope: string | null;
   launchUrl: string | null;
   isExamMode?: boolean;
   repeaterMode: RepeaterEditorMode;
@@ -45,6 +50,8 @@ export interface RepeaterWorkbenchProps {
   reqBody: string;
   onChangeReqBody: (b: string) => void;
   rawRequestText: string;
+  forgeStorageError: boolean;
+  forgeReadError: boolean;
   onChangeRawRequestText: (raw: string) => void;
   sending: boolean;
   proxyError: string | null;
@@ -63,6 +70,7 @@ export interface RepeaterWorkbenchProps {
 }
 
 const RepeaterWorkbench = memo(function RepeaterWorkbench({
+  sessionScope,
   launchUrl,
   isExamMode = false,
   repeaterMode,
@@ -76,6 +84,8 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   reqBody,
   onChangeReqBody,
   rawRequestText,
+  forgeStorageError,
+  forgeReadError,
   onChangeRawRequestText,
   sending,
   proxyError,
@@ -92,8 +102,13 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   onOpenVolley,
   onFlipMethod,
 }: RepeaterWorkbenchProps) {
-  const [reqSubTab, setReqSubTab] = useState<RequestSubTab>('headers');
+  const [reqSubTab, setReqSubTab] = useWorkspaceSessionState<RequestSubTab>(
+    sessionScope,
+    'forge-form-tab',
+    'headers',
+  );
   const [copiedRepeater, setCopiedRepeater] = useState(false);
+  const [temporaryEditor, setTemporaryEditor] = useState(false);
   const [sendPulseId, setSendPulseId] = useState(0);
   const [cookieSyncNotice, setCookieSyncNotice] = useState<string | null>(null);
   const cookieSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -102,6 +117,10 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
     setSendPulseId((n) => n + 1);
     onSendProxy(opts);
   }
+
+  useEffect(() => {
+    setTemporaryEditor(false);
+  }, [sessionScope]);
 
   useEffect(() => {
     return () => {
@@ -185,13 +204,50 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
     }
   }
 
+  if (forgeReadError && !temporaryEditor) {
+    return (
+      <div className={styles.repeaterPanel} role="alert">
+        <p>
+          Saved Forge data could not be read. Your saved data has not been overwritten. Check
+          browser storage and try again.
+        </p>
+        <button type="button" className="btn btn-secondary" onClick={retryWorkspaceSessionStorage}>
+          Retry loading
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={() => setTemporaryEditor(true)}>
+          Use temporary editor
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.repeaterPanel}>
+      {forgeReadError && temporaryEditor && (
+        <p role="alert" className="form-err">
+          Some Forge changes cannot be saved while the stored data is unreadable. Copy your work
+          before leaving this page.
+        </p>
+      )}
+      {!forgeReadError && forgeStorageError && (
+        <div role="alert" className="form-err">
+          Forge changes could not be saved in this browser session. Keep this tab open and allow
+          site storage or free space before retrying.{' '}
+          <button type="button" className="btn btn-ghost" onClick={retryWorkspaceSessionStorage}>
+            Retry saving
+          </button>
+        </div>
+      )}
       {sendPulseId > 0 && (
         <div key={sendPulseId} className={styles.repeaterSweepBar} aria-hidden="true" />
       )}
       <div className={styles.repeaterBar}>
-        <div className={styles.modeSwitch} role="group" aria-label="Forge editor mode">
+        <div
+          className={styles.modeSwitch}
+          role="group"
+          aria-label="Forge editor mode"
+          data-tour="forge-mode"
+        >
           <button
             type="button"
             className={`${styles.modeBtn} ${repeaterMode === 'raw' ? styles.modeBtnActive : ''}`}
@@ -257,6 +313,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           className={styles.toolBtn}
           onClick={onOpenVolley}
           title="Vary this request many times in Volley"
+          data-tour="forge-volley"
         >
           → Volley
         </button>
@@ -265,6 +322,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           className={styles.toolBtn}
           onClick={onFlipMethod}
           title="Turn a GET into a form POST, or the other way round"
+          data-tour="forge-flip"
         >
           GET ⇄ POST
         </button>
@@ -277,6 +335,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           }}
           disabled={sending}
           title="Send request (Ctrl+Enter)"
+          data-tour="forge-send"
         >
           {sending ? 'Sending…' : 'Send (Ctrl+Enter)'}
         </button>
@@ -284,6 +343,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
           type="button"
           className={styles.toolBtn}
           title="Reset Forge lab cookie jar and re-initialize tenant session"
+          data-tour="forge-fresh"
           onClick={() => {
             triggerSendProxy({ resetCookies: true });
           }}
@@ -306,6 +366,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
               className={styles.quickPill}
               onClick={() => applyHeaderPreset(preset.key, preset.value)}
               title={`Add or replace ${preset.key}: ${preset.value}`}
+              data-tour="forge-presets"
             >
               {preset.label}
             </button>
@@ -327,6 +388,7 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
               className={styles.quickPill}
               onClick={handleSyncTargetCookies}
               title="Refresh Cookie header in Forge from the latest captured Target App traffic"
+              data-tour="forge-cookies"
             >
               Sync Cookies
             </button>

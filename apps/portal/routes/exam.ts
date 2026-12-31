@@ -5,6 +5,7 @@ import { type Authed, HttpError, parse, wrap } from '../http.ts';
 
 const StartExamBody = z.object({
   tierId: z.enum(['tcwa', 'tcwp', 'tcae']),
+  requestId: z.string().uuid().optional(),
 });
 
 const SubmitExamFlagBody = z.object({
@@ -63,7 +64,7 @@ export function examRoutes(exams: ExamService, auth: RequestHandler) {
     '/start',
     wrap(async (req, res) => {
       const body = parse(StartExamBody, req.body);
-      const attempt = await exams.start(uid(req), body.tierId);
+      const attempt = await exams.start(uid(req), body.tierId, body.requestId);
       res.status(201).json(attempt);
     }),
   );

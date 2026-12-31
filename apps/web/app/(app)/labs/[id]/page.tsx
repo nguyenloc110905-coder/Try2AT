@@ -2,7 +2,7 @@
 import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Button from '@/components/Button';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import Countdown from '@/components/Countdown';
@@ -10,10 +10,10 @@ import HintConfirmModal from '@/components/HintConfirmModal';
 import InlineError from '@/components/InlineError';
 import Markdown from '@/components/Markdown';
 import Skeleton from '@/components/Skeleton';
+import SpotlightTour from '@/components/SpotlightTour';
 import {
   type ConfirmableHintLevel,
   countValidNoteLines,
-  hasEnoughNoteLinesForL3,
   isConfirmableHintLevel,
 } from '@/components/hint-confirm';
 import {
@@ -29,6 +29,8 @@ import {
   formatActionableError,
   formatWrongFlagMessage,
 } from '@/lib/error-messages';
+import { LAB_INTRO_TOUR, LAB_TOUR } from '@/lib/lab-tour';
+import { catalogFilterQuery, labNavigationQuery } from '@/lib/lab-catalog-navigation';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
 import type {
   AnalyticsResponse,
@@ -37,8 +39,13 @@ import type {
   InstanceStatusResponse,
   LabDetail,
   LabNoteItem,
+  Me,
 } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { useLabDraft } from '@/lib/use-lab-draft';
+import { useJournalPending } from '@/lib/use-journal-pending';
+import { useSolvedWatch } from '@/lib/use-solved-watch';
+import { useTour } from '@/lib/use-tour';
 import styles from './lab-detail.module.css';
 
 type Msg =
@@ -64,13 +71,20 @@ To solve the lab, inspect how the application fetches orders, retrieve another c
 export default function LabPage() {
   const { id } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
-  const isMystery = searchParams.get('mystery') === '1';
-
   const lab = useApi<LabDetail>(`/labs/${id}`);
+  const me = useApi<Me>('/me', true);
+  const isMystery = searchParams.get('mystery') === '1' || Boolean(lab.data?.mysteryMode);
+  const catalogQuery = catalogFilterQuery(searchParams.get('catalog') ?? '');
+  const allLabsHref = catalogQuery ? `/labs?${catalogQuery}` : '/labs';
   const isCapstone = lab.data?.mode === 'capstone';
   const hints = useApi<Hints>(lab.data && !isCapstone ? `/labs/${id}/hints` : null);
   const analytics = useApi<AnalyticsResponse>('/me/analytics');
   const solved = lab.data?.solved;
+  useSolvedWatch(id, Boolean(lab.data?.launchable) && !solved, () => {
+    void lab.reload();
+    void analytics.reload();
+    void hints.reload();
+  });
 
   // Heartbeat every 60s while active & unsolved
   useEffect(() => {
@@ -84,27 +98,46 @@ export default function LabPage() {
 
   // PAG-044 / PAG-045 / PAG-046: Numeric-only capstone step meter polled every 5s
   const [steps, setSteps] = useState<CapstoneStepsResponse | null>(null);
+  const [stepsState, setStepsState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const stepsRequest = useRef(0);
+  const stepsInFlight = useRef<number | null>(null);
+  const stepsLab = useRef<string | null>(null);
+  const capstoneLoaded = Boolean(lab.data);
+  const loadSteps = useCallback(() => {
+    if (stepsInFlight.current !== null) return;
+    const request = ++stepsRequest.current;
+    stepsInFlight.current = request;
+    setStepsState('loading');
+    void fetchCapstoneSteps(id)
+      .then((res) => {
+        if (request !== stepsRequest.current) return;
+        setSteps(res);
+        setStepsState('ready');
+      })
+      .catch(() => {
+        if (request === stepsRequest.current) setStepsState('error');
+      })
+      .finally(() => {
+        if (stepsInFlight.current === request) stepsInFlight.current = null;
+      });
+  }, [id]);
   useEffect(() => {
-    if (!isCapstone || !lab.data) return;
-    let active = true;
-    const poll = () => {
-      void fetchCapstoneSteps(id)
-        .then((res) => {
-          if (active) setSteps(res);
-        })
-        .catch(() => {});
-    };
-    poll();
-    if (solved)
-      return () => {
-        active = false;
-      };
-    const interval = setInterval(poll, 5_000);
+    if (!isCapstone || !capstoneLoaded) return;
+    const requestRef = stepsRequest;
+    const inFlightRef = stepsInFlight;
+    if (stepsLab.current !== id) {
+      stepsLab.current = id;
+      setSteps(null);
+      setStepsState('loading');
+    }
+    loadSteps();
+    const interval = solved ? null : setInterval(loadSteps, 5_000);
     return () => {
-      active = false;
-      clearInterval(interval);
+      requestRef.current++;
+      inFlightRef.current = null;
+      if (interval) clearInterval(interval);
     };
-  }, [id, isCapstone, lab.data, solved]);
+  }, [id, isCapstone, capstoneLoaded, solved, loadSteps]);
 
   if (lab.loading) {
     return (
@@ -133,7 +166,7 @@ export default function LabPage() {
           retryLabel="Retry loading lab"
         />
         <p style={{ marginTop: 16 }}>
-          <Link href="/labs" className="link-arrow">
+          <Link href={allLabsHref} className="link-arrow">
             ← Back to all labs
           </Link>
         </p>
@@ -172,7 +205,7 @@ export default function LabPage() {
   return (
     <div className={styles.container}>
       <p className="crumb">
-        <Link href="/labs">All labs</Link> /{' '}
+        <Link href={allLabsHref}>All labs</Link> /{' '}
         {hideSpoilers ? (
           <span>{isCapstone ? 'Capstone assessment' : 'Mystery challenge'}</span>
         ) : (
@@ -201,7 +234,7 @@ export default function LabPage() {
 
       <PageTitle className="h-page" text={displayTitle} />
 
-      <section className={styles.briefBox} aria-labelledby="de">
+      <section className={styles.briefBox} aria-labelledby="de" data-tour="brief">
         <h2 id="de" className="sr-only">
           Lab description
         </h2>
@@ -213,22 +246,44 @@ export default function LabPage() {
       </section>
 
       {/* PAG-044 / PAG-045 / PAG-046: Capstone numeric step meter ONLY (never step names) */}
-      {isCapstone && steps && steps.totalSteps > 0 && (
+      {isCapstone && (
         <section className="step-meter" aria-label="Capstone progress">
           <div>
             <strong>Milestones reached</strong>
             <p className="muted small" style={{ margin: '2px 0 0' }}>
-              Updates automatically as you progress through the assessment.
+              {solved
+                ? 'Final recorded progress.'
+                : 'Updates automatically as you progress through the assessment.'}
             </p>
           </div>
-          <span className="pill on" role="status" aria-live="polite">
-            {steps.completedCount} / {steps.totalSteps}
-          </span>
+          {stepsState === 'loading' && (
+            <p role="status">
+              {steps ? 'Refreshing capstone progress…' : 'Loading capstone progress…'}
+            </p>
+          )}
+          {stepsState === 'error' && (
+            <div role="alert">
+              <p>
+                Could not load capstone progress.
+                {steps ? ' The last result may be out of date.' : ''}
+              </p>
+              <button type="button" className="btn btn-ghost" onClick={loadSteps}>
+                Retry progress
+              </button>
+            </div>
+          )}
+          {steps && steps.totalSteps > 0 && (
+            <span className="pill on" role="status" aria-live="polite">
+              {steps.completedCount} / {steps.totalSteps}
+            </span>
+          )}
         </section>
       )}
 
       <LaunchAndSubmit
         id={d.id}
+        allLabsHref={allLabsHref}
+        workspaceHref={`/labs/${d.id}/workspace${labNavigationQuery(isMystery && !d.solved, catalogQuery)}`}
         enabled={d.launchable}
         solved={d.solved}
         solvedAt={d.progress.solvedAt}
@@ -248,11 +303,17 @@ export default function LabPage() {
         {!isCapstone && !hideSpoilers && hints.data && <li>Hints unlocked: L{hints.data.level}</li>}
       </ul>
 
+      {isCapstone && d.solved && (
+        <p>
+          <Link href={`/labs/${encodeURIComponent(d.id)}/writeup`}>Open full writeup reader →</Link>
+        </p>
+      )}
+
       {/* PAG-041 / PAG-043: Entire hints section is strictly omitted from DOM for capstones */}
       {!isCapstone && (
         <div className={styles.accordionStack}>
           {l0 && !hideSpoilers && (
-            <details className={styles.accordion}>
+            <details className={styles.accordion} data-tour="theory">
               <summary className={styles.accordionSummary}>
                 <span className={styles.accordionTitle}>▸ Background theory (L0)</span>
                 <span className={styles.accordionMeta}>Always open · No spoilers</span>
@@ -265,6 +326,8 @@ export default function LabPage() {
 
           {!hideSpoilers && (
             <HintsAccordion
+              openFromLink={searchParams.get('section') === 'hints'}
+              userId={me.data?.id}
               id={d.id}
               data={hints.data}
               levels={ladderHints}
@@ -273,15 +336,19 @@ export default function LabPage() {
             />
           )}
 
-          <details className={styles.accordion} open={d.solved || Boolean(solution?.unlocked)}>
+          <details
+            className={styles.accordion}
+            open={d.solved || Boolean(solution?.unlocked)}
+            data-tour="solution"
+          >
             <summary className={styles.accordionSummary}>
               <span className={styles.accordionTitle}>▸ Solution (L4)</span>
               <span className={styles.accordionMeta}>
                 {solution?.unlocked
                   ? d.solved
                     ? 'Unlocked after solving'
-                    : 'Unlocked after 7 days'
-                  : 'Locked until you submit the flag (or 7 days)'}
+                    : 'Unlocked after waiting'
+                  : (solution?.condition?.need ?? 'Checking unlock requirements…')}
               </span>
             </summary>
             <div className={styles.accordionBody}>
@@ -294,9 +361,11 @@ export default function LabPage() {
                 </>
               ) : (
                 <div className={styles.lockedSolution}>
-                  The full solution writeup unlocks automatically once you submit the correct flag
-                  (or 7 days after first opening the lab). If you get stuck, use the{' '}
-                  <strong>Progressive hints (L1 – L3)</strong> section above.
+                  {solution?.condition?.need
+                    ? `To unlock the full solution, ${solution.condition.need}. `
+                    : 'Unlock requirements are loading. '}
+                  If you get stuck, use the <strong>Progressive hints (L1 – L3)</strong> section
+                  above.
                 </div>
               )}
             </div>
@@ -312,6 +381,8 @@ export default function LabPage() {
 
 function LaunchAndSubmit({
   id,
+  allLabsHref,
+  workspaceHref,
   enabled,
   solved,
   solvedAt,
@@ -320,6 +391,8 @@ function LaunchAndSubmit({
   onChange,
 }: {
   id: string;
+  allLabsHref: string;
+  workspaceHref: string;
   enabled: boolean;
   solved: boolean;
   solvedAt: number | null;
@@ -329,9 +402,14 @@ function LaunchAndSubmit({
 }) {
   const [busyLaunch, setBusyLaunch] = useState(false);
   const [instance, setInstance] = useState<InstanceStatusResponse | null>(null);
+  const [instanceStatusError, setInstanceStatusError] = useState(false);
+  const [checkingInstance, setCheckingInstance] = useState(false);
+  const instanceRequest = useRef(0);
+  const instanceInFlight = useRef<number | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copyUrlError, setCopyUrlError] = useState(false);
   const [launchErr, setLaunchErr] = useState<ActionableError | null>(null);
 
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
@@ -343,28 +421,71 @@ function LaunchAndSubmit({
   const [msg, setMsg] = useState<Msg>(null);
   const [rateLimitLeft, setRateLimitLeft] = useState(0);
 
-  const pollInstance = useCallback(async () => {
-    try {
-      const st = await fetchInstanceStatus(id);
-      setInstance(st);
-      if (st.url) setUrl(st.url);
-      if (st.expiresAt) setExpiresAt(st.expiresAt);
-      return st;
-    } catch {
-      return null;
-    }
-  }, [id]);
+  const tour = useTour('lab', enabled);
 
-  // Initial instance check + poll when queued/starting (PAG-019 / PAG-020 / UXP-012)
+  const pollInstance = useCallback(
+    async (force = false) => {
+      if (instanceInFlight.current !== null && !force) return null;
+      const request = ++instanceRequest.current;
+      instanceInFlight.current = request;
+      setCheckingInstance(true);
+      try {
+        const st = await fetchInstanceStatus(id);
+        if (request !== instanceRequest.current) return null;
+        setInstance(st);
+        setInstanceStatusError(false);
+        if (
+          st.status === 'expired' ||
+          st.status === 'stopped' ||
+          st.status === 'stopping' ||
+          st.status === 'error'
+        ) {
+          setUrl(null);
+          setExpiresAt(null);
+        } else {
+          if (st.url) setUrl(st.url);
+          if (st.expiresAt) setExpiresAt(st.expiresAt);
+        }
+        return st;
+      } catch {
+        if (request === instanceRequest.current) setInstanceStatusError(true);
+        return null;
+      } finally {
+        if (instanceInFlight.current === request) {
+          instanceInFlight.current = null;
+          setCheckingInstance(false);
+        }
+      }
+    },
+    [id],
+  );
+
+  // Check while provisioning and periodically while an instance is running.
   useEffect(() => {
+    const requestRef = instanceRequest;
+    const inFlightRef = instanceInFlight;
+    setInstance(null);
+    setInstanceStatusError(false);
     void pollInstance();
+    return () => {
+      requestRef.current++;
+      inFlightRef.current = null;
+    };
   }, [pollInstance]);
 
   useEffect(() => {
-    if (instance?.status !== 'queued' && instance?.status !== 'starting') return;
-    const t = setInterval(() => {
-      void pollInstance();
-    }, 3_000);
+    if (
+      instance?.status !== 'queued' &&
+      instance?.status !== 'starting' &&
+      instance?.status !== 'running'
+    )
+      return;
+    const t = setInterval(
+      () => {
+        void pollInstance();
+      },
+      instance.status === 'running' ? 30_000 : 3_000,
+    );
     return () => clearInterval(t);
   }, [instance?.status, pollInstance]);
 
@@ -382,16 +503,26 @@ function LaunchAndSubmit({
     setLaunchErr(null);
     setResetNotice(null);
     try {
-      const r = await api<{ url: string; expiresAt?: number }>(`/labs/${id}/launch`, {
-        method: 'POST',
-        body: {},
-      });
+      const r = await api<{ url: string; ttlMinutes?: number; extended?: boolean }>(
+        `/labs/${id}/launch`,
+        { method: 'POST', body: isRenew ? { extend: true } : {} },
+      );
       setUrl(r.url);
-      setExpiresAt(r.expiresAt ?? Date.now() + 60 * 60_000);
+      const minutes = r.ttlMinutes ?? 60;
+      if (isRenew && !r.extended) {
+        setLaunchErr({
+          what: 'The session was not extended.',
+          why: 'The lab server did not answer in time.',
+          nextStep: 'Wait a minute and try again, or open the lab link again.',
+        });
+        return;
+      }
+      setExpiresAt(Date.now() + minutes * 60_000);
+      if (isRenew) setResetNotice(`Session extended. You have ${minutes} minutes from now.`);
       if (!isRenew) {
         window.open(r.url, '_blank', 'noopener');
       }
-      void pollInstance();
+      void pollInstance(true);
       onChange();
     } catch (e) {
       const err = e as ApiError;
@@ -414,9 +545,17 @@ function LaunchAndSubmit({
     setResetNotice(null);
     setLaunchErr(null);
     try {
-      await resetLab(id);
+      const done = await resetLab(id);
       setResetConfirmOpen(false);
-      setResetNotice('Lab state has been reset cleanly. You can reopen or continue testing now.');
+      if (done.runtimeReset) {
+        setResetNotice('The lab is back to its starting state. Reload any lab tab you have open.');
+      } else {
+        setLaunchErr({
+          what: 'The lab was not reset.',
+          why: 'The lab server did not answer in time.',
+          nextStep: 'Wait a minute, then press Reset again.',
+        });
+      }
       onChange();
     } catch (e) {
       const err = e as ApiError;
@@ -440,9 +579,11 @@ function LaunchAndSubmit({
     try {
       await navigator.clipboard.writeText(url);
       setCopiedUrl(true);
+      setCopyUrlError(false);
       setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
       setCopiedUrl(false);
+      setCopyUrlError(true);
     }
   }
 
@@ -497,17 +638,25 @@ function LaunchAndSubmit({
 
   return (
     <section className={styles.actionCard} aria-label="Access lab and submit flag">
+      {tour.open && (
+        <SpotlightTour steps={tour.manual ? LAB_TOUR : LAB_INTRO_TOUR} onClose={tour.close} />
+      )}
       <div className={styles.launchRow}>
         {enabled ? (
           <>
-            <Link href={`/labs/${id}/workspace`} className={`btn btn-primary ${styles.launchBtn}`}>
-              Jump in!!
+            <Link
+              href={workspaceHref}
+              className={`btn btn-primary ${styles.launchBtn}`}
+              data-tour="jump-in"
+            >
+              Access the lab
             </Link>
             <button
               type="button"
               className="btn btn-ghost"
               onClick={() => void launch(false)}
               disabled={busyLaunch}
+              data-tour="open-tab"
             >
               {busyLaunch
                 ? 'Starting target…'
@@ -520,8 +669,12 @@ function LaunchAndSubmit({
               className="btn btn-ghost"
               onClick={() => setResetConfirmOpen(true)}
               disabled={busyReset}
+              data-tour="reset"
             >
               Reset
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={tour.start} data-tour="guide">
+              Show guide
             </button>
           </>
         ) : (
@@ -539,6 +692,20 @@ function LaunchAndSubmit({
         )}
       </div>
 
+      {instanceStatusError && (
+        <div role="alert" className="form-err">
+          Could not check lab status.{instance ? ' The last known status may be out of date.' : ''}{' '}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={checkingInstance}
+            onClick={() => void pollInstance()}
+          >
+            Retry lab status
+          </button>
+        </div>
+      )}
+
       {isProvisioning && (
         <div className="notice" role="status" aria-live="polite">
           <strong>
@@ -549,7 +716,9 @@ function LaunchAndSubmit({
           {instance?.estimatedWaitSeconds
             ? `Estimated wait: ~${instance.estimatedWaitSeconds}s. `
             : ''}
-          Checking status automatically — no need to click again.
+          {instanceStatusError
+            ? 'Automatic checks continue; you can also retry.'
+            : 'Checking status automatically — no need to click again.'}
         </div>
       )}
 
@@ -574,6 +743,7 @@ function LaunchAndSubmit({
               rel="noopener noreferrer"
               className="link small mono"
               style={{ wordBreak: 'break-all' }}
+              data-tour="lab-link"
             >
               Open lab in new tab ↗
             </a>
@@ -582,12 +752,20 @@ function LaunchAndSubmit({
               className="btn btn-ghost"
               style={{ padding: '4px 10px' }}
               onClick={copyUrl}
+              data-tour="copy-url"
             >
               {copiedUrl ? 'Copied ✓' : 'Copy URL'}
             </button>
           </div>
+          <p className="small muted" style={{ margin: 0, flexBasis: '100%', order: 3 }}>
+            Works in any browser or proxy, no sign-in needed. The lab is marked solved here by
+            itself. Anyone with this link can use your lab, so keep it to yourself.
+          </p>
           {expiresAt && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div
+              style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+              data-tour="extend"
+            >
               <Countdown targetMs={expiresAt} label="Session" warnThresholdSec={300} />
               <button
                 type="button"
@@ -609,6 +787,11 @@ function LaunchAndSubmit({
         </p>
       )}
 
+      {copyUrlError && (
+        <div role="alert" className="form-err">
+          Could not copy the lab link. Use your browser’s copy link address command on the lab link.
+        </div>
+      )}
       {launchErr ? (
         <InlineError
           message={launchErr.what}
@@ -644,13 +827,13 @@ function LaunchAndSubmit({
                 Next lab: {nextLab.title} →
               </Link>
             )}
-            <Link href="/labs" className="btn btn-ghost">
+            <Link href={allLabsHref} className="btn btn-ghost">
               All labs
             </Link>
           </div>
         </div>
       ) : (
-        <form onSubmit={submitFlag} className={styles.flagForm}>
+        <form onSubmit={submitFlag} className={styles.flagForm} data-tour="flag">
           <label htmlFor="flag" className="sr-only">
             Submit flag
           </label>
@@ -731,24 +914,42 @@ type ConfirmTarget = {
 } | null;
 
 function HintsAccordion({
+  openFromLink,
   id,
+  userId,
   data,
   levels,
   error,
   onChange,
 }: {
+  openFromLink: boolean;
   id: string;
+  userId?: string;
   data: Hints | null;
   levels: Hints['levels'];
   error?: string;
   onChange: () => void;
 }) {
-  const draftKey = `try2at:note:${id}`;
   const revealKey = `try2at:hints-revealed:${id}`;
-  const [note, setNote] = useState(() =>
-    typeof window !== 'undefined' ? (localStorage.getItem(draftKey) ?? '') : '',
-  );
+  const [
+    note,
+    setNote,
+    noteReady,
+    noteStorageError,
+    noteConflict,
+    resolveNoteConflict,
+    noteResolving,
+    noteCoordinationError,
+    noteUnsaved,
+  ] = useLabDraft('note', userId, id);
+  const pendingJournal = useJournalPending(userId, id);
+  const [allowedNotes, setAllowedNotes] = useState<string[]>([]);
+  const [lastSavedNote, setLastSavedNote] = useState<string | null>(null);
+  const noteSubmitVersion = useRef(0);
+  const [noteCanCoordinate, setNoteCanCoordinate] = useState(true);
   const [savedNotes, setSavedNotes] = useState<LabNoteItem[]>([]);
+  const [savedNotesState, setSavedNotesState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const savedNotesRequest = useRef(0);
   const [revealed, setRevealed] = useState<number[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -762,18 +963,55 @@ function HintsAccordion({
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    const version = noteSubmitVersion;
+    version.current++;
+    setAllowedNotes([]);
+    setLastSavedNote(null);
+    setMsg(null);
+    setBusy(false);
+    return () => {
+      version.current++;
+    };
+  }, [id, userId]);
+
+  useEffect(() => {
+    if (openFromLink) {
+      const target = document.getElementById('progressive-hints') as HTMLDetailsElement | null;
+      if (target) {
+        target.open = true;
+        target.scrollIntoView();
+      }
+    }
+  }, [openFromLink]);
+
+  useEffect(() => {
+    setNoteCanCoordinate(Boolean(navigator.locks));
+  }, []);
+
   const loadSavedNotes = useCallback(() => {
+    const request = ++savedNotesRequest.current;
+    setSavedNotesState('loading');
     void fetchLabNotes(id)
       .then((res) => {
+        if (request !== savedNotesRequest.current) return;
         const list = Array.isArray(res) ? res : (res.notes ?? []);
         setSavedNotes(list);
+        setSavedNotesState('ready');
       })
-      .catch(() => {});
+      .catch(() => {
+        if (request === savedNotesRequest.current) setSavedNotesState('error');
+      });
   }, [id]);
 
   useEffect(() => {
+    const requestRef = savedNotesRequest;
+    setSavedNotes([]);
     loadSavedNotes();
-  }, [loadSavedNotes]);
+    return () => {
+      requestRef.current++;
+    };
+  }, [loadSavedNotes, userId]);
 
   function markRevealed(level: number) {
     setRevealed((prev) => {
@@ -787,22 +1025,29 @@ function HintsAccordion({
     });
   }
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (note) localStorage.setItem(draftKey, note);
-    else localStorage.removeItem(draftKey);
-  }, [draftKey, note]);
-
   const lines = countValidNoteLines(note);
   const chars = note.trim().length;
-  const readyForL3 = hasEnoughNoteLinesForL3(note);
+  const readyForL3 = Boolean(note.trim());
+  const noteAlreadySaved =
+    Boolean(note.trim()) &&
+    (lastSavedNote === note || savedNotes.some((entry) => entry.text === note));
+  const noteUncertain = Boolean(note.trim()) && pendingJournal.notes.includes(note);
+  const noteAllowed = allowedNotes.includes(note);
 
   function requestUnlockL3(e: React.FormEvent) {
     e.preventDefault();
+    if (
+      noteConflict ||
+      noteResolving ||
+      !pendingJournal.ready ||
+      noteAlreadySaved ||
+      (noteUncertain && !noteAllowed)
+    )
+      return;
     if (!readyForL3) {
       setMsg({
         kind: 'info',
-        text: 'Write at least 3 non-empty lines describing what you tried to unlock L3.',
+        text: 'Write a reflection describing what you tried to unlock L3.',
       });
       return;
     }
@@ -812,33 +1057,71 @@ function HintsAccordion({
 
   async function handleConfirmHint(level: ConfirmableHintLevel) {
     if (confirmTarget?.submitNoteForL3 && level === 3) {
-      if (!hasEnoughNoteLinesForL3(note)) return;
+      if (noteConflict || noteResolving) {
+        setConfirmTarget(null);
+        setMsg({ kind: 'err', text: 'Resolve the draft conflict before saving this reflection.' });
+        return;
+      }
+      if (!pendingJournal.ready || noteAlreadySaved || (noteUncertain && !noteAllowed)) {
+        setConfirmTarget(null);
+        setMsg({ kind: 'err', text: 'Check the saved reflection before trying again.' });
+        return;
+      }
+      if (!note.trim()) return;
+      const submittedNote = note;
+      const version = ++noteSubmitVersion.current;
+      const requestId = pendingJournal.add(submittedNote);
+      setAllowedNotes((previous) => previous.filter((text) => text !== submittedNote));
       setBusy(true);
       setMsg(null);
       try {
-        const r = await api<{ valid: boolean }>(`/labs/${id}/notes`, {
+        const r = await api<{ valid: boolean; reason?: string }>(`/labs/${id}/notes`, {
           method: 'POST',
-          body: { text: note },
+          body: { text: submittedNote, ...(requestId ? { requestId } : {}) },
         });
+        pendingJournal.remove(submittedNote);
+        if (version !== noteSubmitVersion.current) return;
+        setLastSavedNote(submittedNote);
         if (r.valid) {
-          markRevealed(3);
-          setMsg({ kind: 'ok', text: 'Notes saved and L3 hint unlocked.' });
+          try {
+            const latest = await api<Hints>(`/labs/${id}/hints`);
+            if (version !== noteSubmitVersion.current) return;
+            if (latest.level >= 3) {
+              markRevealed(3);
+              setMsg({ kind: 'ok', text: 'Notes saved and L3 hint unlocked.' });
+            } else {
+              setMsg({ kind: 'info', text: 'Notes saved. Unlock L2 before L3 becomes available.' });
+            }
+          } catch {
+            if (version !== noteSubmitVersion.current) return;
+            setMsg({
+              kind: 'info',
+              text: 'Notes saved, but the hint status could not be checked. Refresh to try again.',
+            });
+          }
         } else {
           setMsg({
             kind: 'info',
-            text: 'Saved, but at least 3 non-empty lines are required to unlock L3.',
+            text: `Notes saved, but L3 is still locked. ${r.reason ?? 'Add more detail about what you tried.'}`,
           });
         }
-        setNote('');
-        localStorage.removeItem(draftKey);
+        // Keep the local draft: it may have been edited in another tab while this save was pending.
         setConfirmTarget(null);
         loadSavedNotes();
         onChange();
       } catch (e) {
-        setMsg({ kind: 'err', text: (e as ApiError).message });
+        if (version !== noteSubmitVersion.current) return;
+        const err = e as ApiError;
+        if (err.status === 0 || err.status >= 500 || err.code === 'invalid_response') {
+          setMsg(null);
+          loadSavedNotes();
+        } else {
+          pendingJournal.remove(submittedNote);
+          setMsg({ kind: 'err', text: err.message });
+        }
         setConfirmTarget(null);
       } finally {
-        setBusy(false);
+        if (version === noteSubmitVersion.current) setBusy(false);
       }
       return;
     }
@@ -847,7 +1130,7 @@ function HintsAccordion({
   }
 
   return (
-    <details className={styles.accordion}>
+    <details id="progressive-hints" className={styles.accordion} data-tour="hints">
       <summary className={styles.accordionSummary}>
         <span className={styles.accordionTitle}>▸ Progressive hints (L1 – L3)</span>
         <span className={styles.accordionMeta}>
@@ -906,12 +1189,14 @@ function HintsAccordion({
             {data.level >= 2 && data.level < 3 && (
               <form onSubmit={requestUnlockL3} className="note">
                 <label htmlFor="note">
-                  <strong>Reflection notes to unlock L3:</strong> write at least 3 distinct lines
-                  about what you observed and tested.
+                  <strong>Reflection notes to unlock L3:</strong> describe what you observed and
+                  tested. The server checks your reflection; three meaningful distinct lines or a
+                  detailed paragraph can qualify.
                 </label>
                 <p className="small muted" style={{ margin: '4px 0 8px' }}>
                   Writing down your assumptions often reveals the missing gap in your exploit chain.
-                  Your draft is auto-saved locally so reloading or going offline never loses work.
+                  Your draft is saved in this browser when storage is available. Check its status
+                  before leaving.
                 </p>
                 <textarea
                   id="note"
@@ -919,22 +1204,153 @@ function HintsAccordion({
                   rows={4}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
+                  disabled={!noteReady || noteResolving}
                   maxLength={16384}
                   placeholder={
                     'What I tried: ...\nWhat the server returned: ...\nWhat I suspect next: ...'
                   }
                 />
+                {(!noteCanCoordinate || noteCoordinationError) && (
+                  <p className="form-err" role="alert">
+                    This browser cannot coordinate scratchpad edits between tabs. Use one tab at a
+                    time to avoid overwriting notes.
+                  </p>
+                )}
+                {noteStorageError && (
+                  <p className="form-err" role="alert">
+                    The browser could not save this draft. Copy your notes before leaving.
+                  </p>
+                )}
+                {pendingJournal.storageError && (
+                  <p className="form-err" role="alert">
+                    This browser cannot remember pending Journal saves after a reload. Check your
+                    saved notes before retrying.
+                  </p>
+                )}
+                {pendingJournal.idError && (
+                  <p className="form-err" role="alert">
+                    This browser cannot identify safe Journal retries. Check your saved notes before
+                    trying again.
+                  </p>
+                )}
+                {noteAlreadySaved && (
+                  <p className="small muted">
+                    This exact reflection is already saved. Edit it to submit a new entry.
+                  </p>
+                )}
+                {noteUncertain && !busy && (
+                  <p role="alert">
+                    Save result could not be confirmed. Check your saved notes before trying again.
+                  </p>
+                )}
+                {noteUncertain &&
+                  !noteAllowed &&
+                  savedNotesState === 'ready' &&
+                  !noteAlreadySaved && (
+                    <div role="alert">
+                      <p>
+                        The saved notes do not show this reflection yet. Another attempt could
+                        create a duplicate if the first save finishes later.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => setAllowedNotes((previous) => [...previous, note])}
+                      >
+                        Allow another attempt
+                      </button>
+                    </div>
+                  )}
+                {noteConflict && (
+                  <div role="alert">
+                    <p>
+                      Another tab changed this scratchpad. Keep both drafts, or choose one to
+                      replace the shared draft before saving.
+                    </p>
+                    <p>
+                      <strong>Other tab:</strong>
+                    </p>
+                    <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                      {noteConflict.other || '(empty)'}
+                    </pre>
+                    <p>
+                      <strong>Your draft:</strong>
+                    </p>
+                    <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                      {noteConflict.mine || '(empty)'}
+                    </pre>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={noteResolving}
+                        onClick={() => void resolveNoteConflict('combine')}
+                      >
+                        Keep both drafts
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={noteResolving}
+                        onClick={() => void resolveNoteConflict('mine')}
+                      >
+                        Use my draft
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={noteResolving}
+                        onClick={() => void resolveNoteConflict('other')}
+                      >
+                        Use other draft
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="row between">
                   <span className="small muted">
-                    {lines}/3 lines · {chars} chars{note ? ' · Draft saved locally' : ''}
+                    {lines}/3 lines · {chars} chars
+                    {note
+                      ? noteStorageError
+                        ? ' · Draft not saved'
+                        : noteConflict
+                          ? ' · Draft conflict needs attention'
+                          : noteUnsaved
+                            ? ' · Saving draft…'
+                            : ' · Draft saved locally'
+                      : ''}
                   </span>
-                  <Button type="submit" variant="ghost" disabled={busy || !readyForL3}>
+                  <Button
+                    type="submit"
+                    variant="ghost"
+                    disabled={
+                      busy ||
+                      !readyForL3 ||
+                      Boolean(noteConflict) ||
+                      noteResolving ||
+                      !pendingJournal.ready ||
+                      noteAlreadySaved ||
+                      (noteUncertain && !noteAllowed)
+                    }
+                  >
                     Unlock L3 hint
                   </Button>
                 </div>
               </form>
             )}
 
+            {savedNotesState === 'loading' && <p role="status">Loading saved reflection notes…</p>}
+            {savedNotesState === 'error' && (
+              <div role="alert" className="form-err">
+                Could not load saved reflection notes.{' '}
+                <button type="button" className="btn btn-ghost" onClick={loadSavedNotes}>
+                  Retry notes
+                </button>
+              </div>
+            )}
+            {savedNotesState === 'ready' && savedNotes.length === 0 && (
+              <p className="small muted">No saved reflection notes yet.</p>
+            )}
             {savedNotes.length > 0 && (
               <div style={{ marginTop: 16 }}>
                 <p className="small" style={{ fontWeight: 600, marginBottom: 8 }}>
@@ -993,32 +1409,38 @@ function HintsAccordion({
 
 /** PAG-074 / UXP-028: Collapsible in-lab feedback & broken-check report box. */
 function LabFeedbackBox({ labId }: { labId: string }) {
-  const [category, setCategory] = useState<'bug' | 'brief' | 'hint' | 'other'>('bug');
+  const [category, setCategory] = useState<'bug' | 'clarity' | 'difficulty' | 'other'>('bug');
   const [comment, setComment] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!comment.trim()) return;
+    setBusy(true);
+    setError('');
     try {
-      const key = 'try2at:lab-feedback';
-      const existing = JSON.parse(window.localStorage.getItem(key) ?? '[]') as unknown[];
-      existing.push({
-        labId,
-        category,
-        comment: comment.trim(),
-        ts: Date.now(),
+      await api(`/labs/${labId}/feedback`, {
+        method: 'POST',
+        body: { category, message: comment.trim() },
       });
-      window.localStorage.setItem(key, JSON.stringify(existing.slice(-50)));
-    } catch {
-      // Ignore storage error.
+      setComment('');
+      setSubmitted(true);
+    } catch (err) {
+      setError((err as ApiError).message || 'Your report was not sent. Try again.');
+    } finally {
+      setBusy(false);
     }
-    setComment('');
-    setSubmitted(true);
   }
 
   return (
-    <details className={styles.accordion} style={{ marginTop: 16 }}>
+    <details
+      id="report-lab"
+      className={styles.accordion}
+      style={{ marginTop: 16 }}
+      data-tour="report"
+    >
       <summary className={styles.accordionSummary}>
         <span className={styles.accordionTitle}>▸ Report lab issue or send feedback</span>
         <span className={styles.accordionMeta}>Suspect a broken check? Let us know</span>
@@ -1032,11 +1454,11 @@ function LabFeedbackBox({ labId }: { labId: string }) {
             id="fb-cat"
             className="input"
             value={category}
-            onChange={(e) => setCategory(e.target.value as 'bug' | 'brief' | 'hint' | 'other')}
+            onChange={(e) => setCategory(e.target.value as typeof category)}
           >
             <option value="bug">Lab bug / broken health check</option>
-            <option value="brief">Unclear description or scope</option>
-            <option value="hint">Hint or writeup feedback</option>
+            <option value="clarity">Unclear description or scope</option>
+            <option value="difficulty">Too hard, too easy, or hints not helpful</option>
             <option value="other">Other</option>
           </select>
           <label htmlFor="fb-text" className="small muted">
@@ -1052,18 +1474,24 @@ function LabFeedbackBox({ labId }: { labId: string }) {
               setSubmitted(false);
             }}
             placeholder="Describe what you observed, expected behavior, and any HTTP status or error message…"
+            minLength={5}
             maxLength={2000}
             required
           />
           <div className="row between">
             <span className="small muted">Feedback is tagged with lab ID {labId}.</span>
-            <button type="submit" className="btn btn-ghost">
-              Send feedback
+            <button type="submit" className="btn btn-ghost" disabled={busy}>
+              {busy ? 'Sending…' : 'Send feedback'}
             </button>
           </div>
           {submitted && (
             <p className="form-ok" role="status" aria-live="polite" style={{ margin: 0 }}>
-              Thank you — your report for <code>{labId}</code> has been recorded.
+              Thank you. Your report for <code>{labId}</code> has been sent.
+            </p>
+          )}
+          {error && (
+            <p className="form-err" role="alert" style={{ margin: 0 }}>
+              {error}
             </p>
           )}
         </form>

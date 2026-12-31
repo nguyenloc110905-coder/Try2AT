@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { AdminSessionResponse } from '../../lib/admin-control-types';
 import { ADMIN_LOCKED_EVENT, ApiError, api, enableMfa, setupMfa } from '../../lib/api';
 import type { MfaSetupResponse } from '../../lib/types';
@@ -17,12 +17,21 @@ export default function LocalAdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [session, setSession] = useState<AdminSessionResponse | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+  const [lockBusy, setLockBusy] = useState(false);
+  const [lockError, setLockError] = useState(false);
+  const sessionRequestVersion = useRef(0);
 
   const load = useCallback(async () => {
+    const version = ++sessionRequestVersion.current;
     try {
-      setSession(await api<AdminSessionResponse>('/admin-session'));
+      const nextSession = await api<AdminSessionResponse>('/admin-session');
+      if (version !== sessionRequestVersion.current) return;
+      setSession(nextSession);
       setError(null);
     } catch (e) {
+      if (version !== sessionRequestVersion.current) return;
       const err = e as ApiError;
       if (err.status === 401) router.replace('/login');
       else setError(err);
@@ -30,24 +39,49 @@ export default function LocalAdminShell({ children }: { children: ReactNode }) {
   }, [router]);
 
   useEffect(() => {
+    const requestVersion = sessionRequestVersion;
     void load();
-    const relock = () => setSession((s) => (s ? { ...s, unlockedUntil: null } : s));
+    const relock = () => {
+      requestVersion.current++;
+      setSession((s) => (s ? { ...s, unlockedUntil: null } : s));
+    };
     window.addEventListener(ADMIN_LOCKED_EVENT, relock);
     // The server decides when the console locks; this only makes the screen follow.
     const timer = window.setInterval(() => void load(), 60_000);
     return () => {
+      requestVersion.current++;
       window.removeEventListener(ADMIN_LOCKED_EVENT, relock);
       window.clearInterval(timer);
     };
   }, [load]);
 
   async function lock() {
-    await api('/admin-session/lock', { method: 'POST', body: {} }).catch(() => {});
-    await load();
+    if (lockBusy) return;
+    sessionRequestVersion.current++;
+    setLockBusy(true);
+    setLockError(false);
+    try {
+      await api('/admin-session/lock', { method: 'POST', body: {} });
+      setSession((s) => (s ? { ...s, unlockedUntil: null } : s));
+    } catch {
+      setLockError(true);
+    } finally {
+      await load();
+      setLockBusy(false);
+    }
   }
   async function signOut() {
-    await api('/logout', { method: 'POST', body: {} }).catch(() => {});
-    window.location.assign('/login');
+    if (signOutBusy) return;
+    setSignOutError(false);
+    setSignOutBusy(true);
+    try {
+      await api('/logout', { method: 'POST', body: {} });
+      window.location.assign('/login');
+    } catch {
+      setSignOutError(true);
+    } finally {
+      setSignOutBusy(false);
+    }
   }
 
   const unlocked = Boolean(session?.unlockedUntil);
@@ -73,12 +107,12 @@ export default function LocalAdminShell({ children }: { children: ReactNode }) {
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {session && <span className="small muted">{session.operator.name}</span>}
             {unlocked && (
-              <Button variant="secondary" onClick={() => void lock()}>
+              <Button variant="secondary" disabled={lockBusy} onClick={() => void lock()}>
                 Khóa màn hình
               </Button>
             )}
             {(session || error?.status === 403) && (
-              <Button variant="ghost" onClick={() => void signOut()}>
+              <Button variant="ghost" disabled={signOutBusy} onClick={() => void signOut()}>
                 Đăng xuất
               </Button>
             )}
@@ -86,6 +120,16 @@ export default function LocalAdminShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="wrap app-main">
+        {signOutError && (
+          <div role="alert">
+            Chưa xác nhận được việc đăng xuất. Hãy thử lại hoặc tải lại trang để kiểm tra phiên.
+          </div>
+        )}
+        {lockError && (
+          <div role="alert">
+            Chưa xác nhận được việc khóa màn hình. Hãy kiểm tra trạng thái và thử khóa lại.
+          </div>
+        )}
         {error && !session ? (
           <InlineError message={error.message} onRetry={() => void load()} retryLabel="Thử lại" />
         ) : !session ? (

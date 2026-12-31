@@ -1,7 +1,6 @@
 'use client';
 
 import PageTitle from '@/components/PageTitle';
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Logo from '../../components/Logo';
 import { describeScheduledReturn, type MaintenanceInfo } from '../../lib/maintenance-page';
@@ -51,12 +50,23 @@ export default function MaintenanceView({
   // What the operator wrote in site control wins over the text built into the site.
   const [live, setLive] = useState<{ message: string; eta: string | null } | null>(null);
   useEffect(() => {
-    void fetch('/api/maintenance', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((m) => {
-        if (m?.enabled) setLive({ message: m.message, eta: m.eta });
-      })
-      .catch(() => {});
+    let wasLocked = false;
+    const read = () =>
+      void fetch('/api/maintenance', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((m) => {
+          if (!m) return;
+          if (m.enabled) setLive({ message: m.message, eta: m.eta });
+          const locked = m.enabled && m.mode === 'lock';
+          // Shown in place of the page someone asked for: load that page once the site is back.
+          if (wasLocked && !locked && window.location.pathname !== '/maintenance')
+            window.location.reload();
+          wasLocked = locked;
+        })
+        .catch(() => {});
+    read();
+    const timer = window.setInterval(read, SCHEDULE_REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(timer);
   }, []);
   const [checkState, setCheckState] = useState<CheckState>({ kind: 'idle' });
 
@@ -175,9 +185,12 @@ export default function MaintenanceView({
           >
             {checkState.kind === 'checking' ? 'Checking status…' : 'Check status again'}
           </button>
-          <Link href="/home" className="btn btn-ghost">
+          <a href="/home" className="btn btn-ghost">
             Back to home
-          </Link>
+          </a>
+          <a href="/login?staff=1" className="link small">
+            Staff sign-in
+          </a>
         </div>
 
         {checkState.kind === 'ready' && (

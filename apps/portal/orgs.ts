@@ -55,6 +55,7 @@ export interface OrgAssignmentMemberProgress {
 }
 
 export interface OrgAssignmentView extends OrganizationAssignment {
+  labLinks: { id: string; title: string; status: 'open' | 'hidden' | 'unavailable' }[];
   averageCompletionPct: number;
   completedMembersCount: number;
   totalMembersCount: number;
@@ -221,6 +222,7 @@ export async function buildOrgAnalytics(
 }> {
   const visibleLabs = labs.visible();
   const labById = new Map(visibleLabs.map((l) => [l.id, l]));
+  const catalogById = new Map(labs.allCatalogSpecs().map((lab) => [lab.id, lab]));
   const { usersById, progressByUid } = await collectOrgMemberContext(org, store);
 
   // Private org-only leaderboard
@@ -305,6 +307,7 @@ export async function buildOrgAnalytics(
     .sort((a, b) => b.coveragePct - a.coveragePct || a.topic.localeCompare(b.topic));
 
   // Per-assignment completion percentages per member
+  const assignableLabIds = new Set(labs.assignmentCatalog().map((lab) => lab.id));
   const assignments: OrgAssignmentView[] = org.assignments.map((assignment) => {
     const targetMembers = assignment.cohortId
       ? org.members.filter((m) => m.cohortId === assignment.cohortId)
@@ -339,6 +342,11 @@ export async function buildOrgAnalytics(
     return {
       ...assignment,
       labIds: [...assignment.labIds],
+      labLinks: assignment.labIds.map((id) => ({
+        id,
+        title: catalogById.get(id)?.title ?? id,
+        status: assignableLabIds.has(id) ? 'open' : labs.isHidden(id) ? 'hidden' : 'unavailable',
+      })),
       averageCompletionPct,
       completedMembersCount,
       totalMembersCount: memberProgress.length,

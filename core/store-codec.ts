@@ -128,7 +128,7 @@ export const StoredProgressSchema: z.ZodType<StoredProgress> = z.object({
 });
 
 export const NoteRecordSchema: z.ZodType<NoteRecord> = z.object({
-  text: z.string().min(1).max(4000),
+  text: z.string().min(1).max(16_384),
   ts: EpochMs,
 });
 
@@ -309,6 +309,7 @@ export const CommunityWriteupSchema: z.ZodType<CommunityWriteup> = z.object({
 
 export const TopicProgressEntrySchema: z.ZodType<TopicProgressEntry> = z.object({
   read: z.boolean(),
+  revision: z.number().int().nonnegative().optional(),
   readAt: EpochMs.optional(),
   quizScore: z.number().int().nonnegative().max(100).optional(),
   quizTotal: z.number().int().nonnegative().max(100).optional(),
@@ -352,6 +353,7 @@ export const BillingReceiptSchema: z.ZodType<BillingReceiptRecord> = z.object({
   kind: z.enum(['plan', 'voucher']),
   itemId: z.string().min(1).max(64),
   amountUsd: z.number().finite().nonnegative().max(1_000_000),
+  amountVnd: z.number().finite().nonnegative().max(100_000_000_000).optional(),
   currency: z.string().min(3).max(12),
   status: z.enum(['paid', 'refunded']),
   createdAt: EpochMs,
@@ -364,6 +366,7 @@ export const EntitlementSchema: z.ZodType<EntitlementRecord> = z.object({
   provider: z.enum(['stripe', 'payos', 'sandbox', 'manual']).optional(),
   customerId: z.string().max(128).optional(),
   subscriptionId: z.string().max(128).optional(),
+  subscriptionEventAt: EpochMs.optional(),
   currentPeriodEnd: EpochMs.optional(),
   seatLimit: z.number().int().min(1).max(100_000).optional(),
   vouchers: ExamVoucherInventorySchema,

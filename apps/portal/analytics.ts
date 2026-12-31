@@ -126,7 +126,10 @@ export interface LearningPathDetail {
   earnedXp: number;
   completed: boolean;
   certificateEligible: boolean;
+  certificateRemaining: number;
+  certificateUnavailable: number;
   certificateId: string | null;
+  certificateRevoked: boolean;
   issuedAt: number | null;
   nextLabId: string | null;
   steps: LearningPathStep[];
@@ -676,6 +679,7 @@ export function buildLearningPathDetail(params: {
   visibleLabs: LabSpec[];
   progressByLab: Map<string, Progress>;
   certificate?: Certificate | null;
+  requirements?: { remaining: number; unavailable: number; eligible: boolean };
 }): LearningPathDetail {
   const { path, visibleLabs, progressByLab, certificate } = params;
   const visibleMap = new Map(visibleLabs.map((l) => [l.id, l]));
@@ -758,8 +762,11 @@ export function buildLearningPathDetail(params: {
     totalXp,
     earnedXp,
     completed,
-    certificateEligible: completed,
+    certificateEligible: params.requirements?.eligible ?? completed,
+    certificateRemaining: params.requirements?.remaining ?? Math.max(0, liveSteps - solvedSteps),
+    certificateUnavailable: params.requirements?.unavailable ?? 0,
     certificateId: certificate?.id ?? null,
+    certificateRevoked: Boolean(certificate?.revoked || certificate?.revokedAt),
     issuedAt: certificate?.issuedAt ?? null,
     nextLabId,
     steps,

@@ -17,3 +17,13 @@ export function parseCookies(header = ''): Record<string, string> {
       .filter((p) => p[0]),
   );
 }
+
+export function inviteStatus(
+  invite: { revoked?: boolean; singleUse?: boolean; usedAt?: number; expiresAt?: number },
+  now = Date.now(),
+): 'active' | 'used' | 'expired' | 'revoked' {
+  if (invite.revoked) return 'revoked';
+  if (invite.singleUse && invite.usedAt !== undefined) return 'used';
+  if (invite.expiresAt !== undefined && invite.expiresAt <= now) return 'expired';
+  return 'active';
+}

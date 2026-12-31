@@ -100,7 +100,7 @@ export default function RadarPanel({
         <span className={css.hint}>
           Sends a few probes into each field of the request in Forge.
         </span>
-        <div className={css.row}>
+        <div className={css.row} data-tour="radar-sweep">
           <button
             type="button"
             className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
@@ -125,7 +125,7 @@ export default function RadarPanel({
         ))}
       </details>
 
-      <details className={css.box}>
+      <details className={css.box} data-tour="radar-notes">
         <summary>Noticed in traffic ({notes.length})</summary>
         {notes.map((n) => (
           <div key={n.title + n.where}>
@@ -135,7 +135,7 @@ export default function RadarPanel({
         {!notes.length && <span className={css.hint}>Nothing yet. Browse the target app.</span>}
       </details>
 
-      <details className={css.box}>
+      <details className={css.box} data-tour="radar-trace">
         <summary>Trace the DOM ({flows.length})</summary>
         <span className={css.hint}>
           Put <code>{MARKER}</code> where a visitor controls input. The page runs in the lab&apos;s

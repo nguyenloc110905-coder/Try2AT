@@ -1,5 +1,6 @@
 import type express from 'express';
 import { STATUS_CODES } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { assertValidTenantId, isValidTenantId } from './tenant.ts';
 
 export const MAX_TRAFFIC_ENTRIES = 120;
@@ -32,6 +33,7 @@ export interface CapturedTrafficEntry {
 export interface TrafficListResult {
   entries: CapturedTrafficEntry[];
   latestId: number;
+  runId: string;
 }
 
 export interface TrafficAugmentedReq extends express.Request {
@@ -172,7 +174,7 @@ export function sanitizeRawHttpMessage(raw: string): string {
 
 export function shouldIgnoreTrafficPath(rawPath: string): boolean {
   // Polling the Echo listener is not traffic against the lab.
-  if (/\/__(echo|trace)(\?|$)/.test(rawPath)) return true;
+  if (/\/__(echo|trace|gate)(\?|$)/.test(rawPath)) return true;
   const qIdx = rawPath.indexOf('?');
   const pathname = (qIdx >= 0 ? rawPath.slice(0, qIdx) : rawPath) || '/';
   if (IGNORED_EXACT_PATHS.has(pathname)) return true;
@@ -414,6 +416,7 @@ interface TenantTrafficBucket {
 }
 
 export class TrafficStore {
+  readonly runId = randomUUID();
   private buckets = new Map<string, TenantTrafficBucket>();
   private listeners = new Map<string, Set<TrafficListener>>();
 
@@ -510,21 +513,26 @@ export class TrafficStore {
     return entry;
   }
 
-  list(tenantId: string, afterId = 0): TrafficListResult {
+  list(tenantId: string, afterId = 0, clientRunId?: string): TrafficListResult {
     const valid = assertValidTenantId(tenantId);
     const bucket = this.buckets.get(valid);
     if (!bucket) {
-      return { entries: [], latestId: 0 };
+      return { entries: [], latestId: 0, runId: this.runId };
     }
     // If client holds a stale higher ID (e.g., lab server restarted), return current buffer.
     const effectiveAfter =
-      Number.isFinite(afterId) && afterId > 0 && afterId <= bucket.nextId ? afterId : 0;
+      (!clientRunId || clientRunId === this.runId) &&
+      Number.isFinite(afterId) &&
+      afterId > 0 &&
+      afterId <= bucket.nextId
+        ? afterId
+        : 0;
     const rawEntries =
       effectiveAfter > 0
         ? bucket.entries.filter((e) => e.id > effectiveAfter)
         : [...bucket.entries];
     const entries = rawEntries.map((e) => sanitizeCapturedEntry(e));
-    return { entries, latestId: bucket.nextId };
+    return { entries, latestId: bucket.nextId, runId: this.runId };
   }
 
   clear(tenantId: string): number {
@@ -539,10 +547,14 @@ export class TrafficStore {
 export function createTrafficCaptureMiddleware(opts: {
   store: TrafficStore;
   resolveTenantId: (req: express.Request) => string | null;
+  /** Sees every text answer that left for a tenant's browser. */
+  onAnswer?: (tenantId: string, body: string) => void;
 }): express.RequestHandler {
   return (req, res, next) => {
     const relUrl = req.url || req.path || '/';
-    if (shouldIgnoreTrafficPath(relUrl)) {
+    const ignored = shouldIgnoreTrafficPath(relUrl);
+    // Blind labs show their loot in the Echo listener, so its answers still count.
+    if (ignored && !/^\/__echo(\?|$)/.test(relUrl)) {
       return next();
     }
 
@@ -630,6 +642,8 @@ export function createTrafficCaptureMiddleware(opts: {
       const responseBody = isBinaryContentType(contentType)
         ? `[binary content: ${contentType}, ${totalResponseBytes} bytes]`
         : Buffer.concat(chunks).toString('utf8');
+      opts.onAnswer?.(tenantId, responseBody);
+      if (ignored) return;
 
       opts.store.record(tenantId, {
         ts: Date.now(),

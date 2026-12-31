@@ -2,21 +2,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fetchLabNotes } from '@/lib/api';
 import type { LabNoteItem } from '@/lib/types';
+import { useLabDraft } from '@/lib/use-lab-draft';
+import { useWorkspaceSessionState } from '@/lib/use-workspace-session-state';
 import type { InspectorLayout, LayoutMode, LeftTab, MobilePane } from './types';
 
-export function useWorkspaceLayout(labId: string, labLoaded: boolean, solved: boolean) {
+export function useWorkspaceLayout(
+  labId: string,
+  userId: string | undefined,
+  labLoaded: boolean,
+  solved: boolean,
+) {
   const [examContext, setExamContext] = useState<{
     attemptId: string | null;
     stageIndex: number | null;
-  }>({ attemptId: null, stageIndex: null });
+  } | null>(null);
+  const sessionScope =
+    userId && examContext
+      ? JSON.stringify([userId, labId, examContext.attemptId, examContext.stageIndex])
+      : null;
   const [isMobile, setIsMobile] = useState(false);
-  const [mobilePane, setMobilePane] = useState<MobilePane>('target');
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>('split');
+  const [mobilePane, setMobilePane] = useWorkspaceSessionState<MobilePane>(
+    sessionScope,
+    'pane',
+    'brief',
+  );
+  const [layoutMode, setLayoutMode] = useWorkspaceSessionState<LayoutMode>(
+    sessionScope,
+    'layout',
+    'split',
+  );
   const [splitPercent, setSplitPercent] = useState(50);
   const [bottomSplitPercent, setBottomSplitPercent] = useState(48);
   const [isDragging, setIsDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
-  const [activeTab, setActiveTab] = useState<LeftTab>('history');
+  const [activeTab, setActiveTab] = useWorkspaceSessionState<LeftTab>(sessionScope, 'tab', 'brief');
   const [inspectorLayout, setInspectorLayout] = useState<InspectorLayout>('request');
 
   // Cipher & scratchpad state
@@ -24,9 +43,19 @@ export function useWorkspaceLayout(labId: string, labLoaded: boolean, solved: bo
   const [decoderOutput, setDecoderOutput] = useState('');
   const [decoderError, setDecoderError] = useState<string | null>(null);
   const [jwtInput, setJwtInput] = useState('');
-  const draftKey = `try2at:note:${labId}`;
-  const [scratchpad, setScratchpad] = useState('');
+  const [
+    scratchpad,
+    setScratchpad,
+    scratchpadReady,
+    scratchpadStorageError,
+    scratchpadConflict,
+    resolveScratchpadConflict,
+    scratchpadResolving,
+    scratchpadCoordinationError,
+  ] = useLabDraft('note', userId, labId);
   const [savedNotes, setSavedNotes] = useState<LabNoteItem[]>([]);
+  const [notesState, setNotesState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const notesRequest = useRef(0);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -43,25 +72,28 @@ export function useWorkspaceLayout(labId: string, labLoaded: boolean, solved: bo
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') setScratchpad(localStorage.getItem(draftKey) ?? '');
-  }, [draftKey]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (scratchpad) localStorage.setItem(draftKey, scratchpad);
-    else localStorage.removeItem(draftKey);
-  }, [draftKey, scratchpad]);
-
   const loadNotes = useCallback(() => {
+    const request = ++notesRequest.current;
+    setNotesState('loading');
     void fetchLabNotes(labId)
-      .then((res) => setSavedNotes(Array.isArray(res) ? res : (res.notes ?? [])))
-      .catch(() => {});
+      .then((res) => {
+        if (request !== notesRequest.current) return;
+        setSavedNotes(Array.isArray(res) ? res : (res.notes ?? []));
+        setNotesState('ready');
+      })
+      .catch(() => {
+        if (request === notesRequest.current) setNotesState('error');
+      });
   }, [labId]);
 
   useEffect(() => {
-    if (labLoaded) loadNotes();
-  }, [labLoaded, loadNotes]);
+    const counter = notesRequest;
+    setSavedNotes([]);
+    if (labLoaded && userId) loadNotes();
+    return () => {
+      counter.current++;
+    };
+  }, [labLoaded, userId, loadNotes]);
 
   useEffect(() => {
     if (!labLoaded || solved) return;
@@ -99,23 +131,31 @@ export function useWorkspaceLayout(labId: string, labLoaded: boolean, solved: bo
     };
   }, [isDragging, layoutMode]);
 
-  const applyLayoutPreset = useCallback((mode: LayoutMode) => {
-    setLayoutMode(mode);
-    if (mode === 'bottom' || mode === 'tools') setInspectorLayout('split');
-    else if (mode === 'split') setInspectorLayout((prev) => (prev === 'split' ? 'request' : prev));
-  }, []);
+  const applyLayoutPreset = useCallback(
+    (mode: LayoutMode) => {
+      setLayoutMode(mode);
+      if (mode === 'bottom' || mode === 'tools') setInspectorLayout('split');
+      else if (mode === 'split')
+        setInspectorLayout((prev) => (prev === 'split' ? 'request' : prev));
+    },
+    [setLayoutMode],
+  );
 
-  const sendToDecoder = useCallback((text: string) => {
-    setDecoderInput(text);
-    setDecoderOutput('');
-    setDecoderError(null);
-    if (text.trim().split('.').length === 3) setJwtInput(text.trim());
-    setActiveTab('decoder');
-    setMobilePane('tools');
-  }, []);
+  const sendToDecoder = useCallback(
+    (text: string) => {
+      setDecoderInput(text);
+      setDecoderOutput('');
+      setDecoderError(null);
+      if (text.trim().split('.').length === 3) setJwtInput(text.trim());
+      setActiveTab('decoder');
+      setMobilePane('tools');
+    },
+    [setActiveTab, setMobilePane],
+  );
 
   return {
-    examContext,
+    examContext: examContext ?? { attemptId: null, stageIndex: null },
+    sessionScope,
     isMobile,
     mobilePane,
     setMobilePane,
@@ -141,7 +181,14 @@ export function useWorkspaceLayout(labId: string, labLoaded: boolean, solved: bo
     sendToDecoder,
     scratchpad,
     setScratchpad,
+    scratchpadReady,
+    scratchpadStorageError,
+    scratchpadConflict,
+    resolveScratchpadConflict,
+    scratchpadResolving,
+    scratchpadCoordinationError,
     savedNotes,
+    notesState,
     loadNotes,
   };
 }

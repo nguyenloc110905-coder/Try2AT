@@ -64,7 +64,7 @@ export default function LandingPage() {
               </p>
               <div className={styles.heroActionRow}>
                 <Link href="/login" className={`${styles.primaryCta} cyber-cta`}>
-                  Tryyyyy!
+                  Explore labs
                 </Link>
               </div>
             </div>

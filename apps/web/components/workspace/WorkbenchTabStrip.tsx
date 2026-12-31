@@ -54,7 +54,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
   onSelectTab,
   historyCount,
   capturePaused,
-  sseConnected,
+  streamMode,
   effectiveCookieNames,
   isMobile,
   mobilePane,
@@ -65,7 +65,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
   onSelectTab: (tab: LeftTab) => void;
   historyCount: number;
   capturePaused: boolean;
-  sseConnected: boolean;
+  streamMode: 'sse' | 'polling' | 'paused' | 'error' | 'connecting' | 'unavailable';
   effectiveCookieNames: string[];
   isMobile: boolean;
   mobilePane: MobilePane;
@@ -92,6 +92,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
               type="button"
               role="tab"
               aria-selected={activeTab === tabKey}
+              data-tour={`tab-${tabKey}`}
               className={`${styles.tab} ${activeTab === tabKey ? styles.tabActive : ''}`}
               onClick={() => onSelectTab(tabKey)}
             >
@@ -104,9 +105,25 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
           {capturePaused ? (
             <span className={styles.pausedPill}>⏸ Paused</span>
           ) : (
-            <span className={styles.livePill}>
-              <span className={styles.liveDot} />
-              {sseConnected ? 'SSE Live' : 'Live'}
+            <span
+              className={
+                streamMode === 'sse' || streamMode === 'polling'
+                  ? styles.livePill
+                  : styles.pausedPill
+              }
+            >
+              {(streamMode === 'sse' || streamMode === 'polling') && (
+                <span className={styles.liveDot} />
+              )}
+              {streamMode === 'sse'
+                ? 'SSE Live'
+                : streamMode === 'unavailable'
+                  ? 'Traffic unavailable'
+                  : streamMode === 'error'
+                    ? 'Updates unavailable'
+                    : streamMode === 'connecting'
+                      ? 'Connecting…'
+                      : 'Live'}
             </span>
           )}
           <span
@@ -128,7 +145,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
           <div className={styles.modeSwitch} role="tablist" aria-label="HTTP tools">
             {(
               [
-                ['history', `History (${historyCount})`],
+                ['history', `Traffic (${historyCount})`],
                 ['gate', 'Gate'],
                 ['repeater', 'Forge'],
                 ['volley', 'Volley'],
@@ -142,6 +159,7 @@ export const WorkbenchTabStrip = memo(function WorkbenchTabStrip({
                 type="button"
                 role="tab"
                 aria-selected={effectiveLeftTab === tKey}
+                data-tour={`tab-${tKey}`}
                 className={`${styles.modeBtn} ${effectiveLeftTab === tKey ? styles.modeBtnActive : ''}`}
                 onClick={() => onSelectTab(tKey)}
               >

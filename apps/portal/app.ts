@@ -28,7 +28,7 @@ import {
 import { SharedReads } from '../../core/shared-reads.ts';
 import { createSecurityHeadersMiddleware } from './security-headers.ts';
 import { wakeLabHub } from './lab-wake.ts';
-import { LabsService } from './labs-service.ts';
+import { LabsService, type LabVerifier } from './labs-service.ts';
 import { ExamService } from './exams.ts';
 import { MissionsService } from './missions.ts';
 import { academyRoutes } from './routes/academy.ts';
@@ -46,7 +46,7 @@ import { billingRoutes } from './routes/billing.ts';
 import { communityRoutes } from './routes/community.ts';
 import { examRoutes } from './routes/exam.ts';
 import { internalRoutes } from './routes/internal.ts';
-import { homeRoute, labRoutes } from './routes/labs.ts';
+import { homeRoute, labEventRoutes, labRoutes } from './routes/labs.ts';
 import { orgRoutes } from './routes/orgs.ts';
 import { ssoRoutes, type OidcDnsLookup } from './routes/sso.ts';
 import { staffRoutes } from './routes/staff.ts';
@@ -62,6 +62,7 @@ export interface CreateAppOptions {
   fetchImpl?: typeof fetch;
   ssoLookupImpl?: OidcDnsLookup;
   ssoNow?: () => number;
+  verifyLab?: LabVerifier;
 }
 
 export function createApp(
@@ -199,7 +200,7 @@ export function createApp(
     }
   })();
   const buildCommit = (process.env.BUILD_COMMIT || process.env.GITHUB_SHA || 'dev').slice(0, 12);
-  const labs = new LabsService(store, cfg, opts?.catalogOverride, cache);
+  const labs = new LabsService(store, cfg, opts?.catalogOverride, cache, opts?.verifyLab);
   const exams = new ExamService(store, labs, cfg, {
     now: opts?.examNow,
     file: opts?.examFile,
@@ -341,6 +342,8 @@ export function createApp(
       }),
     );
 
+  app.use('/api/lab-events', labEventRoutes(labs));
+
   // INT-001..INT-025: Internal service-to-service endpoints (X-Internal-Key only).
   app.use('/api/internal', internalRoutes(cfg, store, labs));
 
@@ -358,7 +361,14 @@ export function createApp(
       now: opts?.ssoNow,
     }),
   );
-  app.use('/api/billing', billingRoutes(cfg, store, auth, { fetchImpl: opts?.fetchImpl, cache }));
+  app.use(
+    '/api/billing',
+    billingRoutes(cfg, store, auth, {
+      fetchImpl: opts?.fetchImpl,
+      cache,
+      isPaused: () => site.isPaused('billing'),
+    }),
+  );
   app.get(
     '/api/me/org-invites',
     auth,

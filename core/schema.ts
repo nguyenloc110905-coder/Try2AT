@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 
 /**
  * Nguồn sự thật duy nhất cho mô hình dữ liệu Firestore (Schema v5).
@@ -34,6 +35,7 @@ export const C = {
   // Reserved for Batch T7 (Commercial Billing & B2B Organizations):
   entitlements: 'entitlements', // entitlements/{entitlementId} active plans & seats
   organizations: 'organizations', // organizations/{orgId} B2B cohorts & enterprise tenants
+  accountDeletions: 'account_deletions', // ownership guard for in-progress or completed account deletion
   orgInvites: 'org_invites', // org_invites/{inviteId} explicit-consent organization member invitations
   quoteRequests: 'quote_requests', // quote_requests/{quoteId} enterprise seat quote inquiries
   processedWebhooks: 'processed_webhooks', // processed_webhooks/{eventId} idempotency ledger for billing webhooks
@@ -112,6 +114,8 @@ export const docPath = {
   flagIndex: (hash: string) => `${C.flagIndex}/${hash}`,
   entitlement: (id: string) => `${C.entitlements}/${id}`,
   organization: (id: string) => `${C.organizations}/${id}`,
+  accountDeletion: (uid: string) =>
+    `${C.accountDeletions}/${createHash('sha256').update(uid).digest('hex')}`,
   orgInvite: (inviteId: string) => `${C.orgInvites}/${inviteId}`,
   quoteRequest: (quoteId: string) => `${C.quoteRequests}/${quoteId}`,
   processedWebhook: (eventId: string) => `${C.processedWebhooks}/${eventId}`,
@@ -213,6 +217,7 @@ export const ROOT_COLLECTIONS = [
   'flag_index',
   'entitlements',
   'organizations',
+  'account_deletions',
   'org_invites',
   'quote_requests',
   'processed_webhooks',

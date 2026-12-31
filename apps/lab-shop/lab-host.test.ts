@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import express from 'express';
-import { fillLabHost, labHostGate } from '../../core/lab-host.ts';
+import {
+  fillLabHost,
+  labHostGate,
+  labSessionCode,
+  readLabSessionCode,
+} from '../../core/lab-host.ts';
 
 describe('mỗi lab một origin', () => {
   const app = express();
@@ -32,6 +37,21 @@ describe('mỗi lab một origin', () => {
     assert.equal(await status('hub.onrender.com', '/lab/ch01-a/'), 421);
     assert.equal(await status('s-0123abc.labs.example', '/stage/s_0123abc/'), 200);
     assert.equal(await status('hub.onrender.com', '/healthz'), 200);
+  });
+
+  it('nhận địa chỉ riêng của người học, nhưng không cho bài thi', async () => {
+    const code = labSessionCode('secret', 'u_an');
+    assert.notEqual(code, labSessionCode('secret', 'u_binh'));
+    assert.equal(readLabSessionCode(`ch01-a--${code}.labs.example`), code);
+    assert.equal(readLabSessionCode('ch01-a.labs.example'), null);
+    assert.equal(await status(`ch01-a--${code}.labs.example`, '/lab/ch01-a/'), 200);
+    assert.equal(await status(`ch01-a--${code}.labs.example`, '/lab/ch02-b/'), 421);
+    assert.equal(await status(`s-0123abc--${code}.labs.example`, '/stage/s_0123abc/'), 421);
+    const tpl = 'https://{lab}.labs.example/lab/{lab}';
+    assert.equal(
+      fillLabHost(tpl, 'ch01-a', code),
+      `https://ch01-a--${code}.labs.example/lab/{lab}`,
+    );
   });
 
   it('chặn request ghi đến từ lab khác', async () => {

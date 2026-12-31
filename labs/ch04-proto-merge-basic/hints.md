@@ -8,7 +8,7 @@ Save a preference and watch how nested objects are merged.
 
 ## L2
 
-Some property names are special and do not behave like ordinary keys.
+Which property names behave differently from ordinary keys when objects are merged?
 
 ## L3
 

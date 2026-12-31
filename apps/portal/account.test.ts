@@ -359,6 +359,32 @@ describe('Commercial Account Center APIs (ACC-01..ACC-05)', () => {
       headers: { authorization: `Bearer ${plaintext}` },
     });
     assert.equal(rejected.status, 401);
+
+    // A token does only what its permissions say.
+    const readOnly = await req('/api/me/tokens', {
+      method: 'POST',
+      cookie: charlie.cookie,
+      headers: CSRF,
+      body: { name: 'Read only', scopes: ['read:labs'] },
+    });
+    const withToken = (path: string, method = 'GET') =>
+      req(path, {
+        method,
+        headers: { authorization: `Bearer ${readOnly.json.token}` },
+        ...(method === 'GET' ? {} : { body: {} }),
+      });
+    assert.equal((await withToken('/api/labs')).status, 200);
+    assert.equal((await withToken('/api/labs/ch01-orders-idor')).status, 200);
+    for (const [path, method] of [
+      ['/api/me', 'GET'],
+      ['/api/me', 'PATCH'],
+      ['/api/me', 'DELETE'],
+      ['/api/me/tokens', 'POST'],
+      ['/api/labs/ch01-orders-idor/launch', 'POST'],
+    ] as const) {
+      const refused = await withToken(path, method);
+      assert.deepEqual([refused.status, refused.json.code], [403, 'token_scope'], path);
+    }
   });
 
   it('ACC-05: records sessions, lists current/others, revokes sessions, and returns security audit overview', async () => {

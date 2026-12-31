@@ -13,6 +13,7 @@ import type { AdminOverviewResponse } from '../../../lib/admin-types';
 import { IS_LOCAL_ADMIN } from '../../../lib/admin-surface';
 import { ApiError, api } from '../../../lib/api';
 import { useApi } from '../../../lib/use-api';
+import { formatLastCheckedAt } from '../../../lib/lab-check-status';
 import { vi } from '../../../lib/admin-vi';
 
 const STATUS_BADGE: Record<string, { label: string; tone: 'warning' | 'success' | 'neutral' }> = {
@@ -68,6 +69,16 @@ export default function AdminOverviewPage() {
   }
   const data = overview.data!;
   const m = data.metrics;
+  const { health } = data;
+  const checked = health.passing + health.failing;
+  const healthLabel =
+    health.failing > 0
+      ? `${health.failing} lỗi`
+      : checked === 0
+        ? 'Chưa kiểm'
+        : health.unverified > 0
+          ? `${health.passing} đạt · ${health.unverified} chưa kiểm`
+          : 'Tất cả đã đạt';
   const maxDaySolves = Math.max(1, ...data.cohortTimeline.map((d) => d.solves));
 
   return (
@@ -123,7 +134,7 @@ export default function AdminOverviewPage() {
           <strong>{IS_LOCAL_ADMIN ? '—' : m.runningInstances}</strong>
           <span className="muted small">
             {IS_LOCAL_ADMIN ? 'Không xem được từ máy này' : `${m.queuedInstances} đang chờ`} ·{' '}
-            {m.failingVerifiers} bộ kiểm lỗi
+            {checked === 0 ? 'Chưa kiểm' : `${checked}/${health.total} lab đã kiểm`}
           </span>
         </Card>
         <Card href="/admin/suspicious">
@@ -175,10 +186,20 @@ export default function AdminOverviewPage() {
               Thao tác khẩn cấp và lối tắt
             </h2>
             <Badge
-              label={m.failingVerifiers > 0 ? `${m.failingVerifiers} lỗi` : 'Bộ kiểm ổn'}
-              tone={m.failingVerifiers > 0 ? 'danger' : 'success'}
+              label={healthLabel}
+              tone={
+                health.failing > 0
+                  ? 'danger'
+                  : health.unverified > 0 || checked === 0
+                    ? 'neutral'
+                    : 'success'
+              }
             />
           </div>
+          <p className="muted small">
+            {checked}/{health.total} lab có kết quả · Kiểm lần cuối:{' '}
+            {formatLastCheckedAt(health.latestCheckAt, 'vi-VN')}
+          </p>
           {IS_LOCAL_ADMIN ? (
             <p className="muted small" style={{ marginTop: 0 }}>
               Lab đang chạy nằm trên máy chủ web thật nên không hiện ở đây. Muốn chặn lab mới, hãy

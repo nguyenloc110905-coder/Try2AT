@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import robots from './app/robots.ts';
 import sitemap from './app/sitemap.ts';
 import { PUBLIC_PAGES } from './lib.ts';
+import { needsSignIn, SiteLock, staysOpen } from './lib/site-lock.ts';
 import { localText, vi } from './lib/admin-vi.ts';
 import { formatActionableError, formatWrongFlagMessage } from './lib/error-messages.ts';
 import { parseInlineMarkdown, parseMarkdownBlocks } from './lib/markdown.ts';
@@ -20,6 +21,7 @@ import {
   getEffectiveCookieNames,
   rewritePreviewHtmlUrls,
 } from './components/workspace/types.ts';
+import { LAB_INTRO_TOUR, LAB_TOUR, workspaceIntroTour, workspaceTour } from './lib/lab-tour.ts';
 import { LAB_TOPIC_MAP, LIVE_PRACTICE_LAB_COUNT, SECURITY_TOPICS } from './lib/topics.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -405,11 +407,56 @@ describe('PAG — Required portal routes & global states', () => {
     assert.match(labsPage, /EmptyState/);
 
     const detailPage = readWeb('app/(app)/labs/[id]/page.tsx');
-    assert.match(detailPage, /localStorage\.setItem\(draftKey/);
+    assert.match(detailPage, /useLabDraft\('note', userId, id\)/);
     assert.match(detailPage, /ConfirmDialog/);
     assert.match(detailPage, /HintConfirmModal/);
     assert.match(detailPage, /fetchCapstoneSteps/);
     assert.match(detailPage, /!isCapstone && \(/);
+  });
+
+  it('points every step of the first-visit guide at a control that exists', () => {
+    const read = (dir: string) =>
+      fs
+        .readdirSync(path.join(WEB_ROOT, dir), { recursive: true, encoding: 'utf8' })
+        .filter((f) => f.endsWith('.tsx'))
+        .map((f) => readWeb(path.join(dir, f)))
+        .join('\n');
+    const source = read('app/(app)/labs/[id]') + read('components/workspace');
+    for (const step of [...LAB_TOUR, ...workspaceTour(false), ...workspaceTour(true)]) {
+      const tab = step.id.startsWith('tab-') && step.id.slice(4);
+      const wanted = tab
+        ? `'${tab}'`
+        : step.selector
+          ? 'data-tour="gate-panel"'
+          : `data-tour="${step.id}"`;
+      assert.ok(source.includes(wanted), `${step.id} is not on the page`);
+      assert.ok(step.title && step.text);
+    }
+    for (const mobile of [false, true]) {
+      const ids = workspaceTour(mobile).map((s) => s.id);
+      assert.equal(new Set(ids).size, ids.length);
+    }
+  });
+
+  it('keeps first-visit tours short while retaining the full guides', () => {
+    assert.deepEqual(
+      LAB_INTRO_TOUR.map((step) => step.id),
+      ['brief', 'jump-in', 'hints'],
+    );
+    assert.ok(LAB_TOUR.length > LAB_INTRO_TOUR.length);
+    for (const mobile of [false, true]) {
+      const intro = workspaceIntroTour(mobile);
+      assert.equal(intro.length, 5);
+      assert.ok(workspaceTour(mobile).length > intro.length);
+      assert.equal(intro[0]?.id, 'tab-brief');
+      assert.equal(intro.at(-1)?.id, 'ws-guide');
+    }
+  });
+
+  it('sends lab feedback to the operators instead of keeping it in the browser', () => {
+    const page = readWeb('app/(app)/labs/[id]/page.tsx');
+    assert.match(page, /api\(`\/labs\/\$\{labId\}\/feedback`/);
+    assert.doesNotMatch(page, /try2at:lab-feedback/);
   });
 
   it('rules page implements scroll-to-bottom acceptance wired to /me/accept-rules (PAG-065)', () => {
@@ -770,7 +817,7 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
     assert.match(wsCss, /translateY\(-4px\)/);
 
     // Guided Task Checklist (4 persisted tasks, non-exam mode, auto-check on solved)
-    assert.match(briefSrc, /try2at\.tasks\.\$\{labId\}/);
+    assert.match(briefSrc, /useLabDraft\('tasks', userId, labId\)/);
     assert.match(briefSrc, /Lab Task Checklist/);
     assert.match(briefSrc, /role="progressbar"/);
     assert.match(briefSrc, /!isExamMode && \(/);
@@ -824,6 +871,56 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
   });
 });
 
+describe('maintenance lock on pages', () => {
+  const portal = (state: object, role = 'student') => {
+    const asked: string[] = [];
+    const impl = (async (url: string) => {
+      asked.push(url);
+      return Response.json(url.endsWith('/api/me') ? { role } : state);
+    }) as unknown as typeof fetch;
+    return { asked, impl };
+  };
+  const now = (lock: SiteLock) => lock.isLocked(() => {});
+
+  it('locks the landing and sign-in pages too, but not the notice or staff sign-in', () => {
+    const none = new URLSearchParams();
+    for (const page of ['/', '/login', '/home', '/labs/x', '/guides/xss'])
+      assert.ok(!staysOpen(page, none), `${page} must show the notice`);
+    assert.ok(staysOpen('/maintenance', none));
+    assert.ok(staysOpen('/session-handoff', none));
+    assert.ok(staysOpen('/verify/T2A-1', none));
+    assert.ok(staysOpen('/login', new URLSearchParams('staff=1')));
+  });
+
+  it('is closed only by lock mode, and lets staff in', async () => {
+    assert.equal(await now(new SiteLock('', portal({ enabled: true, mode: 'lock' }).impl)), true);
+    assert.equal(
+      await now(new SiteLock('', portal({ enabled: true, mode: 'banner' }).impl)),
+      false,
+    );
+    assert.equal(await now(new SiteLock('', portal({ enabled: false, mode: 'lock' }).impl)), false);
+    assert.equal(await new SiteLock('', portal({}, 'staff').impl).isStaff('psess=1'), true);
+    assert.equal(await new SiteLock('', portal({}).impl).isStaff('psess=1'), false);
+    assert.equal(await new SiteLock('', portal({}, 'staff').impl).isStaff(null), false);
+  });
+
+  it('asks the portal rarely and keeps the last answer when it is down', async () => {
+    let clock = 0;
+    let down = false;
+    const { asked, impl } = portal({ enabled: true, mode: 'lock' });
+    const flaky = ((...a: Parameters<typeof fetch>) =>
+      down ? Promise.reject(new Error('down')) : impl(...a)) as typeof fetch;
+    const lock = new SiteLock('', flaky, () => clock);
+    await now(lock);
+    clock = 10_000;
+    await now(lock);
+    assert.equal(asked.length, 1);
+    down = true;
+    clock = 60 * 60_000;
+    assert.equal(await now(lock), true);
+  });
+});
+
 describe('search engines', () => {
   it('lists the public pages of the live site in the sitemap and points robots.txt to it', () => {
     const urls = sitemap().map((entry) => entry.url);
@@ -835,10 +932,9 @@ describe('search engines', () => {
   });
 
   it('only lists pages that exist and open without signing in', () => {
-    const needsSignIn = readWeb('middleware.ts').split('matcher:')[1]!;
     for (const page of PUBLIC_PAGES.slice(1)) {
       assert.ok(fs.existsSync(path.join(WEB_ROOT, 'app', page, 'page.tsx')), `${page} is missing`);
-      assert.ok(!needsSignIn.includes(`'${page}`), `${page} asks visitors to sign in`);
+      assert.ok(!needsSignIn(`/${page}`), `${page} asks visitors to sign in`);
     }
   });
 

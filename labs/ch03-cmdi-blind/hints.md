@@ -8,7 +8,7 @@ A server that runs your command can also talk to other machines.
 
 ## L2
 
-Make it look up or call your Echo address and watch what arrives.
+What arrives at your Echo address if the server looks it up or calls it?
 
 ## L3
 

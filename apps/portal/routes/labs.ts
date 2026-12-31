@@ -12,7 +12,13 @@ const HintUnlockBody = z.object({
   level: z.number().int().min(0).max(4).optional(),
   earlyUnlock: z.boolean().optional(),
 });
-const Note = z.object({ text: z.string().min(1).max(16_384) });
+const Note = z.object({
+  text: z.string().min(1).max(16_384),
+  requestId: z
+    .string()
+    .regex(/^[a-f0-9]{32}$/)
+    .optional(),
+});
 const CommunityWriteupBody = z.object({
   title: z.string().trim().min(3).max(160),
   content: z.string().trim().min(40).max(32_768),
@@ -65,6 +71,27 @@ const StepBody = z
     message: 'stepIndex must be less than totalSteps',
     path: ['stepIndex'],
   });
+
+/** `extend` also gives lab tabs that are already open the new end time. */
+const LaunchBody = z.object({ extend: z.boolean().optional() });
+
+const LabSolvedBody = z.object({
+  labId: z.string().min(1).max(64),
+  token: z.string().min(1).max(2048),
+});
+
+/** Reports from the lab hub, proven by a token signed with that lab's own secret. */
+export function labEventRoutes(svc: LabsService) {
+  const r = Router();
+  r.post(
+    '/solved',
+    wrap(async (req, res) => {
+      const body = parse(LabSolvedBody, req.body);
+      res.json(await svc.submitFromLab(body.labId, body.token, res));
+    }),
+  );
+  return r;
+}
 
 export function homeRoute(svc: LabsService, store: PortalStore, auth: RequestHandler) {
   const r = Router();
@@ -122,6 +149,13 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
     '/:id',
     wrap(async (req, res) => res.json(await svc.detail(uid(req), req.params.id))),
   );
+  // An open lab page asks this to notice a solve made in another browser.
+  r.get(
+    '/:id/solved',
+    wrap(async (req, res) =>
+      res.json({ solved: await svc.isSolved(uid(req), String(req.params.id)) }),
+    ),
+  );
   r.get(
     '/:id/instance',
     wrap(async (req, res) => res.json(await svc.instanceStatus(uid(req), req.params.id))),
@@ -133,7 +167,10 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
   );
   r.post(
     '/:id/launch',
-    wrap(async (req, res) => res.json(await svc.launch(uid(req), req.params.id, res))),
+    wrap(async (req, res) => {
+      const { extend } = parse(LaunchBody, req.body ?? {});
+      res.json(await svc.launch(uid(req), req.params.id, res, { extend }));
+    }),
   );
   // Strict same-origin HTTP Repeater proxy scoped exclusively to the learner's assigned lab origin.
   r.post(
@@ -156,6 +193,10 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
       res.json(
         await svc.getLabTraffic(uid(req), req.params.id, after, {
           traceparent: (req as Authed).traceparent,
+          trafficRunId:
+            typeof req.query.run === 'string' && /^[a-f0-9-]{36}$/.test(req.query.run)
+              ? req.query.run
+              : undefined,
         }),
       );
     }),
@@ -167,6 +208,10 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
       const after = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
       const target = await svc.resolveLabTrafficStreamTarget(uid(req), req.params.id, after, {
         traceparent: (req as Authed).traceparent,
+        trafficRunId:
+          typeof req.query.run === 'string' && /^[a-f0-9-]{36}$/.test(req.query.run)
+            ? req.query.run
+            : undefined,
       });
 
       const controller = new AbortController();
@@ -395,9 +440,10 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
   );
   r.post(
     '/:id/notes',
-    wrap(async (req, res) =>
-      res.json(await svc.addNote(uid(req), req.params.id, parse(Note, req.body).text, res)),
-    ),
+    wrap(async (req, res) => {
+      const body = parse(Note, req.body);
+      res.json(await svc.addNote(uid(req), req.params.id, body.text, res, body.requestId));
+    }),
   );
   // HNT-030: Edit an existing reflection note while preserving full revision history.
   const handleNoteUpdate = wrap(async (req, res) =>

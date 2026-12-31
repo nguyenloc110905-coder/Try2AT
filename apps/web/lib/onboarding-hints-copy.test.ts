@@ -59,7 +59,7 @@ describe('ONBOARDING_HINTS_COPY (UXP-007)', () => {
     assert.match(byLevel.get('L2')?.unlockCondition ?? '', /30 active minutes/i);
     assert.match(byLevel.get('L2')?.unlockCondition ?? '', /5 wrong submissions/i);
     assert.match(byLevel.get('L3')?.unlockCondition ?? '', /L2/);
-    assert.match(byLevel.get('L3')?.unlockCondition ?? '', /3 lines/i);
+    assert.match(byLevel.get('L3')?.unlockCondition ?? '', /accepted reflection/i);
     assert.match(byLevel.get('L4')?.unlockCondition ?? '', /solving/i);
     assert.match(byLevel.get('L4')?.unlockCondition ?? '', /7 days/i);
   });

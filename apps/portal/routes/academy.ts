@@ -1,7 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { emptyProgress } from '../../../core/hints.ts';
+import { emptyProgress, type Progress } from '../../../core/hints.ts';
 import { SharedReads } from '../../../core/shared-reads.ts';
 import type { Certificate, PortalStore, TopicProgressData } from '../../../core/store.ts';
 import {
@@ -410,6 +410,24 @@ const PutTopicProgressBodySchema = z.object({
     .refine((obj) => Object.keys(obj).length <= 100, 'Too many topic progress entries.'),
 });
 
+const TopicSlugSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9-]{1,80}$/, 'Invalid topic slug.');
+const TopicProgressChangeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('read'), read: z.boolean() }),
+  z.object({
+    kind: z.literal('quiz'),
+    score: z.number().int().nonnegative().max(100),
+    total: z.number().int().positive().max(100),
+  }),
+  z.object({
+    kind: z.literal('checklist'),
+    index: z.number().int().nonnegative().max(200),
+    checked: z.boolean(),
+  }),
+]);
+
 async function loadOrSeedSeasons(
   store: PortalStore,
   nowMs = Date.now(),
@@ -433,6 +451,25 @@ export function academyRoutes(
   cfg?: Config,
   shared: SharedReads = new SharedReads(store, 0),
 ) {
+  /** Learning paths without the labs an operator hid. */
+  const shownPaths = () =>
+    LEARNING_PATHS.map((p) => ({ ...p, labIds: p.labIds.filter((id) => !labs.isHidden(id)) }));
+  // Operational visibility does not change the curriculum required for a credential.
+  function pathRequirements(
+    pathId: string,
+    progress: Map<string, Progress>,
+    visibleIds: Set<string>,
+  ) {
+    const required = LEARNING_PATHS.find((path) => path.id === pathId)?.labIds ?? [];
+    const solved = required.filter((id) => Boolean(progress.get(id)?.solvedAt));
+    const missing = required.filter((id) => !progress.get(id)?.solvedAt);
+    return {
+      solved,
+      remaining: missing.length,
+      unavailable: missing.filter((id) => !visibleIds.has(id)).length,
+      eligible: required.length > 0 && missing.length === 0,
+    };
+  }
   const r = Router();
   const missions = missionsService ?? new MissionsService(store, labs);
   /** Everyone's mission XP, with the caller's own total read fresh so a claim shows immediately. */
@@ -471,6 +508,44 @@ export function academyRoutes(
       const body = parse(PutTopicProgressBodySchema, req.body ?? {});
       const saved = await store.saveTopicProgress(uid, body.topics as TopicProgressData);
       res.json({ ok: true, topics: saved });
+    }),
+  );
+
+  /** Update one field of a topic against the latest saved progress. */
+  r.patch(
+    '/me/topic-progress/:slug',
+    auth,
+    wrap(async (req, res) => {
+      const uid = (req as Authed).user.id;
+      const slug = parse(TopicSlugSchema, req.params.slug);
+      const change = parse(TopicProgressChangeSchema, req.body);
+      if (change.kind === 'quiz' && change.score > change.total) {
+        throw new HttpError(400, 'Quiz score cannot exceed the total.');
+      }
+      const entry = await store.updateTopicProgressEntry(uid, slug, (current) => {
+        switch (change.kind) {
+          case 'read':
+            return {
+              ...current,
+              read: change.read,
+              readAt: change.read ? (current.readAt ?? Date.now()) : undefined,
+            };
+          case 'quiz':
+            return {
+              ...current,
+              quizScore: change.score,
+              quizTotal: change.total,
+              quizMastered: Boolean(current.quizMastered || change.score === change.total),
+            };
+          case 'checklist': {
+            const done = new Set(current.checklistDone);
+            if (change.checked) done.add(change.index);
+            else done.delete(change.index);
+            return { ...current, checklistDone: [...done].sort((a, b) => a - b) };
+          }
+        }
+      });
+      res.json({ entry });
     }),
   );
 
@@ -746,20 +821,21 @@ export function academyRoutes(
       // Learning paths + automatic certificate issuance on 100% completion
       const certMap = new Map(existingCerts.map((c) => [c.pathId, c]));
       const learningPaths = [];
-      for (const path of LEARNING_PATHS) {
+      for (const path of shownPaths()) {
         const availableLabIds = path.labIds.filter((id) => visibleIds.has(id));
         const solvedInPath = availableLabIds.filter((id) => solvedSet.has(id));
         const completed =
           availableLabIds.length > 0 && solvedInPath.length === availableLabIds.length;
+        const requirements = pathRequirements(path.id, myProgressByLab, visibleIds);
         let cert: Certificate | undefined = certMap.get(path.id);
-        if (completed && !cert) {
+        if (requirements.eligible && !cert) {
           cert = {
             id: certCode(uid, path.id),
             uid,
             pathId: path.id,
             pathTitle: path.title,
             issuedAt: now,
-            solvedLabIds: solvedInPath,
+            solvedLabIds: requirements.solved,
           };
           await store.putCertificate(cert);
           certMap.set(path.id, cert);
@@ -775,6 +851,9 @@ export function academyRoutes(
             : 0,
           completed,
           certificateId: cert?.id ?? null,
+          certificateRevoked: Boolean(cert?.revoked || cert?.revokedAt),
+          certificateRemaining: requirements.remaining,
+          certificateUnavailable: requirements.unavailable,
         });
       }
 
@@ -927,22 +1006,17 @@ export function academyRoutes(
       const now = Date.now();
 
       const paths = [];
-      for (const path of LEARNING_PATHS) {
-        const availableLabIds = path.labIds.filter((id) => visibleIds.has(id));
-        const solvedInPath = availableLabIds.filter((id) =>
-          Boolean(progressByLab.get(id)?.solvedAt),
-        );
-        const completed =
-          availableLabIds.length > 0 && solvedInPath.length === availableLabIds.length;
+      for (const path of shownPaths()) {
+        const requirements = pathRequirements(path.id, rawByLab, visibleIds);
         let cert = certMap.get(path.id) ?? null;
-        if (completed && !cert) {
+        if (requirements.eligible && !cert) {
           cert = {
             id: certCode(uid, path.id),
             uid,
             pathId: path.id,
             pathTitle: path.title,
             issuedAt: now,
-            solvedLabIds: solvedInPath,
+            solvedLabIds: requirements.solved,
           };
           await store.putCertificate(cert);
           certMap.set(path.id, cert);
@@ -953,6 +1027,7 @@ export function academyRoutes(
             visibleLabs: visible,
             progressByLab,
             certificate: cert,
+            requirements,
           }),
         );
       }
@@ -968,7 +1043,7 @@ export function academyRoutes(
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       const pathId = String(req.params.pathId);
-      const path = LEARNING_PATHS.find((p) => p.id === pathId);
+      const path = shownPaths().find((p) => p.id === pathId);
       if (!path) throw new HttpError(404, 'Learning path not found.', 'not_found');
 
       const visible = labs.visible();
@@ -983,18 +1058,15 @@ export function academyRoutes(
       );
       let cert = existingCerts.find((c) => c.pathId === path.id) ?? null;
 
-      const availableLabIds = path.labIds.filter((id) => visibleIds.has(id));
-      const solvedInPath = availableLabIds.filter((id) => Boolean(progressByLab.get(id)?.solvedAt));
-      const completed =
-        availableLabIds.length > 0 && solvedInPath.length === availableLabIds.length;
-      if (completed && !cert) {
+      const requirements = pathRequirements(path.id, rawByLab, visibleIds);
+      if (requirements.eligible && !cert) {
         cert = {
           id: certCode(uid, path.id),
           uid,
           pathId: path.id,
           pathTitle: path.title,
           issuedAt: Date.now(),
-          solvedLabIds: solvedInPath,
+          solvedLabIds: requirements.solved,
         };
         await store.putCertificate(cert);
       }
@@ -1005,6 +1077,7 @@ export function academyRoutes(
           visibleLabs: visible,
           progressByLab,
           certificate: cert,
+          requirements,
         }),
       );
     }),
@@ -1217,15 +1290,23 @@ export function academyRoutes(
         totalLiveLabs: visible.length,
         tierCounts,
         badges,
-        certificates: certificates.map((c) => ({
-          id: c.id,
-          pathId: c.pathId,
-          pathTitle: c.pathTitle,
-          issuedAt: c.issuedAt,
-          solvedCount: c.solvedLabIds.length,
-          verifyUrl: `/verify/${encodeURIComponent(c.id)}`,
-          pdfUrl: `/api/certificates/${encodeURIComponent(c.id)}/pdf`,
-        })),
+        certificates: certificates
+          .filter(
+            (c) =>
+              !c.revoked &&
+              !c.revokedAt &&
+              !c.isStaffPractice &&
+              !(user.role === 'staff' && c.pathId.startsWith('exam-')),
+          )
+          .map((c) => ({
+            id: c.id,
+            pathId: c.pathId,
+            pathTitle: c.pathTitle,
+            issuedAt: c.issuedAt,
+            solvedCount: c.solvedLabIds.length,
+            verifyUrl: `/verify/${encodeURIComponent(c.id)}`,
+            pdfUrl: `/api/certificates/${encodeURIComponent(c.id)}/pdf`,
+          })),
         recentSolves: recentSolves.slice(0, 12),
       });
     }),

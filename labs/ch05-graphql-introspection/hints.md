@@ -8,7 +8,7 @@ Open the GraphQL Explorer link in the TradeHub navigation bar and test how `POST
 
 ## L2
 
-Submit a GraphQL introspection query using `__schema` against `POST /api/graphql`. Review the fields listed under the `Query` root type to spot any internal operation.
+When you submit a GraphQL introspection query using `__schema` against `POST /api/graphql`, which fields under the `Query` root type look like internal operations?
 
 ## L3
 

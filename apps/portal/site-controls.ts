@@ -21,6 +21,9 @@ export interface SiteControls {
   updatedBy: string | null;
 }
 
+/** Used until an operator changes a switch. Purchases stay closed until someone opens them. */
+const PAUSED_AT_FIRST: SiteFeature[] = ['billing'];
+
 const STATE_KEY = 'site_controls';
 const TTL_MS = 60_000;
 
@@ -36,14 +39,14 @@ const FEATURE_LABEL: Record<SiteFeature, string> = {
 /** Still answered during a lock: health, sign-in (so staff can enter), verification and webhooks. */
 const OPEN_DURING_LOCK = [
   /^\/api\/(healthz|maintenance|version|metrics|login|logout|me)\/?$/,
-  /^\/api\/(auth|internal|admin|staff|verify|public\/certificates|billing\/webhooks)(\/|$)/,
+  /^\/api\/(auth|internal|lab-events|admin|staff|verify|public\/certificates|billing\/webhooks)(\/|$)/,
 ];
 
 function featureOf(req: Request): SiteFeature | null {
   if (req.method !== 'POST') return null;
   const path = req.path;
   if (/^\/api\/labs\/[^/]+\/(launch|open|reset)\/?$/.test(path)) return 'labLaunch';
-  if (/^\/api\/labs\/[^/]+\/submit\/?$/.test(path)) return 'flagSubmit';
+  if (/^\/api\/(labs\/[^/]+\/submit|lab-events\/solved)\/?$/.test(path)) return 'flagSubmit';
   if (/^\/api\/exams\/start\/?$/.test(path)) return 'exams';
   if (/^\/api\/billing\/(checkout|sandbox\/confirm|quote-request)\/?$/.test(path)) return 'billing';
   if (/^\/api\/community\//.test(path)) return 'community';
@@ -52,7 +55,7 @@ function featureOf(req: Request): SiteFeature | null {
 }
 
 export class SiteControlsService {
-  private controls: SiteControls = { paused: [], updatedAt: null, updatedBy: null };
+  private controls: SiteControls = normalize(null);
   private maintenance: MaintenanceState | null = null;
   private readAt = Number.NEGATIVE_INFINITY;
   private loading: Promise<void> | null = null;
@@ -108,9 +111,13 @@ export class SiteControlsService {
     return next;
   }
 
-  async assertOpen(feature: SiteFeature): Promise<void> {
+  async isPaused(feature: SiteFeature): Promise<boolean> {
     await this.refresh();
-    if (this.controls.paused.includes(feature)) {
+    return this.controls.paused.includes(feature);
+  }
+
+  async assertOpen(feature: SiteFeature): Promise<void> {
+    if (await this.isPaused(feature)) {
       throw new HttpError(
         503,
         `${FEATURE_LABEL[feature]} paused for now. Please try again later.`,
@@ -154,7 +161,9 @@ export class SiteControlsService {
 function normalize(raw: SiteControls | null): SiteControls {
   const known = new Set<string>(SITE_FEATURES);
   return {
-    paused: Array.isArray(raw?.paused) ? raw.paused.filter((f) => known.has(f)) : [],
+    paused: Array.isArray(raw?.paused)
+      ? raw.paused.filter((f) => known.has(f))
+      : [...PAUSED_AT_FIRST],
     updatedAt: raw?.updatedAt ?? null,
     updatedBy: raw?.updatedBy ?? null,
   };

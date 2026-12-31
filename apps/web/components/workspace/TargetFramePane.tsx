@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { memo, useEffect, useState } from 'react';
 import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
 import { COMPANION_TARGETS, sanitizeTargetNavigationPath, type CompanionTarget } from './types';
@@ -6,13 +7,14 @@ import { COMPANION_TARGETS, sanitizeTargetNavigationPath, type CompanionTarget }
 export interface TargetFramePaneProps {
   style?: React.CSSProperties;
   displayTitle: string;
+  reportHref?: string;
   launchUrl: string | null;
   iframeSrc: string | null;
   iframeKey: number;
   companionTarget: CompanionTarget;
   iframePathLabel: string;
   launching: boolean;
-  launchError: string | null;
+  launchError: { message: string; code?: string } | null;
   isDragging: boolean;
   onNavigateCompanion: (target: CompanionTarget) => void;
   onNavigatePath: (rawPath: string) => { ok: boolean; error?: string } | void;
@@ -24,6 +26,7 @@ export interface TargetFramePaneProps {
 const TargetFramePane = memo(function TargetFramePane({
   style,
   displayTitle,
+  reportHref,
   launchUrl,
   iframeSrc,
   iframeKey,
@@ -40,6 +43,44 @@ const TargetFramePane = memo(function TargetFramePane({
 }: TargetFramePaneProps) {
   const [addressValue, setAddressValue] = useState(iframePathLabel);
   const [addressError, setAddressError] = useState<string | null>(null);
+  const needsRules = launchError?.code === 'rules_not_accepted';
+  const [checkedFrame, setCheckedFrame] = useState<number | null>(null);
+  const [loadedFrame, setLoadedFrame] = useState<number | null>(null);
+  const [failedFrame, setFailedFrame] = useState<number | null>(null);
+  const frameReady = checkedFrame === iframeKey && loadedFrame === iframeKey;
+  const frameFailed = Boolean(iframeSrc) && failedFrame === iframeKey;
+
+  useEffect(() => {
+    if (!iframeSrc || !launchUrl) return;
+    const controller = new AbortController();
+    // Cross-origin iframes also fire load for browser error pages.
+    // Probe runtime reachability without sending the student's launch token or cookies.
+    const healthUrl = new URL('/healthz', launchUrl);
+    void fetch(healthUrl, {
+      mode: 'no-cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        if (response.type === 'opaque' || response.ok) setCheckedFrame(iframeKey);
+        else setFailedFrame(iframeKey);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailedFrame(iframeKey);
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [iframeKey, iframeSrc, launchUrl]);
+
+  useEffect(() => {
+    if (!iframeSrc || frameReady || frameFailed) return;
+    const timeout = window.setTimeout(() => setFailedFrame(iframeKey), 20_000);
+    return () => window.clearTimeout(timeout);
+  }, [frameReady, frameFailed, iframeSrc, iframeKey]);
 
   useEffect(() => {
     setAddressValue(iframePathLabel);
@@ -68,7 +109,12 @@ const TargetFramePane = memo(function TargetFramePane({
       aria-label="Live target application browser"
     >
       <div className={styles.browserBar}>
-        <div className={styles.browserSwitch} role="group" aria-label="Target companion views">
+        <div
+          className={styles.browserSwitch}
+          role="group"
+          aria-label="Target companion views"
+          data-tour="ws-views"
+        >
           {COMPANION_TARGETS.map((t) => (
             <button
               key={t.key}
@@ -78,18 +124,19 @@ const TargetFramePane = memo(function TargetFramePane({
                 companionTarget === t.key ? styles.browserSwitchBtnActive : ''
               }`}
               onClick={() => onNavigateCompanion(t.key)}
-              disabled={!launchUrl}
+              disabled={!launchUrl || launching}
             >
               {t.label}
             </button>
           ))}
         </div>
 
-        <form onSubmit={handleAddressSubmit} className={styles.addressForm}>
+        <form onSubmit={handleAddressSubmit} className={styles.addressForm} data-tour="ws-address">
           <input
             type="text"
             aria-label="Target application path"
             aria-invalid={Boolean(addressError)}
+            aria-describedby={addressError ? 'target-path-error' : undefined}
             title={addressError ?? 'Enter a relative path inside the target app (e.g. /account)'}
             className={`${styles.addressInput} ${addressError ? styles.addressInputError : ''}`}
             value={addressValue}
@@ -100,17 +147,22 @@ const TargetFramePane = memo(function TargetFramePane({
             placeholder="/account"
             spellCheck={false}
             autoComplete="off"
-            disabled={!launchUrl}
+            disabled={!launchUrl || launching}
           />
           <button
             type="submit"
             className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
-            disabled={!launchUrl}
+            disabled={!launchUrl || launching}
             title="Navigate Target App to path"
           >
             Go
           </button>
         </form>
+        {addressError && (
+          <span id="target-path-error" className="form-err" role="alert">
+            {addressError}
+          </span>
+        )}
 
         <div className={styles.browserActions}>
           <button
@@ -118,6 +170,7 @@ const TargetFramePane = memo(function TargetFramePane({
             className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
             onClick={onSendCurrentToRepeater}
             title="Load current target page request into Forge"
+            data-tour="ws-to-forge"
           >
             → Forge
           </button>
@@ -125,9 +178,10 @@ const TargetFramePane = memo(function TargetFramePane({
             type="button"
             className={`${styles.toolBtn} ${styles.toolBtnCompact}`}
             onClick={onReloadIframe}
-            disabled={!iframeSrc}
+            disabled={!iframeSrc || launching}
             title="Reload target frame"
             aria-label="Reload target frame"
+            data-tour="ws-reload"
           >
             ↻
           </button>
@@ -136,15 +190,31 @@ const TargetFramePane = memo(function TargetFramePane({
 
       <div className={styles.iframeWrap}>
         {isDragging && <div className={styles.iframeBlockingOverlay} />}
-        {launching && !iframeSrc ? (
+        {launching ? (
           <div className={styles.iframePlaceholder}>
             <strong>Launching isolated lab environment…</strong>
             <span>Provisioning per-tenant SQLite database and session token.</span>
           </div>
         ) : launchError ? (
-          <div className={styles.iframePlaceholder}>
-            <strong style={{ color: 'var(--danger)' }}>Could not load target app</strong>
-            <span>{launchError}</span>
+          <div className={styles.iframePlaceholder} role="status">
+            <strong style={{ color: 'var(--danger)' }}>
+              {needsRules ? 'Accept the Rules of Engagement to start' : 'Could not load target app'}
+            </strong>
+            <span>
+              {needsRules ? 'Review and accept the rules to launch this lab.' : launchError.message}
+            </span>
+            <button
+              type="button"
+              className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+              onClick={onRetryLaunch}
+            >
+              {needsRules ? 'Review Rules of Engagement' : 'Retry Launch'}
+            </button>
+          </div>
+        ) : frameFailed ? (
+          <div className={styles.iframePlaceholder} role="status">
+            <strong>Could not connect to the Target</strong>
+            <span>Your lab session was created, but the Target could not be reached.</span>
             <button
               type="button"
               className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
@@ -152,16 +222,32 @@ const TargetFramePane = memo(function TargetFramePane({
             >
               Retry Launch
             </button>
+            {reportHref && (
+              <Link href={reportHref} className="link">
+                Report a lab issue
+              </Link>
+            )}
           </div>
         ) : iframeSrc ? (
-          <iframe
-            key={iframeKey}
-            src={iframeSrc}
-            title={`Live lab target: ${displayTitle}`}
-            className={styles.iframe}
-            style={isDragging ? { pointerEvents: 'none' } : undefined}
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
+          <>
+            {!frameReady && (
+              <div className={styles.iframePlaceholder} role="status">
+                Connecting to the Target…
+              </div>
+            )}
+            <iframe
+              key={iframeKey}
+              src={iframeSrc}
+              title={`Live lab target: ${displayTitle}`}
+              className={styles.iframe}
+              style={{
+                pointerEvents: isDragging ? 'none' : undefined,
+                visibility: frameReady ? undefined : 'hidden',
+              }}
+              onLoad={() => setLoadedFrame(iframeKey)}
+              referrerPolicy="strict-origin-when-cross-origin"
+            />
+          </>
         ) : (
           <div className={styles.iframePlaceholder}>
             <span>Lab runtime is not configured in this environment.</span>

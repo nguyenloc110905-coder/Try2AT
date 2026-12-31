@@ -10,6 +10,7 @@ import {
   type IdentityVerifier,
 } from '../../core/identity.ts';
 import { flagFor, labSecret } from '../../core/crypto.ts';
+import { hasFirebaseConfig } from '../../core/firebase.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
@@ -91,6 +92,96 @@ before(async () => {
 });
 
 after(() => srv.close());
+
+it('does not report a successful logout when session revocation fails', async () => {
+  const login = await req('/api/login', { headers: CSRF, body: { code: 'stu1' } });
+  assert.equal(login.status, 200);
+  const revoke = store.revokeSession;
+  try {
+    store.revokeSession = async () => {
+      throw new Error('store unavailable');
+    };
+    const failed = await req('/api/logout', { headers: CSRF, cookie: login.cookie, body: {} });
+    assert.equal(failed.status, 500);
+    assert.doesNotMatch(failed.setCookie, /Max-Age=0/);
+  } finally {
+    store.revokeSession = revoke;
+  }
+  const retry = await req('/api/logout', { headers: CSRF, cookie: login.cookie, body: {} });
+  assert.equal(retry.status, 200);
+  assert.match(retry.setCookie, /Max-Age=0/);
+  assert.equal((await req('/api/me', { cookie: login.cookie })).status, 401);
+});
+
+it('recovers a verified linked account when deletion failed after removing its profile', async () => {
+  const uid = 'u_social_deletion_recovery';
+  const key = 'google.com_firebase_recovery';
+  await store.putUser({ id: uid, name: 'Recovery learner', role: 'student' });
+  await store.linkIdentity(key, uid);
+  assert.equal((await store.beginAccountDeletion(uid)).status, 'started');
+  await store.deleteUserData(uid, { preserveIdentities: true });
+  await store.finishAccountDeletion(uid, false);
+  assert.equal(await store.getIdentity(key), uid);
+  const login = await req('/api/auth/social', {
+    headers: CSRF,
+    body: { idToken: tok('google.com', 'firebase_recovery') },
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.json.id, uid);
+  assert.equal(login.json.role, 'student');
+  assert.equal((await store.beginAccountDeletion(uid)).status, 'started');
+  await store.finishAccountDeletion(uid, false);
+});
+
+it(
+  'retains a linked account for recovery if Firebase cleanup is unavailable',
+  { skip: hasFirebaseConfig() },
+  async () => {
+    const uid = 'u_social_cleanup_failure';
+    const key = 'google.com_remote_cleanup_failure';
+    await store.putUser({ id: uid, name: 'Linked learner', role: 'student' });
+    await store.linkIdentity(key, uid);
+    const signIn = () =>
+      req('/api/auth/social', {
+        headers: CSRF,
+        body: { idToken: tok('google.com', 'remote_cleanup_failure') },
+      });
+    const initial = await signIn();
+    assert.equal(initial.status, 200);
+    const deletion = await req('/api/me', {
+      method: 'DELETE',
+      cookie: initial.cookie,
+      headers: CSRF,
+    });
+    assert.equal(deletion.status, 503);
+    assert.equal(deletion.json.code, 'account_deletion_profile_deleted');
+    assert.equal(await store.getIdentity(key), uid);
+    const recovered = await signIn();
+    assert.equal(recovered.status, 200);
+    assert.equal(recovered.json.id, uid);
+  },
+);
+
+it('does not create another account from a linked identity while deletion is in progress', async () => {
+  const uid = 'u_social_deletion_in_progress';
+  const key = 'google.com_remote_deleting';
+  await store.putUser({ id: uid, name: 'Learner', role: 'student' });
+  await store.linkIdentity(key, uid);
+  assert.equal((await store.beginAccountDeletion(uid)).status, 'started');
+  await store.deleteUserData(uid, { preserveIdentities: true });
+  try {
+    const login = await req('/api/auth/social', {
+      headers: CSRF,
+      body: { idToken: tok('google.com', 'remote_deleting') },
+    });
+    assert.equal(login.status, 409);
+    assert.equal(login.json.code, 'account_deletion_in_progress');
+    assert.equal(await store.getIdentity(key), uid);
+    assert.equal(await store.getUser(uid), null);
+  } finally {
+    await store.finishAccountDeletion(uid, false);
+  }
+});
 
 describe('AUT-005 / AUT-015 / AUT-016 / AUT-029..030: Core identity & security helpers', () => {
   it('validates redirect paths and blocks all open-redirect vectors (AUT-015 / AUT-016)', () => {
@@ -603,7 +694,14 @@ describe('AUT-041..048 / AUT-051 / AUT-060: Full Invite Lifecycle & Atomic Singl
       cookie: staff.cookie,
       headers: CSRF,
     });
-    assert.equal(delTarget.status, 200);
+    if (hasFirebaseConfig()) {
+      assert.equal(delTarget.status, 200);
+    } else {
+      assert.equal(delTarget.status, 503);
+      assert.equal(delTarget.json.code, 'account_deletion_incomplete');
+      assert.equal(await store.canResumeAccountDeletion('u_dyn_soc'), true);
+      assert.ok((await store.listUserIdentities!('u_dyn_soc')).length > 0);
+    }
     assert.equal(await store.getUser('u_dyn_soc'), null);
     assert.equal((await req('/api/me', { cookie: firstRedeem.cookie })).status, 401);
   });

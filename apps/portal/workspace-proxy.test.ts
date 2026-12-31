@@ -8,6 +8,7 @@ import { MemoryStore } from '../../core/store.ts';
 import { createLabRouter } from '../lab-shop/lab-router.ts';
 import { createApp } from './app.ts';
 import type { Config } from './config.ts';
+import { validateAndBuildLabTargetUrl } from './labs-service.ts';
 
 const MASTER = 'workspace-proxy-test-master-secret-0123456789abcdef';
 
@@ -79,6 +80,25 @@ function makePortalClient(baseUrl: string, origin = 'http://localhost:3001') {
       request('GET', path, undefined, opts),
   };
 }
+
+describe('Proxy path guard', () => {
+  const build = (path: string) => validateAndBuildLabTargetUrl('http://lab.example/lab/x', path);
+
+  it('passes an encoded slash traversal that stays inside the lab', () => {
+    assert.equal(build('/app/static/..%2faccount').normalizedPath, '/app/static/..%2faccount');
+  });
+
+  it('refuses traversal that leaves the lab or reaches internal routes', () => {
+    for (const path of ['/a/..%2f..%2fx', '/a/%2e%2e/b', '/a/../b', '/a/..%5cb'])
+      assert.throws(() => build(path), /traversal/i, path);
+    for (const path of [
+      '/static/..%2fapi/internal/x',
+      '/a/..%2fAPI%2finternal',
+      '/api%2finternal/x',
+    ])
+      assert.throws(() => build(path), /Internal lab endpoints/, path);
+  });
+});
 
 describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
   it('enforces auth, CSRF, zero-SSRF path validation, 64KB cap, embeddable frame CSP, cookie jar persistence, and tenant isolation', async () => {
@@ -539,6 +559,7 @@ describe('Workspace Same-Origin Lab HTTP Proxy & Embeddable Frame', () => {
 
       const aliceAfterClear = await alice.get(`/api/labs/${spec.id}/traffic?after=0`);
       assert.equal(aliceAfterClear.status, 200);
+      assert.equal(clearRes.json.runId, aliceAfterClear.json.runId);
       assert.equal(aliceAfterClear.json.entries.length, 0);
 
       const bobAfterAliceClear = await bob.get(`/api/labs/${spec.id}/traffic?after=0`);

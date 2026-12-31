@@ -1172,7 +1172,7 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
           user: { id: user.id, name: user.name, email: user.email, role: user.role },
         });
       }
-      res.redirect(302, `${publicOrigin}/org?sso=ok`);
+      res.redirect(302, `${publicOrigin}/session-handoff`);
     }),
   );
 
@@ -1675,7 +1675,7 @@ export function ssoRoutes(cfg: Config, store: PortalStore, opts: SsoRoutesOption
           user: { id: user.id, name: user.name, email: user.email, role: user.role },
         });
       }
-      res.redirect(302, `${publicOrigin}/org?sso=ok`);
+      res.redirect(302, `${publicOrigin}/session-handoff`);
     }),
   );
 

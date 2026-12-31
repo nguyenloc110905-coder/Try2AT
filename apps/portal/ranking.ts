@@ -451,7 +451,7 @@ export function isUserRanked(
   if (user.role === 'staff') return false;
   if (user.leaderboardOptIn === false) return false;
   if (user.showOnLeaderboard === false) return false;
-  return true;
+  return user.showOnLeaderboard === true || user.leaderboardOptIn === true;
 }
 
 export function buildSeasonMeta(def: SeasonDefinition, nowMs = Date.now()): SeasonMeta {

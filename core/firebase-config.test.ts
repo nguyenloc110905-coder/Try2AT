@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { needsSignIn } from '../apps/web/lib/site-lock.ts';
 import { parse as parseYaml } from 'yaml';
 import { getFirebaseHealth, revokeUserTokens, syncUserRoleClaim } from './firebase.ts';
 import { emptyProgress } from './hints.ts';
@@ -212,24 +213,16 @@ describe('Firebase production configuration (FB-01, FB-02, FB-03)', () => {
   });
 
   it('apps/web/middleware.ts protects authenticated routes while leaving public routes accessible', () => {
+    for (const route of ['lab/a', 'labs/a', 'progress', 'leaderboard', 'profile', 'account'])
+      assert.ok(needsSignIn(`/${route}`), `/${route} must need a session`);
+    for (const route of ['admin', 'staff', 'paths/x', 'billing', 'home', 'exam', 'org'])
+      assert.ok(needsSignIn(`/${route}`), `/${route} must need a session`);
+    for (const pub of ['/', '/login', '/welcome', '/rules', '/privacy', '/verify/x', '/u/x'])
+      assert.ok(!needsSignIn(pub), `${pub} must stay public`);
+    // Pages only: the API and files never go through the middleware.
     const mw = readRoot('apps/web/middleware.ts');
-    for (const route of [
-      "'/'",
-      "'/lab/:path*'",
-      "'/labs/:path*'",
-      "'/progress/:path*'",
-      "'/leaderboard/:path*'",
-      "'/profile/:path*'",
-      "'/account/:path*'",
-      "'/admin/:path*'",
-      "'/paths/:path*'",
-    ]) {
-      assert.ok(mw.includes(route), `middleware matcher missing ${route}`);
-    }
-    for (const pub of ['/login', '/welcome', '/rules', '/privacy', '/verify', '/u/', '/api/']) {
-      const matcherBlock = mw.slice(mw.indexOf('matcher:'));
-      assert.ok(!matcherBlock.includes(`'${pub}`), `public route ${pub} must not be in matcher`);
-    }
+    assert.match(mw, /needsSignIn\(pathname\)/);
+    assert.match(mw, /\(\?!api\/\|_next\//);
   });
 });
 

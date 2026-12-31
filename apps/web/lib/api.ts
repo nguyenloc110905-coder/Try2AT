@@ -1,5 +1,6 @@
 import { localText } from './admin-vi';
 import { clearApiCache, forgetKeptPages } from './api-cache';
+import { publishSessionChange } from './session-change';
 import type {
   ActivityFilterType,
   ActivityTimelineResponse,
@@ -132,6 +133,11 @@ export async function api<T>(
   init: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {},
 ): Promise<T> {
   const method = init.method ?? 'GET';
+  const mayEndSession =
+    (method === 'POST' && (path === '/logout' || path === '/logout-all')) ||
+    (method === 'DELETE' && (path === '/me' || /^\/me\/sessions\/[^/]+$/.test(path)));
+  const mayChangeAccount =
+    mayEndSession || (method !== 'GET' && ['/login', '/register', '/auth/social'].includes(path));
   let reason: string | null = null;
   if (reasonGate && method !== 'GET' && /^\/(admin|staff)\//.test(path)) {
     reason = await reasonGate();
@@ -165,6 +171,8 @@ export async function api<T>(
       res = await send();
     }
   } catch {
+    // A failed connection does not tell us whether the server already revoked the session.
+    if (mayEndSession) publishSessionChange();
     throw new ApiError(0, localText('Unable to connect to the academy server.'), 'network_error');
   } finally {
     clearTimeout(slowTimer);
@@ -172,10 +180,11 @@ export async function api<T>(
     // A heartbeat only adds practice minutes; it must not throw away every saved page.
     if (method !== 'GET' && !path.endsWith('/heartbeat')) {
       clearApiCache();
-      if (CHANGES_ACCOUNT.test(path)) forgetKeptPages();
+      if (CHANGES_ACCOUNT.test(path) || mayEndSession) forgetKeptPages();
     }
   }
   if (isSleepingServer(res)) {
+    if (mayEndSession) publishSessionChange();
     throw new ApiError(
       res.status,
       localText('The academy server is still starting. Please try again in a moment.'),
@@ -184,24 +193,49 @@ export async function api<T>(
   }
   const traceId = res.headers.get('x-request-id') ?? undefined;
   const retryAfterSec = res.status === 429 ? parseRetryAfter(res) : undefined;
-  const data = await res.json().catch(() => ({}));
+  let data: unknown = {};
+  if (res.status !== 204 && res.status !== 205) {
+    try {
+      data = await res.json();
+    } catch {
+      if (res.ok) {
+        if (mayChangeAccount) publishSessionChange();
+        throw new ApiError(
+          res.status,
+          localText('The server response could not be verified. Check the result before retrying.'),
+          'invalid_response',
+          traceId,
+        );
+      }
+    }
+  }
+  const details =
+    data && typeof data === 'object' && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : {};
   // Chưa đồng ý nội quy: hỏi ngay tại chỗ rồi chạy lại đúng thao tác vừa bị từ chối.
-  if (res.status === 403 && data.code === 'rules_not_accepted' && rulesGate) {
+  if (res.status === 403 && details.code === 'rules_not_accepted' && rulesGate) {
     if (await rulesGate()) return api<T>(path, init);
   }
-  if (res.status === 403 && data.code === 'admin_locked')
+  if (res.status === 403 && details.code === 'admin_locked')
     window.dispatchEvent(new Event(ADMIN_LOCKED_EVENT));
   // A page left open when the site is locked moves to the maintenance screen on its next request.
-  if (res.status === 503 && data.code === 'maintenance' && typeof window !== 'undefined')
+  if (res.status === 503 && details.code === 'maintenance' && typeof window !== 'undefined')
     window.location.assign('/maintenance');
   if (!res.ok) {
+    if (mayEndSession && res.status >= 500) publishSessionChange();
     throw new ApiError(
       res.status,
-      localText(data.error ?? 'The request could not be completed.'),
-      data.code,
+      localText(
+        typeof details.error === 'string' ? details.error : 'The request could not be completed.',
+      ),
+      typeof details.code === 'string' ? details.code : undefined,
       traceId,
       retryAfterSec,
     );
+  }
+  if (mayChangeAccount) {
+    publishSessionChange();
   }
   return data as T;
 }
@@ -367,8 +401,8 @@ export function fetchInstanceStatus(labId: string): Promise<InstanceStatusRespon
   return api<InstanceStatusResponse>(`/labs/${encodeURIComponent(labId)}/instance`);
 }
 
-export function resetLab(labId: string): Promise<{ ok: boolean }> {
-  return api<{ ok: boolean }>(`/labs/${encodeURIComponent(labId)}/reset`, {
+export function resetLab(labId: string): Promise<{ ok: boolean; runtimeReset: boolean }> {
+  return api<{ ok: boolean; runtimeReset: boolean }>(`/labs/${encodeURIComponent(labId)}/reset`, {
     method: 'POST',
     body: {},
   });
@@ -384,15 +418,22 @@ export function sendLabProxyRequest(
   });
 }
 
-export function fetchLabTraffic(labId: string, after = 0): Promise<LabTrafficResponse> {
-  const qs = after > 0 ? `?after=${Math.floor(after)}` : '';
+export function fetchLabTraffic(
+  labId: string,
+  after = 0,
+  runId?: string,
+): Promise<LabTrafficResponse> {
+  const params = new URLSearchParams();
+  if (after > 0) params.set('after', String(Math.floor(after)));
+  if (runId) params.set('run', runId);
+  const qs = params.size ? `?${params.toString()}` : '';
   return api<LabTrafficResponse>(`/labs/${encodeURIComponent(labId)}/traffic${qs}`);
 }
 
 export function clearLabTraffic(
   labId: string,
-): Promise<{ ok: true; labId: string; cleared: true; latestId: number }> {
-  return api<{ ok: true; labId: string; cleared: true; latestId: number }>(
+): Promise<{ ok: true; labId: string; cleared: true; latestId: number; runId?: string }> {
+  return api<{ ok: true; labId: string; cleared: true; latestId: number; runId?: string }>(
     `/labs/${encodeURIComponent(labId)}/traffic/clear`,
     {
       method: 'POST',
@@ -435,10 +476,10 @@ export function fetchExamsOverview(): Promise<ExamOverviewResponse> {
   return api<ExamOverviewResponse>('/exams');
 }
 
-export function startExamAttempt(tierId: ExamTierId): Promise<ExamAttemptView> {
+export function startExamAttempt(tierId: ExamTierId, requestId?: string): Promise<ExamAttemptView> {
   return api<ExamAttemptView>('/exams/start', {
     method: 'POST',
-    body: { tierId },
+    body: { tierId, ...(requestId ? { requestId } : {}) },
   });
 }
 
@@ -534,6 +575,7 @@ export function toggleCommunityWriteupUpvote(writeupId: string): Promise<Communi
 
 export interface TopicProgressApiEntry {
   read: boolean;
+  revision?: number;
   readAt?: number;
   quizScore?: number;
   quizTotal?: number;
@@ -547,12 +589,15 @@ export function fetchTopicProgress(): Promise<{
   return api<{ topics: Record<string, TopicProgressApiEntry> }>('/me/topic-progress');
 }
 
-export function saveTopicProgressRemote(
-  topics: Record<string, TopicProgressApiEntry>,
-): Promise<{ ok: boolean; topics: Record<string, TopicProgressApiEntry> }> {
-  return api<{ ok: boolean; topics: Record<string, TopicProgressApiEntry> }>('/me/topic-progress', {
-    method: 'PUT',
-    body: { topics },
+export type TopicProgressChange =
+  | { kind: 'read'; read: boolean }
+  | { kind: 'quiz'; score: number; total: number }
+  | { kind: 'checklist'; index: number; checked: boolean };
+
+export function saveTopicProgressRemote(slug: string, change: TopicProgressChange) {
+  return api<{ entry: TopicProgressApiEntry }>(`/me/topic-progress/${encodeURIComponent(slug)}`, {
+    method: 'PATCH',
+    body: change,
   });
 }
 
@@ -608,8 +653,11 @@ export function lookupOrgSso(orgSlug: string): Promise<SsoLookupResponse> {
   );
 }
 
-export function fetchMyOrganizations(): Promise<{ organizations: OrgSummaryItem[] }> {
-  return api<{ organizations: OrgSummaryItem[] }>('/orgs');
+export function fetchMyOrganizations(): Promise<{
+  organizations: OrgSummaryItem[];
+  canCreateOrganization: boolean;
+}> {
+  return api('/orgs');
 }
 
 export function fetchOrganizationDetail(orgId: string): Promise<OrgDetailResponse> {
@@ -636,15 +684,11 @@ export function addOrganizationMember(
     role?: 'manager' | 'member';
     cohortId?: string;
   },
-): Promise<{ ok: boolean; status: 'invited'; invite: OrgInviteItem }> {
+): Promise<{ ok: boolean; status: 'invited'; resent: boolean; invite: OrgInviteItem }> {
   return api(`/orgs/${encodeURIComponent(orgId)}/members`, {
     method: 'POST',
     body: payload,
   });
-}
-
-export function fetchMyOrgInvites(): Promise<{ invites: OrgInviteItem[] }> {
-  return api<{ invites: OrgInviteItem[] }>('/me/org-invites');
 }
 
 export function acceptOrgInvite(
@@ -678,11 +722,35 @@ export function removeOrganizationMember(
 
 export function createOrganizationAssignment(
   orgId: string,
-  payload: { title: string; labIds: string[]; dueAt: string | number; cohortId?: string },
+  payload: {
+    title: string;
+    labIds: string[];
+    dueAt: string | number;
+    cohortId?: string;
+    requestId?: string;
+  },
 ): Promise<{ assignment: unknown }> {
   return api(`/orgs/${encodeURIComponent(orgId)}/assignments`, {
     method: 'POST',
     body: payload,
+  });
+}
+
+export function updateOrganizationAssignment(
+  orgId: string,
+  assignmentId: string,
+  payload: { title: string; labIds: string[]; dueAt: string | number; cohortId?: string },
+) {
+  return api(`/orgs/${encodeURIComponent(orgId)}/assignments/${encodeURIComponent(assignmentId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function transferOrganizationOwnership(orgId: string, memberUid: string) {
+  return api(`/orgs/${encodeURIComponent(orgId)}/transfer-ownership`, {
+    method: 'POST',
+    body: { memberUid },
   });
 }
 

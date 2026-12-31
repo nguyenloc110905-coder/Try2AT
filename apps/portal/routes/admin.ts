@@ -1,12 +1,21 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { inviteStatus } from '@try2at/shared';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { SessionCache } from '../../../core/distributed-cache.ts';
-import { revokeUserTokens, syncUserRoleClaim } from '../../../core/firebase.ts';
+import {
+  deleteFirebaseAuthUser,
+  revokeUserTokens,
+  syncUserRoleClaim,
+} from '../../../core/firebase.ts';
 import { emptyProgress, noteIsValid, unlockedLevel, type Progress } from '../../../core/hints.ts';
-import { mapPortalRoleToFirebaseClaim, normalizePortalRole } from '../../../core/identity.ts';
+import {
+  firebaseUidsFromIdentityKeys,
+  mapPortalRoleToFirebaseClaim,
+  normalizePortalRole,
+} from '../../../core/identity.ts';
 import { HttpError, type Authed, parse, wrap } from '../http.ts';
-import type { NoteEntry, PortalStore, User } from '../../../core/store.ts';
+import type { InviteRecord, NoteEntry, PortalStore, User } from '../../../core/store.ts';
 import {
   NEUTRAL_SIGNAL_SUMMARIES,
   detectSharedSessionAccounts,
@@ -26,9 +35,23 @@ const CreateInviteSchema = z.object({
     .max(24 * 90)
     .optional(),
 });
-const BulkInviteSchema = z.object({
-  items: z.array(CreateInviteSchema).min(1).max(50),
-});
+const InviteLineSchema = z.number().int().positive().optional();
+const BulkInviteItemSchema = z.union([
+  CreateInviteSchema.extend({ line: InviteLineSchema, email: z.never().optional() }),
+  CreateInviteSchema.omit({ uid: true }).extend({
+    email: z.string().trim().email().max(254),
+    line: InviteLineSchema,
+    uid: z.never().optional(),
+  }),
+]);
+const BulkInviteSchema = z.object({ items: z.array(BulkInviteItemSchema).min(1).max(50) });
+
+function inviteUidForEmail(raw: string) {
+  const email = raw.toLowerCase();
+  return email.length <= 64 && !email.includes('/')
+    ? email
+    : `email_${createHash('sha256').update(email).digest('base64url')}`;
+}
 const ResendInviteSchema = z.object({
   rotateCode: z.boolean().optional(),
   ttlHours: z
@@ -40,6 +63,12 @@ const ResendInviteSchema = z.object({
 const DisableUserSchema = z.object({
   disabled: z.boolean().default(true),
 });
+
+function countActiveInvites(invites: InviteRecord[], creator: string, now: number) {
+  return invites.filter(
+    (invite) => invite.createdBy === creator && inviteStatus(invite, now) === 'active',
+  ).length;
+}
 const UpdateRoleSchema = z.object({
   role: z.enum(['student', 'staff', 'instructor', 'admin']),
 });
@@ -185,6 +214,10 @@ export function adminRoutes(
       const visibleIds = new Set(visible.map((l) => l.id));
       const allCatalog = labs.allCatalogSpecs();
       const health = labs.healthSnapshot();
+      const latestCheck = health.labs.reduce((latest, lab) => {
+        const checkedAt = lab.checkedAt ? Date.parse(lab.checkedAt) : Number.NaN;
+        return Number.isFinite(checkedAt) ? Math.max(latest, checkedAt) : latest;
+      }, Number.NEGATIVE_INFINITY);
       const instances = labs.listAdminInstances();
       const unresolvedFeedback = unresolvedItems.length;
 
@@ -248,6 +281,7 @@ export function adminRoutes(
           passing: health.passing,
           failing: health.failing,
           unverified: health.unverified,
+          latestCheckAt: Number.isFinite(latestCheck) ? latestCheck : null,
         },
       });
     }),
@@ -849,13 +883,10 @@ export function adminRoutes(
     wrap(async (req, res) => {
       const creator = (req as Authed).user.id;
       const body = parse(CreateInviteSchema, req.body);
-      const activeByCreator = (await store.listInvites()).filter(
-        (i) => i.createdBy === creator && !i.revoked,
-      );
-      if (activeByCreator.length >= 50) {
+      const now = Date.now();
+      if (countActiveInvites(await store.listInvites(), creator, now) >= 50) {
         throw new HttpError(429, 'Đã đạt giới hạn 50 lời mời đang hoạt động.', 'invite_limit');
       }
-      const now = Date.now();
       const inv = {
         code: randomBytes(12).toString('base64url'),
         uid: body.uid,
@@ -882,14 +913,27 @@ export function adminRoutes(
     '/invites/bulk',
     wrap(async (req, res) => {
       const creator = (req as Authed).user.id;
-      const { items } = parse(BulkInviteSchema, req.body);
-      const activeCount = (await store.listInvites()).filter(
-        (i) => i.createdBy === creator && !i.revoked,
-      ).length;
+      const body = parse(BulkInviteSchema, req.body);
+      const seenUids = new Map<string, number>();
+      const items = body.items.map((item, index) => {
+        const uid = item.email === undefined ? item.uid : inviteUidForEmail(item.email);
+        const line = item.line ?? index + 1;
+        const firstLine = seenUids.get(uid);
+        if (firstLine !== undefined) {
+          throw new HttpError(
+            400,
+            `Dòng ${line} trùng học viên ở dòng ${firstLine}.`,
+            'duplicate_invitee',
+          );
+        }
+        seenUids.set(uid, line);
+        return { ...item, uid };
+      });
+      const now = Date.now();
+      const activeCount = countActiveInvites(await store.listInvites(), creator, now);
       if (activeCount + items.length > 50) {
         throw new HttpError(429, 'Vượt quá giới hạn 50 lời mời đang hoạt động.', 'invite_limit');
       }
-      const now = Date.now();
       const created = [];
       for (const item of items) {
         const inv = {
@@ -1057,6 +1101,93 @@ export function adminRoutes(
     }),
   );
 
+  /** Finish an interrupted deletion while keeping the account fenced from sign-in. */
+  r.post(
+    '/users/:uid/complete-deletion',
+    wrap(async (req, res) => {
+      const actor = (req as Authed).user;
+      const targetUid = parse(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(128)
+          .regex(/^[^/]+$/),
+        req.params.uid,
+      );
+      const deletion = await store.claimAccountDeletionRecovery(targetUid);
+      if (deletion.status === 'profile_exists') {
+        throw new HttpError(
+          409,
+          'Hồ sơ đã được khôi phục. Không thể dùng thao tác hoàn tất này.',
+          'account_still_exists',
+        );
+      }
+      if (deletion.status === 'not_found') {
+        if (await store.getUser(targetUid)) {
+          throw new HttpError(
+            409,
+            'Hồ sơ vẫn còn. Không có yêu cầu xóa dang dở.',
+            'account_still_exists',
+          );
+        }
+        throw new HttpError(404, 'Không tìm thấy yêu cầu xóa cần hoàn tất.', 'not_found');
+      }
+      if (deletion.status === 'owns_organizations') {
+        throw new HttpError(
+          409,
+          'Hãy chuyển quyền sở hữu tổ chức trước khi xóa tài khoản.',
+          'organization_ownership_transfer_required',
+        );
+      }
+      if (deletion.status !== 'started') {
+        throw new HttpError(409, 'Không thể tiếp tục xóa lúc này.', 'account_deletion_in_progress');
+      }
+      let completed = false;
+      let failure: HttpError | null = null;
+      try {
+        const sessions = await store.listSessions(targetUid);
+        const keys = store.listUserIdentities
+          ? await store.listUserIdentities(targetUid)
+          : (await store.exportUserData(targetUid)).identities;
+        await store.deleteUserData(targetUid, { preserveIdentities: true });
+        await sessionCache?.invalidateMany(sessions.map((session) => session.id));
+        for (const firebaseUid of firebaseUidsFromIdentityKeys(keys)) {
+          await revokeUserTokens(firebaseUid);
+          if (!(await deleteFirebaseAuthUser(firebaseUid)))
+            throw new Error('Firebase cleanup failed');
+        }
+        await store.deleteUserIdentities(targetUid);
+        const anonymizedUid = `deleted_${createHash('sha256').update(targetUid).digest('hex').slice(0, 8)}`;
+        await store.anonymizeUserAuditLogs?.(targetUid, anonymizedUid);
+        await store.addAuditLog?.({
+          uid: actor.id,
+          action: 'admin_complete_account_deletion',
+          targetId: anonymizedUid,
+          createdAt: Date.now(),
+        });
+        completed = true;
+      } catch {
+        failure = new HttpError(
+          503,
+          'Không thể hoàn tất xóa tài khoản. Hãy thử lại sau.',
+          'account_deletion_incomplete',
+        );
+      }
+      try {
+        await store.finishAccountDeletion(targetUid, completed, { recovery: true });
+      } catch {
+        failure = new HttpError(
+          503,
+          'Không thể lưu trạng thái xóa. Hãy kiểm tra trước khi thử lại.',
+          'account_deletion_status_unknown',
+        );
+      }
+      if (failure) throw failure;
+      res.json({ ok: true });
+    }),
+  );
+
   /** AUT-051: Giảng viên xoá tài khoản và toàn bộ dữ liệu liên quan. */
   r.delete(
     '/users/:uid',
@@ -1072,16 +1203,57 @@ export function adminRoutes(
       }
       const target = await store.getUser(targetUid);
       if (!target) throw new HttpError(404, 'Không tìm thấy người dùng.', 'not_found');
-      const userSessions = await store.listSessions(targetUid);
-      await store.deleteUserData(targetUid);
-      await sessionCache?.invalidateMany(userSessions.map((s) => s.id));
-      await revokeUserTokens(targetUid);
-      await store.addAuditLog?.({
-        uid: actor.id,
-        action: 'admin_delete_user',
-        targetId: targetUid,
-        createdAt: Date.now(),
-      });
+      const deletion = await store.beginAccountDeletion(targetUid);
+      if (deletion.status === 'owns_organizations') {
+        throw new HttpError(
+          409,
+          'Hãy chuyển quyền sở hữu tổ chức trước khi xóa tài khoản.',
+          'organization_ownership_transfer_required',
+          { organizations: deletion.organizations },
+        );
+      }
+      if (deletion.status === 'in_progress') {
+        throw new HttpError(409, 'Tài khoản đang được xóa.', 'account_deletion_in_progress');
+      }
+      let deleted = false;
+      let failure: HttpError | null = null;
+      try {
+        const userSessions = await store.listSessions(targetUid);
+        const keys = store.listUserIdentities
+          ? await store.listUserIdentities(targetUid)
+          : (await store.exportUserData(targetUid)).identities;
+        await store.deleteUserData(targetUid, { preserveIdentities: true });
+        await sessionCache?.invalidateMany(userSessions.map((s) => s.id));
+        for (const firebaseUid of firebaseUidsFromIdentityKeys(keys)) {
+          await revokeUserTokens(firebaseUid);
+          if (!(await deleteFirebaseAuthUser(firebaseUid)))
+            throw new Error('Firebase cleanup failed');
+        }
+        await store.deleteUserIdentities(targetUid);
+        await store.addAuditLog?.({
+          uid: actor.id,
+          action: 'admin_delete_user',
+          targetId: targetUid,
+          createdAt: Date.now(),
+        });
+        deleted = true;
+      } catch {
+        failure = new HttpError(
+          503,
+          'Xóa tài khoản chưa hoàn tất. Hãy kiểm tra trạng thái và thử lại.',
+          'account_deletion_incomplete',
+        );
+      }
+      try {
+        await store.finishAccountDeletion(targetUid, deleted);
+      } catch {
+        failure = new HttpError(
+          503,
+          'Không thể lưu trạng thái xóa. Hãy kiểm tra trước khi thử lại.',
+          'account_deletion_status_unknown',
+        );
+      }
+      if (failure) throw failure;
       res.json({ ok: true, id: targetUid });
     }),
   );

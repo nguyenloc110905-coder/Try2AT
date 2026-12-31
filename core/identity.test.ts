@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { firebaseVerifier } from './identity.ts';
+import { firebaseUidsFromIdentityKeys, firebaseVerifier } from './identity.ts';
+
+it('extracts distinct Firebase IDs only from recognized stored provider keys', () => {
+  assert.deepEqual(
+    firebaseUidsFromIdentityKeys([
+      'google.com_firebase_uid',
+      'github.com_firebase_uid',
+      'password_second',
+      'unknown_someone',
+      'google.com_',
+      'google:legacy',
+    ]),
+    ['firebase_uid', 'second'],
+  );
+});
 
 // Chạy với Auth emulator (npm run test:firestore). Kiểm verifier thật, không phải bản giả.
 const host = process.env.FIREBASE_AUTH_EMULATOR_HOST;

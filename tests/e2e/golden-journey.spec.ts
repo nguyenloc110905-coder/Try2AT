@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const DEMO_CODE = process.env.E2E_INVITE_CODE ?? 'DEMO-HOCVIEN';
 
@@ -122,6 +122,7 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
   test('2. Lab solve workspace, Target App login, Sync Cookies & Forge HTML Preview CSP', async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     await page.addInitScript(() => {
       const violations: string[] = [];
       (window as unknown as { __e2eCspViolations: string[] }).__e2eCspViolations = violations;
@@ -141,6 +142,11 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     await expect(targetFrameEl).toHaveAttribute('src', /http.+ch01-orders-idor/i, {
       timeout: 20_000,
     });
+
+    // The first-visit guide blocks the workspace until the learner dismisses it.
+    const skipTour = page.getByRole('button', { name: 'Skip all' });
+    await expect(skipTour).toBeVisible({ timeout: 15_000 });
+    await skipTour.click();
 
     // Verify Target App login inside the lab iframe
     const targetFrame = page.frameLocator('iframe[title*="Live lab target"]');
@@ -181,196 +187,235 @@ test.describe('Golden Browser E2E Journeys (Round 4)', () => {
     expect(tracker.pageErrors).toEqual([]);
   });
 
-  test('3. Billing PayOS VND, centered Enterprise Sandbox modal & Org pending invite consent', async ({
-    page,
-  }) => {
-    await signInWithAccessCode(page);
+  test.describe('Purchases and exam access', () => {
+    let staff: APIRequestContext;
+    let billingWasPaused: boolean;
 
-    await page.goto('/billing');
-    await page.getByRole('button', { name: /PayOS \(VN \/ VND\)/i }).click();
-    await expect(page.getByText(/Vietnam Dong \(VND\)/i)).toBeVisible();
-    await expect(page.getByText(/₫/).first()).toBeVisible();
-
-    const enterpriseBtn = page.getByRole('button', {
-      name: /Test Enterprise Sandbox|Enterprise Active/i,
+    test.beforeAll(async () => {
+      staff = await request.newContext({
+        baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3001',
+      });
+      const login = await staff.post('/api/login', {
+        headers: { 'x-requested-with': 'fetch' },
+        data: { code: process.env.E2E_STAFF_CODE ?? 'DEMO-STAFF' },
+      });
+      expect(login.ok()).toBeTruthy();
+      const site = await staff.get('/api/admin/site');
+      expect(site.ok()).toBeTruthy();
+      billingWasPaused = ((await site.json()) as { paused: string[] }).paused.includes('billing');
+      const update = await staff.patch('/api/admin/site/features', {
+        headers: { 'x-requested-with': 'fetch' },
+        data: { feature: 'billing', paused: false },
+      });
+      expect(update.ok()).toBeTruthy();
     });
-    await expect(enterpriseBtn).toBeVisible();
-    if (/Test Enterprise Sandbox/i.test(await enterpriseBtn.innerText())) {
-      await enterpriseBtn.click();
 
-      const modalTitle = page.locator('#sandbox-checkout-title');
-      await expect(modalTitle).toBeVisible();
+    test.afterAll(async () => {
+      if (!staff) return;
+      if (billingWasPaused !== undefined) {
+        const update = await staff.patch('/api/admin/site/features', {
+          headers: { 'x-requested-with': 'fetch' },
+          data: { feature: 'billing', paused: billingWasPaused },
+        });
+        expect(update.ok()).toBeTruthy();
+      }
+      await staff.dispose();
+    });
 
-      // Verify modal card is centered inside the viewport
-      const cardBox = await page
-        .locator('[role="dialog"][aria-labelledby="sandbox-checkout-title"] > div')
-        .boundingBox();
-      const viewport = page.viewportSize();
-      expect(cardBox).not.toBeNull();
-      expect(viewport).not.toBeNull();
-      if (cardBox && viewport) {
-        const cardCenterX = cardBox.x + cardBox.width / 2;
-        const cardCenterY = cardBox.y + cardBox.height / 2;
-        expect(Math.abs(cardCenterX - viewport.width / 2)).toBeLessThan(80);
-        expect(Math.abs(cardCenterY - viewport.height / 2)).toBeLessThan(120);
+    test('3. Billing PayOS VND, centered Enterprise Sandbox modal & Org pending invite consent', async ({
+      page,
+    }) => {
+      test.setTimeout(60_000);
+      await signInWithAccessCode(page);
+
+      await page.goto('/billing');
+      await page.getByRole('button', { name: /PayOS \(VN \/ VND\)/i }).click();
+      await expect(page.getByText(/Vietnam Dong \(VND\)/i)).toBeVisible();
+      await expect(page.getByText(/₫/).first()).toBeVisible();
+
+      const enterpriseBtn = page.getByRole('button', {
+        name: /Test Enterprise Sandbox|Enterprise Active/i,
+      });
+      await expect(enterpriseBtn).toBeVisible();
+      if (/Test Enterprise Sandbox/i.test(await enterpriseBtn.innerText())) {
+        await enterpriseBtn.click();
+
+        const modalTitle = page.locator('#sandbox-checkout-title');
+        await expect(modalTitle).toBeVisible();
+
+        // Verify modal card is centered inside the viewport
+        const cardBox = await page
+          .locator('[role="dialog"][aria-labelledby="sandbox-checkout-title"] > div')
+          .boundingBox();
+        const viewport = page.viewportSize();
+        expect(cardBox).not.toBeNull();
+        expect(viewport).not.toBeNull();
+        if (cardBox && viewport) {
+          const cardCenterX = cardBox.x + cardBox.width / 2;
+          const cardCenterY = cardBox.y + cardBox.height / 2;
+          expect(Math.abs(cardCenterX - viewport.width / 2)).toBeLessThan(80);
+          expect(Math.abs(cardCenterY - viewport.height / 2)).toBeLessThan(120);
+        }
+
+        await page.getByRole('button', { name: 'Confirm test payment' }).click();
+        await expect(
+          page.getByRole('button', { name: /Enterprise Active \(Sandbox\)/i }),
+        ).toBeVisible({
+          timeout: 15_000,
+        });
       }
 
-      await page.getByRole('button', { name: 'Confirm Sandbox Payment' }).click();
-      await expect(
-        page.getByRole('button', { name: /Enterprise Active \(Sandbox\)/i }),
-      ).toBeVisible({
-        timeout: 15_000,
-      });
-    }
+      // Create organization on /org and verify 202 pending invite excludes non-consented member
+      await page.goto('/org');
+      await page.getByRole('button', { name: '+ New Organization' }).click();
+      const uniqueSuffix = Date.now().toString(36);
+      const orgSection = page.locator('section[aria-label="Create organization"]');
+      await orgSection.getByPlaceholder('Acme AppSec Team').fill(`E2E Sec Org ${uniqueSuffix}`);
+      await orgSection.getByRole('button', { name: 'Create Organization' }).click();
 
-    // Create organization on /org and verify 202 pending invite excludes non-consented member
-    await page.goto('/org');
-    await page.getByRole('button', { name: '+ New Organization' }).click();
-    const uniqueSuffix = Date.now().toString(36);
-    const orgSection = page.locator('section[aria-label="Create organization"]');
-    await orgSection.getByPlaceholder('Acme AppSec Team').fill(`E2E Sec Org ${uniqueSuffix}`);
-    await orgSection.getByRole('button', { name: 'Create Organization' }).click();
+      const membersSection = page.locator('section[aria-label="Organization members"]');
+      await expect(membersSection).toBeVisible({ timeout: 15_000 });
 
-    const membersSection = page.locator('section[aria-label="Organization members"]');
-    await expect(membersSection).toBeVisible({ timeout: 15_000 });
+      const invitedEmail = `pending-${uniqueSuffix}@example.com`;
+      await membersSection.getByPlaceholder('engineer@acme.com').fill(invitedEmail);
+      await membersSection.getByPlaceholder('Alex Rivera').fill('Pending Consent Engineer');
 
-    const invitedEmail = `pending-${uniqueSuffix}@example.com`;
-    await membersSection.getByPlaceholder('engineer@acme.com').fill(invitedEmail);
-    await membersSection.getByPlaceholder('Alex Rivera').fill('Pending Consent Engineer');
+      const inviteResponsePromise = page.waitForResponse(
+        (res) =>
+          res.url().includes('/api/orgs/') &&
+          res.url().endsWith('/members') &&
+          res.request().method() === 'POST',
+      );
+      await membersSection.getByRole('button', { name: 'Send Invite' }).click();
+      const inviteResponse = await inviteResponsePromise;
+      expect(inviteResponse.status()).toBe(202);
 
-    const inviteResponsePromise = page.waitForResponse(
-      (res) =>
-        res.url().includes('/api/orgs/') &&
-        res.url().endsWith('/members') &&
-        res.request().method() === 'POST',
-    );
-    await membersSection.getByRole('button', { name: 'Send Invite' }).click();
-    const inviteResponse = await inviteResponsePromise;
-    expect(inviteResponse.status()).toBe(202);
+      await expect(page.getByText(/Pending Invitations \(/i)).toBeVisible();
+      await expect(page.getByText(invitedEmail)).toBeVisible();
 
-    await expect(page.getByText(/Pending Invitations \(/i)).toBeVisible();
-    await expect(page.getByText(invitedEmail)).toBeVisible();
+      const memberTableBodyText = await membersSection.locator('tbody').first().innerText();
+      expect(memberTableBodyText).not.toContain(invitedEmail);
+    });
 
-    const memberTableBodyText = await membersSection.locator('tbody').first().innerText();
-    expect(memberTableBodyText).not.toContain(invitedEmail);
-  });
+    test('4. Exam isolation (ch90-exam-* zero-leak) & /verify/[certId] Light Mode contrast', async ({
+      page,
+    }) => {
+      test.setTimeout(60_000);
+      await signInWithAccessCode(page);
+      await ensureRulesAccepted(page);
 
-  test('4. Exam isolation (ch90-exam-* zero-leak) & /verify/[certId] Light Mode contrast', async ({
-    page,
-  }) => {
-    await signInWithAccessCode(page);
-    await ensureRulesAccepted(page);
+      // /labs must hide all ch90-exam-* targets
+      await page.goto('/labs');
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      const labsBody = await page.content();
+      expect(labsBody).not.toContain('ch90-exam-');
 
-    // /labs must hide all ch90-exam-* targets
-    await page.goto('/labs');
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    const labsBody = await page.content();
-    expect(labsBody).not.toContain('ch90-exam-');
-
-    // Ensure TCWA voucher via sandbox if needed, then start or resume TCWA exam
-    await page.goto('/exam');
-    const resumeLink = page
-      .getByRole('link', { name: /Resume TCWA Exam|Resume Active Exam/i })
-      .first();
-    const startBtn = page.getByRole('button', { name: /(Start|Retake) TCWA Timed Exam/i });
-    await expect(resumeLink.or(startBtn)).toBeVisible({ timeout: 15_000 });
-
-    if (await resumeLink.isVisible()) {
-      await resumeLink.click();
-    } else {
-      await page.goto('/billing');
-      const buyTcwaBtn = page.getByRole('button', { name: /Buy TCWA Voucher/i });
-      await expect(buyTcwaBtn).toBeVisible();
-      await buyTcwaBtn.click();
-      await expect(page.locator('#sandbox-checkout-title')).toBeVisible();
-      await page.getByRole('button', { name: 'Confirm Sandbox Payment' }).click();
-      await expect(page.getByText(/Sandbox payment confirmed/i)).toBeVisible({ timeout: 15_000 });
-
+      // Ensure TCWA voucher via sandbox if needed, then start or resume TCWA exam
       await page.goto('/exam');
-      await page.getByRole('button', { name: /(Start|Retake) TCWA Timed Exam/i }).click();
-      await page.getByRole('button', { name: 'Start TCWA Now' }).click();
-    }
+      const resumeLink = page
+        .getByRole('link', { name: /Resume TCWA Exam|Resume Active Exam/i })
+        .first();
+      const startBtn = page.getByRole('button', { name: /(Start|Retake) TCWA Timed Exam/i });
+      const voucherRequired = page.getByText(/A TCWA voucher is required to start/i);
+      await expect(resumeLink.or(startBtn).or(voucherRequired)).toBeVisible({ timeout: 15_000 });
 
-    await page.waitForURL(/\/exam\/.+/, { timeout: 15_000 });
+      if (await resumeLink.isVisible()) {
+        await resumeLink.click();
+      } else {
+        await page.goto('/billing');
+        const buyTcwaBtn = page.getByRole('button', { name: /Buy TCWA Voucher/i });
+        await expect(buyTcwaBtn).toBeVisible();
+        await buyTcwaBtn.click();
+        await expect(page.locator('#sandbox-checkout-title')).toBeVisible();
+        await page.getByRole('button', { name: 'Confirm test payment' }).click();
+        await expect(page.getByText(/Test payment done/i)).toBeVisible({ timeout: 15_000 });
 
-    // Launch stage 1 target and verify opaque /stage/s_... URL and zero ch90-exam- leak
-    const firstStageCard = page.locator('#exam-stage-0');
-    await expect(firstStageCard).toBeVisible();
+        await page.goto('/exam');
+        await page.getByRole('button', { name: /(Start|Retake) TCWA Timed Exam/i }).click();
+        await page.getByRole('button', { name: 'Start TCWA Now' }).click();
+      }
 
-    const popupPromise = page.waitForEvent('popup', { timeout: 10_000 }).catch(() => null);
-    await firstStageCard.getByRole('button', { name: /Launch Target App/i }).click();
-    const popup = await popupPromise;
+      await page.waitForURL(/\/exam\/.+/, { timeout: 15_000 });
 
-    const openTargetLink = firstStageCard.getByRole('link', { name: /Open Target/i });
-    await expect(openTargetLink).toBeVisible({ timeout: 15_000 });
-    const stageUrl = await openTargetLink.getAttribute('href');
-    if (popup) {
-      await popup.close();
-    }
+      // Launch stage 1 target and verify opaque /stage/s_... URL and zero ch90-exam- leak
+      const firstStageCard = page.locator('#exam-stage-0');
+      await expect(firstStageCard).toBeVisible();
 
-    expect(stageUrl).toBeTruthy();
-    expect(stageUrl).toMatch(/\/stage\/s_[a-zA-Z0-9_-]+/);
-    expect(stageUrl).not.toContain('ch90-exam-');
+      const popupPromise = page.waitForEvent('popup', { timeout: 10_000 }).catch(() => null);
+      await firstStageCard.getByRole('button', { name: /Launch Target App/i }).click();
+      const popup = await popupPromise;
 
-    // Verify target /account page exposes candidate / candidate123 and zero ch90-exam- strings
-    // The link signs in with a one-off token; follow it first, then read a page under the same stage.
-    await page.request.get(String(stageUrl));
-    const stageBase = String(stageUrl).match(/^.*?\/stage\/s_[a-zA-Z0-9_-]+/)?.[0];
-    const accountUrl = `${stageBase}/account`;
-    const accountRes = await page.request.get(accountUrl);
-    expect(accountRes.ok()).toBe(true);
-    const accountHtml = await accountRes.text();
-    expect(accountHtml).not.toContain('ch90-exam-');
-    expect(accountHtml).toContain('candidate');
-    expect(accountHtml).toContain('candidate123');
+      const openTargetLink = firstStageCard.getByRole('link', { name: /Open Target/i });
+      await expect(openTargetLink).toBeVisible({ timeout: 15_000 });
+      const stageUrl = await openTargetLink.getAttribute('href');
+      if (popup) {
+        await popup.close();
+      }
 
-    // Verify /verify/[certId] Light Mode .topbar contrast & ch90-exam-* domain label masking
-    const mockCertId = 'cert-e2e-tcwa-verify';
-    await page.route(`**/api/public/certificates/${mockCertId}`, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          valid: true,
-          revoked: false,
-          revokedAt: null,
-          revokedReason: null,
-          certId: mockCertId,
-          issuer: 'Try2AT Web Security Academy',
-          recipientName: 'Demo Learner',
-          recipientHandle: 'demo-learner',
-          pathId: 'exam-tcwa',
-          pathTitle: 'Try2AT Certified Web Associate (TCWA)',
-          solvedCount: 2,
-          solvedLabIds: ['ch90-exam-catalog', 'ch90-exam-graphql'],
-          issuedAt: Date.now(),
-          signatureDigest: 'e2e-hmac-digest-0123456789abcdef',
-          verifyUrl: `/verify/${mockCertId}`,
-          pdfUrl: null,
-        }),
+      expect(stageUrl).toBeTruthy();
+      expect(stageUrl).toMatch(/\/stage\/s_[a-zA-Z0-9_-]+/);
+      expect(stageUrl).not.toContain('ch90-exam-');
+
+      // Verify target /account page exposes candidate / candidate123 and zero ch90-exam- strings
+      // The link signs in with a one-off token; follow it first, then read a page under the same stage.
+      await page.request.get(String(stageUrl));
+      const stageBase = String(stageUrl).match(/^.*?\/stage\/s_[a-zA-Z0-9_-]+/)?.[0];
+      const accountUrl = `${stageBase}/account`;
+      const accountRes = await page.request.get(accountUrl);
+      expect(accountRes.ok()).toBe(true);
+      const accountHtml = await accountRes.text();
+      expect(accountHtml).not.toContain('ch90-exam-');
+      expect(accountHtml).toContain('candidate');
+      expect(accountHtml).toContain('candidate123');
+
+      // Verify /verify/[certId] Light Mode .topbar contrast & ch90-exam-* domain label masking
+      const mockCertId = 'cert-e2e-tcwa-verify';
+      await page.route(`**/api/public/certificates/${mockCertId}`, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            valid: true,
+            revoked: false,
+            revokedAt: null,
+            revokedReason: null,
+            certId: mockCertId,
+            issuer: 'Try2AT Web Security Academy',
+            recipientName: 'Demo Learner',
+            recipientHandle: 'demo-learner',
+            pathId: 'exam-tcwa',
+            pathTitle: 'Try2AT Certified Web Associate (TCWA)',
+            solvedCount: 2,
+            solvedLabIds: ['ch90-exam-catalog', 'ch90-exam-graphql'],
+            issuedAt: Date.now(),
+            signatureDigest: 'e2e-hmac-digest-0123456789abcdef',
+            verifyUrl: `/verify/${mockCertId}`,
+            pdfUrl: null,
+          }),
+        });
       });
-    });
 
-    await page.goto(`/verify/${mockCertId}`);
-    await expect(page.getByText('API Discovery & Schema Audit')).toBeVisible();
-    await expect(page.getByText('GraphQL Security')).toBeVisible();
-    const verifyHtml = await page.content();
-    expect(verifyHtml).not.toContain('ch90-exam-');
+      await page.goto(`/verify/${mockCertId}`);
+      await expect(page.getByText('API Discovery & Schema Audit')).toBeVisible();
+      await expect(page.getByText('GraphQL Security')).toBeVisible();
+      const verifyHtml = await page.content();
+      expect(verifyHtml).not.toContain('ch90-exam-');
 
-    // Switch to Light Mode and verify .topbar computed background is genuinely light
-    await page.evaluate(() => {
-      localStorage.setItem('try2at_theme', 'light');
-      document.documentElement.dataset.theme = 'light';
+      // Switch to Light Mode and verify .topbar computed background is genuinely light
+      await page.evaluate(() => {
+        localStorage.setItem('try2at_theme', 'light');
+        document.documentElement.dataset.theme = 'light';
+      });
+      const topbarBg = await page.evaluate(() => {
+        const header = document.querySelector('header');
+        return header ? getComputedStyle(header).backgroundColor : '';
+      });
+      // Browsers report color-mix() results as color(srgb 0-1 ...), plain colours as rgb(0-255 ...).
+      const scale = topbarBg.startsWith('color(srgb') ? 255 : 1;
+      const channels = (topbarBg.match(/[\d.]+/g) ?? []).slice(0, 3).map((n) => Number(n) * scale);
+      expect(channels).toHaveLength(3);
+      for (const channel of channels) expect(channel).toBeGreaterThan(200);
     });
-    const topbarBg = await page.evaluate(() => {
-      const header = document.querySelector('header');
-      return header ? getComputedStyle(header).backgroundColor : '';
-    });
-    // Browsers report color-mix() results as color(srgb 0-1 ...), plain colours as rgb(0-255 ...).
-    const scale = topbarBg.startsWith('color(srgb') ? 255 : 1;
-    const channels = (topbarBg.match(/[\d.]+/g) ?? []).slice(0, 3).map((n) => Number(n) * scale);
-    expect(channels).toHaveLength(3);
-    for (const channel of channels) expect(channel).toBeGreaterThan(200);
   });
 
   test('5. A visitor reads a public guide, then signs in to open the full lesson', async ({

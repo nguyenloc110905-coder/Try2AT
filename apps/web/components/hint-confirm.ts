@@ -22,8 +22,8 @@ export const MIN_NOTE_LINE_LENGTH = 4;
 
 const HINT_DESCRIPTIONS: Record<ConfirmableHintLevel, string> = {
   1: 'Level L1 hint points you to the area of the application to inspect first so you can narrow down your investigation.',
-  2: 'Level L2 hint provides guiding questions to help you test your own hypotheses about server behavior.',
-  3: 'Level L3 hint outlines the relevant technique and reference documentation based on what you have already tried.',
+  2: 'Level L2 hint guides you in testing your hypotheses about server behavior.',
+  3: 'Level L3 hint outlines a relevant technique based on what you have already tried.',
 };
 
 const RECORDING_NOTICE =
@@ -85,11 +85,11 @@ export function evaluateHintConfirmReadiness(
 
   const validNoteLines = countValidNoteLines(options?.note ?? '');
   const missingNoteLines = Math.max(0, MIN_NOTE_LINES_FOR_L3 - validNoteLines);
-  if (missingNoteLines === 0) {
+  if ((options?.note ?? '').trim().length > 0) {
     return {
       canConfirm: true,
       validNoteLines,
-      missingNoteLines: 0,
+      missingNoteLines,
       requirementMessage: null,
     };
   }
@@ -98,6 +98,7 @@ export function evaluateHintConfirmReadiness(
     canConfirm: false,
     validNoteLines,
     missingNoteLines,
-    requirementMessage: `To unlock the L3 hint, write at least ${MIN_NOTE_LINES_FOR_L3} lines describing what you have tried (${validNoteLines}/${MIN_NOTE_LINES_FOR_L3} lines so far).`,
+    requirementMessage:
+      'Write a reflection first. The server checks whether it meets the L3 requirements.',
   };
 }

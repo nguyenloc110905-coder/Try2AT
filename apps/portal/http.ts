@@ -7,7 +7,13 @@ import type { SessionCache } from '../../core/distributed-cache.ts';
 import { normalizePortalRole, type AnyRole } from '../../core/identity.ts';
 import { INTERNAL_KEY_HEADER, isPrivateOrLoopbackIp } from '../../core/internal-contract.ts';
 import { redactLogText } from '../../core/logger.ts';
-import type { PortalStore, RateLimitResult, User } from '../../core/store.ts';
+import {
+  AccountDeletionUnavailableError,
+  OrganizationOwnerUnavailableError,
+  type PortalStore,
+  type RateLimitResult,
+  type User,
+} from '../../core/store.ts';
 import { buildOutboundTraceHeaders, reportError } from '../../core/telemetry.ts';
 import type { Config } from './config.ts';
 import {
@@ -519,8 +525,15 @@ export function requireAuth(
         }
         const u = await getUser(record.uid);
         if (!u) throw new HttpError(401, 'Authentication required.', 'unauthenticated');
+        if (await store.isAccountDeletionBlocking(u.id))
+          throw new HttpError(
+            409,
+            'Account deletion is in progress. Contact support if it does not finish.',
+            'account_deletion_in_progress',
+          );
         if (u.disabled)
           throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
+        assertTokenScope(req, record.scopes);
         await store.touchApiToken?.(record.id, now);
         (req as Authed).user = u;
         (req as Authed).authMethod = 'token';
@@ -538,6 +551,12 @@ export function requireAuth(
     );
     const u = s && (await getUser(s.uid));
     if (!u) throw new HttpError(401, 'Authentication required.', 'unauthenticated');
+    if (store && (await store.isAccountDeletionBlocking(u.id)))
+      throw new HttpError(
+        409,
+        'Account deletion is in progress. Contact support if it does not finish.',
+        'account_deletion_in_progress',
+      );
     if (u.disabled) throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
 
     if (s.sid && store) {
@@ -561,6 +580,29 @@ export function requireAuth(
     (req as Authed).authMethod = 'session';
     next();
   });
+}
+
+/** What each API token permission opens. `cli:full` opens everything the account can do. */
+const TOKEN_SCOPE_RULES: { scope: string; methods: string[]; path: RegExp }[] = [
+  { scope: 'read:profile', methods: ['GET', 'HEAD'], path: /^\/api\/me\/?$/ },
+  {
+    scope: 'read:progress',
+    methods: ['GET', 'HEAD'],
+    path: /^\/api\/(me\/(progress|analytics|activity|topic-progress|missions)|leaderboard|paths|certificates)(\/|$)/,
+  },
+  { scope: 'read:labs', methods: ['GET', 'HEAD'], path: /^\/api\/(labs|home|bookmarks)(\/|$)/ },
+  { scope: 'write:labs', methods: ['GET', 'HEAD', 'POST', 'DELETE'], path: /^\/api\/labs(\/|$)/ },
+];
+
+function assertTokenScope(req: Request, scopes: readonly string[]): void {
+  if (scopes.includes('cli:full')) return;
+  const path = (req.originalUrl || req.url).split('?')[0]!;
+  const allowed = TOKEN_SCOPE_RULES.some(
+    (rule) =>
+      scopes.includes(rule.scope) && rule.methods.includes(req.method) && rule.path.test(path),
+  );
+  if (!allowed)
+    throw new HttpError(403, 'This API token does not have permission for that.', 'token_scope');
 }
 
 /** AUT-020: Canonical alias for requireAuth on authenticated server routes. */
@@ -603,6 +645,14 @@ export const notFound: RequestHandler = (_q, _r, next) =>
   next(new HttpError(404, 'Resource not found.', 'not_found'));
 
 export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+  if (err instanceof AccountDeletionUnavailableError) {
+    return void res.status(409).json({ error: err.message, code: 'account_deletion_in_progress' });
+  }
+  if (err instanceof OrganizationOwnerUnavailableError) {
+    return void res
+      .status(409)
+      .json({ error: err.message, code: 'organization_owner_unavailable' });
+  }
   if (err instanceof HttpError) {
     return void res.status(err.status).json({
       error: err.message,

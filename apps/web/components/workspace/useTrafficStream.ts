@@ -20,40 +20,101 @@ export function useTrafficStream({
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [selectedHistoryKey, setSelectedHistoryKey] = useState<string | null>(null);
   const [capturePaused, setCapturePaused] = useState(false);
+  const capturePausedRef = useRef(false);
   const [sseConnected, setSseConnected] = useState(false);
+  const [pollFailed, setPollFailed] = useState(false);
+  const [pollConfirmed, setPollConfirmed] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [streamVersion, setStreamVersion] = useState(0);
   const latestTrafficIdRef = useRef(0);
-  const pollInFlightRef = useRef(false);
+  const trafficEpochRef = useRef(0);
+  const serverRunRef = useRef<string | null>(null);
+  const serverRunVersionRef = useRef(0);
+  const pollInFlightRef = useRef<number | null>(null);
+  const pollSequenceRef = useRef(0);
+  const historyGenerationRef = useRef(0);
+  const labEpochRef = useRef(0);
 
-  const appendTrafficEntries = useCallback((rawEntries: LabTrafficEntry[], latestId?: number) => {
-    if (typeof latestId === 'number' && latestId > latestTrafficIdRef.current) {
-      latestTrafficIdRef.current = latestId;
-    }
-    if (rawEntries.length === 0) return;
-    const incoming = rawEntries.map(trafficToHistoryEntry);
-    setHistory((prev) => {
-      const seen = new Set(prev.map((p) => p.key));
-      const merged = [...prev];
-      for (const item of incoming) {
-        if (!seen.has(item.key)) {
-          seen.add(item.key);
-          merged.push(item);
-        }
+  useEffect(() => {
+    labEpochRef.current++;
+    historyGenerationRef.current++;
+    pollInFlightRef.current = null;
+    latestTrafficIdRef.current = 0;
+    trafficEpochRef.current = 0;
+    serverRunRef.current = null;
+    serverRunVersionRef.current++;
+    setHistory([]);
+    setSelectedHistoryKey(null);
+    setPollFailed(false);
+    setPollConfirmed(false);
+    setClearError(null);
+    setClearing(false);
+  }, [labId]);
+
+  const appendTrafficEntries = useCallback(
+    (rawEntries: LabTrafficEntry[], latestId?: number, detectRewind = false, runId?: string) => {
+      const changedRun = Boolean(runId && serverRunRef.current && runId !== serverRunRef.current);
+      if (runId && runId !== serverRunRef.current) serverRunVersionRef.current++;
+      if (runId) serverRunRef.current = runId;
+      if (
+        changedRun ||
+        (detectRewind && typeof latestId === 'number' && latestId < latestTrafficIdRef.current)
+      ) {
+        if (!changedRun) serverRunVersionRef.current++;
+        trafficEpochRef.current++;
+        latestTrafficIdRef.current = latestId ?? 0;
       }
-      return merged.length > 200 ? merged.slice(merged.length - 200) : merged;
-    });
-    setSelectedHistoryKey((prev) => prev ?? incoming[incoming.length - 1].key);
-  }, []);
+      if (typeof latestId === 'number' && latestId > latestTrafficIdRef.current) {
+        latestTrafficIdRef.current = latestId;
+      }
+      if (rawEntries.length === 0) return;
+      const epoch = trafficEpochRef.current;
+      const incoming = rawEntries.map((entry) => {
+        const item = trafficToHistoryEntry(entry);
+        return epoch ? { ...item, key: `epoch-${epoch}-${item.key}` } : item;
+      });
+      setHistory((prev) => {
+        const seen = new Set(prev.map((p) => p.key));
+        const merged = [...prev];
+        for (const item of incoming) {
+          if (!seen.has(item.key)) {
+            seen.add(item.key);
+            merged.push(item);
+          }
+        }
+        return merged.length > 200 ? merged.slice(merged.length - 200) : merged;
+      });
+      setSelectedHistoryKey((prev) => prev ?? incoming[incoming.length - 1].key);
+    },
+    [],
+  );
 
   const pollTraffic = useCallback(async () => {
-    if (!launchable || pollInFlightRef.current) return;
-    pollInFlightRef.current = true;
+    if (!launchable || capturePausedRef.current || pollInFlightRef.current !== null) return;
+    const request = ++pollSequenceRef.current;
+    pollInFlightRef.current = request;
+    const generation = historyGenerationRef.current;
+    const runVersion = serverRunVersionRef.current;
     try {
-      const res = await fetchLabTraffic(labId, latestTrafficIdRef.current);
-      appendTrafficEntries(res.entries, res.latestId);
+      const res = await fetchLabTraffic(
+        labId,
+        latestTrafficIdRef.current,
+        serverRunRef.current ?? undefined,
+      );
+      if (
+        generation === historyGenerationRef.current &&
+        runVersion === serverRunVersionRef.current
+      ) {
+        appendTrafficEntries(res.entries, res.latestId, true, res.runId);
+        setPollFailed(false);
+        setPollConfirmed(true);
+      }
     } catch {
-      // Silently ignore transient polling errors while lab initializes
+      if (generation === historyGenerationRef.current && runVersion === serverRunVersionRef.current)
+        setPollFailed(true);
     } finally {
-      pollInFlightRef.current = false;
+      if (pollInFlightRef.current === request) pollInFlightRef.current = null;
     }
   }, [labId, launchable, appendTrafficEntries]);
 
@@ -64,12 +125,14 @@ export function useTrafficStream({
       return;
     }
     let disposed = false;
+    const generation = historyGenerationRef.current;
     let es: EventSource | null = null;
     let fallbackTimer: ReturnType<typeof setInterval> | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const startFallbackPolling = () => {
       if (fallbackTimer || disposed) return;
+      setPollConfirmed(false);
       void pollTraffic();
       fallbackTimer = setInterval(() => {
         if (document.visibilityState !== 'hidden') void pollTraffic();
@@ -88,29 +151,35 @@ export function useTrafficStream({
         startFallbackPolling();
         return;
       }
-      const streamUrl = `/api/labs/${encodeURIComponent(labId)}/traffic/stream?after=${latestTrafficIdRef.current}`;
+      const streamUrl = `/api/labs/${encodeURIComponent(labId)}/traffic/stream?after=${latestTrafficIdRef.current}${serverRunRef.current ? `&run=${encodeURIComponent(serverRunRef.current)}` : ''}`;
       es = new EventSource(streamUrl);
       es.onopen = () => {
-        if (disposed) return;
+        if (disposed || generation !== historyGenerationRef.current) return;
         setSseConnected(true);
         stopFallbackPolling();
       };
       es.addEventListener('init', (ev: MessageEvent) => {
-        if (disposed) return;
+        if (disposed || generation !== historyGenerationRef.current) return;
         try {
           const data = JSON.parse(String(ev.data)) as {
             entries?: LabTrafficEntry[];
             latestId?: number;
+            runId?: string;
           };
           setSseConnected(true);
           stopFallbackPolling();
-          appendTrafficEntries(Array.isArray(data.entries) ? data.entries : [], data.latestId);
+          appendTrafficEntries(
+            Array.isArray(data.entries) ? data.entries : [],
+            data.latestId,
+            true,
+            data.runId,
+          );
         } catch {
           // Ignore malformed SSE frame
         }
       });
       es.addEventListener('traffic', (ev: MessageEvent) => {
-        if (disposed) return;
+        if (disposed || generation !== historyGenerationRef.current) return;
         try {
           const data = JSON.parse(String(ev.data)) as {
             entry?: LabTrafficEntry;
@@ -123,7 +192,7 @@ export function useTrafficStream({
         }
       });
       es.onerror = () => {
-        if (disposed) return;
+        if (disposed || generation !== historyGenerationRef.current) return;
         setSseConnected(false);
         es?.close();
         es = null;
@@ -144,7 +213,7 @@ export function useTrafficStream({
       stopFallbackPolling();
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [labId, launchable, capturePaused, appendTrafficEntries, pollTraffic]);
+  }, [labId, launchable, capturePaused, appendTrafficEntries, pollTraffic, streamVersion]);
 
   // Listen to Target App iframe activity postMessages for address bar updates
   useEffect(() => {
@@ -164,34 +233,87 @@ export function useTrafficStream({
   }, [labId, isExamMode, capturePaused, sseConnected, pollTraffic, onIframePathChange]);
 
   const clearHistory = useCallback(async () => {
+    const epoch = labEpochRef.current;
+    const latestBeforeClear = latestTrafficIdRef.current;
+    setClearing(true);
+    setClearError(null);
     try {
       const res = await clearLabTraffic(labId);
-      latestTrafficIdRef.current = res.latestId;
+      if (epoch !== labEpochRef.current) return;
+      if (res.runId && serverRunRef.current && res.runId !== serverRunRef.current) {
+        setClearError(
+          'The lab restarted during the clear. Traffic shown may be out of date; check it and clear again if needed.',
+        );
+        setStreamVersion((v) => v + 1);
+        return;
+      }
+      historyGenerationRef.current++;
+      pollInFlightRef.current = null;
+      const restarted = res.latestId < latestBeforeClear;
+      latestTrafficIdRef.current = restarted
+        ? res.latestId
+        : Math.max(latestTrafficIdRef.current, res.latestId);
+      const currentPrefix = trafficEpochRef.current ? `epoch-${trafficEpochRef.current}-` : 'srv-';
+      setHistory((entries) =>
+        restarted
+          ? []
+          : entries.filter(
+              (entry) => entry.key.startsWith(currentPrefix) && entry.seq > res.latestId,
+            ),
+      );
+      setSelectedHistoryKey(null);
+      setStreamVersion((v) => v + 1);
     } catch {
-      // Clear locally even if runtime is unreachable
+      if (epoch === labEpochRef.current)
+        setClearError(
+          'Could not clear traffic. Your history is still available; please try again.',
+        );
+    } finally {
+      if (epoch === labEpochRef.current) setClearing(false);
     }
-    setHistory([]);
-    setSelectedHistoryKey(null);
   }, [labId]);
 
   const resetLocalHistory = useCallback(() => {
+    labEpochRef.current++;
+    setClearing(false);
+    setClearError(null);
+    historyGenerationRef.current++;
+    pollInFlightRef.current = null;
     latestTrafficIdRef.current = 0;
     setHistory([]);
     setSelectedHistoryKey(null);
+    setStreamVersion((v) => v + 1);
   }, []);
 
-  const streamMode: TrafficStreamMode = capturePaused ? 'paused' : sseConnected ? 'sse' : 'polling';
+  const streamMode: TrafficStreamMode = !launchable
+    ? 'unavailable'
+    : capturePaused
+      ? 'paused'
+      : sseConnected
+        ? 'sse'
+        : pollFailed
+          ? 'error'
+          : pollConfirmed
+            ? 'polling'
+            : 'connecting';
 
   return {
     history,
     selectedHistoryKey,
     setSelectedHistoryKey,
     capturePaused,
-    toggleCapturePaused: () => setCapturePaused((p) => !p),
+    toggleCapturePaused: () => {
+      historyGenerationRef.current++;
+      pollInFlightRef.current = null;
+      capturePausedRef.current = !capturePausedRef.current;
+      setCapturePaused(capturePausedRef.current);
+    },
     sseConnected,
     streamMode,
     pollTraffic,
     clearHistory,
+    clearError,
+    clearing,
     resetLocalHistory,
   };
 }

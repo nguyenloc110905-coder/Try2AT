@@ -1,6 +1,8 @@
 'use client';
 import PageTitle from '@/components/PageTitle';
 import { useMemo, useState } from 'react';
+import { inviteStatus } from '@try2at/shared';
+import { SITE_URL } from '../../../../lib';
 import Badge from '../../../../components/Badge';
 import Button from '../../../../components/Button';
 import ConfirmDialog from '../../../../components/ConfirmDialog';
@@ -15,18 +17,12 @@ import { ApiError, api } from '../../../../lib/api';
 import { useApi } from '../../../../lib/use-api';
 import { vi } from '../../../../lib/admin-vi';
 
-type InviteStatus = 'active' | 'used' | 'expired' | 'revoked';
-
-function getInviteStatus(inv: AdminInviteItem): InviteStatus {
-  if (inv.revoked) return 'revoked';
-  if (inv.usedAt && inv.singleUse) return 'used';
-  if (inv.expiresAt && inv.expiresAt <= Date.now()) return 'expired';
-  return 'active';
-}
+type InviteStatus = ReturnType<typeof inviteStatus>;
 
 function buildInviteLink(code: string): string {
-  if (typeof window === 'undefined') return `/login?code=${encodeURIComponent(code)}`;
-  return `${window.location.origin}/login?code=${encodeURIComponent(code)}`;
+  const url = new URL('/login', SITE_URL);
+  url.searchParams.set('code', code);
+  return url.href;
 }
 
 /**
@@ -60,7 +56,7 @@ export default function AdminInvitesPage() {
   const filtered = useMemo(() => {
     return [...invites]
       .sort((a, b) => b.createdAt - a.createdAt)
-      .filter((inv) => statusFilter === 'all' || getInviteStatus(inv) === statusFilter);
+      .filter((inv) => statusFilter === 'all' || inviteStatus(inv) === statusFilter);
   }, [invites, statusFilter]);
 
   async function copyText(value: string, label: string) {
@@ -103,35 +99,43 @@ export default function AdminInvitesPage() {
   async function handleBulkCreate() {
     const lines = bulkText
       .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
+      .map((text, index) => ({ text: text.trim(), line: index + 1 }))
+      .filter(({ text }) => text);
     if (lines.length === 0) return;
-    const items = lines.map((line, i) => {
-      const parts = line.split(/[,\t;]/).map((p) => p.trim());
-      if (parts.length >= 2) {
-        return {
-          uid: parts[0],
-          name: parts[1],
-          role: 'student' as const,
-          singleUse: true,
-          ttlHours: 168,
-        };
+    const seen = new Map<string, number>();
+    const items = [];
+    for (const { text, line } of lines) {
+      const [identifier, displayName] = text.split(/[,\t;]/).map((part) => part.trim());
+      const emailOnly = displayName === undefined && identifier.includes('@');
+      const identity = emailOnly ? identifier.toLowerCase() : identifier;
+      const name = displayName ?? identifier.slice(0, 80);
+      if (
+        !identity ||
+        !name ||
+        (!emailOnly && identity.length > 64) ||
+        (emailOnly && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity))
+      ) {
+        setNotice({
+          tone: 'err',
+          text: `Dòng ${line} cần một email hợp lệ hoặc ID (tối đa 64 ký tự) và họ tên.`,
+        });
+        return;
       }
-      const raw = parts[0];
-      const derivedUid = raw.includes('@')
-        ? raw
-            .split('@')[0]
-            .replace(/[^a-zA-Z0-9_-]/g, '_')
-            .slice(0, 48) || `learner_${i + 1}`
-        : raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || `learner_${i + 1}`;
-      return {
-        uid: derivedUid,
-        name: raw,
+      const firstLine = seen.get(identity);
+      if (firstLine !== undefined) {
+        setNotice({ tone: 'err', text: `Dòng ${line} trùng học viên ở dòng ${firstLine}.` });
+        return;
+      }
+      seen.set(identity, line);
+      items.push({
+        ...(emailOnly ? { email: identity } : { uid: identity }),
+        line,
+        name,
         role: 'student' as const,
         singleUse: true,
         ttlHours: 168,
-      };
-    });
+      });
+    }
 
     setBulkBusy(true);
     setNotice(null);
@@ -208,6 +212,12 @@ export default function AdminInvitesPage() {
           </p>
         </div>
       </div>
+
+      {process.env.NEXT_PUBLIC_ADMIN_DEMO === '1' && (
+        <p className="notice">
+          Liên kết mời demo chỉ dùng trên máy thử với web học viên nối cùng kho dữ liệu mẫu.
+        </p>
+      )}
 
       {notice && (
         <div className={notice.tone === 'err' ? 'notice err' : 'notice'} role="status">
@@ -379,7 +389,7 @@ export default function AdminInvitesPage() {
             </thead>
             <tbody>
               {filtered.map((inv) => {
-                const st = getInviteStatus(inv);
+                const st = inviteStatus(inv);
                 return (
                   <tr key={inv.code}>
                     <td>

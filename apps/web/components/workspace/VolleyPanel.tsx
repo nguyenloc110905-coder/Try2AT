@@ -471,7 +471,7 @@ export default function VolleyPanel({
           </Link>
         </div>
       )}
-      <div className={css.row}>
+      <div className={css.row} data-tour="volley-marks">
         <button type="button" className={styles.toolBtn} onClick={loadFromForge}>
           Load from Forge
         </button>
@@ -803,6 +803,7 @@ export default function VolleyPanel({
             type="button"
             className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
             onClick={() => void launch()}
+            data-tour="volley-launch"
           >
             Launch {total > 0 ? Math.min(total, MAX_VOLLEY) : ''} shots
           </button>

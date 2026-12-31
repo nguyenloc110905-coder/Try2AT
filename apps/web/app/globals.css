@@ -1471,6 +1471,11 @@ td.mono {
   border-color: var(--accent);
 }
 
+/* Controls the guide lights up stay clear of the sticky header. */
+[data-tour] {
+  scroll-margin-top: 80px;
+}
+
 /* Modal & Dialog */
 .modal-backdrop {
   position: fixed;

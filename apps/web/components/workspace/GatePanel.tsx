@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
+import { ApiError, sendLabProxyRequest } from '@/lib/api';
 import { formatRawHttpRequest, parseRawHttpRequest } from '@/lib/decoder';
 import { targetFrame, tellTarget } from './target-frame';
 import css from './VolleyPanel.module.css';
@@ -9,6 +10,8 @@ interface Held {
   id: string;
   raw: string;
   answer: boolean;
+  /** Held by the lab server, not by the script in the page. */
+  server?: boolean;
 }
 
 interface Rule {
@@ -16,26 +19,33 @@ interface Rule {
   replace: string;
 }
 
+const POLL_MS = 1500;
+
 export interface GatePanelProps {
+  labId: string;
   /** A request has just been held: bring this panel forward. */
   onHeld: () => void;
   onCountChange: (count: number) => void;
   onSendToForge: (raw: string) => void;
 }
 
-export default function GatePanel({ onHeld, onCountChange, onSendToForge }: GatePanelProps) {
+export default function GatePanel({ labId, onHeld, onCountChange, onSendToForge }: GatePanelProps) {
   const [holding, setHolding] = useState(false);
   const [answers, setAnswers] = useState(false);
   const [queue, setQueue] = useState<Held[]>([]);
   const [draft, setDraft] = useState('');
   const [rules, setRules] = useState<Rule[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const state = useRef({ holding, answers, rules, onHeld });
-  state.current = { holding, answers, rules, onHeld };
+  const [atServer, setAtServer] = useState(false);
+  const [serverNote, setServerNote] = useState('');
+  const server = holding && atServer;
+  const state = useRef({ holding, answers, rules, onHeld, server });
+  state.current = { holding, answers, rules, onHeld, server };
 
   const announce = useCallback(() => {
-    const { holding: h, answers: a, rules: r } = state.current;
-    tellTarget({ type: 'try2at:gate', holding: h, answers: a, rules: r });
+    const { holding: h, answers: a, rules: r, server: s } = state.current;
+    // While the server holds, the page script must not hold the same request a second time.
+    tellTarget({ type: 'try2at:gate', holding: h && !s, answers: a && !s, rules: r });
   }, []);
 
   useEffect(() => {
@@ -82,7 +92,59 @@ export default function GatePanel({ onHeld, onCountChange, onSendToForge }: Gate
   useEffect(() => {
     announce();
     if (!holding) setQueue([]);
-  }, [holding, answers, rules, announce]);
+  }, [holding, atServer, answers, rules, announce]);
+
+  const gate = useCallback(
+    async (command: object) => {
+      const raw = `POST /__gate HTTP/1.1\nContent-Type: application/json\n\n${JSON.stringify(command)}`;
+      try {
+        const res = await sendLabProxyRequest(labId, { rawRequest: raw });
+        if (res.response.status !== 200)
+          return setServerNote(`The lab answered ${res.response.status}.`);
+        const data = JSON.parse(res.response.body) as {
+          held: {
+            id: string;
+            method: string;
+            path: string;
+            headers: Record<string, string>;
+            body: string;
+            response?: string;
+          }[];
+        };
+        setServerNote('');
+        if (!state.current.server) return;
+        const waiting = data.held.map((r) => ({
+          id: r.id,
+          answer: r.response !== undefined,
+          server: true,
+          raw: r.response ?? formatRawHttpRequest(r.method, r.path, r.headers, r.body),
+        }));
+        setQueue((q) => {
+          if (waiting.some((w) => !q.some((x) => x.id === w.id))) state.current.onHeld();
+          return waiting;
+        });
+      } catch (e) {
+        setServerNote((e as ApiError).message || 'Could not reach the lab.');
+      }
+    },
+    [labId],
+  );
+
+  useEffect(() => {
+    if (!server) return;
+    setQueue([]);
+    void gate({ on: true, answers: state.current.answers });
+    const timer = setInterval(() => void gate({}), POLL_MS);
+    return () => {
+      clearInterval(timer);
+      setQueue([]);
+      void gate({ on: false });
+    };
+  }, [server, gate]);
+
+  useEffect(() => {
+    if (server) void gate({ answers });
+  }, [server, answers, gate]);
 
   const head = queue[0];
   useEffect(() => {
@@ -95,6 +157,7 @@ export default function GatePanel({ onHeld, onCountChange, onSendToForge }: Gate
     if (!head) return;
     let request;
     let response;
+    setError(null);
     if (!drop && head.answer) response = draft;
     else if (!drop) {
       const parsed = parseRawHttpRequest(draft);
@@ -106,7 +169,9 @@ export default function GatePanel({ onHeld, onCountChange, onSendToForge }: Gate
         body: parsed.body,
       };
     }
-    tellTarget({ type: 'try2at:gate-verdict', id: head.id, drop, request, response });
+    if (head.server)
+      void gate({ id: head.id, drop, edit: response === undefined ? request : { response } });
+    else tellTarget({ type: 'try2at:gate-verdict', id: head.id, drop, request, response });
     setQueue((q) => q.slice(1));
   }
 
@@ -125,12 +190,27 @@ export default function GatePanel({ onHeld, onCountChange, onSendToForge }: Gate
           <input type="checkbox" checked={answers} onChange={(e) => setAnswers(e.target.checked)} />
           Hold answers too
         </label>
+        <label className={css.field}>
+          <input
+            type="checkbox"
+            checked={atServer}
+            onChange={(e) => setAtServer(e.target.checked)}
+          />
+          Hold at the lab server
+        </label>
         {queue.length > 0 && <span className={css.hint}>{queue.length} waiting</span>}
       </div>
       <p className={css.hint}>
         With the Gate closed, forms, links and calls made by the target page wait here until you
         forward them. Cookies are added by the browser: to change one, send the request to Forge.
       </p>
+
+      {atServer && (
+        <p className={css.hint}>
+          Holds everything your browser sends this lab, including the first page load and files, and
+          lets you edit cookies. A request left waiting goes through after 60 seconds. {serverNote}
+        </p>
+      )}
 
       {head ? (
         <>
