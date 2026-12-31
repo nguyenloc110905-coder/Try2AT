@@ -4,7 +4,7 @@ Signing out has to invalidate every credential of the session.
 
 ## L1
 
-Sign in as yourself, note which tokens you receive, then sign out.
+Use Sign in, note both tokens, then copy the access token into the Sign out example and send it.
 
 ## L2
 

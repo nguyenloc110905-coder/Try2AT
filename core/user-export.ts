@@ -1,0 +1,58 @@
+import type { User } from './store.ts';
+
+/** Explicit export allowlist: authentication secrets never leave the account store. */
+export function exportUserProfile(user: User | null | undefined): User | null {
+  if (!user) return null;
+  const {
+    id,
+    name,
+    role,
+    email,
+    createdAt,
+    lastLoginAt,
+    disabled,
+    invitedBy,
+    rulesAcceptedAt,
+    rulesVersion,
+    handle,
+    handleLower,
+    bio,
+    avatarUrl,
+    country,
+    organization,
+    xp,
+    leaderboardOptIn,
+    showOnLeaderboard,
+    preferredDifficulty,
+    socialLinks,
+    preferences,
+    mfaEnabled,
+    mfaEnabledAt,
+  } = user;
+  return {
+    id,
+    name,
+    role,
+    email,
+    createdAt,
+    lastLoginAt,
+    disabled,
+    invitedBy,
+    rulesAcceptedAt,
+    rulesVersion,
+    handle,
+    handleLower,
+    bio,
+    avatarUrl,
+    country,
+    organization,
+    xp,
+    leaderboardOptIn,
+    showOnLeaderboard,
+    preferredDifficulty,
+    socialLinks,
+    preferences,
+    mfaEnabled,
+    mfaEnabledAt,
+  };
+}

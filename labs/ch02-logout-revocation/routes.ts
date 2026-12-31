@@ -51,7 +51,8 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
   });
   return k.page({
     title: 'Front desk sessions',
-    intro: 'Sign in as front / front123. The kiosk log is at GET /api/kiosk/log.',
+    intro:
+      'Sign in as front / front123, then copy the returned accessToken into the Sign out example. The kiosk log is at GET /api/kiosk/log.',
     topic: 'Authentication',
     examples: [
       {
@@ -59,6 +60,12 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
         method: 'POST',
         path: '/api/session',
         body: '{"username":"front","password":"front123"}',
+      },
+      {
+        label: 'Sign out',
+        method: 'POST',
+        path: '/api/session/logout',
+        body: '{"accessToken":"PASTE"}',
       },
       { label: 'Kiosk log', method: 'GET', path: '/api/kiosk/log' },
       {

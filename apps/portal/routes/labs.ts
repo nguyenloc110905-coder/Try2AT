@@ -12,7 +12,13 @@ const HintUnlockBody = z.object({
   level: z.number().int().min(0).max(4).optional(),
   earlyUnlock: z.boolean().optional(),
 });
-const Note = z.object({ text: z.string().min(1).max(16_384) });
+const Note = z.object({
+  text: z.string().min(1).max(16_384),
+  requestId: z
+    .string()
+    .regex(/^[a-f0-9]{32}$/)
+    .optional(),
+});
 const CommunityWriteupBody = z.object({
   title: z.string().trim().min(3).max(160),
   content: z.string().trim().min(40).max(32_768),
@@ -187,6 +193,10 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
       res.json(
         await svc.getLabTraffic(uid(req), req.params.id, after, {
           traceparent: (req as Authed).traceparent,
+          trafficRunId:
+            typeof req.query.run === 'string' && /^[a-f0-9-]{36}$/.test(req.query.run)
+              ? req.query.run
+              : undefined,
         }),
       );
     }),
@@ -198,6 +208,10 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
       const after = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
       const target = await svc.resolveLabTrafficStreamTarget(uid(req), req.params.id, after, {
         traceparent: (req as Authed).traceparent,
+        trafficRunId:
+          typeof req.query.run === 'string' && /^[a-f0-9-]{36}$/.test(req.query.run)
+            ? req.query.run
+            : undefined,
       });
 
       const controller = new AbortController();
@@ -426,9 +440,10 @@ export function labRoutes(svc: LabsService, auth: RequestHandler, cfg?: Config) 
   );
   r.post(
     '/:id/notes',
-    wrap(async (req, res) =>
-      res.json(await svc.addNote(uid(req), req.params.id, parse(Note, req.body).text, res)),
-    ),
+    wrap(async (req, res) => {
+      const body = parse(Note, req.body);
+      res.json(await svc.addNote(uid(req), req.params.id, body.text, res, body.requestId));
+    }),
   );
   // HNT-030: Edit an existing reflection note while preserving full revision history.
   const handleNoteUpdate = wrap(async (req, res) =>

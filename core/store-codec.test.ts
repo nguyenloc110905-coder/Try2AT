@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ActivityEventSchema,
+  NoteRecordSchema,
   ProgressSchema,
   SubmissionSchema,
   UserSchema,
@@ -9,6 +10,11 @@ import {
   parseDocList,
   serializeDoc,
 } from './store-codec.ts';
+
+test('Firestore note records support the API note length limit', () => {
+  assert.equal(NoteRecordSchema.safeParse({ text: 'a'.repeat(16_384), ts: 1 }).success, true);
+  assert.equal(NoteRecordSchema.safeParse({ text: 'a'.repeat(16_385), ts: 1 }).success, false);
+});
 
 test('DAT-014: parseDoc và serializeDoc hoạt động đúng với document hợp lệ', () => {
   const user = parseDoc(

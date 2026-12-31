@@ -497,6 +497,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Account deletion state is used only by trusted server processes.
+    match /account_deletions/{accountHash} {
+      allow read, write: if false;
+    }
+
     // Catch-all fallback: deny all reads and writes to any future or unenumerated paths.
     match /{document=**} {
       allow read, write: if false;

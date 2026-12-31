@@ -339,6 +339,7 @@ export interface BillingFulfillmentInput {
   currency?: string;
   customerId?: string;
   subscriptionId?: string;
+  eventCreatedAt?: number;
   currentPeriodEnd?: number;
   now?: number;
 }
@@ -358,80 +359,84 @@ export async function applyBillingFulfillment(
   input: BillingFulfillmentInput,
 ): Promise<BillingFulfillmentResult> {
   const now = input.now ?? Date.now();
-  const alreadyProcessed = await store.hasProcessedWebhook(input.eventId);
-  if (alreadyProcessed) {
-    const current = await getEffectiveEntitlement(store, input.uid);
-    return { duplicate: true, eventId: input.eventId, entitlement: current };
-  }
+  const receiptId = `rcpt_${randomBytes(8).toString('hex')}`;
+  const result = await store.fulfillBillingEvent(
+    input.uid,
+    input.eventId,
+    input.provider,
+    now,
+    (saved) => {
+      const current = saved ?? defaultEntitlement(input.uid);
+      const next: EntitlementRecord = {
+        ...current,
+        vouchers: { ...current.vouchers },
+        receipts: [...(current.receipts ?? [])],
+        updatedAt: now,
+      };
 
-  // Atomically claim the eventId in the processed_webhooks ledger before mutating entitlements.
-  const claimed = await store.markWebhookProcessed(input.eventId, input.provider, now);
-  if (!claimed) {
-    const current = await getEffectiveEntitlement(store, input.uid);
-    return { duplicate: true, eventId: input.eventId, entitlement: current };
-  }
+      let receiptKind: 'plan' | 'voucher' = 'plan';
+      let itemId: string = current.plan;
+      let computedAmountUsd = input.amountUsd ?? 0;
 
-  const current = await getEffectiveEntitlement(store, input.uid);
-  const next: EntitlementRecord = {
-    ...current,
-    vouchers: { ...current.vouchers },
-    receipts: [...(current.receipts ?? [])],
-    provider: input.provider,
-    ...(input.customerId ? { customerId: input.customerId } : {}),
-    ...(input.subscriptionId ? { subscriptionId: input.subscriptionId } : {}),
-    updatedAt: now,
-  };
+      if (
+        input.planId &&
+        (!input.eventCreatedAt ||
+          !current.subscriptionEventAt ||
+          input.eventCreatedAt >= current.subscriptionEventAt)
+      ) {
+        next.provider = input.provider;
+        if (input.customerId) next.customerId = input.customerId;
+        if (input.subscriptionId) next.subscriptionId = input.subscriptionId;
+        next.plan = input.planId;
+        next.status = 'active';
+        if (input.eventCreatedAt) next.subscriptionEventAt = input.eventCreatedAt;
+        next.currentPeriodEnd =
+          input.currentPeriodEnd ??
+          (input.planId === 'free' ? undefined : now + 30 * 24 * 60 * 60 * 1000);
+        if (input.planId === 'enterprise') {
+          next.seatLimit = Math.max(next.seatLimit ?? 0, 25);
+        }
+        receiptKind = 'plan';
+        itemId = input.planId;
+        if (input.amountUsd === undefined) {
+          computedAmountUsd =
+            getPlanSpec(input.planId).priceUsdMonthly ?? (input.planId === 'enterprise' ? 99 : 0);
+        }
+      }
 
-  let receiptKind: 'plan' | 'voucher' = 'plan';
-  let itemId: string = current.plan;
-  let computedAmountUsd = input.amountUsd ?? 0;
+      if (input.voucherTier) {
+        const qty = Math.max(1, Math.min(50, Math.floor(input.voucherQty ?? 1)));
+        next.vouchers[input.voucherTier] = (next.vouchers[input.voucherTier] ?? 0) + qty;
+        receiptKind = 'voucher';
+        itemId = input.voucherTier;
+        if (input.amountUsd === undefined) {
+          computedAmountUsd = (getVoucherSku(input.voucherTier)?.priceUsd ?? 0) * qty;
+        }
+      }
 
-  if (input.planId) {
-    next.plan = input.planId;
-    next.status = 'active';
-    next.currentPeriodEnd =
-      input.currentPeriodEnd ??
-      (input.planId === 'free' ? undefined : now + 30 * 24 * 60 * 60 * 1000);
-    if (input.planId === 'enterprise') {
-      next.seatLimit = Math.max(next.seatLimit ?? 0, 25);
-    }
-    receiptKind = 'plan';
-    itemId = input.planId;
-    if (input.amountUsd === undefined) {
-      computedAmountUsd =
-        getPlanSpec(input.planId).priceUsdMonthly ?? (input.planId === 'enterprise' ? 99 : 0);
-    }
-  }
+      const receipt: BillingReceiptRecord = {
+        id: receiptId,
+        provider: input.provider,
+        eventId: input.eventId,
+        kind: receiptKind,
+        itemId,
+        amountUsd: computedAmountUsd,
+        ...(input.amountVnd === undefined ? {} : { amountVnd: input.amountVnd }),
+        currency: (input.currency ?? 'USD').toUpperCase().slice(0, 12),
+        status: 'paid',
+        createdAt: now,
+      };
+      next.receipts = [receipt, ...(next.receipts ?? [])].slice(0, 100);
 
-  if (input.voucherTier) {
-    const qty = Math.max(1, Math.min(50, Math.floor(input.voucherQty ?? 1)));
-    next.vouchers[input.voucherTier] = (next.vouchers[input.voucherTier] ?? 0) + qty;
-    receiptKind = 'voucher';
-    itemId = input.voucherTier;
-    if (input.amountUsd === undefined) {
-      computedAmountUsd = (getVoucherSku(input.voucherTier)?.priceUsd ?? 0) * qty;
-    }
-  }
-
-  const receipt: BillingReceiptRecord = {
-    id: `rcpt_${randomBytes(8).toString('hex')}`,
-    provider: input.provider,
-    eventId: input.eventId,
-    kind: receiptKind,
-    itemId,
-    amountUsd: computedAmountUsd,
-    ...(input.amountVnd === undefined ? {} : { amountVnd: input.amountVnd }),
-    currency: (input.currency ?? 'USD').toUpperCase().slice(0, 12),
-    status: 'paid',
-    createdAt: now,
-  };
-  next.receipts = [receipt, ...(next.receipts ?? [])].slice(0, 100);
-
-  await store.saveEntitlement(next);
+      return next;
+    },
+  );
+  const next = result.entitlement ?? defaultEntitlement(input.uid);
+  if (result.duplicate) return { duplicate: true, eventId: input.eventId, entitlement: next };
   await store.addAuditLog?.({
     uid: input.uid,
     action: input.voucherTier ? 'billing_voucher_credited' : 'billing_plan_updated',
-    targetId: receipt.id,
+    targetId: receiptId,
     metadata: {
       provider: input.provider,
       eventId: input.eventId,
@@ -453,6 +458,7 @@ export interface SubscriptionLifecycleInput {
   eventType: 'customer.subscription.deleted' | 'invoice.payment_failed';
   customerId?: string;
   subscriptionId?: string;
+  eventCreatedAt?: number;
   now?: number;
 }
 
@@ -465,38 +471,47 @@ export async function applySubscriptionLifecycleEvent(
   input: SubscriptionLifecycleInput,
 ): Promise<BillingFulfillmentResult> {
   const now = input.now ?? Date.now();
-  const alreadyProcessed = await store.hasProcessedWebhook(input.eventId);
-  if (alreadyProcessed) {
-    const current = await getEffectiveEntitlement(store, input.uid);
-    return { duplicate: true, eventId: input.eventId, entitlement: current };
-  }
-
-  const claimed = await store.markWebhookProcessed(input.eventId, input.provider, now);
-  if (!claimed) {
-    const current = await getEffectiveEntitlement(store, input.uid);
-    return { duplicate: true, eventId: input.eventId, entitlement: current };
-  }
-
-  const current = await getEffectiveEntitlement(store, input.uid);
-  const next: EntitlementRecord = {
-    ...current,
-    vouchers: { ...current.vouchers },
-    receipts: [...(current.receipts ?? [])],
-    provider: input.provider,
-    ...(input.customerId ? { customerId: input.customerId } : {}),
-    ...(input.subscriptionId ? { subscriptionId: input.subscriptionId } : {}),
-    updatedAt: now,
-  };
-
-  if (input.eventType === 'customer.subscription.deleted') {
-    next.plan = 'free';
-    next.status = 'canceled';
-    next.currentPeriodEnd = undefined;
-  } else {
-    next.status = 'past_due';
-  }
-
-  await store.saveEntitlement(next);
+  let applied = false;
+  const result = await store.fulfillBillingEvent(
+    input.uid,
+    input.eventId,
+    input.provider,
+    now,
+    (saved) => {
+      applied = false;
+      const current = saved ?? defaultEntitlement(input.uid);
+      if (
+        !input.subscriptionId ||
+        current.provider !== input.provider ||
+        current.subscriptionId !== input.subscriptionId ||
+        current.status === 'canceled' ||
+        (input.eventCreatedAt !== undefined &&
+          current.subscriptionEventAt !== undefined &&
+          input.eventCreatedAt < current.subscriptionEventAt)
+      ) {
+        return current;
+      }
+      applied = true;
+      return input.eventType === 'customer.subscription.deleted'
+        ? {
+            ...current,
+            plan: 'free',
+            status: 'canceled',
+            currentPeriodEnd: undefined,
+            subscriptionEventAt: input.eventCreatedAt ?? current.subscriptionEventAt,
+            updatedAt: now,
+          }
+        : {
+            ...current,
+            status: 'past_due',
+            subscriptionEventAt: input.eventCreatedAt ?? current.subscriptionEventAt,
+            updatedAt: now,
+          };
+    },
+  );
+  const next = result.entitlement ?? defaultEntitlement(input.uid);
+  if (result.duplicate) return { duplicate: true, eventId: input.eventId, entitlement: next };
+  if (!applied) return { duplicate: false, eventId: input.eventId, entitlement: next };
   await store.addAuditLog?.({
     uid: input.uid,
     action:

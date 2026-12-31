@@ -7,7 +7,13 @@ import type { SessionCache } from '../../core/distributed-cache.ts';
 import { normalizePortalRole, type AnyRole } from '../../core/identity.ts';
 import { INTERNAL_KEY_HEADER, isPrivateOrLoopbackIp } from '../../core/internal-contract.ts';
 import { redactLogText } from '../../core/logger.ts';
-import type { PortalStore, RateLimitResult, User } from '../../core/store.ts';
+import {
+  AccountDeletionUnavailableError,
+  OrganizationOwnerUnavailableError,
+  type PortalStore,
+  type RateLimitResult,
+  type User,
+} from '../../core/store.ts';
 import { buildOutboundTraceHeaders, reportError } from '../../core/telemetry.ts';
 import type { Config } from './config.ts';
 import {
@@ -519,6 +525,12 @@ export function requireAuth(
         }
         const u = await getUser(record.uid);
         if (!u) throw new HttpError(401, 'Authentication required.', 'unauthenticated');
+        if (await store.isAccountDeletionBlocking(u.id))
+          throw new HttpError(
+            409,
+            'Account deletion is in progress. Contact support if it does not finish.',
+            'account_deletion_in_progress',
+          );
         if (u.disabled)
           throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
         assertTokenScope(req, record.scopes);
@@ -539,6 +551,12 @@ export function requireAuth(
     );
     const u = s && (await getUser(s.uid));
     if (!u) throw new HttpError(401, 'Authentication required.', 'unauthenticated');
+    if (store && (await store.isAccountDeletionBlocking(u.id)))
+      throw new HttpError(
+        409,
+        'Account deletion is in progress. Contact support if it does not finish.',
+        'account_deletion_in_progress',
+      );
     if (u.disabled) throw new HttpError(403, 'This account has been disabled.', 'account_disabled');
 
     if (s.sid && store) {
@@ -627,6 +645,14 @@ export const notFound: RequestHandler = (_q, _r, next) =>
   next(new HttpError(404, 'Resource not found.', 'not_found'));
 
 export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+  if (err instanceof AccountDeletionUnavailableError) {
+    return void res.status(409).json({ error: err.message, code: 'account_deletion_in_progress' });
+  }
+  if (err instanceof OrganizationOwnerUnavailableError) {
+    return void res
+      .status(409)
+      .json({ error: err.message, code: 'organization_owner_unavailable' });
+  }
   if (err instanceof HttpError) {
     return void res.status(err.status).json({
       error: err.message,

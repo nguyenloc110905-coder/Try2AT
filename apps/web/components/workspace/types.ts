@@ -17,7 +17,8 @@ export type InspectorReqTab = 'raw' | 'headers';
 export type InspectorResTab = 'raw' | 'pretty' | 'headers';
 export type HistorySourceFilter = 'all' | 'target' | 'repeater';
 export type CompanionTarget = 'app' | 'mail' | 'sandbox' | 'webhooks';
-export type TrafficStreamMode = 'sse' | 'polling' | 'paused';
+export type TrafficStreamMode =
+  'sse' | 'polling' | 'paused' | 'error' | 'connecting' | 'unavailable';
 
 export interface HeaderRow {
   id: string;

@@ -1,5 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import styles from '@/app/(app)/profile/profile.module.css';
 import Badge from '@/components/Badge';
@@ -63,6 +64,8 @@ export default function SecuritySessionsTab() {
 
   // Danger zone state
   const [confirmDeleteStep, setConfirmDeleteStep] = useState(false);
+  const [ownershipBlocked, setOwnershipBlocked] = useState(false);
+  const [deletionInterrupted, setDeletionInterrupted] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [actionErr, setActionErr] = useState('');
@@ -191,11 +194,19 @@ export default function SecuritySessionsTab() {
   async function deleteAccount() {
     setDeleteBusy(true);
     setActionErr('');
+    setOwnershipBlocked(false);
+    setDeletionInterrupted(false);
     try {
       await api<{ ok: boolean }>('/me', { method: 'DELETE' });
       router.replace('/login');
     } catch (err) {
       setActionErr((err as ApiError).message);
+      setOwnershipBlocked((err as ApiError).code === 'organization_ownership_transfer_required');
+      setDeletionInterrupted(
+        ['account_deletion_incomplete', 'account_deletion_profile_deleted'].includes(
+          (err as ApiError).code ?? '',
+        ),
+      );
       setDeleteBusy(false);
     }
   }
@@ -553,8 +564,8 @@ export default function SecuritySessionsTab() {
           Data Export (GDPR) &amp; Danger Zone
         </h2>
         <p className="muted small">
-          Download a complete portable JSON archive of your profile, solves, bookmarks,
-          certificates, API tokens metadata, and sessions, or permanently delete your account.
+          Download a portable JSON archive of your profile, progress, notes and retained note
+          revisions, bookmarks, certificates, API token metadata, and sessions.
         </p>
         <div className="row" style={{ gap: '0.75rem', flexWrap: 'wrap' }}>
           <a className="btn btn-ghost" href="/api/me/export" download>
@@ -612,6 +623,18 @@ export default function SecuritySessionsTab() {
         {actionErr && (
           <p className="form-err" role="alert">
             {actionErr}
+            {ownershipBlocked && (
+              <>
+                {' '}
+                <Link href="/org">Manage organizations</Link>
+              </>
+            )}
+            {deletionInterrupted && (
+              <>
+                {' '}
+                <Link href="/login">Sign in again</Link>
+              </>
+            )}
           </p>
         )}
       </section>

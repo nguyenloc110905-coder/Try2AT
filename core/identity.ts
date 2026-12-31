@@ -42,6 +42,21 @@ export function siblingIdentityKeys(ident: Identity): string[] {
     .map((p) => `${p}_${ident.firebaseUid}`);
 }
 
+/** Resolve Firebase account IDs from the verified identity keys stored by the portal. */
+export function firebaseUidsFromIdentityKeys(keys: readonly string[]): string[] {
+  const uids = new Set<string>();
+  for (const key of keys) {
+    for (const provider of ALLOWED) {
+      const prefix = `${provider}_`;
+      if (key.startsWith(prefix) && key.length > prefix.length) {
+        uids.add(key.slice(prefix.length));
+        break;
+      }
+    }
+  }
+  return [...uids];
+}
+
 /** Map Firebase Auth custom claim role (`student`|`instructor`|`admin`) to PortalStore role. */
 export function mapFirebaseRoleToPortalRole(claim?: unknown): PortalRole {
   if (claim === 'admin' || claim === 'instructor' || claim === 'staff') return 'staff';

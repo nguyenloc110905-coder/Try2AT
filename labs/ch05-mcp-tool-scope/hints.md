@@ -8,7 +8,7 @@ Open the **AI Tools** page (`/assistant`) in VoltTech and sign in as `alice`. Ob
 
 ## L2
 
-Inspect the JSON manifest returned by `GET /api/mcp/tools`. Compare the `scope` metadata on each registered tool and note whether any tool marked `internal-ops` is advertised alongside customer-scoped tools.
+In the JSON manifest from `GET /api/mcp/tools`, does the `scope` metadata show an `internal-ops` tool advertised alongside customer-scoped tools?
 
 ## L3
 

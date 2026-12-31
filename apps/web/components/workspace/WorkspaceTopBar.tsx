@@ -5,9 +5,9 @@ import styles from '@/app/(app)/labs/[id]/workspace/workspace.module.css';
 import type { LayoutMode } from './types';
 
 export interface WorkspaceTopBarProps {
-  labId: string;
+  detailHref: string;
   displayTitle: string;
-  difficultyLabel: string;
+  difficultyLabel?: string;
   solved: boolean;
   replayMode?: boolean;
   isExamMode: boolean;
@@ -33,7 +33,7 @@ const LAYOUT_PRESETS = [
 ] as const;
 
 const WorkspaceTopBar = memo(function WorkspaceTopBar({
-  labId,
+  detailHref,
   displayTitle,
   difficultyLabel,
   solved,
@@ -56,7 +56,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
     ? `/exam/${encodeURIComponent(examAttemptId)}`
     : isExamMode
       ? '/exam'
-      : `/labs/${labId}`;
+      : detailHref;
   const backLabel = examAttemptId ? '← Exam Room' : isExamMode ? '← Exam' : '← Lab';
   const flagLocked = solved && !replayMode;
 
@@ -66,7 +66,10 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
         <Link href={backHref} className={styles.backLink} data-tour="ws-back">
           {backLabel}
         </Link>
-        <h1 className={styles.labTitle} title={`${displayTitle} (${difficultyLabel})`}>
+        <h1
+          className={styles.labTitle}
+          title={difficultyLabel ? `${displayTitle} (${difficultyLabel})` : displayTitle}
+        >
           {displayTitle}
         </h1>
         {onMobileStatusClick ? (
@@ -184,7 +187,7 @@ const WorkspaceTopBar = memo(function WorkspaceTopBar({
             className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
             disabled={submittingFlag || flagLocked || !flagInput.trim()}
           >
-            {submittingFlag ? '…' : flagLocked ? 'Pwned ✓' : replayMode ? 'Verify' : 'Pwn it!'}
+            {submittingFlag ? '…' : flagLocked ? 'Solved ✓' : replayMode ? 'Verify' : 'Submit flag'}
           </button>
         </form>
       </div>

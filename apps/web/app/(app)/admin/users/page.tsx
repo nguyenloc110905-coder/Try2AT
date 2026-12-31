@@ -59,6 +59,11 @@ export default function AdminUsersPage() {
   const action = useAdminAction(() => Promise.all([reload(), accounts.reload()]));
   const [planFor, setPlanFor] = useState<{ name: string; plan: AdminPlan } | null>(null);
   const [lockFor, setLockFor] = useState<AdminUserRow | null>(null);
+  const [recoveryId, setRecoveryId] = useState('');
+  const [recoveryTarget, setRecoveryTarget] = useState<string | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [recoveryError, setRecoveryError] = useState('');
+  const [recoveryNotice, setRecoveryNotice] = useState('');
   const [methodFilter, setMethodFilter] = useState('all');
   const [planFilter, setPlanFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -141,6 +146,26 @@ export default function AdminUsersPage() {
     setLockFor(null);
   }
 
+  async function completeDeletion() {
+    if (!recoveryTarget || recoveryBusy) return;
+    setRecoveryBusy(true);
+    setRecoveryError('');
+    try {
+      await api(`/admin/users/${encodeURIComponent(recoveryTarget)}/complete-deletion`, {
+        method: 'POST',
+        body: {},
+      });
+      setRecoveryNotice(`Đã hoàn tất xóa tài khoản ${recoveryTarget}.`);
+      setRecoveryId('');
+      setRecoveryTarget(null);
+      await Promise.all([reload(), accounts.reload()]);
+    } catch (error) {
+      setRecoveryError(error instanceof Error ? error.message : 'Không thể hoàn tất xóa.');
+    } finally {
+      setRecoveryBusy(false);
+    }
+  }
+
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
@@ -180,6 +205,35 @@ export default function AdminUsersPage() {
       </div>
 
       {!planFor && <Notice notice={action.notice} />}
+      <details className="panel">
+        <summary>Hoàn tất yêu cầu xóa bị gián đoạn</summary>
+        <p className="muted small">
+          Nhập ID tài khoản do người dùng cung cấp. Chỉ yêu cầu xóa đang dang dở hoặc đã lỗi và chưa
+          được khôi phục mới có thể tiếp tục. Thao tác sẽ xóa dữ liệu còn lại.
+        </p>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!recoveryId.trim()) return;
+            setRecoveryError('');
+            setRecoveryNotice('');
+            setRecoveryTarget(recoveryId.trim());
+          }}
+        >
+          <TextInput
+            id="deletion-recovery-id"
+            label="ID tài khoản"
+            value={recoveryId}
+            onChange={(event) => setRecoveryId(event.target.value)}
+            maxLength={128}
+            required
+          />
+          <button type="submit" className="btn btn-secondary" disabled={recoveryBusy}>
+            Tiếp tục yêu cầu xóa
+          </button>
+        </form>
+        {recoveryNotice && <p role="status">{recoveryNotice}</p>}
+      </details>
       {accounts.error && (
         <InlineError
           message={`Không tải được gói và cách đăng nhập: ${accounts.error.message}`}
@@ -389,6 +443,19 @@ export default function AdminUsersPage() {
       <Pagination page={safePage} totalPages={totalPages} onPageChange={setPage} />
 
       <PlanModal target={planFor} action={action} onClose={() => setPlanFor(null)} />
+      <ConfirmDialog
+        open={Boolean(recoveryTarget)}
+        title="Hoàn tất xóa tài khoản?"
+        description={`Tiếp tục xóa dữ liệu và danh tính còn lại của tài khoản ${recoveryTarget ?? ''}. Thao tác không thể hoàn tác.`}
+        confirmLabel="Hoàn tất xóa"
+        tone="danger"
+        busy={recoveryBusy}
+        errorMessage={recoveryError}
+        onConfirm={() => void completeDeletion()}
+        onCancel={() => {
+          if (!recoveryBusy) setRecoveryTarget(null);
+        }}
+      />
       <ConfirmDialog
         open={Boolean(lockFor)}
         title={`${lockFor?.disabled ? 'Mở khóa' : 'Khóa'} ${lockFor?.name ?? ''}?`}

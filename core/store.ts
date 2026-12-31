@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { LAB_ID_LEGACY_PATTERN } from '@try2at/lab-contract';
 import { adminApp, hasFirebaseConfig } from './firebase.ts';
+import { exportUserProfile } from './user-export.ts';
 import {
   C,
   bookmarkDocId,
@@ -221,6 +223,9 @@ export interface NoteEntry {
   revisions: NoteRevision[];
 }
 
+export type NoteOnceResult =
+  { status: 'created' | 'existing'; entry: NoteEntry } | { status: 'conflict' };
+
 export type ExamTierId = 'tcwa' | 'tcwp' | 'tcae';
 export type ExamStatus = 'in_progress' | 'passed' | 'failed' | 'expired';
 
@@ -283,6 +288,7 @@ export interface CommunityWriteup {
 
 export interface TopicProgressEntry {
   read: boolean;
+  revision?: number;
   readAt?: number;
   quizScore?: number;
   quizTotal?: number;
@@ -342,6 +348,7 @@ export interface EntitlementRecord {
   provider?: BillingProvider;
   customerId?: string;
   subscriptionId?: string;
+  subscriptionEventAt?: number;
   currentPeriodEnd?: number;
   seatLimit?: number;
   vouchers: ExamVoucherInventory;
@@ -441,13 +448,35 @@ export interface OrganizationRecord {
   updatedAt: number;
 }
 
+export class OrganizationOwnerUnavailableError extends Error {
+  constructor() {
+    super('The selected owner is unavailable because their account is being deleted.');
+    this.name = 'OrganizationOwnerUnavailableError';
+  }
+}
+
+export class AccountDeletionUnavailableError extends Error {
+  constructor() {
+    super('This account is being deleted or has already been deleted.');
+    this.name = 'AccountDeletionUnavailableError';
+  }
+}
+
+export type AccountDeletionStart =
+  | { status: 'started' }
+  | { status: 'in_progress' }
+  | { status: 'profile_exists' }
+  | { status: 'owns_organizations'; organizations: Array<{ id: string; name: string }> };
+
+export type AccountDeletionRecoveryStart = AccountDeletionStart | { status: 'not_found' };
+
 export interface UserExport {
   exportedAt: string;
   user: User | null;
   progress: Record<string, Progress>;
   submissions: Submission[];
   notes: Record<string, string[]>;
-  noteEntries?: Record<string, NoteEntry[]>;
+  noteEntries: Record<string, NoteEntry[]>;
   reviews: Review[];
   communityWriteups?: CommunityWriteup[];
   examAttempts?: ExamAttemptRecord[];
@@ -523,6 +552,13 @@ export interface PortalStore {
   listNotes(uid: string, labId: string): Promise<string[]>;
   /** HNT-027 / HNT-030: Note records with timestamps & revision history. */
   addNoteEntry?(uid: string, labId: string, text: string, now?: number): Promise<NoteEntry>;
+  addNoteOnce?(
+    uid: string,
+    labId: string,
+    text: string,
+    requestId: string,
+    now?: number,
+  ): Promise<NoteOnceResult>;
   listNoteEntries?(uid: string, labId: string): Promise<NoteEntry[]>;
   updateNoteEntry?(
     uid: string,
@@ -571,6 +607,15 @@ export interface PortalStore {
   ): Promise<CommunityWriteup | null>;
   /** Schema v5: Practical certification exam attempts. */
   saveExamAttempt(attempt: ExamAttemptRecord): Promise<void>;
+  startExamAttemptAtomic(
+    attempt: ExamAttemptRecord,
+    enforceVoucher: boolean,
+    retakeCooldownMs?: number,
+  ): Promise<
+    | { status: 'created' | 'replayed'; attempt: ExamAttemptRecord }
+    | { status: 'active'; attempt: ExamAttemptRecord }
+    | { status: 'voucher_required' | 'retake_cooldown' }
+  >;
   getExamAttempt(id: string): Promise<ExamAttemptRecord | null>;
   listExamAttempts(uid?: string): Promise<ExamAttemptRecord[]>;
   /** Schema v5: Daily & weekly mission claims & bonus XP. */
@@ -583,6 +628,11 @@ export interface PortalStore {
   /** Schema v5: Synced learner topic reading, quiz & checklist progress. */
   getTopicProgress(uid: string): Promise<TopicProgressData>;
   saveTopicProgress(uid: string, data: TopicProgressData): Promise<TopicProgressData>;
+  updateTopicProgressEntry(
+    uid: string,
+    slug: string,
+    update: (entry: TopicProgressEntry) => TopicProgressEntry,
+  ): Promise<TopicProgressEntry>;
   /** Schema v5: Durable control-plane state (maintenance, publish overrides, capstone steps, feedback). */
   getPlatformState<T = unknown>(key: string): Promise<T | null>;
   setPlatformState<T = unknown>(key: string, value: T): Promise<void>;
@@ -618,11 +668,25 @@ export interface PortalStore {
   >;
   hasProcessedWebhook(eventId: string): Promise<boolean>;
   markWebhookProcessed(eventId: string, provider: string, ts?: number): Promise<boolean>;
+  fulfillBillingEvent(
+    uid: string,
+    eventId: string,
+    provider: string,
+    ts: number,
+    update: (current: EntitlementRecord | null) => EntitlementRecord,
+  ): Promise<{ duplicate: boolean; entitlement: EntitlementRecord | null }>;
   /** Batch S3: Enterprise seat quote requests. */
   createQuoteRequest(quote: QuoteRequestRecord): Promise<void>;
   listQuoteRequests(uid?: string): Promise<QuoteRequestRecord[]>;
   /** Batch T7: B2B Organizations, Cohorts, Assignments & Enterprise SSO/SCIM. */
   saveOrganization(org: OrganizationRecord): Promise<void>;
+  updateOrganization<T>(
+    id: string,
+    update: (current: OrganizationRecord | null) => {
+      organization?: OrganizationRecord;
+      result: T;
+    },
+  ): Promise<T>;
   getOrganization(orgId: string): Promise<OrganizationRecord | null>;
   getOrganizationBySlug(slug: string): Promise<OrganizationRecord | null>;
   listOrganizationsForUser(uid: string): Promise<OrganizationRecord[]>;
@@ -657,8 +721,23 @@ export interface PortalStore {
   ratePeek?(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;
   /** Xuất toàn bộ dữ liệu thuộc về một người dùng (LEG-008). */
   exportUserData(uid: string): Promise<UserExport>;
+  /** Atomically fence new organization ownership before beginning account deletion. */
+  beginAccountDeletion(
+    uid: string,
+    options?: { requireMissingUser?: boolean },
+  ): Promise<AccountDeletionStart>;
+  finishAccountDeletion(
+    uid: string,
+    completed: boolean,
+    options?: { recovery?: boolean },
+  ): Promise<void>;
+  /** Staff may finish a stuck deletion without releasing the account's ownership fence. */
+  claimAccountDeletionRecovery(uid: string): Promise<AccountDeletionRecoveryStart>;
+  isAccountDeletionBlocking(uid: string): Promise<boolean>;
+  canResumeAccountDeletion(uid: string): Promise<boolean>;
   /** Xoá sạch mọi bản ghi liên quan đến một người dùng (LEG-007). */
-  deleteUserData(uid: string): Promise<void>;
+  deleteUserData(uid: string, options?: { preserveIdentities?: boolean }): Promise<void>;
+  deleteUserIdentities(uid: string): Promise<void>;
   /** Quản lý mã mời có thời hạn và thu hồi (AUT-041 / AUT-046 / ADM-019..023). */
   createInvite(inv: InviteRecord): Promise<void>;
   getInvite(code: string): Promise<InviteRecord | null>;
@@ -684,6 +763,7 @@ interface Data {
   entitlements?: Record<string, EntitlementRecord>;
   processedWebhooks?: Record<string, ProcessedWebhookRecord>;
   organizations?: Record<string, OrganizationRecord>;
+  accountDeletions?: Record<string, 'deleting' | 'recovering' | 'failed' | 'deleted'>;
   orgInvites?: Record<string, OrgInviteRecord>;
   quoteRequests?: Record<string, QuoteRequestRecord>;
   rate: Record<string, { start: number; n: number }>;
@@ -779,6 +859,8 @@ export class MemoryStore implements PortalStore {
     return null;
   }
   async putUser(u: User) {
+    const deletion = this.d.accountDeletions?.[docPath.accountDeletion(u.id)];
+    if (deletion && deletion !== 'failed') throw new AccountDeletionUnavailableError();
     const o = this.d.users[u.id];
     const merged: User = {
       ...o,
@@ -928,6 +1010,8 @@ export class MemoryStore implements PortalStore {
     return true;
   }
   async recordSession(session: UserSession): Promise<void> {
+    const deletion = this.d.accountDeletions?.[docPath.accountDeletion(session.uid)];
+    if (deletion && deletion !== 'failed') throw new AccountDeletionUnavailableError();
     const existing = this.d.sessions?.[session.id];
     (this.d.sessions ??= {})[session.id] = {
       ...existing,
@@ -983,9 +1067,31 @@ export class MemoryStore implements PortalStore {
   async addNote(u: string, l: string, t: string) {
     await this.addNoteEntry(u, l, t);
   }
+  private noteEntriesForWrite(key: string): NoteEntry[] {
+    const entries = (this.d.noteEntries ??= {})[key];
+    const legacy = this.d.notes[key] ?? [];
+    const asLegacy = (text: string, index: number): NoteEntry => ({
+      id: `note_legacy_${index + 1}`,
+      text,
+      createdAt: 0,
+      updatedAt: 0,
+      revisions: [{ text, ts: 0 }],
+    });
+    if (!entries || entries.length === 0) return legacy.map(asLegacy);
+    const missing = legacy.length - entries.length;
+    if (missing > 0 && entries.every((entry, index) => entry.text === legacy[missing + index])) {
+      return [...legacy.slice(0, missing).map(asLegacy), ...entries];
+    }
+    return entries;
+  }
+  private assertNotesWritable(uid: string): void {
+    const deletion = this.d.accountDeletions?.[docPath.accountDeletion(uid)];
+    if (deletion && deletion !== 'failed') throw new AccountDeletionUnavailableError();
+  }
   async addNoteEntry(u: string, l: string, t: string, now = Date.now()): Promise<NoteEntry> {
+    this.assertNotesWritable(u);
     const key = `${u}_${l}`;
-    const list = (this.d.noteEntries ??= {})[key] ?? [];
+    const list = this.noteEntriesForWrite(key);
     const entry: NoteEntry = {
       id: `note_${now}_${list.length + 1}`,
       text: t,
@@ -994,23 +1100,48 @@ export class MemoryStore implements PortalStore {
       revisions: [{ text: t, ts: now }],
     };
     list.push(entry);
-    this.d.noteEntries[key] = list;
+    (this.d.noteEntries ??= {})[key] = list;
     (this.d.notes[key] ??= []).push(t);
     this.save();
     return entry;
   }
+  async addNoteOnce(
+    u: string,
+    l: string,
+    t: string,
+    requestId: string,
+    now = Date.now(),
+  ): Promise<NoteOnceResult> {
+    if (!/^[a-f0-9]{32}$/.test(requestId)) throw new Error('Invalid note request ID');
+    this.assertNotesWritable(u);
+    const key = `${u}_${l}`;
+    const list = this.noteEntriesForWrite(key);
+    const id = `note_req_${requestId}`;
+    const existing = list.find((entry) => entry.id === id);
+    if (existing) {
+      if (existing.revisions[0]?.text !== t) return { status: 'conflict' };
+      (this.d.noteEntries ??= {})[key] = list;
+      this.save();
+      return { status: 'existing', entry: { ...existing, revisions: [...existing.revisions] } };
+    }
+    const entry: NoteEntry = {
+      id,
+      text: t,
+      createdAt: now,
+      updatedAt: now,
+      revisions: [{ text: t, ts: now }],
+    };
+    list.push(entry);
+    (this.d.noteEntries ??= {})[key] = list;
+    (this.d.notes[key] ??= []).push(t);
+    this.save();
+    return { status: 'created', entry };
+  }
   async listNoteEntries(u: string, l: string): Promise<NoteEntry[]> {
     const key = `${u}_${l}`;
-    const existing = this.d.noteEntries?.[key];
-    if (existing && existing.length > 0)
-      return existing.map((e) => ({ ...e, revisions: [...e.revisions] }));
-    const legacy = this.d.notes[key] ?? [];
-    return legacy.map((text, idx) => ({
-      id: `note_legacy_${idx + 1}`,
-      text,
-      createdAt: 0,
-      updatedAt: 0,
-      revisions: [{ text, ts: 0 }],
+    return this.noteEntriesForWrite(key).map((entry) => ({
+      ...entry,
+      revisions: [...entry.revisions],
     }));
   }
   async updateNoteEntry(
@@ -1021,8 +1152,9 @@ export class MemoryStore implements PortalStore {
     now = Date.now(),
   ): Promise<NoteEntry | null> {
     const key = `${u}_${l}`;
-    const entries = (this.d.noteEntries ??= {})[key];
-    if (!entries) return null;
+    const entries = this.noteEntriesForWrite(key);
+    if (entries.length === 0) return null;
+    (this.d.noteEntries ??= {})[key] = entries;
     const idx = entries.findIndex((e) => e.id === noteId);
     if (idx < 0) return null;
     const prev = entries[idx];
@@ -1222,6 +1354,61 @@ export class MemoryStore implements PortalStore {
     (this.d.examAttempts ??= {})[attempt.id] = copy;
     this.save();
   }
+  async startExamAttemptAtomic(
+    attempt: ExamAttemptRecord,
+    enforceVoucher: boolean,
+    retakeCooldownMs = 0,
+  ) {
+    attempt = ExamAttemptSchema.parse(attempt);
+    const attempts = (this.d.examAttempts ??= {});
+    const prior = attempts[attempt.id];
+    if (prior && prior.uid === attempt.uid)
+      return { status: 'replayed' as const, attempt: structuredClone(prior) };
+    const active = Object.values(attempts).find(
+      (item) =>
+        item.uid === attempt.uid &&
+        item.status === 'in_progress' &&
+        item.expiresAt > attempt.startedAt,
+    );
+    if (active) return { status: 'active' as const, attempt: structuredClone(active) };
+    if (
+      enforceVoucher &&
+      Object.values(attempts).some(
+        (item) =>
+          item.uid === attempt.uid &&
+          item.tierId === attempt.tierId &&
+          (item.status === 'failed' || item.status === 'expired') &&
+          item.finishedAt !== null &&
+          item.finishedAt + retakeCooldownMs > attempt.startedAt,
+      )
+    )
+      return { status: 'retake_cooldown' as const };
+    const previous = this.d.entitlements?.[attempt.uid];
+    if (
+      enforceVoucher &&
+      previous?.retakeCooldownUntil &&
+      previous.retakeCooldownUntil > attempt.startedAt
+    )
+      return { status: 'retake_cooldown' as const };
+    if (enforceVoucher && (!previous || (previous.vouchers[attempt.tierId] ?? 0) < 1))
+      return { status: 'voucher_required' as const };
+    if (enforceVoucher && previous) {
+      (this.d.entitlements ??= {})[attempt.uid] = {
+        ...previous,
+        vouchers: { ...previous.vouchers, [attempt.tierId]: previous.vouchers[attempt.tierId] - 1 },
+        updatedAt: attempt.startedAt,
+      };
+    }
+    attempts[attempt.id] = structuredClone(attempt);
+    try {
+      this.save();
+    } catch (error) {
+      delete attempts[attempt.id];
+      if (previous) this.d.entitlements![attempt.uid] = previous;
+      throw error;
+    }
+    return { status: 'created' as const, attempt: structuredClone(attempt) };
+  }
   async getExamAttempt(id: string): Promise<ExamAttemptRecord | null> {
     const found = this.d.examAttempts?.[id];
     if (!found) return null;
@@ -1278,6 +1465,17 @@ export class MemoryStore implements PortalStore {
     };
     this.save();
     return JSON.parse(JSON.stringify(copy)) as TopicProgressData;
+  }
+  async updateTopicProgressEntry(
+    uid: string,
+    slug: string,
+    update: (entry: TopicProgressEntry) => TopicProgressEntry,
+  ): Promise<TopicProgressEntry> {
+    const topics = this.d.topicProgress?.[uid]?.topics ?? {};
+    const current = Object.hasOwn(topics, slug) ? topics[slug]! : { read: false };
+    const entry = { ...update(current), revision: (current.revision ?? 0) + 1 };
+    const saved = await this.saveTopicProgress(uid, { ...topics, [slug]: entry });
+    return saved[slug]!;
   }
   getPlatformStateSync<T = unknown>(key: string): T | null {
     const rec = this.d.platformState?.[key];
@@ -1410,6 +1608,33 @@ export class MemoryStore implements PortalStore {
   async hasProcessedWebhook(eventId: string): Promise<boolean> {
     return Boolean(this.d.processedWebhooks?.[eventId]);
   }
+  async fulfillBillingEvent(
+    uid: string,
+    eventId: string,
+    provider: string,
+    ts: number,
+    update: (current: EntitlementRecord | null) => EntitlementRecord,
+  ) {
+    const previous = this.d.entitlements?.[uid];
+    if (this.d.processedWebhooks?.[eventId]) {
+      return { duplicate: true, entitlement: previous ? structuredClone(previous) : null };
+    }
+    const next = EntitlementSchema.parse(update(previous ? structuredClone(previous) : null));
+    const ledger = ProcessedWebhookSchema.parse({ eventId, provider, processedAt: ts });
+    const entitlements = (this.d.entitlements ??= {});
+    const processed = (this.d.processedWebhooks ??= {});
+    entitlements[uid] = next;
+    processed[eventId] = ledger;
+    try {
+      this.save();
+    } catch (error) {
+      if (previous) entitlements[uid] = previous;
+      else delete entitlements[uid];
+      delete processed[eventId];
+      throw error;
+    }
+    return { duplicate: false, entitlement: structuredClone(next) };
+  }
   async markWebhookProcessed(eventId: string, provider: string, ts = Date.now()): Promise<boolean> {
     const ledger = (this.d.processedWebhooks ??= {});
     if (ledger[eventId]) return false;
@@ -1422,6 +1647,13 @@ export class MemoryStore implements PortalStore {
     return true;
   }
   async saveOrganization(org: OrganizationRecord): Promise<void> {
+    const current = this.d.organizations?.[org.id];
+    if (current && current.ownerUid !== org.ownerUid) {
+      throw new Error('Organization ownership changed; reload before updating.');
+    }
+    if (!current && this.d.accountDeletions?.[docPath.accountDeletion(org.ownerUid)]) {
+      throw new OrganizationOwnerUnavailableError();
+    }
     const normalized: OrganizationRecord = {
       ...org,
       memberUids: [...new Set(org.members.map((m) => m.uid))],
@@ -1431,6 +1663,31 @@ export class MemoryStore implements PortalStore {
       JSON.stringify(validated),
     ) as OrganizationRecord;
     this.save();
+  }
+  async updateOrganization<T>(
+    id: string,
+    update: (current: OrganizationRecord | null) => {
+      organization?: OrganizationRecord;
+      result: T;
+    },
+  ): Promise<T> {
+    const current = this.d.organizations?.[id];
+    const { organization, result } = update(current ? structuredClone(current) : null);
+    if (organization) {
+      if (
+        (!current || current.ownerUid !== organization.ownerUid) &&
+        this.d.accountDeletions?.[docPath.accountDeletion(organization.ownerUid)]
+      ) {
+        throw new OrganizationOwnerUnavailableError();
+      }
+      const normalized = OrganizationSchema.parse({
+        ...organization,
+        memberUids: [...new Set(organization.members.map((member) => member.uid))],
+      });
+      (this.d.organizations ??= {})[normalized.id] = structuredClone(normalized);
+      this.save();
+    }
+    return result;
   }
   async getOrganization(orgId: string): Promise<OrganizationRecord | null> {
     const found = this.d.organizations?.[orgId];
@@ -1548,6 +1805,8 @@ export class MemoryStore implements PortalStore {
     return this.d.identities[k] ?? null;
   }
   async linkIdentity(k: string, u: string) {
+    const deletion = this.d.accountDeletions?.[docPath.accountDeletion(u)];
+    if (deletion && deletion !== 'failed') throw new AccountDeletionUnavailableError();
     this.d.identities[k] = u;
     this.save();
   }
@@ -1641,17 +1900,22 @@ export class MemoryStore implements PortalStore {
       progress[entry.labId] = entry.progress;
     }
     const notes: Record<string, string[]> = {};
+    const noteEntries: Record<string, NoteEntry[]> = {};
     for (const [k, v] of Object.entries(this.d.notes)) {
-      if (k.startsWith(prefix)) notes[k.slice(prefix.length)] = [...v];
+      if (!k.startsWith(prefix)) continue;
+      const labId = k.slice(prefix.length);
+      notes[labId] = [...v];
+      noteEntries[labId] = await this.listNoteEntries(uid, labId);
     }
     const apiTokens = (await this.listApiTokens(uid)).map(({ tokenHash: _hash, ...rest }) => rest);
     const sessions = await this.listSessions(uid);
     return {
       exportedAt: new Date().toISOString(),
-      user: this.d.users[uid] ?? null,
+      user: exportUserProfile(this.d.users[uid]),
       progress,
       submissions: this.d.submissions.filter((s) => s.uid === uid),
       notes,
+      noteEntries,
       reviews: this.d.reviews.filter((r) => r.uid === uid),
       communityWriteups: (this.d.communityWriteups ?? []).filter((w) => w.uid === uid),
       examAttempts: await this.listExamAttempts(uid),
@@ -1668,7 +1932,72 @@ export class MemoryStore implements PortalStore {
       sessions,
     };
   }
-  async deleteUserData(uid: string): Promise<void> {
+  async beginAccountDeletion(
+    uid: string,
+    options?: { requireMissingUser?: boolean },
+  ): Promise<AccountDeletionStart> {
+    const key = docPath.accountDeletion(uid);
+    if (options?.requireMissingUser && this.d.users[uid]) return { status: 'profile_exists' };
+    if (this.d.accountDeletions?.[key] && this.d.accountDeletions[key] !== 'failed')
+      return { status: 'in_progress' };
+    const owned = Object.values(this.d.organizations ?? {})
+      .filter((org) => org.ownerUid === uid)
+      .map(({ id, name }) => ({ id, name }));
+    if (owned.length) return { status: 'owns_organizations', organizations: owned };
+    (this.d.accountDeletions ??= {})[key] = 'deleting';
+    this.save();
+    return { status: 'started' };
+  }
+  async claimAccountDeletionRecovery(uid: string): Promise<AccountDeletionRecoveryStart> {
+    const key = docPath.accountDeletion(uid);
+    const state = this.d.accountDeletions?.[key];
+    if (!state || state === 'deleted') return { status: 'not_found' };
+    if (state === 'failed' && this.d.users[uid]) return { status: 'profile_exists' };
+    const owned = Object.values(this.d.organizations ?? {})
+      .filter((org) => org.ownerUid === uid)
+      .map(({ id, name }) => ({ id, name }));
+    if (owned.length) return { status: 'owns_organizations', organizations: owned };
+    (this.d.accountDeletions ??= {})[key] = 'recovering';
+    this.save();
+    return { status: 'started' };
+  }
+  async finishAccountDeletion(
+    uid: string,
+    completed: boolean,
+    options?: { recovery?: boolean },
+  ): Promise<void> {
+    const key = docPath.accountDeletion(uid);
+    const records = this.d.accountDeletions;
+    const state = records?.[key];
+    if (!state || state === 'deleted') return;
+    if (state === 'recovering') {
+      if (options?.recovery && completed) records![key] = 'deleted';
+      this.save();
+      return;
+    }
+    if (options?.recovery) return;
+    if (completed) records![key] = 'deleted';
+    else if (!this.d.users[uid]) records![key] = 'failed';
+    else delete records![key];
+    this.save();
+  }
+  async canResumeAccountDeletion(uid: string): Promise<boolean> {
+    return this.d.accountDeletions?.[docPath.accountDeletion(uid)] === 'failed';
+  }
+  async isAccountDeletionBlocking(uid: string): Promise<boolean> {
+    const state = this.d.accountDeletions?.[docPath.accountDeletion(uid)];
+    return Boolean(state && state !== 'failed');
+  }
+  async deleteUserIdentities(uid: string): Promise<void> {
+    for (const [key, owner] of Object.entries(this.d.identities)) {
+      if (owner === uid) delete this.d.identities[key];
+    }
+    this.save();
+  }
+  async deleteUserData(uid: string, options?: { preserveIdentities?: boolean }): Promise<void> {
+    if (Object.values(this.d.organizations ?? {}).some((org) => org.ownerUid === uid)) {
+      throw new Error('Transfer organization ownership before deleting this user.');
+    }
     const prefix = `${uid}_`;
     const revokedSessionIds: string[] = [];
     delete this.d.users[uid];
@@ -1719,8 +2048,10 @@ export class MemoryStore implements PortalStore {
     this.d.submissions = this.d.submissions.filter((s) => s.uid !== uid);
     this.d.reviews = this.d.reviews.filter((r) => r.uid !== uid);
     this.d.events = this.d.events.filter((e) => e.uid !== uid);
-    for (const [k, u] of Object.entries(this.d.identities))
-      if (u === uid) delete this.d.identities[k];
+    if (!options?.preserveIdentities) {
+      for (const [k, u] of Object.entries(this.d.identities))
+        if (u === uid) delete this.d.identities[k];
+    }
     this.save();
     await this.notifySessionRevoked(revokedSessionIds);
   }
@@ -1759,11 +2090,61 @@ export class MemoryStore implements PortalStore {
  */
 export async function firestoreStore(): Promise<PortalStore> {
   const app = await adminApp();
-  const { getFirestore } = await import('firebase-admin/firestore');
+  const { FieldPath, getFirestore } = await import('firebase-admin/firestore');
   // Tên database: mặc định "(default)"; console mới có thể tạo tên "default" (không ngoặc).
   const dbId = process.env.FIRESTORE_DATABASE_ID;
   const db = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore();
   const pid = progressDocId;
+  // Old versions could write notes without creating their progress parent. Query
+  // document names only, then verify parent ownership before reading note data.
+  const legacyNoteGroups = async (uid: string, knownParents: Set<string>) => {
+    const prefix = `${uid}_`;
+    const lower = db.doc(`${C.progress}/${prefix}/notes/0`);
+    const upper = db.doc(`${C.progress}/${prefix}\uf8ff/notes/0`);
+    const snap = await db
+      .collectionGroup('notes')
+      .orderBy(FieldPath.documentId())
+      .startAt(lower)
+      .endBefore(upper)
+      .select()
+      .get();
+    const groups = new Map<
+      string,
+      { labId: string; parent: ReturnType<typeof db.doc>; refs: Array<ReturnType<typeof db.doc>> }
+    >();
+    for (const note of snap.docs) {
+      const parent = note.ref.parent.parent;
+      if (
+        !parent ||
+        parent.parent.path !== C.progress ||
+        knownParents.has(parent.id) ||
+        !parent.id.startsWith(prefix)
+      )
+        continue;
+      const labId = parent.id.slice(prefix.length);
+      // Lab IDs cannot contain underscores, so a longer UID cannot match.
+      if (!LAB_ID_LEGACY_PATTERN.test(labId)) continue;
+      const group = groups.get(parent.id) ?? { labId, parent, refs: [] };
+      group.refs.push(note.ref);
+      groups.set(parent.id, group);
+    }
+    const candidates = [...groups.values()];
+    for (let i = 0; i < candidates.length; i += 100) {
+      const batch = candidates.slice(i, i + 100);
+      const parents = await db.getAll(...batch.map((group) => group.parent));
+      for (let j = 0; j < batch.length; j++) {
+        const raw = parents[j].data();
+        if (
+          raw &&
+          ((raw.uid != null && raw.uid !== uid) ||
+            (raw.labId != null && raw.labId !== batch[j].labId))
+        ) {
+          throw new Error('Conflicting legacy note ownership');
+        }
+      }
+    }
+    return candidates;
+  };
   const sessionRevokedListeners: Array<(sessionId: string) => void | Promise<void>> = [];
   const notifySessionRevoked = async (sessionIds: readonly string[]) => {
     if (sessionIds.length === 0 || sessionRevokedListeners.length === 0) return;
@@ -1856,7 +2237,13 @@ export async function firestoreStore(): Promise<PortalStore> {
     async putUser(u) {
       const ref = db.doc(docPath.user(u.id));
       await db.runTransaction(async (tx) => {
-        const x = await tx.get(ref);
+        const [x, deletion] = await Promise.all([
+          tx.get(ref),
+          tx.get(db.doc(docPath.accountDeletion(u.id))),
+        ]);
+        if (deletion.exists && deletion.get('status') !== 'failed') {
+          throw new AccountDeletionUnavailableError();
+        }
         // createdAt chỉ đặt lần đầu; các lần sau giữ nguyên, merge để không mất trường khác.
         const existingData = x.exists
           ? (x.data() as { createdAt?: unknown } | undefined)
@@ -2029,7 +2416,12 @@ export async function firestoreStore(): Promise<PortalStore> {
     },
     async recordSession(session) {
       const ref = db.doc(docPath.session(session.id));
-      await ref.set(serializeDoc(UserSessionSchema, session), { merge: true });
+      await db.runTransaction(async (tx) => {
+        const deletion = await tx.get(db.doc(docPath.accountDeletion(session.uid)));
+        if (deletion.exists && deletion.get('status') !== 'failed')
+          throw new AccountDeletionUnavailableError();
+        tx.set(ref, serializeDoc(UserSessionSchema, session), { merge: true });
+      });
     },
     async getSession(sessionId) {
       const snap = await db.doc(docPath.session(sessionId)).get();
@@ -2091,9 +2483,97 @@ export async function firestoreStore(): Promise<PortalStore> {
       });
     },
     async addNote(u, l, t) {
-      await db
-        .collection(C.notes(pid(u, l)))
-        .add(serializeDoc(NoteRecordSchema, { text: t, ts: Date.now() }));
+      const now = Date.now();
+      const progressRef = db.doc(docPath.progress(u, l));
+      const noteRef = db.collection(C.notes(pid(u, l))).doc();
+      await db.runTransaction(async (tx) => {
+        const [deletion, progress] = await Promise.all([
+          tx.get(db.doc(docPath.accountDeletion(u))),
+          tx.get(progressRef),
+        ]);
+        if (deletion.exists && deletion.get('status') !== 'failed')
+          throw new AccountDeletionUnavailableError();
+        if (!progress.exists) {
+          tx.set(progressRef, {
+            ...serializeDoc(ProgressSchema, emptyProgress()),
+            uid: u,
+            labId: l,
+            updatedAt: now,
+          });
+        } else {
+          const data = progress.data();
+          if ((data?.uid && data.uid !== u) || (data?.labId && data.labId !== l))
+            throw new Error('Progress belongs to another learner or lab');
+          if (!data?.uid || !data?.labId)
+            tx.set(progressRef, { uid: u, labId: l }, { merge: true });
+        }
+        tx.set(noteRef, serializeDoc(NoteRecordSchema, { text: t, ts: now }));
+      });
+    },
+    async addNoteOnce(u, l, t, requestId, now = Date.now()): Promise<NoteOnceResult> {
+      if (!/^[a-f0-9]{32}$/.test(requestId)) throw new Error('Invalid note request ID');
+      const ref = db.collection(C.notes(pid(u, l))).doc(`note_req_${requestId}`);
+      const progressRef = db.doc(docPath.progress(u, l));
+      return db.runTransaction(async (tx) => {
+        const [deletion, progress, snapshot] = await Promise.all([
+          tx.get(db.doc(docPath.accountDeletion(u))),
+          tx.get(progressRef),
+          tx.get(ref),
+        ]);
+        if (deletion.exists && deletion.get('status') !== 'failed')
+          throw new AccountDeletionUnavailableError();
+        const data = progress.data();
+        if (
+          progress.exists &&
+          ((data?.uid && data.uid !== u) || (data?.labId && data.labId !== l))
+        ) {
+          throw new Error('Progress belongs to another learner or lab');
+        }
+        if (snapshot.exists) {
+          const existing = parseDoc(NoteRecordSchema, snapshot.data(), ref.path);
+          if (!existing) throw new Error('Could not read existing note request');
+          if (existing.text !== t) return { status: 'conflict' };
+          if (!progress.exists)
+            tx.set(progressRef, {
+              ...serializeDoc(ProgressSchema, emptyProgress()),
+              uid: u,
+              labId: l,
+              updatedAt: now,
+            });
+          else if (!data?.uid || !data?.labId)
+            tx.set(progressRef, { uid: u, labId: l }, { merge: true });
+          return {
+            status: 'existing',
+            entry: {
+              id: ref.id,
+              text: existing.text,
+              createdAt: existing.ts,
+              updatedAt: existing.ts,
+              revisions: [{ text: existing.text, ts: existing.ts }],
+            },
+          };
+        }
+        if (!progress.exists)
+          tx.set(progressRef, {
+            ...serializeDoc(ProgressSchema, emptyProgress()),
+            uid: u,
+            labId: l,
+            updatedAt: now,
+          });
+        else if (!data?.uid || !data?.labId)
+          tx.set(progressRef, { uid: u, labId: l }, { merge: true });
+        tx.set(ref, serializeDoc(NoteRecordSchema, { text: t, ts: now }));
+        return {
+          status: 'created',
+          entry: {
+            id: ref.id,
+            text: t,
+            createdAt: now,
+            updatedAt: now,
+            revisions: [{ text: t, ts: now }],
+          },
+        };
+      });
     },
     async listNotes(u, l) {
       return parseDocList(
@@ -2173,7 +2653,12 @@ export async function firestoreStore(): Promise<PortalStore> {
       return x.exists ? (x.data()!.userId as string) : null;
     },
     async linkIdentity(k, u) {
-      await db.doc(docPath.identity(k)).set({ userId: u, ts: Date.now() });
+      await db.runTransaction(async (tx) => {
+        const deletion = await tx.get(db.doc(docPath.accountDeletion(u)));
+        if (deletion.exists && deletion.get('status') !== 'failed')
+          throw new AccountDeletionUnavailableError();
+        tx.set(db.doc(docPath.identity(k)), { userId: u, ts: Date.now() });
+      });
     },
     async listUserIdentities(uid) {
       return (await db.collection(C.identities).where('userId', '==', uid).get()).docs.map(
@@ -2292,6 +2777,7 @@ export async function firestoreStore(): Promise<PortalStore> {
         : null;
       const progress: Record<string, Progress> = {};
       const notes: Record<string, string[]> = {};
+      const noteEntries: Record<string, NoteEntry[]> = {};
       // Indexed query by uid — eliminates full-collection scan on progress.
       const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
       for (const doc of progSnap.docs) {
@@ -2305,7 +2791,47 @@ export async function firestoreStore(): Promise<PortalStore> {
         const parsed = parseDoc(ProgressSchema, raw, `${C.progress}/${doc.id}`);
         if (parsed) progress[labId] = parsed;
         const noteDocs = (await db.collection(C.notes(doc.id)).get()).docs;
-        if (noteDocs.length) notes[labId] = noteDocs.map((n) => String(n.data().text ?? ''));
+        if (noteDocs.length) {
+          notes[labId] = noteDocs.map((n) => String(n.data().text ?? ''));
+          noteEntries[labId] = noteDocs.flatMap((noteDoc) => {
+            const note = parseDoc(NoteRecordSchema, noteDoc.data(), noteDoc.ref.path);
+            return note
+              ? [
+                  {
+                    id: noteDoc.id,
+                    text: note.text,
+                    createdAt: note.ts,
+                    updatedAt: note.ts,
+                    revisions: [{ text: note.text, ts: note.ts }],
+                  },
+                ]
+              : [];
+          });
+        }
+      }
+      for (const group of await legacyNoteGroups(
+        uid,
+        new Set(progSnap.docs.map((doc) => doc.id)),
+      )) {
+        const docs: Awaited<ReturnType<typeof db.getAll>> = [];
+        for (let i = 0; i < group.refs.length; i += 100)
+          docs.push(...(await db.getAll(...group.refs.slice(i, i + 100))));
+        const existing = docs.filter((doc) => doc.exists);
+        notes[group.labId] = existing.map((doc) => String(doc.data()?.text ?? ''));
+        noteEntries[group.labId] = existing.flatMap((doc) => {
+          const note = parseDoc(NoteRecordSchema, doc.data(), doc.ref.path);
+          return note
+            ? [
+                {
+                  id: doc.id,
+                  text: note.text,
+                  createdAt: note.ts,
+                  updatedAt: note.ts,
+                  revisions: [{ text: note.text, ts: note.ts }],
+                },
+              ]
+            : [];
+        });
       }
       const submissions = parseDocList(
         SubmissionSchema,
@@ -2383,10 +2909,11 @@ export async function firestoreStore(): Promise<PortalStore> {
         : null;
       return {
         exportedAt: new Date().toISOString(),
-        user,
+        user: exportUserProfile(user),
         progress,
         submissions,
         notes,
+        noteEntries,
         reviews,
         communityWriteups,
         examAttempts,
@@ -2401,18 +2928,105 @@ export async function firestoreStore(): Promise<PortalStore> {
         sessions,
       };
     },
-    async deleteUserData(uid) {
+    async beginAccountDeletion(uid, options) {
+      const guard = db.doc(docPath.accountDeletion(uid));
+      const ownedQuery = db.collection(C.organizations).where('ownerUid', '==', uid);
+      return db.runTransaction(async (tx): Promise<AccountDeletionStart> => {
+        const [guardSnapshot, owned, userSnapshot] = await Promise.all([
+          tx.get(guard),
+          tx.get(ownedQuery),
+          options?.requireMissingUser ? tx.get(db.doc(docPath.user(uid))) : Promise.resolve(null),
+        ]);
+        if (userSnapshot?.exists) return { status: 'profile_exists' };
+        if (guardSnapshot.exists && guardSnapshot.get('status') !== 'failed')
+          return { status: 'in_progress' };
+        if (!owned.empty) {
+          return {
+            status: 'owns_organizations',
+            organizations: owned.docs.map((doc) => ({
+              id: doc.id,
+              name: String(doc.get('name') ?? ''),
+            })),
+          };
+        }
+        tx.set(guard, { status: 'deleting', startedAt: Date.now() });
+        return { status: 'started' };
+      });
+    },
+    async claimAccountDeletionRecovery(uid) {
+      const guard = db.doc(docPath.accountDeletion(uid));
+      const user = db.doc(docPath.user(uid));
+      const ownedQuery = db.collection(C.organizations).where('ownerUid', '==', uid);
+      return db.runTransaction(async (tx): Promise<AccountDeletionRecoveryStart> => {
+        const [snapshot, userSnapshot, owned] = await Promise.all([
+          tx.get(guard),
+          tx.get(user),
+          tx.get(ownedQuery),
+        ]);
+        const state = snapshot.exists ? snapshot.get('status') : undefined;
+        if (!state || state === 'deleted') return { status: 'not_found' };
+        if (state === 'failed' && userSnapshot.exists) return { status: 'profile_exists' };
+        if (!['deleting', 'recovering', 'failed'].includes(state)) return { status: 'in_progress' };
+        if (!owned.empty)
+          return {
+            status: 'owns_organizations',
+            organizations: owned.docs.map((doc) => ({
+              id: doc.id,
+              name: String(doc.get('name') ?? ''),
+            })),
+          };
+        tx.set(guard, { status: 'recovering', startedAt: Date.now() });
+        return { status: 'started' };
+      });
+    },
+    async finishAccountDeletion(uid, completed, options) {
+      const guard = db.doc(docPath.accountDeletion(uid));
+      const user = db.doc(docPath.user(uid));
+      await db.runTransaction(async (tx) => {
+        const [guardSnapshot, userSnapshot] = await Promise.all([tx.get(guard), tx.get(user)]);
+        if (!guardSnapshot.exists || guardSnapshot.get('status') === 'deleted') return;
+        if (guardSnapshot.get('status') === 'recovering') {
+          if (options?.recovery && completed) tx.set(guard, { status: 'deleted' });
+          return;
+        }
+        if (options?.recovery) return;
+        if (completed) tx.set(guard, { status: 'deleted' });
+        else if (!userSnapshot.exists) tx.set(guard, { status: 'failed' });
+        else tx.delete(guard);
+      });
+    },
+    async canResumeAccountDeletion(uid) {
+      const snapshot = await db.doc(docPath.accountDeletion(uid)).get();
+      return snapshot.exists && snapshot.get('status') === 'failed';
+    },
+    async isAccountDeletionBlocking(uid) {
+      const snapshot = await db.doc(docPath.accountDeletion(uid)).get();
+      return snapshot.exists && snapshot.get('status') !== 'failed';
+    },
+    async deleteUserIdentities(uid) {
+      const snapshot = await db.collection(C.identities).where('userId', '==', uid).get();
+      const results = await Promise.allSettled(snapshot.docs.map((doc) => doc.ref.delete()));
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure?.status === 'rejected') throw failure.reason;
+    },
+    async deleteUserData(uid, options) {
       const refs: Array<ReturnType<typeof db.doc>> = [
-        db.doc(docPath.user(uid)),
         db.doc(docPath.topicProgress(uid)),
         db.doc(docPath.entitlement(uid)),
       ];
+      const sessionRefs: Array<ReturnType<typeof db.doc>> = [];
       const revokedSessionIds: string[] = [];
       // Indexed query by uid — eliminates full-collection scan on progress.
       const progSnap = await db.collection(C.progress).where('uid', '==', uid).get();
       for (const doc of progSnap.docs) {
         for (const nd of (await db.collection(C.notes(doc.id)).get()).docs) refs.push(nd.ref);
         refs.push(doc.ref);
+      }
+      for (const group of await legacyNoteGroups(
+        uid,
+        new Set(progSnap.docs.map((doc) => doc.id)),
+      )) {
+        refs.push(...group.refs, group.parent);
       }
       for (const col of [
         C.submissions,
@@ -2428,23 +3042,33 @@ export async function firestoreStore(): Promise<PortalStore> {
         C.flagIndex,
       ]) {
         for (const doc of (await db.collection(col).where('uid', '==', uid).get()).docs) {
-          if (col === C.sessions) revokedSessionIds.push(doc.id);
-          refs.push(doc.ref);
+          if (col === C.sessions) {
+            revokedSessionIds.push(doc.id);
+            sessionRefs.push(doc.ref);
+          } else refs.push(doc.ref);
         }
       }
-      for (const doc of (await db.collection(C.identities).where('userId', '==', uid).get()).docs)
-        refs.push(doc.ref);
+      if (!options?.preserveIdentities) {
+        for (const doc of (await db.collection(C.identities).where('userId', '==', uid).get()).docs)
+          refs.push(doc.ref);
+      }
       const orgsSnap = await db
         .collection(C.organizations)
         .where('memberUids', 'array-contains', uid)
         .get();
-      const orgUpdates: Promise<unknown>[] = [];
       for (const doc of orgsSnap.docs) {
-        const parsed = parseDoc(OrganizationSchema, doc.data(), docPath.organization(doc.id));
-        if (!parsed) continue;
-        const nextMembers = parsed.members.filter((m) => m.uid !== uid);
-        orgUpdates.push(
-          doc.ref.set(
+        await db.runTransaction(async (tx) => {
+          const fresh = await tx.get(doc.ref);
+          const parsed = fresh.exists
+            ? parseDoc(OrganizationSchema, fresh.data(), docPath.organization(doc.id))
+            : null;
+          if (!parsed) return;
+          if (parsed.ownerUid === uid) {
+            throw new Error('Transfer organization ownership before deleting this user.');
+          }
+          const nextMembers = parsed.members.filter((m) => m.uid !== uid);
+          tx.set(
+            doc.ref,
             serializeDoc(OrganizationSchema, {
               ...parsed,
               members: nextMembers,
@@ -2452,11 +3076,17 @@ export async function firestoreStore(): Promise<PortalStore> {
               updatedAt: Date.now(),
             }),
             { merge: true },
-          ),
-        );
+          );
+        });
       }
-      await Promise.all([...refs.map((ref) => ref.delete()), ...orgUpdates]);
+      const dataResults = await Promise.allSettled(refs.map((ref) => ref.delete()));
+      const failedData = dataResults.find((result) => result.status === 'rejected');
+      if (failedData?.status === 'rejected') throw failedData.reason;
+      const sessionResults = await Promise.allSettled(sessionRefs.map((ref) => ref.delete()));
       await notifySessionRevoked(revokedSessionIds);
+      const failedSession = sessionResults.find((result) => result.status === 'rejected');
+      if (failedSession?.status === 'rejected') throw failedSession.reason;
+      await db.doc(docPath.user(uid)).delete();
     },
     async createInvite(inv) {
       await db.doc(docPath.invite(inv.code)).set(serializeDoc(InviteRecordSchema, inv));
@@ -2581,6 +3211,69 @@ export async function firestoreStore(): Promise<PortalStore> {
         .doc(docPath.examAttempt(attempt.id))
         .set(serializeDoc(ExamAttemptSchema, attempt), { merge: true });
     },
+    async startExamAttemptAtomic(attempt, enforceVoucher, retakeCooldownMs = 0) {
+      const attemptRef = db.doc(docPath.examAttempt(attempt.id));
+      const entitlementRef = db.doc(docPath.entitlement(attempt.uid));
+      const query = db.collection(C.examAttempts).where('uid', '==', attempt.uid);
+      return db.runTransaction(async (tx) => {
+        const [existing, entitlementSnap, attempts] = await Promise.all([
+          tx.get(attemptRef),
+          tx.get(entitlementRef),
+          tx.get(query),
+        ]);
+        const prior = existing.exists
+          ? parseDoc(ExamAttemptSchema, existing.data(), attemptRef.path)
+          : null;
+        if (prior && prior.uid === attempt.uid)
+          return { status: 'replayed' as const, attempt: prior };
+        const previousAttempts = parseDocList(
+          ExamAttemptSchema,
+          attempts.docs.map((doc) => doc.data()),
+          C.examAttempts,
+        );
+        const active = previousAttempts.find(
+          (item) => item.status === 'in_progress' && item.expiresAt > attempt.startedAt,
+        );
+        if (active) return { status: 'active' as const, attempt: active };
+        if (
+          enforceVoucher &&
+          previousAttempts.some(
+            (item) =>
+              item.tierId === attempt.tierId &&
+              (item.status === 'failed' || item.status === 'expired') &&
+              item.finishedAt !== null &&
+              item.finishedAt + retakeCooldownMs > attempt.startedAt,
+          )
+        )
+          return { status: 'retake_cooldown' as const };
+        const entitlement = entitlementSnap.exists
+          ? parseDoc(EntitlementSchema, entitlementSnap.data(), entitlementRef.path)
+          : null;
+        if (
+          enforceVoucher &&
+          entitlement?.retakeCooldownUntil &&
+          entitlement.retakeCooldownUntil > attempt.startedAt
+        )
+          return { status: 'retake_cooldown' as const };
+        if (enforceVoucher && (!entitlement || (entitlement.vouchers[attempt.tierId] ?? 0) < 1))
+          return { status: 'voucher_required' as const };
+        if (enforceVoucher && entitlement) {
+          tx.set(
+            entitlementRef,
+            serializeDoc(EntitlementSchema, {
+              ...entitlement,
+              vouchers: {
+                ...entitlement.vouchers,
+                [attempt.tierId]: entitlement.vouchers[attempt.tierId] - 1,
+              },
+              updatedAt: attempt.startedAt,
+            }),
+          );
+        }
+        tx.set(attemptRef, serializeDoc(ExamAttemptSchema, attempt));
+        return { status: 'created' as const, attempt };
+      });
+    },
     async getExamAttempt(id) {
       const snap = await db.doc(docPath.examAttempt(id)).get();
       return snap.exists ? parseDoc(ExamAttemptSchema, snap.data(), docPath.examAttempt(id)) : null;
@@ -2649,6 +3342,21 @@ export async function firestoreStore(): Promise<PortalStore> {
       };
       await db.doc(docPath.topicProgress(uid)).set(serializeDoc(TopicProgressRecordSchema, record));
       return record.topics;
+    },
+    async updateTopicProgressEntry(uid, slug, update) {
+      const ref = db.doc(docPath.topicProgress(uid));
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const saved = snap.exists
+          ? parseDoc(TopicProgressRecordSchema, snap.data(), ref.path)
+          : null;
+        const topics = saved?.topics ?? {};
+        const current = Object.hasOwn(topics, slug) ? topics[slug]! : { read: false };
+        const entry = { ...update(current), revision: (current.revision ?? 0) + 1 };
+        const record = { uid, topics: { ...topics, [slug]: entry }, updatedAt: Date.now() };
+        tx.set(ref, serializeDoc(TopicProgressRecordSchema, record));
+        return entry;
+      });
     },
     async getPlatformState<T = unknown>(key: string): Promise<T | null> {
       const snap = await db.doc(docPath.platformState(key)).get();
@@ -2789,6 +3497,27 @@ export async function firestoreStore(): Promise<PortalStore> {
       const snap = await db.doc(docPath.processedWebhook(eventId)).get();
       return snap.exists;
     },
+    async fulfillBillingEvent(uid, eventId, provider, ts, update) {
+      const ledgerRef = db.doc(docPath.processedWebhook(eventId));
+      const entitlementRef = db.doc(docPath.entitlement(uid));
+      return db.runTransaction(async (tx) => {
+        const [ledger, entitlement] = await Promise.all([
+          tx.get(ledgerRef),
+          tx.get(entitlementRef),
+        ]);
+        const current = entitlement.exists
+          ? parseDoc(EntitlementSchema, entitlement.data(), entitlementRef.path)
+          : null;
+        if (ledger.exists) return { duplicate: true, entitlement: current };
+        const next = update(current);
+        tx.set(entitlementRef, serializeDoc(EntitlementSchema, next));
+        tx.set(
+          ledgerRef,
+          serializeDoc(ProcessedWebhookSchema, { eventId, provider, processedAt: ts }),
+        );
+        return { duplicate: false, entitlement: next };
+      });
+    },
     async markWebhookProcessed(eventId, provider, ts = Date.now()) {
       const ref = db.doc(docPath.processedWebhook(eventId));
       const payload = serializeDoc(ProcessedWebhookSchema, {
@@ -2808,9 +3537,45 @@ export async function firestoreStore(): Promise<PortalStore> {
         ...org,
         memberUids: [...new Set(org.members.map((m) => m.uid))],
       };
-      await db
-        .doc(docPath.organization(normalized.id))
-        .set(serializeDoc(OrganizationSchema, normalized), { merge: true });
+      const ref = db.doc(docPath.organization(normalized.id));
+      await db.runTransaction(async (tx) => {
+        const snapshot = await tx.get(ref);
+        if (snapshot.exists && snapshot.get('ownerUid') !== normalized.ownerUid) {
+          throw new Error('Organization ownership changed; reload before updating.');
+        }
+        if (
+          !snapshot.exists &&
+          (await tx.get(db.doc(docPath.accountDeletion(normalized.ownerUid)))).exists
+        ) {
+          throw new OrganizationOwnerUnavailableError();
+        }
+        tx.set(ref, serializeDoc(OrganizationSchema, normalized), { merge: true });
+      });
+    },
+    async updateOrganization(id, update) {
+      const ref = db.doc(docPath.organization(id));
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const current = snap.exists ? parseDoc(OrganizationSchema, snap.data(), ref.path) : null;
+        const { organization, result } = update(current);
+        if (organization) {
+          if (
+            (!current || current.ownerUid !== organization.ownerUid) &&
+            (await tx.get(db.doc(docPath.accountDeletion(organization.ownerUid)))).exists
+          ) {
+            throw new OrganizationOwnerUnavailableError();
+          }
+          tx.set(
+            ref,
+            serializeDoc(OrganizationSchema, {
+              ...organization,
+              memberUids: [...new Set(organization.members.map((member) => member.uid))],
+            }),
+            { merge: true },
+          );
+        }
+        return result;
+      });
     },
     async getOrganization(orgId) {
       const snap = await db.doc(docPath.organization(orgId)).get();
@@ -2826,13 +3591,14 @@ export async function firestoreStore(): Promise<PortalStore> {
       return parseDoc(OrganizationSchema, doc.data(), docPath.organization(doc.id));
     },
     async listOrganizationsForUser(uid) {
-      const snap = await db
-        .collection(C.organizations)
-        .where('memberUids', 'array-contains', uid)
-        .get();
+      const [snap, owned] = await Promise.all([
+        db.collection(C.organizations).where('memberUids', 'array-contains', uid).get(),
+        db.collection(C.organizations).where('ownerUid', '==', uid).get(),
+      ]);
+      const docs = new Map([...snap.docs, ...owned.docs].map((doc) => [doc.id, doc]));
       return parseDocList(
         OrganizationSchema,
-        snap.docs.map((d) => d.data()),
+        [...docs.values()].map((d) => d.data()),
         C.organizations,
       ).sort((a, b) => b.updatedAt - a.updatedAt);
     },

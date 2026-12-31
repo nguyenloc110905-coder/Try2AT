@@ -1,13 +1,14 @@
 'use client';
 import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InlineError from '@/components/InlineError';
 import Skeleton from '@/components/Skeleton';
-import { ApiError, fetchExamsOverview, startExamAttempt } from '@/lib/api';
-import type { ExamOverviewResponse, ExamTierOverview } from '@/lib/types';
+import { ApiError, startExamAttempt } from '@/lib/api';
+import type { BillingPlansResponse, ExamOverviewResponse, ExamTierOverview } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { useExamCountdown } from '@/lib/use-exam-countdown';
 import styles from './exam.module.css';
 
 function formatClock(totalSeconds: number): string {
@@ -52,38 +53,32 @@ function toneClass(tone: ExamTierOverview['badgeTone']): string {
 }
 
 export default function ExamHallPage() {
-  const overview = useApi<ExamOverviewResponse>('/exams');
+  const overview = useApi<ExamOverviewResponse>('/exams', true);
+  const needsVouchers = overview.data?.tiers.some(
+    (tier) => tier.access?.blockedBy === 'voucher_required',
+  );
+  const voucherSales = useApi<BillingPlansResponse>(needsVouchers ? '/billing/plans' : null);
   const [confirmTier, setConfirmTier] = useState<ExamTierOverview | null>(null);
   const [starting, setStarting] = useState(false);
+  const startRequest = useRef<{ tier: string; id: string } | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
-  const [remainingSec, setRemainingSec] = useState<number>(0);
 
   const active = overview.data?.activeAttempt ?? null;
 
-  useEffect(() => {
-    if (!active) {
-      setRemainingSec(0);
-      return;
-    }
-    const calc = () => Math.max(0, Math.ceil((active.expiresAt - Date.now()) / 1000));
-    setRemainingSec(calc());
-    const id = window.setInterval(() => {
-      const next = calc();
-      setRemainingSec(next);
-      if (next <= 0) {
-        window.clearInterval(id);
-        void fetchExamsOverview().then(() => overview.reload());
-      }
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [active, overview]);
+  const remainingSec = useExamCountdown(
+    active?.status === 'in_progress' ? active : null,
+    overview.reload,
+  );
 
   async function handleConfirmStart() {
-    if (!confirmTier) return;
+    if (!confirmTier || starting) return;
+    if (startRequest.current?.tier !== confirmTier.id) {
+      startRequest.current = { tier: confirmTier.id, id: crypto.randomUUID() };
+    }
     setStarting(true);
     setStartError(null);
     try {
-      const attempt = await startExamAttempt(confirmTier.id);
+      const attempt = await startExamAttempt(confirmTier.id, startRequest.current.id);
       setConfirmTier(null);
       window.location.assign(`/exam/${encodeURIComponent(attempt.id)}`);
     } catch (err) {
@@ -197,6 +192,11 @@ export default function ExamHallPage() {
           {tiers.map((tier) => {
             const isActiveThisTier = active?.tierId === tier.id;
             const blockedByOtherActive = Boolean(active && active.tierId !== tier.id);
+            const voucherCount = tier.access?.voucherCount;
+            const accessBlock = tier.access?.blockedBy;
+            const voucherOnSale =
+              voucherSales.data?.checkoutOpen &&
+              voucherSales.data.voucherSkus.some((sku) => sku.tierId === tier.id);
             return (
               <article
                 key={tier.id}
@@ -252,6 +252,41 @@ export default function ExamHallPage() {
                     >
                       Resume {tier.code} Exam →
                     </Link>
+                  ) : !blockedByOtherActive && accessBlock === 'voucher_required' ? (
+                    <>
+                      <p className="muted small" role="status">
+                        A {tier.code} voucher is required to start. You have {voucherCount ?? 0}.
+                        {voucherSales.loading && ' Checking voucher sales…'}
+                        {voucherSales.error && ' Voucher sales status is unavailable.'}
+                        {voucherSales.data &&
+                          !voucherSales.error &&
+                          !voucherOnSale &&
+                          ' This voucher is currently unavailable for purchase.'}
+                      </p>
+                      {voucherOnSale && !voucherSales.error && (
+                        <Link href="/billing#exam-vouchers" className="btn btn-primary">
+                          View exam vouchers
+                        </Link>
+                      )}
+                      {voucherSales.error && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={voucherSales.reload}
+                        >
+                          Retry voucher sales check
+                        </button>
+                      )}
+                    </>
+                  ) : !blockedByOtherActive && accessBlock === 'retake_cooldown' ? (
+                    <>
+                      <p className="muted small">
+                        The waiting period before your next attempt is still active.
+                      </p>
+                      <button type="button" className="btn btn-ghost" onClick={overview.reload}>
+                        Check exam availability
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
@@ -413,6 +448,9 @@ export default function ExamHallPage() {
           confirmTier
             ? [
                 `Countdown starts immediately: ${confirmTier.durationMinutes} minutes total.`,
+                ...(confirmTier.access?.voucherCount != null
+                  ? [`Starting uses one ${confirmTier.code} voucher.`]
+                  : []),
                 `Pass requirement: ${confirmTier.stageCount}/${confirmTier.stageCount} flags verified (${confirmTier.passThresholdPct}%).`,
                 'Zero-Hint Exam Guard: hints, vulnerability tags, and writeups are blocked server-side for assigned targets while active.',
                 'You may use the built-in Split-Screen HTTP Forge workspace or launch targets in new tabs.',

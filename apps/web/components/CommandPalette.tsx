@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { fetchShared } from '../lib/api-cache';
 import { SECURITY_TOPICS } from '../lib/topics';
 import type { LabSummary } from '../lib/types';
 import styles from './CommandPalette.module.css';
@@ -196,6 +197,7 @@ function fuzzyScore(item: PaletteItem, query: string): number {
   const title = item.title.toLowerCase();
   const hay = `${title} ${item.subtitle.toLowerCase()} ${item.keywords.toLowerCase()}`;
 
+  if (item.group === 'Live Labs' && item.id.toLowerCase() === `lab-${q}`) return 130;
   if (title === q) return 120;
   if (title.startsWith(q)) return 95;
   if (title.includes(q)) return 75;
@@ -231,16 +233,19 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const [labs, setLabs] = useState<LabSummary[]>([]);
-  const [labsLoaded, setLabsLoaded] = useState(false);
-  const [labsLoading, setLabsLoading] = useState(false);
+  const [labs, setLabs] = useState<LabSummary[] | null>(null);
+  const [labsError, setLabsError] = useState(false);
+  const [labsRetry, setLabsRetry] = useState(0);
+  const labsLoading = labs === null && !labsError;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // Global Ctrl+K / Cmd+K shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (!open && document.querySelector('[aria-modal="true"]')) return;
         e.preventDefault();
         onOpenChange(!open);
       }
@@ -251,26 +256,22 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
 
   // Lazy load live labs on first open
   useEffect(() => {
-    if (!open || labsLoaded || labsLoading) return;
+    if (!open || labs !== null) return;
     let active = true;
-    setLabsLoading(true);
-    void api<LabSummary[] | { items?: LabSummary[] }>('/labs')
+    setLabsError(false);
+    void fetchShared<LabSummary[] | { items?: LabSummary[] }>('/labs', api)
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res) ? res : (res.items ?? []);
         setLabs(list);
-        setLabsLoaded(true);
       })
       .catch(() => {
-        if (active) setLabsLoaded(true);
-      })
-      .finally(() => {
-        if (active) setLabsLoading(false);
+        if (active) setLabsError(true);
       });
     return () => {
       active = false;
     };
-  }, [open, labsLoaded, labsLoading]);
+  }, [open, labs, labsRetry]);
 
   // Focus input & reset state on open
   useEffect(() => {
@@ -282,8 +283,57 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
     }
   }, [open]);
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const tabbable = () =>
+      Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button, input, select, textarea, [contenteditable], [tabindex]',
+        ),
+      ).filter(
+        (element) =>
+          element.tabIndex >= 0 &&
+          !element.matches(':disabled') &&
+          !element.closest('[inert]') &&
+          element.getClientRects().length > 0 &&
+          window.getComputedStyle(element).visibility === 'visible',
+      );
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || event.defaultPrevented) return;
+      const elements = tabbable();
+      const index = elements.findIndex((element) => element === document.activeElement);
+      if (index < 0 || (event.shiftKey ? index === 0 : index === elements.length - 1)) {
+        event.preventDefault();
+        const target = event.shiftKey ? elements.at(-1) : elements[0];
+        (target ?? dialog).focus();
+      }
+    };
+    const onFocus = (event: FocusEvent) => {
+      if (
+        event.target instanceof Node &&
+        !dialog.contains(event.target) &&
+        !document.querySelector('[aria-modal="true"]:not([aria-label="Global Command Palette"])')
+      ) {
+        (tabbable()[0] ?? dialog).focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('focusin', onFocus);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('focusin', onFocus);
+      if (
+        previous?.isConnected &&
+        !document.querySelector('[aria-modal="true"]:not([aria-label="Global Command Palette"])')
+      )
+        previous.focus();
+    };
+  }, [open]);
+
   const allItems = useMemo<PaletteItem[]>(() => {
-    const labItems: PaletteItem[] = labs.map((lab) => ({
+    const labItems: PaletteItem[] = (labs ?? []).map((lab) => ({
       id: `lab-${lab.id}`,
       group: 'Live Labs',
       title: lab.title,
@@ -373,6 +423,8 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
         return;
       }
       if (e.key === 'Enter' && flatOrdered[activeIndex]) {
+        // Let focused buttons activate normally instead of navigating the highlighted result.
+        if (e.target instanceof HTMLElement && e.target.closest('button, a')) return;
         e.preventDefault();
         const selected = flatOrdered[activeIndex];
         if (e.shiftKey && selected.workspaceHref) {
@@ -397,6 +449,8 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
   return (
     <div className={styles.backdrop} role="presentation" onClick={() => onOpenChange(false)}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={styles.dialog}
         role="dialog"
         aria-modal="true"
@@ -427,7 +481,7 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
         </div>
 
         <div className={styles.results} ref={listRef} role="listbox">
-          {flatOrdered.length === 0 ? (
+          {flatOrdered.length === 0 && !labsLoading && !labsError ? (
             <div className={styles.empty}>
               No matching pages, topics, or live labs for &ldquo;{query}&rdquo;.
             </div>
@@ -494,11 +548,20 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
               <kbd className={styles.kbd}>Shift+Enter</kbd> Lab Workspace
             </span>
           </div>
-          <span>
-            {labsLoading
-              ? 'Loading live labs…'
-              : `${labs.length} live labs · ${SECURITY_TOPICS.length} topics`}
+          <span role="status">
+            {labsLoading && 'Loading live labs…'}
+            {labsError && 'Could not load live labs.'}
+            {labs !== null && `${labs.length} live labs · ${SECURITY_TOPICS.length} topics`}
           </span>
+          {labsError && (
+            <button
+              type="button"
+              className={styles.escBadge}
+              onClick={() => setLabsRetry((attempt) => attempt + 1)}
+            >
+              Retry loading labs
+            </button>
+          )}
         </div>
       </div>
     </div>

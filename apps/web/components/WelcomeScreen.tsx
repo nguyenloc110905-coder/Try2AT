@@ -15,13 +15,13 @@ const HINT_LEVELS = [
   },
   {
     level: 'L2',
-    title: 'Guiding question',
+    title: 'Guided investigation',
     condition: 'Unlocks after 30 active minutes or 5 wrong submissions.',
   },
   {
     level: 'L3',
-    title: 'Technique name & external reference',
-    condition: 'Unlocks after writing at least 3 lines about what you tried.',
+    title: 'Relevant technique',
+    condition: 'Unlocks after L2 and an accepted reflection about what you tried.',
   },
   {
     level: 'L4',

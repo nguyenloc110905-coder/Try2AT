@@ -16,6 +16,7 @@ import {
   computeFirstBloodMap,
   computeLeaderboard,
   leagueForPoints,
+  isUserRanked,
   scoreSolve,
 } from './ranking.ts';
 
@@ -52,6 +53,13 @@ const NOW = Date.parse('2026-12-17T12:00:00.000Z');
 const DAY = 86_400_000;
 
 describe('Ranking Engine — Unit Tests (RNK-01..RNK-03)', () => {
+  it('requires explicit leaderboard consent and honors either opt-out flag', () => {
+    assert.equal(isUserRanked({}), false);
+    assert.equal(isUserRanked({ showOnLeaderboard: true }), true);
+    assert.equal(isUserRanked({ leaderboardOptIn: true }), true);
+    assert.equal(isUserRanked({ showOnLeaderboard: true, leaderboardOptIn: false }), false);
+    assert.equal(isUserRanked({ showOnLeaderboard: false, leaderboardOptIn: true }), false);
+  });
   it('computes base XP, First Blood (+75), Precision (+25), and Speed (+20) bonuses accurately', () => {
     const perfectFirstBlood = scoreSolve({
       difficulty: 'apprentice',
@@ -89,8 +97,14 @@ describe('Ranking Engine — Unit Tests (RNK-01..RNK-03)', () => {
   it('awards First Blood strictly to the earliest solver and excludes opted-out/disabled users', () => {
     const users: User[] = [
       { id: 'u_early_optout', name: 'Hidden', role: 'student', leaderboardOptIn: false },
-      { id: 'u_alice', name: 'Alice', handle: 'alice_sec', role: 'student' },
-      { id: 'u_bob', name: 'Bob', handle: 'bob_ops', role: 'student' },
+      {
+        id: 'u_alice',
+        name: 'Alice',
+        handle: 'alice_sec',
+        role: 'student',
+        showOnLeaderboard: true,
+      },
+      { id: 'u_bob', name: 'Bob', handle: 'bob_ops', role: 'student', showOnLeaderboard: true },
       { id: 'u_disabled', name: 'Banned', role: 'student', disabled: true },
     ];
     const progress: ProgressEntry[] = [
@@ -204,6 +218,7 @@ describe('Ranking Engine — Unit Tests (RNK-01..RNK-03)', () => {
       handle: `res_${i + 1}`,
       country: i % 2 === 0 ? 'VN' : 'US',
       role: 'student',
+      showOnLeaderboard: true,
     }));
 
     // Create distinct solve profiles across time windows & topics

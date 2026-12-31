@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import Link from 'next/link';
 import styles from '@/app/(app)/profile/profile.module.css';
 import { applyThemePreference } from '@/components/ThemeSync';
 import { ApiError, api } from '@/lib/api';
@@ -10,46 +11,52 @@ export interface PreferencesTabProps {
   onSaved: () => Promise<void>;
 }
 
+type PreferencesDraft = Pick<
+  NonNullable<Me['preferences']>,
+  'theme' | 'defaultLabTtlMinutes' | 'mysteryMode'
+> & { preferredDifficulty?: Difficulty };
+
 export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
-  const [themePref, setThemePref] = useState<'dark' | 'light' | 'system'>(
-    me.preferences?.theme ?? 'dark',
-  );
-  const [defaultLabTtl, setDefaultLabTtl] = useState(me.preferences?.defaultLabTtlMinutes ?? 60);
-  const [mysteryMode, setMysteryMode] = useState(Boolean(me.preferences?.mysteryMode));
-  const [weeklyGoalLabs, setWeeklyGoalLabs] = useState(me.preferences?.weeklyGoalLabs ?? 3);
-  const [preferredDifficulty, setPreferredDifficulty] = useState<Difficulty>(
-    me.preferredDifficulty ?? 'apprentice',
-  );
+  const [draft, setDraft] = useState<PreferencesDraft>({});
   const [prefBusy, setPrefBusy] = useState(false);
   const [prefMsg, setPrefMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  useEffect(() => {
-    setPreferredDifficulty(me.preferredDifficulty ?? 'apprentice');
-    setThemePref(me.preferences?.theme ?? 'dark');
-    setDefaultLabTtl(me.preferences?.defaultLabTtlMinutes ?? 60);
-    setMysteryMode(Boolean(me.preferences?.mysteryMode));
-    setWeeklyGoalLabs(me.preferences?.weeklyGoalLabs ?? 3);
-  }, [me]);
+  const saved = {
+    preferredDifficulty: me.preferredDifficulty ?? 'apprentice',
+    theme: me.preferences?.theme ?? 'dark',
+    defaultLabTtlMinutes: me.preferences?.defaultLabTtlMinutes ?? 60,
+    mysteryMode: Boolean(me.preferences?.mysteryMode),
+  };
+  const fields = { ...saved, ...draft };
+  const changes: PreferencesDraft = Object.fromEntries(
+    (Object.keys(draft) as (keyof PreferencesDraft)[])
+      .filter((field) => draft[field] !== saved[field])
+      .map((field) => [field, draft[field]]),
+  );
+  const dirty = Object.keys(changes).length > 0;
+
+  function edit(change: PreferencesDraft) {
+    setDraft((current) => ({ ...current, ...change }));
+  }
 
   async function savePreferences(e: React.FormEvent) {
     e.preventDefault();
+    if (prefBusy || !dirty) return;
+    const submitted = draft;
+    const { preferredDifficulty, ...preferences } = changes;
     setPrefBusy(true);
     setPrefMsg(null);
     try {
-      await api<Me>('/me', {
+      const updated = await api<Me>('/me', {
         method: 'PATCH',
         body: {
-          preferredDifficulty,
-          preferences: {
-            theme: themePref,
-            defaultLabTtlMinutes: Number(defaultLabTtl),
-            mysteryMode,
-            weeklyGoalLabs: Number(weeklyGoalLabs),
-          },
+          ...(preferredDifficulty ? { preferredDifficulty } : {}),
+          ...(Object.keys(preferences).length > 0 ? { preferences } : {}),
         },
       });
-      applyThemePreference(themePref);
+      if (preferences.theme) applyThemePreference(updated.preferences?.theme ?? preferences.theme);
       await onSaved();
+      setDraft((current) => (current === submitted ? {} : current));
       window.dispatchEvent(new Event('try2at:me-updated'));
       setPrefMsg({ kind: 'ok', text: 'Preferences saved.' });
     } catch (err) {
@@ -73,8 +80,8 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
             <select
               id="pref-theme"
               className="input"
-              value={themePref}
-              onChange={(e) => setThemePref(e.target.value as 'dark' | 'light' | 'system')}
+              value={fields.theme}
+              onChange={(e) => edit({ theme: e.target.value as PreferencesDraft['theme'] })}
             >
               <option value="dark">Dark (Obsidian Academy)</option>
               <option value="light">Light</option>
@@ -89,8 +96,8 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
             <select
               id="pref-diff"
               className="input"
-              value={preferredDifficulty}
-              onChange={(e) => setPreferredDifficulty(e.target.value as Difficulty)}
+              value={fields.preferredDifficulty}
+              onChange={(e) => edit({ preferredDifficulty: e.target.value as Difficulty })}
             >
               <option value="apprentice">Spark</option>
               <option value="practitioner">Blade</option>
@@ -111,8 +118,8 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
               max={240}
               step={15}
               className="input"
-              value={defaultLabTtl}
-              onChange={(e) => setDefaultLabTtl(Number(e.target.value))}
+              value={fields.defaultLabTtlMinutes}
+              onChange={(e) => edit({ defaultLabTtlMinutes: Number(e.target.value) })}
             />
             <span className={styles.hint}>
               Controls automatic lifetime for newly launched lab environments.
@@ -120,19 +127,11 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
           </div>
 
           <div className={styles.field}>
-            <label htmlFor="pref-goal" className={styles.label}>
-              Weekly Lab Target (labs / week)
-            </label>
-            <input
-              id="pref-goal"
-              type="number"
-              min={1}
-              max={100}
-              className="input"
-              value={weeklyGoalLabs}
-              onChange={(e) => setWeeklyGoalLabs(Number(e.target.value))}
-            />
-            <span className={styles.hint}>Drives your Adaptive Study Plan progress meter.</span>
+            <span className={styles.label}>Weekly Lab Target</span>
+            <span>{me.preferences?.weeklyGoalLabs ?? 3} labs / week</span>
+            <Link href="/progress" className="link">
+              Change weekly goal in Progress
+            </Link>
           </div>
         </div>
 
@@ -146,13 +145,13 @@ export default function PreferencesTab({ me, onSaved }: PreferencesTabProps) {
           <input
             type="checkbox"
             aria-label="Mystery Lab Mode by Default"
-            checked={mysteryMode}
-            onChange={(e) => setMysteryMode(e.target.checked)}
+            checked={fields.mysteryMode}
+            onChange={(e) => edit({ mysteryMode: e.target.checked })}
           />
         </div>
 
         <div className="row">
-          <button className="btn btn-primary" disabled={prefBusy}>
+          <button className="btn btn-primary" disabled={prefBusy || !dirty}>
             {prefBusy ? 'Saving…' : 'Save Preferences'}
           </button>
         </div>

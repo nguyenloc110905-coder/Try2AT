@@ -55,6 +55,7 @@ import {
   captureRawBodyVerify,
   createTrafficCaptureMiddleware,
 } from './traffic.ts';
+import { createGateHold } from './gate-hold.ts';
 import { escHtml, renderPage, renderThemeCss } from './ui.ts';
 
 /** How often a repeated solve is told to the portal again, and the pauses between failed tries. */
@@ -501,6 +502,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
             labId: spec.id,
             labTitle: spec.title,
             examOnly: Boolean(spec.examOnly),
+            capstone: spec.mode === 'capstone',
             topicLabel: spec.examOnly
               ? 'Assessment Target'
               : spec.mode === 'capstone'
@@ -672,6 +674,12 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     next();
   });
 
+  // The Gate's server side: holds browser requests (page loads and files included).
+  const gate = createGateHold((req) => getSess(req)?.tenant ?? null);
+  tenants.onReset((tenantId) => gate.releaseAll(tenantId));
+  router.post('/__gate', gate.control);
+  router.use(gate.hold);
+
   const ctx: LabContext = {
     spec,
     secret,
@@ -729,6 +737,8 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
         labId: spec.id,
         labTitle: spec.title,
         examOnly: Boolean(spec.examOnly),
+        capstone: spec.mode === 'capstone',
+        notesOwner: session?.tenant ?? null,
         topicLabel: spec.examOnly
           ? 'Assessment Target'
           : spec.mode === 'capstone'
@@ -887,7 +897,11 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
     }
     const rawAfter = String(req.query.after ?? '0').trim();
     const afterId = /^\d+$/.test(rawAfter) ? Number.parseInt(rawAfter, 10) : 0;
-    const result = trafficStore.list(authTenant.tenantId, afterId);
+    const result = trafficStore.list(
+      authTenant.tenantId,
+      afterId,
+      typeof req.query.run === 'string' ? req.query.run : undefined,
+    );
     res.json({ ok: true, labId: publicLabId, ...result });
   });
 
@@ -911,12 +925,17 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
     };
 
-    const initial = trafficStore.list(authTenant.tenantId, afterId);
+    const initial = trafficStore.list(
+      authTenant.tenantId,
+      afterId,
+      typeof req.query.run === 'string' ? req.query.run : undefined,
+    );
     writeEvent('init', {
       ok: true,
       labId: publicLabId,
       entries: initial.entries,
       latestId: initial.latestId,
+      runId: initial.runId,
     });
 
     const unsubscribe = trafficStore.subscribe(authTenant.tenantId, (entry) => {
@@ -951,7 +970,7 @@ export async function createLabRouter(opts: LabMountOptions): Promise<{
       return void res.status(401).json({ error: 'Authentication required to clear lab traffic.' });
     }
     const latestId = trafficStore.clear(authTenant.tenantId);
-    res.json({ ok: true, labId: publicLabId, cleared: true, latestId });
+    res.json({ ok: true, labId: publicLabId, cleared: true, latestId, runId: trafficStore.runId });
   });
 
   router.post('/api/reset', (req, res) => {

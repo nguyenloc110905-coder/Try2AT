@@ -76,6 +76,7 @@ export default function CommunityPage() {
     Record<string, { upvoted: boolean; upvoteCount: number }>
   >({});
   const [votingId, setVotingId] = useState<string | null>(null);
+  const [voteErrors, setVoteErrors] = useState<Record<string, boolean>>({});
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [selectedLabId, setSelectedLabId] = useState('');
@@ -125,12 +126,15 @@ export default function CommunityPage() {
   async function handleToggleUpvote(item: CommunityHubWriteup) {
     if (votingId) return;
     setVotingId(item.id);
+    setVoteErrors((current) => ({ ...current, [item.id]: false }));
     try {
       const res = await toggleCommunityWriteupUpvote(item.id);
       setUpvoteOverrides((prev) => ({
         ...prev,
         [item.id]: { upvoted: res.upvoted, upvoteCount: res.upvoteCount },
       }));
+    } catch {
+      setVoteErrors((current) => ({ ...current, [item.id]: true }));
     } finally {
       setVotingId(null);
     }
@@ -246,7 +250,7 @@ export default function CommunityPage() {
             className={`${styles.sortBtn} ${sort === 'top' ? styles.sortBtnActive : ''}`}
             onClick={() => setSort('top')}
           >
-            Most Upvoted
+            Most Interest
           </button>
           <button
             type="button"
@@ -257,6 +261,11 @@ export default function CommunityPage() {
           </button>
         </div>
       </div>
+
+      <p className="muted small">
+        The arrow shows interest in a writeup, including before it is unlocked; it is not a quality
+        rating.
+      </p>
 
       {loading && !data ? (
         <Skeleton lines={8} />
@@ -276,6 +285,7 @@ export default function CommunityPage() {
         <div className={styles.list}>
           {items.map((item) => {
             const expanded = Boolean(expandedIds[item.id]);
+            const voteErrorId = voteErrors[item.id] ? `vote-error-${item.id}` : undefined;
             return (
               <article key={item.id} className={styles.card}>
                 <div className={styles.upvoteCol}>
@@ -283,8 +293,11 @@ export default function CommunityPage() {
                     type="button"
                     className={`${styles.upvoteBtn} ${item.upvoted ? styles.upvoteBtnActive : ''}`}
                     aria-pressed={item.upvoted}
-                    aria-label={`Upvote writeup (${item.upvoteCount})`}
-                    disabled={votingId === item.id}
+                    aria-label={`${item.upvoted ? 'Remove interest from' : 'Show interest in'} writeup (${item.upvoteCount})`}
+                    title="Show interest in this writeup, even before unlocking it"
+                    aria-describedby={voteErrorId}
+                    aria-busy={votingId === item.id}
+                    disabled={votingId !== null}
                     onClick={() => void handleToggleUpvote(item)}
                   >
                     <span aria-hidden="true">▲</span>
@@ -305,6 +318,11 @@ export default function CommunityPage() {
                   </div>
 
                   <h2 className={styles.cardTitle}>{item.title}</h2>
+                  {voteErrorId && (
+                    <p id={voteErrorId} className="form-err small" role="alert">
+                      Could not save your vote. Select the vote button to try again.
+                    </p>
+                  )}
 
                   <div className={styles.authorRow}>
                     <span>

@@ -19,6 +19,14 @@ export default function ProfileShowcaseTab({
   onChangeAvatarUrl,
   onSaved,
 }: ProfileShowcaseTabProps) {
+  const { name, handle, bio, country, organization, socialLinks } = me;
+  const github = socialLinks?.github;
+  const linkedin = socialLinks?.linkedin;
+  const website = socialLinks?.website;
+  const leaderboardEnabled =
+    me.showOnLeaderboard !== false &&
+    me.leaderboardOptIn !== false &&
+    (me.showOnLeaderboard === true || me.leaderboardOptIn === true);
   const [nameInput, setNameInput] = useState(me.name ?? '');
   const [handleInput, setHandleInput] = useState(me.handle ?? '');
   const [bioInput, setBioInput] = useState(me.bio ?? '');
@@ -27,21 +35,21 @@ export default function ProfileShowcaseTab({
   const [githubInput, setGithubInput] = useState(me.socialLinks?.github ?? '');
   const [linkedinInput, setLinkedinInput] = useState(me.socialLinks?.linkedin ?? '');
   const [websiteInput, setWebsiteInput] = useState(me.socialLinks?.website ?? '');
-  const [showOnLeaderboard, setShowOnLeaderboard] = useState(me.showOnLeaderboard !== false);
+  const [showOnLeaderboard, setShowOnLeaderboard] = useState(leaderboardEnabled);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
-    setNameInput(me.name ?? '');
-    setHandleInput(me.handle ?? '');
-    setBioInput(me.bio ?? '');
-    setCountryInput(me.country ?? '');
-    setOrgInput(me.organization ?? '');
-    setGithubInput(me.socialLinks?.github ?? '');
-    setLinkedinInput(me.socialLinks?.linkedin ?? '');
-    setWebsiteInput(me.socialLinks?.website ?? '');
-    setShowOnLeaderboard(me.showOnLeaderboard !== false);
-  }, [me]);
+    setNameInput(name ?? '');
+    setHandleInput(handle ?? '');
+    setBioInput(bio ?? '');
+    setCountryInput(country ?? '');
+    setOrgInput(organization ?? '');
+    setGithubInput(github ?? '');
+    setLinkedinInput(linkedin ?? '');
+    setWebsiteInput(website ?? '');
+    setShowOnLeaderboard(leaderboardEnabled);
+  }, [name, handle, bio, country, organization, github, linkedin, website, leaderboardEnabled]);
 
   const savedHandle = me.handle?.trim();
 

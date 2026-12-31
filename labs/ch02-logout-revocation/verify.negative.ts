@@ -15,13 +15,17 @@ export default async function negative(ctx: Ctx) {
       !r.text.includes(ctx.flag('u_normal')),
       what + ' must not reveal the flag: ' + r.text.slice(0, 600),
     );
-  clean(await c.get('/workbench'), 'workbench');
+  const workbench = await c.get('/workbench');
+  clean(workbench, 'workbench');
+  assert(workbench.text.includes('Sign out'), 'workbench provides a sign-out example');
   const old = /accessToken=(\w+)/.exec((await c.get('/api/kiosk/log')).text)![1]!;
   clean(
     await c.req('/api/reports/manager', { headers: { authorization: 'Bearer ' + old } }),
     'revoked access token',
   );
   const own = (await c.post('/api/session', { username: 'front', password: 'front123' })).json();
+  const logout = await c.post('/api/session/logout', { accessToken: own.accessToken });
+  assert(logout.status === 200 && logout.json().signedOut, 'own session can sign out');
   clean(
     await c.req('/api/reports/manager', {
       headers: { authorization: 'Bearer ' + own.accessToken },

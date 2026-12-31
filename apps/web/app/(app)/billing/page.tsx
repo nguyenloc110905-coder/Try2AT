@@ -3,6 +3,8 @@
 import PageTitle from '@/components/PageTitle';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import Modal from '@/components/Modal';
+import { useApi } from '@/lib/use-api';
 import {
   ApiError,
   confirmSandboxBilling,
@@ -18,6 +20,7 @@ import type {
   BillingPlanId,
   BillingPlansResponse,
   ExamTierId,
+  Me,
 } from '../../../lib/types';
 import styles from './billing.module.css';
 
@@ -35,6 +38,7 @@ function formatVnd(amount: number): string {
 }
 
 export default function BillingPage() {
+  const me = useApi<Me>('/me');
   const [plansData, setPlansData] = useState<BillingPlansResponse | null>(null);
   const [billingMe, setBillingMe] = useState<BillingMeResponse | null>(null);
   const [provider, setProvider] = useState<'stripe' | 'payos'>('stripe');
@@ -51,6 +55,7 @@ export default function BillingPage() {
   const [quoteSeats, setQuoteSeats] = useState('25');
   const [quoteNotes, setQuoteNotes] = useState('');
   const [quoteSubmitting, setQuoteSubmitting] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
 
   const loadBilling = useCallback(async () => {
     setLoading(true);
@@ -76,18 +81,16 @@ export default function BillingPage() {
   }, [loadBilling]);
 
   useEffect(() => {
-    if (!sandboxModalOpen && !quoteModalOpen) return;
+    if (!sandboxModalOpen) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== 'Escape') return;
       if (sandboxModalOpen && busyKey !== 'sandbox_confirm') {
         setCheckoutNote(null);
-      } else if (quoteModalOpen && !quoteSubmitting) {
-        setQuoteModalOpen(false);
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sandboxModalOpen, quoteModalOpen, busyKey, quoteSubmitting]);
+  }, [sandboxModalOpen, busyKey]);
 
   async function handlePlanCheckout(planId: BillingPlanId) {
     setBusyKey(`plan_${planId}`);
@@ -169,8 +172,9 @@ export default function BillingPage() {
 
   async function handleQuoteSubmit(e: FormEvent) {
     e.preventDefault();
+    if (quoteSubmitting) return;
     setQuoteSubmitting(true);
-    setError(null);
+    setQuoteError(null);
     setInfoNote(null);
     try {
       const res = await submitSeatQuoteRequest({
@@ -188,7 +192,12 @@ export default function BillingPage() {
         `Seat quote request submitted (${res.quote.id}) for ${res.quote.orgName} (${res.quote.seats} seats). Confirmation sent to ${res.quote.contactEmail}.`,
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to submit seat quote request.');
+      setQuoteError(err instanceof ApiError ? err.message : 'Unable to submit seat quote request.');
+      if (err instanceof ApiError && err.code === 'feature_paused') {
+        setPlansData(
+          (current) => current && { ...current, checkoutOpen: false, quoteRequestsPaused: true },
+        );
+      }
     } finally {
       setQuoteSubmitting(false);
     }
@@ -198,6 +207,7 @@ export default function BillingPage() {
   const vouchers = billingMe?.vouchers ?? { tcwa: 0, tcwp: 0, tcae: 0 };
   const isPayos = provider === 'payos';
   const checkoutOpen = plansData?.checkoutOpen === true;
+  const quoteRequestsPaused = plansData?.quoteRequestsPaused === true && me.data?.role !== 'staff';
   const providers = plansData?.providers ?? [];
   const sandboxEnabled = Boolean(plansData?.sandboxEnabled ?? billingMe?.sandboxEnabled);
 
@@ -217,6 +227,12 @@ export default function BillingPage() {
             <strong className="mono">{activePlan.toUpperCase()}</strong>
             {billingMe?.status && <span className="muted small">({billingMe.status})</span>}
           </div>
+          {billingMe && billingMe.subscribedPlan && billingMe.subscribedPlan !== activePlan && (
+            <p className="muted small">
+              Subscribed plan: {billingMe.subscribedPlan.toUpperCase()} · Payment status:{' '}
+              {billingMe.status} · Effective access: {activePlan.toUpperCase()}
+            </p>
+          )}
 
           {billingMe?.hasStripeCustomer && (
             <button
@@ -380,11 +396,20 @@ export default function BillingPage() {
                         <button
                           type="button"
                           className="btn btn-ghost"
-                          onClick={() => setQuoteModalOpen(true)}
+                          disabled={quoteRequestsPaused}
+                          onClick={() => {
+                            setQuoteError(null);
+                            setQuoteModalOpen(true);
+                          }}
                         >
                           Request Seat Quote
                         </button>
                       </div>
+                      {quoteRequestsPaused && (
+                        <p className="muted small">
+                          Enterprise seat quote requests are paused. Please try again later.
+                        </p>
+                      )}
                       {sandboxEnabled && checkoutOpen && (
                         <button
                           type="button"
@@ -427,7 +452,7 @@ export default function BillingPage() {
         )}
       </section>
 
-      <section aria-label="Practical exam vouchers">
+      <section id="exam-vouchers" aria-label="Practical exam vouchers">
         <div className={styles.sectionHeader}>
           <h2 className={styles.sectionTitle}>Practical Certification Exam Vouchers</h2>
           <Link href="/exam" className="link small">
@@ -592,87 +617,81 @@ export default function BillingPage() {
         </div>
       )}
 
-      {quoteModalOpen && (
-        <div
-          className={styles.modalBackdrop}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="seat-quote-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !quoteSubmitting) {
-              setQuoteModalOpen(false);
-            }
-          }}
-        >
-          <div className={styles.modalCard}>
-            <h2 id="seat-quote-title" className={styles.sectionTitle}>
-              Request Enterprise Seat Quote
-            </h2>
-            <p className="muted small" style={{ margin: 0 }}>
-              Tell us about your security team size and SSO/SCIM requirements. Our enterprise team
-              will respond within 1 business day.
+      <Modal
+        open={quoteModalOpen}
+        title="Request Enterprise Seat Quote"
+        onClose={() => {
+          if (!quoteSubmitting) setQuoteModalOpen(false);
+        }}
+      >
+        <p className="muted small" style={{ margin: 0 }}>
+          Tell us about your security team size and SSO/SCIM requirements. Our enterprise team will
+          respond within 1 business day.
+        </p>
+        <form className={styles.modalForm} onSubmit={(e) => void handleQuoteSubmit(e)}>
+          {quoteError && (
+            <p className="form-err" role="alert">
+              {quoteError}
             </p>
-            <form className={styles.modalForm} onSubmit={(e) => void handleQuoteSubmit(e)}>
-              <label className={styles.field}>
-                Organization Name
-                <input
-                  className={styles.input}
-                  required
-                  placeholder="Acme Security Engineering"
-                  value={quoteOrgName}
-                  onChange={(e) => setQuoteOrgName(e.target.value)}
-                />
-              </label>
-              <label className={styles.field}>
-                Work Contact Email
-                <input
-                  className={styles.input}
-                  type="email"
-                  required
-                  placeholder="security-lead@acme.com"
-                  value={quoteEmail}
-                  onChange={(e) => setQuoteEmail(e.target.value)}
-                />
-              </label>
-              <label className={styles.field}>
-                Estimated Seats
-                <input
-                  className={styles.input}
-                  type="number"
-                  min={1}
-                  max={100000}
-                  required
-                  value={quoteSeats}
-                  onChange={(e) => setQuoteSeats(e.target.value)}
-                />
-              </label>
-              <label className={styles.field}>
-                Notes &amp; Compliance Requirements (optional)
-                <textarea
-                  className={styles.textarea}
-                  placeholder="Okta SAML 2.0, SCIM 2.0 provisioning, quarterly CISO reports..."
-                  maxLength={2000}
-                  value={quoteNotes}
-                  onChange={(e) => setQuoteNotes(e.target.value)}
-                />
-              </label>
-              <div className={styles.modalActions}>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={quoteSubmitting}
-                  onClick={() => setQuoteModalOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={quoteSubmitting}>
-                  {quoteSubmitting ? 'Submitting…' : 'Submit Quote Request'}
-                </button>
-              </div>
-            </form>
+          )}
+          <label className={styles.field}>
+            Organization Name
+            <input
+              className={styles.input}
+              required
+              placeholder="Acme Security Engineering"
+              value={quoteOrgName}
+              onChange={(e) => setQuoteOrgName(e.target.value)}
+            />
+          </label>
+          <label className={styles.field}>
+            Work Contact Email
+            <input
+              className={styles.input}
+              type="email"
+              required
+              placeholder="security-lead@acme.com"
+              value={quoteEmail}
+              onChange={(e) => setQuoteEmail(e.target.value)}
+            />
+          </label>
+          <label className={styles.field}>
+            Estimated Seats
+            <input
+              className={styles.input}
+              type="number"
+              min={1}
+              max={100000}
+              required
+              value={quoteSeats}
+              onChange={(e) => setQuoteSeats(e.target.value)}
+            />
+          </label>
+          <label className={styles.field}>
+            Notes &amp; Compliance Requirements (optional)
+            <textarea
+              className={styles.textarea}
+              placeholder="Okta SAML 2.0, SCIM 2.0 provisioning, quarterly CISO reports..."
+              maxLength={2000}
+              value={quoteNotes}
+              onChange={(e) => setQuoteNotes(e.target.value)}
+            />
+          </label>
+          <div className={styles.modalActions}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={quoteSubmitting}
+              onClick={() => setQuoteModalOpen(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={quoteSubmitting}>
+              {quoteSubmitting ? 'Submitting…' : 'Submit Quote Request'}
+            </button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 }

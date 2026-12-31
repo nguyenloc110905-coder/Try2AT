@@ -72,7 +72,14 @@ export default function AdminLabChecksPage() {
   // "View report" links point at one lab; the browser looked for it before the rows arrived.
   useEffect(() => {
     if (items.length === 0 || !window.location.hash) return;
-    document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView({
+    let labId: string;
+    try {
+      labId = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      // A malformed or truncated link should not stop the report from rendering.
+      return;
+    }
+    document.getElementById(labId)?.scrollIntoView({
       block: 'center',
     });
   }, [items]);
@@ -160,7 +167,11 @@ export default function AdminLabChecksPage() {
         <div>
           <PageTitle id="adm-lab-checks-title" className="h-page" text="Kết quả bộ kiểm lab" />
           <p className="muted small">
-            Kiểm lần cuối: {formatLastCheckedAt(summary.latestCheckAt, 'vi-VN')}
+            {loading && items.length === 0
+              ? 'Đang tải kết quả kiểm…'
+              : errorMessage
+                ? 'Không tải được kết quả kiểm.'
+                : `${summary.passed + summary.failed}/${summary.total} lab có kết quả · Kiểm lần cuối: ${formatLastCheckedAt(summary.latestCheckAt, 'vi-VN')}`}
           </p>
         </div>
         <Button

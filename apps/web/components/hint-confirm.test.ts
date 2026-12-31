@@ -54,7 +54,7 @@ test('UXP-022: each L1-L3 level provides distinct copy, timeline recording notic
   assert.equal(descriptions.size, 3, 'L1-L3 descriptions must be distinct');
 });
 
-test('UXP-022: L3 unlock requires at least 3 valid lines of reflection notes', () => {
+test('UXP-022: L3 permits submitting a reflection for server validation', () => {
   assert.equal(MIN_NOTE_LINES_FOR_L3, 3);
   assert.equal(countValidNoteLines(''), 0);
   assert.equal(countValidNoteLines('a\nbb\nccc\n   \n'), 0);
@@ -75,11 +75,12 @@ test('UXP-022: L3 unlock requires at least 3 valid lines of reflection notes', (
   assert.equal(l2.canConfirm, true);
   assert.equal(l2.requirementMessage, null);
 
-  const l3NotReady = evaluateHintConfirmReadiness(3, { note: 'Tried A\nResult B' });
+  const l3NotReady = evaluateHintConfirmReadiness(3, { note: '' });
   assert.equal(l3NotReady.canConfirm, false);
-  assert.equal(l3NotReady.validNoteLines, 2);
-  assert.equal(l3NotReady.missingNoteLines, 1);
-  assert.ok(l3NotReady.requirementMessage?.includes('3 lines'));
+  assert.equal(l3NotReady.validNoteLines, 0);
+  assert.equal(l3NotReady.missingNoteLines, 3);
+  assert.ok(l3NotReady.requirementMessage?.includes('server checks'));
+  assert.equal(evaluateHintConfirmReadiness(3, { note: 'A detailed paragraph' }).canConfirm, true);
 
   const l3ReadyByNote = evaluateHintConfirmReadiness(3, {
     note: 'Tested endpoint A on API\nReceived 200 OK\nSuspect missing ownership check on server',

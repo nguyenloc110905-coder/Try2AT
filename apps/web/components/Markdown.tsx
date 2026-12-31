@@ -28,17 +28,29 @@ function renderInlineTokens(tokens: InlineToken[], keyPrefix: string): ReactNode
   });
 }
 
-function renderBlock(block: BlockNode, idx: number): ReactNode {
+function renderBlock(block: BlockNode, idx: number, headingIdPrefix?: string): ReactNode {
   const key = `b-${idx}`;
   switch (block.type) {
     case 'heading':
       if (block.level === 1) {
-        return <h2 key={key}>{renderInlineTokens(block.children, key)}</h2>;
+        return (
+          <h2 key={key} id={headingIdPrefix ? `${headingIdPrefix}-${idx}` : undefined}>
+            {renderInlineTokens(block.children, key)}
+          </h2>
+        );
       }
       if (block.level === 2) {
-        return <h3 key={key}>{renderInlineTokens(block.children, key)}</h3>;
+        return (
+          <h3 key={key} id={headingIdPrefix ? `${headingIdPrefix}-${idx}` : undefined}>
+            {renderInlineTokens(block.children, key)}
+          </h3>
+        );
       }
-      return <h4 key={key}>{renderInlineTokens(block.children, key)}</h4>;
+      return (
+        <h4 key={key} id={headingIdPrefix ? `${headingIdPrefix}-${idx}` : undefined}>
+          {renderInlineTokens(block.children, key)}
+        </h4>
+      );
     case 'paragraph':
       return <p key={key}>{renderInlineTokens(block.children, key)}</p>;
     case 'codeblock':
@@ -67,7 +79,15 @@ function renderBlock(block: BlockNode, idx: number): ReactNode {
 }
 
 /** Pure React Markdown renderer with zero raw HTML injection. */
-export default function Markdown({ text }: { text: string }) {
+export default function Markdown({
+  text,
+  headingIdPrefix,
+}: {
+  text: string;
+  headingIdPrefix?: string;
+}) {
   const blocks = parseMarkdownBlocks(text);
-  return <div className="md">{blocks.map((block, i) => renderBlock(block, i))}</div>;
+  return (
+    <div className="md">{blocks.map((block, i) => renderBlock(block, i, headingIdPrefix))}</div>
+  );
 }

@@ -15,6 +15,7 @@ export const needsSignIn = (pathname: string): boolean => SIGNED_IN.test(pathnam
 /** Pages that stay up: the notice itself, staff sign-in, certificate checks and legal pages. */
 export function staysOpen(pathname: string, search: URLSearchParams): boolean {
   if (pathname === '/login') return search.get('staff') === '1';
+  if (pathname === '/session-handoff') return true;
   return /^\/(maintenance|verify|privacy|terms|rules|admin|staff)(\/|$)/.test(pathname);
 }
 

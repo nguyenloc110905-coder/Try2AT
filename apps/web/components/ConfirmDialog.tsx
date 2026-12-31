@@ -11,6 +11,7 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   tone?: 'primary' | 'danger';
   busy?: boolean;
+  errorMessage?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -28,6 +29,7 @@ export default function ConfirmDialog({
   cancelLabel = localText('Cancel'),
   tone = 'primary',
   busy = false,
+  errorMessage,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -40,6 +42,11 @@ export default function ConfirmDialog({
             <li key={item}>{item}</li>
           ))}
         </ul>
+      )}
+      {errorMessage && (
+        <p className="form-err" role="alert">
+          {errorMessage}
+        </p>
       )}
       <div className="modal-foot">
         <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>

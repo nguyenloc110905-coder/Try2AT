@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import Notice from '@/components/admin/Notice';
 import { useAdminAction } from '@/components/admin/use-admin-action';
 import Badge from '@/components/Badge';
@@ -14,6 +14,7 @@ import { api } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 
 type Mode = 'off' | 'banner' | 'lock';
+type MaintenanceDraft = { mode: Mode; message: string; eta: string };
 
 const FEATURE: Record<SiteFeature, { title: string; effect: string }> = {
   signups: {
@@ -45,25 +46,26 @@ const MODE_LABEL: Record<Mode, string> = {
 export default function AdminSitePage() {
   const { data, loading, error, reload } = useApi<AdminSiteResponse>('/admin/site');
   const { busy, notice, run } = useAdminAction(reload);
-  const [mode, setMode] = useState<Mode>('off');
-  const [message, setMessage] = useState('');
-  const [eta, setEta] = useState('');
-
-  const live: Mode = data?.maintenance.enabled ? (data.maintenance.mode ?? 'banner') : 'off';
-  useEffect(() => {
-    if (!data) return;
-    setMode(live);
-    setMessage(data.maintenance.message);
-    setEta(data.maintenance.eta ?? '');
-  }, [data, live]);
+  const [draft, setDraft] = useState<MaintenanceDraft | null>(null);
 
   if (loading && !data) return <Skeleton lines={6} />;
   if (error) return <InlineError message={error.message} onRetry={() => void reload()} />;
   if (!data) return null;
+  const live: Mode = data.maintenance.enabled ? (data.maintenance.mode ?? 'banner') : 'off';
+  const saved: MaintenanceDraft = {
+    mode: live,
+    message: data.maintenance.message,
+    eta: data.maintenance.eta ?? '',
+  };
+  const { mode, message, eta } = draft ?? saved;
+  function editDraft(change: Partial<MaintenanceDraft>) {
+    setDraft((current) => ({ ...(current ?? saved), ...change }));
+  }
 
-  function save(e: FormEvent) {
+  async function save(e: FormEvent) {
     e.preventDefault();
-    void run(
+    const submitted = draft;
+    const updated = await run(
       () =>
         api('/admin/maintenance', {
           method: 'POST',
@@ -76,6 +78,7 @@ export default function AdminSitePage() {
         }),
       'Đã lưu. Web thật cập nhật trong vòng một phút.',
     );
+    if (updated) setDraft((current) => (current === submitted ? null : current));
   }
 
   return (
@@ -95,13 +98,13 @@ export default function AdminSitePage() {
               tone={live === 'lock' ? 'danger' : live === 'banner' ? 'warning' : 'success'}
             />
           </div>
-          <form onSubmit={save} className="stack">
+          <form onSubmit={(event) => void save(event)} className="stack">
             <Select
               id="site-mode"
               label="Trạng thái trang"
               required
               value={mode}
-              onChange={(e) => setMode(e.target.value as Mode)}
+              onChange={(e) => editDraft({ mode: e.target.value as Mode })}
               options={[
                 { value: 'off', label: 'Đang mở' },
                 { value: 'banner', label: 'Mở, hiện thông báo' },
@@ -122,7 +125,7 @@ export default function AdminSitePage() {
                   label="Thông báo cho học viên"
                   maxLength={500}
                   value={message}
-                  onChange={(e) => setMessage(e.target.value)}
+                  onChange={(e) => editDraft({ message: e.target.value })}
                 />
                 <TextInput
                   id="site-eta"
@@ -130,11 +133,11 @@ export default function AdminSitePage() {
                   placeholder="ví dụ: 14:30 hôm nay"
                   maxLength={100}
                   value={eta}
-                  onChange={(e) => setEta(e.target.value)}
+                  onChange={(e) => editDraft({ eta: e.target.value })}
                 />
               </>
             )}
-            <div>
+            <div className="row">
               <Button
                 type="submit"
                 variant={mode === 'lock' ? 'danger' : 'primary'}
@@ -142,6 +145,16 @@ export default function AdminSitePage() {
               >
                 {mode === 'lock' ? 'Khóa trang' : 'Lưu'}
               </Button>
+              {draft && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setDraft(null)}
+                >
+                  Hủy bản nháp
+                </Button>
+              )}
             </div>
           </form>
         </section>

@@ -6,11 +6,42 @@ import { labSecret, sign } from '../../core/crypto.ts';
 import { loadLab } from '../../core/spec.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createLabRouter } from '../lab-shop/lab-router.ts';
-import { subscribeTraffic, trafficTenantKey } from '../lab-shop/traffic.ts';
+import { subscribeTraffic, trafficTenantKey, TrafficStore } from '../lab-shop/traffic.ts';
 import { createApp } from './app.ts';
 import type { Config } from './config.ts';
 
 const MASTER = 'sse-traffic-test-master-secret-0123456789abcdef';
+
+it('returns the new run buffer when a client supplies an old run ID', () => {
+  const oldStore = new TrafficStore();
+  const newStore = new TrafficStore();
+  const input = {
+    ts: 1,
+    method: 'GET',
+    path: '/new',
+    httpVersion: '1.1',
+    source: 'target' as const,
+    requestHeaders: {},
+    requestBody: '',
+    requestTruncated: false,
+    status: 200,
+    statusText: 'OK',
+    responseHeaders: {},
+    responseBody: '',
+    responseLength: 0,
+    responseTruncated: false,
+    contentType: '',
+    durationMs: 1,
+  };
+  newStore.record('learner', input);
+  assert.equal(newStore.list('learner', 1, newStore.runId).entries.length, 0);
+  const recovered = newStore.list('learner', 1, oldStore.runId);
+  assert.equal(recovered.runId, newStore.runId);
+  assert.deepEqual(
+    recovered.entries.map((entry) => entry.path),
+    ['/new'],
+  );
+});
 
 async function startServer(app: express.Express) {
   const srv = createServer(app);
@@ -278,6 +309,35 @@ describe('Real-Time SSE Traffic Streaming (lab-shop & portal)', () => {
       assert.ok(portalInit, 'Expected init event on portal SSE stream');
       assert.equal(portalInit.event, 'init');
       assert.equal(portalInit.data.labId, spec.id);
+      assert.match(portalInit.data.runId, /^[a-f0-9-]{36}$/);
+      const trafficUrl = `${portalSrv.baseUrl}/api/labs/${spec.id}/traffic`;
+      const snapshotResponse = await fetch(trafficUrl, { headers: { cookie: alicePortalCookie } });
+      assert.equal(snapshotResponse.status, 200);
+      const snapshot = (await snapshotResponse.json()) as {
+        runId: string;
+        latestId: number;
+        entries: unknown[];
+      };
+      assert.equal(snapshot.runId, portalInit.data.runId);
+      assert.ok(snapshot.entries.length > 0);
+      const current = await fetch(
+        `${trafficUrl}?after=${snapshot.latestId}&run=${snapshot.runId}`,
+        { headers: { cookie: alicePortalCookie } },
+      );
+      assert.equal(((await current.json()) as { entries: unknown[] }).entries.length, 0);
+      const stale = await fetch(
+        `${trafficUrl}?after=${snapshot.latestId}&run=00000000-0000-0000-0000-000000000000`,
+        { headers: { cookie: alicePortalCookie } },
+      );
+      assert.ok(((await stale.json()) as { entries: unknown[] }).entries.length > 0);
+      const staleStream = await openSseReader(
+        `${portalSrv.baseUrl}/api/labs/${spec.id}/traffic/stream?after=${snapshot.latestId}&run=00000000-0000-0000-0000-000000000000`,
+        { cookie: alicePortalCookie },
+      );
+      openReaders.push(staleStream);
+      const staleInit = await staleStream.nextEvent();
+      assert.equal(staleInit?.data.runId, snapshot.runId);
+      assert.ok(staleInit?.data.entries.length > 0);
 
       // Bob sends a Repeater request via Portal -> MUST NOT appear on Alice's Portal SSE stream
       const bobProxyRes = await fetch(`${portalSrv.baseUrl}/api/labs/${spec.id}/proxy`, {

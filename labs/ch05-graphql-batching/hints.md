@@ -8,7 +8,7 @@ Sign in as `alice` / `alice123`, then open **Loyalty API** in the MiniMart navig
 
 ## L2
 
-Notice that sending `checkPromo(code: "VIP-10")` one HTTP request at a time will trigger `HTTP 429` after 3 requests—well before you can check all 10 candidate codes (`VIP-10` through `VIP-19`). Consider how GraphQL aliases (`aliasName: checkPromo(...)`) let you execute multiple lookups in one HTTP body.
+Sending `checkPromo(code: "VIP-10")` one HTTP request at a time triggers `HTTP 429` after 3 requests, before all 10 candidate codes (`VIP-10` through `VIP-19`) can be checked. How could GraphQL aliases (`aliasName: checkPromo(...)`) combine lookups in one HTTP body?
 
 ## L3
 

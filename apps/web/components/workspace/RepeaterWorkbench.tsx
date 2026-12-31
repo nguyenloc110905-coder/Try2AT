@@ -10,6 +10,10 @@ import {
 } from '@/lib/decoder';
 import type { LabProxyMethod } from '@/lib/types';
 import {
+  retryWorkspaceSessionStorage,
+  useWorkspaceSessionState,
+} from '@/lib/use-workspace-session-state';
+import {
   HEADER_PRESETS,
   HTTP_METHODS,
   QUICK_REPEATER_PATHS,
@@ -32,6 +36,7 @@ function statusToneClass(status: number): string {
 }
 
 export interface RepeaterWorkbenchProps {
+  sessionScope: string | null;
   launchUrl: string | null;
   isExamMode?: boolean;
   repeaterMode: RepeaterEditorMode;
@@ -45,6 +50,8 @@ export interface RepeaterWorkbenchProps {
   reqBody: string;
   onChangeReqBody: (b: string) => void;
   rawRequestText: string;
+  forgeStorageError: boolean;
+  forgeReadError: boolean;
   onChangeRawRequestText: (raw: string) => void;
   sending: boolean;
   proxyError: string | null;
@@ -63,6 +70,7 @@ export interface RepeaterWorkbenchProps {
 }
 
 const RepeaterWorkbench = memo(function RepeaterWorkbench({
+  sessionScope,
   launchUrl,
   isExamMode = false,
   repeaterMode,
@@ -76,6 +84,8 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   reqBody,
   onChangeReqBody,
   rawRequestText,
+  forgeStorageError,
+  forgeReadError,
   onChangeRawRequestText,
   sending,
   proxyError,
@@ -92,8 +102,13 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
   onOpenVolley,
   onFlipMethod,
 }: RepeaterWorkbenchProps) {
-  const [reqSubTab, setReqSubTab] = useState<RequestSubTab>('headers');
+  const [reqSubTab, setReqSubTab] = useWorkspaceSessionState<RequestSubTab>(
+    sessionScope,
+    'forge-form-tab',
+    'headers',
+  );
   const [copiedRepeater, setCopiedRepeater] = useState(false);
+  const [temporaryEditor, setTemporaryEditor] = useState(false);
   const [sendPulseId, setSendPulseId] = useState(0);
   const [cookieSyncNotice, setCookieSyncNotice] = useState<string | null>(null);
   const cookieSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -102,6 +117,10 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
     setSendPulseId((n) => n + 1);
     onSendProxy(opts);
   }
+
+  useEffect(() => {
+    setTemporaryEditor(false);
+  }, [sessionScope]);
 
   useEffect(() => {
     return () => {
@@ -185,8 +204,40 @@ const RepeaterWorkbench = memo(function RepeaterWorkbench({
     }
   }
 
+  if (forgeReadError && !temporaryEditor) {
+    return (
+      <div className={styles.repeaterPanel} role="alert">
+        <p>
+          Saved Forge data could not be read. Your saved data has not been overwritten. Check
+          browser storage and try again.
+        </p>
+        <button type="button" className="btn btn-secondary" onClick={retryWorkspaceSessionStorage}>
+          Retry loading
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={() => setTemporaryEditor(true)}>
+          Use temporary editor
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.repeaterPanel}>
+      {forgeReadError && temporaryEditor && (
+        <p role="alert" className="form-err">
+          Some Forge changes cannot be saved while the stored data is unreadable. Copy your work
+          before leaving this page.
+        </p>
+      )}
+      {!forgeReadError && forgeStorageError && (
+        <div role="alert" className="form-err">
+          Forge changes could not be saved in this browser session. Keep this tab open and allow
+          site storage or free space before retrying.{' '}
+          <button type="button" className="btn btn-ghost" onClick={retryWorkspaceSessionStorage}>
+            Retry saving
+          </button>
+        </div>
+      )}
       {sendPulseId > 0 && (
         <div key={sendPulseId} className={styles.repeaterSweepBar} aria-hidden="true" />
       )}

@@ -21,6 +21,7 @@ import {
   assertEntitlement,
   computePayosPaymentRequestSignature,
   defaultEntitlement,
+  featuresForPlan,
   signPayosWebhook,
   signStripeWebhook,
 } from './billing.ts';
@@ -331,7 +332,7 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
         wrongSubmits: 0,
         solvedAt: Date.now() - 5000,
       });
-      await store.putProgress('u_alice', 'ch01-tickets-bola', {
+      await store.putProgress('u_alice', 'ch01-info-errors', {
         activeMinutes: 15,
         wrongSubmits: 1,
         solvedAt: Date.now() - 2000,
@@ -355,6 +356,11 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       assert.equal(nonEntRes.status, 403);
       const nonEntJson = (await nonEntRes.json()) as { code: string };
       assert.equal(nonEntJson.code, 'enterprise_required');
+      const freeOrgsRes = await fetch(`${baseUrl}/api/orgs`, {
+        headers: authedHeaders(aliceCookie),
+      });
+      assert.equal(freeOrgsRes.status, 200);
+      assert.equal((await freeOrgsRes.json()).canCreateOrganization, false);
 
       // Grant Alice Enterprise entitlement (default seatLimit = 25)
       await store.saveEntitlement({
@@ -366,6 +372,11 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       });
 
       // 2) Client-supplied huge seatLimit (100000) MUST be clamped server-side to entitled allowance (25)
+      const enterpriseOrgsRes = await fetch(`${baseUrl}/api/orgs`, {
+        headers: authedHeaders(aliceCookie),
+      });
+      assert.equal(enterpriseOrgsRes.status, 200);
+      assert.equal((await enterpriseOrgsRes.json()).canCreateOrganization, true);
       const clampedRes = await fetch(`${baseUrl}/api/orgs`, {
         method: 'POST',
         headers: authedHeaders(aliceCookie),
@@ -421,12 +432,24 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       const inviteBobJson = (await inviteBobRes.json()) as {
         ok: boolean;
         status: string;
+        resent: boolean;
         invite: { id: string; orgId: string; email: string; status: string };
       };
       assert.equal(inviteBobJson.ok, true);
       assert.equal(inviteBobJson.status, 'invited');
+      assert.equal(inviteBobJson.resent, false);
       assert.equal(inviteBobJson.invite.status, 'pending');
       assert.equal(inviteBobJson.invite.email, 'bob@acme.com');
+      const resentBob = await fetch(`${baseUrl}/api/orgs/${orgId}/members`, {
+        method: 'POST',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({ email: 'bob@acme.com', role: 'manager' }),
+      });
+      assert.equal(resentBob.status, 202);
+      const resent = await resentBob.json();
+      assert.equal(resent.resent, true);
+      assert.equal(resent.invite.id, inviteBobJson.invite.id);
+      assert.equal(resent.invite.role, 'member');
 
       // Invite email dispatched via core/mailer.ts
       const inviteMail = getDevMailOutbox().find(
@@ -557,16 +580,36 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       assert.equal(scimBadAuth.status, 401);
 
       // Create assignment covering 2 labs
-      const assignRes = await fetch(`${baseUrl}/api/orgs/${orgId}/assignments`, {
+      const invalidAssignment = await fetch(`${baseUrl}/api/orgs/${orgId}/assignments`, {
         method: 'POST',
         headers: authedHeaders(aliceCookie),
         body: JSON.stringify({
-          title: 'Q3 Access Control Sprint',
+          title: 'Invalid assignment',
           labIds: ['ch01-orders-idor', 'ch01-tickets-bola'],
           dueAt: Date.now() + 7 * 86_400_000,
         }),
       });
-      assert.equal(assignRes.status, 201);
+      assert.equal(invalidAssignment.status, 400);
+      assert.equal((await invalidAssignment.json()).code, 'invalid_assignment_labs');
+
+      const createAssignmentRequest = () =>
+        fetch(`${baseUrl}/api/orgs/${orgId}/assignments`, {
+          method: 'POST',
+          headers: authedHeaders(aliceCookie),
+          body: JSON.stringify({
+            title: 'Q3 Access Control Sprint',
+            labIds: ['ch01-orders-idor', 'ch01-info-errors'],
+            dueAt: 2_000_000_000_000,
+            requestId: '21128c7d-8142-4144-8da8-bd47fa759071',
+          }),
+        });
+      const [assignRes, retryRes] = await Promise.all([
+        createAssignmentRequest(),
+        createAssignmentRequest(),
+      ]);
+      assert.deepEqual([assignRes.status, retryRes.status].sort(), [200, 201]);
+      const { assignment } = await assignRes.json();
+      assert.equal((await retryRes.json()).assignment.id, assignment.id);
 
       // Fetch org detail: verify private leaderboard & assignment completion % (Alice 100%, Bob 50%, Avg 75%)
       const detailRes = await fetch(`${baseUrl}/api/orgs/${orgId}`, {
@@ -586,10 +629,29 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
       assert.equal(detail.seatUsage.utilizationPct, 100);
       assert.equal(detail.leaderboard[0].uid, 'u_alice');
       assert.equal(detail.leaderboard[0].solvedCount, 2);
+      assert.equal(detail.assignments.length, 1);
       assert.equal(detail.assignments[0].averageCompletionPct, 75);
       const bobProg = detail.assignments[0].memberProgress.find((m) => m.uid === 'u_bob');
       assert.equal(bobProg?.completionPct, 50);
       assert.ok(detail.owaspSkillMatrix.length > 0);
+      const corrected = await fetch(`${baseUrl}/api/orgs/${orgId}/assignments/${assignment.id}`, {
+        method: 'PATCH',
+        headers: authedHeaders(aliceCookie),
+        body: JSON.stringify({
+          title: 'Updated Access Control Sprint',
+          labIds: ['ch01-orders-idor'],
+          dueAt: Date.now() + 7 * 86_400_000,
+        }),
+      });
+      assert.equal(corrected.status, 200);
+      assert.deepEqual((await corrected.json()).assignment.labIds, ['ch01-orders-idor']);
+      const bobAssignments = await fetch(`${baseUrl}/api/orgs/${orgId}`, {
+        headers: authedHeaders(bobCookie),
+      });
+      assert.equal(bobAssignments.status, 200);
+      assert.deepEqual((await bobAssignments.json()).assignments[0].labLinks, [
+        { id: 'ch01-orders-idor', title: 'What is IDOR?', status: 'open' },
+      ]);
 
       // Formula-injection safe CISO CSV report: Bob's display name is `=CMD|"/C calc"!A0`
       assert.equal(escapeCsvCell('=1+1'), "'=1+1");
@@ -1029,6 +1091,14 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
           ((await failRes.json()) as { entitlement: { status: string } }).entitlement.status,
           'past_due',
         );
+        const billingPastDue = await fetch(`${liveBase}/api/billing/me`, {
+          headers: { cookie: aliceCookie },
+        });
+        const billingStatus = await billingPastDue.json();
+        assert.equal(billingStatus.subscribedPlan, 'pro');
+        assert.equal(billingStatus.plan, 'free');
+        assert.equal(billingStatus.status, 'past_due');
+        assert.deepEqual(billingStatus.features, featuresForPlan('free'));
 
         const deletedRaw = JSON.stringify({
           id: 'evt_stripe_sub_del_01',
@@ -1287,6 +1357,24 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
           plan: 'pro',
           status: 'active',
           vouchers: { ...curEnt.vouchers, tcwa: 1 },
+          updatedAt: Date.now(),
+        });
+        const naturalCooldown = await fetch(`${entBase}/api/exams/start`, {
+          method: 'POST',
+          headers: authedHeaders(carolCookie),
+          body: JSON.stringify({ tierId: 'tcwa' }),
+        });
+        assert.equal(naturalCooldown.status, 429);
+        assert.equal((await naturalCooldown.json()).code, 'retake_cooldown');
+        assert.equal((await entStore.getEntitlement('u_carol'))?.vouchers.tcwa, 1);
+        const available = await fetch(`${entBase}/api/exams`, { headers: { cookie: carolCookie } });
+        assert.equal(
+          (await available.json()).tiers.find((tier: { id: string }) => tier.id === 'tcwa').access
+            .blockedBy,
+          'retake_cooldown',
+        );
+        await entStore.saveEntitlement({
+          ...(await entStore.getEntitlement('u_carol'))!,
           retakeCooldownUntil: Date.now() + 60 * 60_000,
           updatedAt: Date.now(),
         });
@@ -1659,6 +1747,13 @@ describe('Batch T7 — Commercial SaaS Infrastructure', () => {
           wrongSubmits: 0,
           solvedAt: now - 3000,
         });
+
+        const rankConsent = await fetch(`${sBase}/api/me`, {
+          method: 'PATCH',
+          headers: authedHeaders(stuCookie),
+          body: JSON.stringify({ showOnLeaderboard: true }),
+        });
+        assert.equal(rankConsent.status, 200);
 
         const lbRes = await fetch(`${sBase}/api/leaderboard`, {
           headers: { cookie: stuCookie },

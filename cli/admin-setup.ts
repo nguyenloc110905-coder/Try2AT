@@ -93,6 +93,7 @@ writeFileSync(
     `FIRESTORE_DATABASE_ID=${values.database}`,
     `GOOGLE_APPLICATION_CREDENTIALS='${keyFile}'`,
     `ADMIN_UIDS=${[...uids].join(',')}`,
+    `NEXT_PUBLIC_APP_URL=${previous.NEXT_PUBLIC_APP_URL ?? 'https://try2at.online'}`,
     '',
   ].join('\n'),
   { mode: 0o600 },

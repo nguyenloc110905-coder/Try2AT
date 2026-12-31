@@ -14,6 +14,7 @@ import {
   submitExamFlag,
 } from '@/lib/api';
 import type { ExamAttemptView } from '@/lib/types';
+import { useExamCountdown } from '@/lib/use-exam-countdown';
 import styles from './exam-room.module.css';
 
 const EXAM_STAGE_DOMAINS: Readonly<Record<string, string>> = {
@@ -56,7 +57,7 @@ export default function ExamCommandRoomPage() {
   const [attempt, setAttempt] = useState<ExamAttemptView | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [remainingSec, setRemainingSec] = useState<number>(0);
+  const [clockAttempt, setClockAttempt] = useState<ExamAttemptView | null>(null);
 
   // Per-stage launch & flag submission states
   const [launchingStage, setLaunchingStage] = useState<number | null>(null);
@@ -70,7 +71,17 @@ export default function ExamCommandRoomPage() {
   // End exam early confirmation dialog
   const [finishOpen, setFinishOpen] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const acceptAttempt = useCallback((data: ExamAttemptView) => {
+    setAttempt((previous) =>
+      previous?.id === data.id && previous.status !== 'in_progress' && data.status === 'in_progress'
+        ? previous
+        : data,
+    );
+    setClockAttempt(data);
+  }, []);
 
   const loadAttempt = useCallback(async () => {
     if (!attemptId) return;
@@ -78,8 +89,7 @@ export default function ExamCommandRoomPage() {
     setLoadError(null);
     try {
       const data = await fetchExamAttempt(attemptId);
-      setAttempt(data);
-      setRemainingSec(data.remainingSeconds);
+      acceptAttempt(data);
     } catch (err) {
       setLoadError(
         err instanceof ApiError ? err.message : 'Unable to load certification exam session.',
@@ -87,33 +97,19 @@ export default function ExamCommandRoomPage() {
     } finally {
       setLoading(false);
     }
-  }, [attemptId]);
+  }, [acceptAttempt, attemptId]);
 
   useEffect(() => {
     void loadAttempt();
   }, [loadAttempt]);
 
-  // Live ticking countdown clock while attempt is active
-  useEffect(() => {
-    if (!attempt || attempt.status !== 'in_progress') {
-      setRemainingSec(0);
-      return;
-    }
-    const computeRemaining = () => Math.max(0, Math.ceil((attempt.expiresAt - Date.now()) / 1000));
-    setRemainingSec(computeRemaining());
-
-    const timer = window.setInterval(() => {
-      const next = computeRemaining();
-      setRemainingSec(next);
-      if (next <= 0) {
-        window.clearInterval(timer);
-        void fetchExamAttempt(attempt.id)
-          .then((fresh) => setAttempt(fresh))
-          .catch(() => {});
-      }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [attempt]);
+  const syncClock = useCallback(async () => {
+    acceptAttempt(await fetchExamAttempt(attemptId));
+  }, [acceptAttempt, attemptId]);
+  const remainingSec = useExamCountdown(
+    attempt?.status === 'in_progress' && clockAttempt?.id === attemptId ? clockAttempt : null,
+    syncClock,
+  );
 
   async function handleLaunchStage(stageIndex: number) {
     if (!attempt || attempt.status !== 'in_progress') return;
@@ -160,7 +156,7 @@ export default function ExamCommandRoomPage() {
     setActionError(null);
     try {
       const result = await submitExamFlag(attempt.id, { stageIndex, flag: rawFlag });
-      setAttempt(result.attempt);
+      acceptAttempt(result.attempt);
       if (result.correct) {
         setFlagInputs((prev) => ({ ...prev, [stageIndex]: '' }));
         setStageFeedback((prev) => ({
@@ -206,15 +202,25 @@ export default function ExamCommandRoomPage() {
   }
 
   async function handleFinishEarly() {
-    if (!attempt) return;
+    if (!attempt || attempt.status !== 'in_progress' || finishing) return;
     setFinishing(true);
-    setActionError(null);
+    setFinishError(null);
     try {
       const updated = await finishExamAttempt(attempt.id);
-      setAttempt(updated);
+      acceptAttempt(updated);
       setFinishOpen(false);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Could not end the exam attempt.');
+      const message = err instanceof ApiError ? err.message : 'Could not end the exam attempt.';
+      setFinishError(
+        `${message} Try ending the exam again or keep working if the attempt is still active.`,
+      );
+      try {
+        const latest = await fetchExamAttempt(attempt.id);
+        acceptAttempt(latest);
+        if (latest.status !== 'in_progress') setFinishOpen(false);
+      } catch {
+        // Keep the confirmation open so the learner can retry when the server is available.
+      }
     } finally {
       setFinishing(false);
     }
@@ -308,7 +314,14 @@ export default function ExamCommandRoomPage() {
           </div>
 
           {isActive ? (
-            <button type="button" className="btn btn-danger" onClick={() => setFinishOpen(true)}>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                setFinishError(null);
+                setFinishOpen(true);
+              }}
+            >
               End Exam Early
             </button>
           ) : (
@@ -579,18 +592,20 @@ export default function ExamCommandRoomPage() {
 
       {/* End Exam Early Confirm Dialog */}
       <ConfirmDialog
-        open={finishOpen}
+        open={finishOpen && isActive}
         title="End Practical Exam Early?"
         description={`You have solved ${attempt.solvedCount} of ${attempt.totalStages} stages. Ending an incomplete exam immediately closes the attempt as Failed and cannot be resumed.`}
         bullets={[
           'All remaining countdown time will be forfeited immediately.',
           'Hints and writeups for these labs will be restored once the exam closes.',
-          'You can start a brand-new randomized exam attempt anytime from the Exam Hall.',
+          'Ending early does not restore a voucher used for this attempt.',
+          'To retake the exam, check the Exam Hall for voucher requirements and any active waiting period.',
         ]}
-        confirmLabel="End Exam Now"
+        confirmLabel={finishError ? 'Retry Ending Exam' : 'End Exam Now'}
         cancelLabel="Keep Working"
         tone="danger"
         busy={finishing}
+        errorMessage={finishError}
         onConfirm={() => void handleFinishEarly()}
         onCancel={() => {
           if (!finishing) setFinishOpen(false);

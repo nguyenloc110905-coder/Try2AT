@@ -8,7 +8,7 @@ Import the sample and see which values are echoed back.
 
 ## L2
 
-Declare your own entity in a DOCTYPE and use it inside a name.
+What appears in the name if you declare your own entity in a DOCTYPE and use it there?
 
 ## L3
 

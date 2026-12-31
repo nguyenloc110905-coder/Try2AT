@@ -18,6 +18,7 @@ npm run admin:demo
 ```
 
 Mở `http://localhost:3901/admin`, đăng nhập bằng mã `demo-admin`. Dữ liệu mẫu nằm ở `data/admin-demo.json` và được tạo lại mỗi lần chạy.
+Liên kết học viên demo trỏ đến `http://localhost:3001` trên máy thử và cần web học viên dùng cùng kho dữ liệu mẫu.
 
 ## Cài lần đầu với dữ liệu thật
 
@@ -34,6 +35,8 @@ npm run admin:setup -- --email ban@example.com --key C:\keys\try2at-admin.json
 ```powershell
 npm run admin
 ```
+
+Nếu web học viên dùng tên miền riêng, đặt `NEXT_PUBLIC_APP_URL` trong `.env.admin.local` trước khi chạy console. Đây là địa chỉ dùng trong liên kết mời.
 
 ## Các lớp khóa
 

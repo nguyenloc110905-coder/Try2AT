@@ -34,10 +34,10 @@ Every Class A lab includes the **Academy Chrome** bar at the top of the storefro
 - **Response Sandbox / Lure server (`/tools/sandbox`):** Host controlled HTML/JS/CSS responses with custom headers (`Content-Type`, `Access-Control-Allow-Origin`) to practice CSRF, CORS, clickjacking, and client-side exploits safely inside the lab boundary.
 - **Webhook Inspector (`/tools/webhook`):** Generates a tenant-scoped callback URL to observe outbound SSRF, blind XSS, or webhook requests in real time without exposing your local machine to the internet.
 
-You do not need a desktop proxy for Try2AT labs: the workspace beside the target app has its own tools. They work only on Try2AT labs, not on other sites. The Gate holds what the page does after it has loaded (links, forms, script calls), not the first page load, images or stylesheets.
+You do not need a desktop proxy for Try2AT labs: the workspace beside the target app has its own tools. They work only on Try2AT labs, not on other sites. The Gate holds links, forms and script calls made by the target page; tick **Hold at the lab server** to also hold the first page load and files.
 
 - **Traffic:** every request the target made, ready to inspect or reuse.
-- **Gate:** close it to hold the target page's requests, then edit, forward or drop each one (scripts, forms and file uploads included). Tick **Hold answers too** to edit what comes back. Rewrite rules change matching text in every request. Cookies are added by the browser, so edit those in Forge.
+- **Gate:** close it to hold the target page's requests, then edit, forward or drop each one (scripts, forms and file uploads included). Tick **Hold answers too** to edit what comes back. Rewrite rules change matching text in every request. Cookies are added by the browser, so edit those in Forge or hold at the lab server.
 - **Forge:** write one request by hand and replay it as often as you like. One button turns a GET into a POST and back.
 - **Volley (Pro):** mark spots in a request and fire payload lists at them. **Sweep** tries one spot at a time, **Clone** puts the same payload everywhere, **Lockstep** walks several lists together, **Matrix** tries every combination. **All at once** fires them together to race the server.
 - **Radar:** probe every field of the Forge request, read what captured traffic already gives away, and trace where your input lands in the page.
@@ -50,13 +50,13 @@ You do not need a desktop proxy for Try2AT labs: the workspace beside the target
 
 Try2AT is designed to build independent security analysis skills rather than copy-paste payload habits:
 
-| Level                          | What You Receive                                                                     | When to Use It                                                           |
-| :----------------------------- | :----------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
-| **L0 — Concept**               | Core vulnerability principle without naming specific app routes                      | Before starting, to refresh fundamentals                                 |
-| **L1 — Observation Area**      | Which workflow or feature area deserves closer inspection                            | When stuck during reconnaissance                                         |
-| **L2 — Guiding Question**      | A targeted analytical question to test your hypothesis                               | When you found the endpoint but missed the flaw                          |
-| **L3 — Technique & Reference** | The specific attack class + one external reference link (never a copy-paste payload) | After writing a brief reflection note on what you already tried          |
-| **L4 — Official Writeup**      | Complete 5-part walkthrough (Context, Observation, Reasoning, Exploit, Remediation)  | Unlocks immediately after solving, or after the configured unlock window |
+| Level                         | What You Receive                                                                    | When to Use It                                                           |
+| :---------------------------- | :---------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
+| **L0 — Concept**              | Core vulnerability principle without naming specific app routes                     | Before starting, to refresh fundamentals                                 |
+| **L1 — Observation Area**     | Which workflow or feature area deserves closer inspection                           | When stuck during reconnaissance                                         |
+| **L2 — Guided Investigation** | A prompt to help test your hypothesis against what you observed                     | When you found the endpoint but missed the flaw                          |
+| **L3 — Technique**            | A relevant technique; some labs also include a reference                            | After writing a brief reflection note on what you already tried          |
+| **L4 — Official Writeup**     | Complete 5-part walkthrough (Context, Observation, Reasoning, Exploit, Remediation) | Unlocks immediately after solving, or after the configured unlock window |
 
 > **Reflection Notes:** Your personal notes on each lab help you document hypotheses, request anomalies, and remediation lessons. Note that instructors in cohort deployments can review notes and submission logs to support learning and verify academic integrity (see [Privacy Policy](../legal/PRIVACY-POLICY.md)).
 

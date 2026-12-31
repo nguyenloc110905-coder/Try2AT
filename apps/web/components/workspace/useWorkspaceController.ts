@@ -4,6 +4,7 @@ import { ApiError, api, resetLab, sendLabProxyRequest, submitExamFlag } from '@/
 import { formatRawHttpRequest, parseRawHttpRequest } from '@/lib/decoder';
 import { formatActionableError, formatWrongFlagMessage } from '@/lib/error-messages';
 import type { LabProxyMethod, LabProxyResponse } from '@/lib/types';
+import { useWorkspaceSessionState } from '@/lib/use-workspace-session-state';
 import {
   COMPANION_TARGETS,
   cookieListToRecord,
@@ -36,6 +37,7 @@ export interface SolveCelebrationState {
 
 export interface UseWorkspaceControllerOptions {
   labId: string;
+  sessionScope: string | null;
   launchable: boolean;
   solved: boolean;
   defaultXp?: number;
@@ -50,15 +52,26 @@ export interface UseWorkspaceControllerOptions {
   pollTraffic: () => Promise<void>;
   resetLocalHistory: () => void;
   reloadLab: () => void;
-  reloadHints: () => void;
+  reloadHints: () => Promise<void>;
   onExamStageSolved?: (result: { passed: boolean }) => void;
   setActiveTab: (tab: LeftTab) => void;
   setMobilePane: (pane: MobilePane) => void;
 }
 
+const DEFAULT_FORGE_HEADERS: HeaderRow[] = [
+  { id: 'hdr-accept', key: 'Accept', value: 'application/json, text/html' },
+];
+const DEFAULT_FORGE_REQUEST = formatRawHttpRequest(
+  'GET',
+  '/',
+  { Accept: 'application/json, text/html' },
+  '',
+);
+
 export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const {
     labId,
+    sessionScope,
     launchable,
     solved,
     defaultXp = 100,
@@ -87,7 +100,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   const [companionTarget, setCompanionTarget] = useState<CompanionTarget>('app');
   const [iframePathLabel, setIframePathLabel] = useState('/');
   const [launching, setLaunching] = useState(false);
-  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [launchError, setLaunchError] = useState<{ message: string; code?: string } | null>(null);
   const initializedLabRef = useRef<string | null>(null);
   const launchingRef = useRef(false);
 
@@ -110,16 +123,24 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
   }, []);
 
   // Forge state
-  const [repeaterMode, setRepeaterMode] = useState<RepeaterEditorMode>('raw');
-  const [method, setMethod] = useState<LabProxyMethod>('GET');
-  const [reqPath, setReqPath] = useState('/');
-  const [headerRows, setHeaderRows] = useState<HeaderRow[]>([
-    { id: 'hdr-accept', key: 'Accept', value: 'application/json, text/html' },
-  ]);
-  const [reqBody, setReqBody] = useState('');
-  const [rawRequestText, setRawRequestText] = useState(() =>
-    formatRawHttpRequest('GET', '/', { Accept: 'application/json, text/html' }, ''),
+  const [repeaterMode, setRepeaterMode, modeStorageError, modeReadError] =
+    useWorkspaceSessionState<RepeaterEditorMode>(sessionScope, 'forge-mode', 'raw');
+  const [method, setMethod, methodStorageError, methodReadError] =
+    useWorkspaceSessionState<LabProxyMethod>(sessionScope, 'forge-method', 'GET');
+  const [reqPath, setReqPath, pathStorageError, pathReadError] = useWorkspaceSessionState(
+    sessionScope,
+    'forge-path',
+    '/',
   );
+  const [headerRows, setHeaderRows, headersStorageError, headersReadError] =
+    useWorkspaceSessionState(sessionScope, 'forge-headers', DEFAULT_FORGE_HEADERS);
+  const [reqBody, setReqBody, bodyStorageError, bodyReadError] = useWorkspaceSessionState(
+    sessionScope,
+    'forge-body',
+    '',
+  );
+  const [rawRequestText, setRawRequestText, rawStorageError, rawReadError] =
+    useWorkspaceSessionState(sessionScope, 'forge-raw', DEFAULT_FORGE_REQUEST);
   const [sending, setSending] = useState(false);
   const [proxyError, setProxyError] = useState<string | null>(null);
   const [activeCookies, setActiveCookies] = useState<Array<{ name: string; value: string }>>([]);
@@ -241,7 +262,16 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       setRawRequestText(formatRawHttpRequest(method, reqPath.trim() || '/', nextHeaders, reqBody));
     }
     return { count: names.length, names };
-  }, [repeaterMode, rawRequestText, headerRows, method, reqPath, reqBody]);
+  }, [
+    repeaterMode,
+    rawRequestText,
+    headerRows,
+    method,
+    reqPath,
+    reqBody,
+    setHeaderRows,
+    setRawRequestText,
+  ]);
 
   /** Open a raw request in Forge without sending it. */
   const openRawInForge = useCallback(
@@ -250,7 +280,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       setRawRequestText(raw);
       setActiveTab('repeater');
     },
-    [setActiveTab],
+    [setActiveTab, setRawRequestText, setRepeaterMode],
   );
 
   /** The request as Forge currently holds it, in raw form. */
@@ -294,7 +324,10 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         setIframeKey((k) => k + 1);
       } catch (e) {
         const err = e as ApiError;
-        setLaunchError(err.message || 'Unable to launch target lab environment.');
+        setLaunchError({
+          message: err.message || 'Unable to launch target lab environment.',
+          code: err.code,
+        });
       } finally {
         launchingRef.current = false;
         setLaunching(false);
@@ -385,7 +418,20 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         setRepeaterMode('form');
       }
     },
-    [repeaterMode, method, reqPath, headerRows, reqBody, rawRequestText],
+    [
+      repeaterMode,
+      method,
+      reqPath,
+      headerRows,
+      reqBody,
+      rawRequestText,
+      setHeaderRows,
+      setMethod,
+      setRawRequestText,
+      setRepeaterMode,
+      setReqBody,
+      setReqPath,
+    ],
   );
 
   const handleSendProxy = useCallback(
@@ -583,6 +629,11 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       pollTraffic,
       getSyncedCallerCookies,
       reloadIframe,
+      setHeaderRows,
+      setMethod,
+      setRawRequestText,
+      setReqBody,
+      setReqPath,
     ],
   );
 
@@ -721,6 +772,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         });
         return;
       }
+      if (!isCapstone && !isExamMode) await reloadHints();
       setActiveCookies([]);
       targetCookiesRef.current = {};
       prevTargetCookiesRef.current = {};
@@ -740,7 +792,7 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
         });
       }
       if (!isOpaqueExamStage) reloadLab();
-      void initializeLabFrame({ fresh: true });
+      await initializeLabFrame({ fresh: true });
     } catch (e) {
       setResetOpen(false);
       setFlagBanner({ kind: 'err', text: (e as ApiError).message || 'Could not reset lab.' });
@@ -751,9 +803,11 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     labId,
     solved,
     isExamMode,
+    isCapstone,
     isOpaqueExamStage,
     resetLocalHistory,
     reloadLab,
+    reloadHints,
     initializeLabFrame,
   ]);
 
@@ -786,7 +840,16 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
       setActiveTab('repeater');
       setMobilePane('tools');
     },
-    [setActiveTab, setMobilePane],
+    [
+      setActiveTab,
+      setMobilePane,
+      setHeaderRows,
+      setMethod,
+      setRawRequestText,
+      setRepeaterMode,
+      setReqBody,
+      setReqPath,
+    ],
   );
 
   const handleSendCurrentTargetToRepeater = useCallback(() => {
@@ -801,7 +864,17 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     );
     setActiveTab('repeater');
     setMobilePane('tools');
-  }, [history, iframePathLabel, headerRows, loadHistoryIntoRepeater, setActiveTab, setMobilePane]);
+  }, [
+    history,
+    iframePathLabel,
+    headerRows,
+    loadHistoryIntoRepeater,
+    setActiveTab,
+    setMobilePane,
+    setMethod,
+    setRawRequestText,
+    setReqPath,
+  ]);
 
   const effectiveCookieNames = useMemo(
     () =>
@@ -847,6 +920,20 @@ export function useWorkspaceController(opts: UseWorkspaceControllerOptions) {
     setReqBody,
     rawRequestText,
     setRawRequestText,
+    forgeStorageError:
+      modeStorageError ||
+      methodStorageError ||
+      pathStorageError ||
+      headersStorageError ||
+      bodyStorageError ||
+      rawStorageError,
+    forgeReadError:
+      modeReadError ||
+      methodReadError ||
+      pathReadError ||
+      headersReadError ||
+      bodyReadError ||
+      rawReadError,
     sending,
     proxyError,
     clearProxyError,

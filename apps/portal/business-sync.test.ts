@@ -322,6 +322,34 @@ describe('Overhaul Wave 1 — Business Logic & Data-Sync Regression Suite', () =
     }
   });
 
+  it('keeps learning progress if runtime reset fails and retains the first-open milestone on success', async () => {
+    for (const withLabHub of [false, true]) {
+      const env = await startEnv({ withLabHub });
+      try {
+        const login = await env.req('/api/login', { body: { code: 'alice-c' } });
+        const cookie = login.cookie;
+        const id = 'ch01-orders-idor';
+        const before = {
+          firstOpenAt: Date.now() - 8 * 86_400_000,
+          activeMinutes: 18,
+          wrongSubmits: 2,
+        };
+        await env.store.putProgress('u_alice', id, before);
+        await env.store.addNote('u_alice', id, 'A retained reflection');
+        const response = await env.req(`/api/labs/${id}/reset`, { cookie, body: {} });
+        assert.equal(response.status, 200);
+        assert.equal(response.json.runtimeReset, withLabHub);
+        const after = await env.store.getProgress('u_alice', id);
+        assert.equal(after.firstOpenAt, before.firstOpenAt);
+        assert.equal(after.activeMinutes, withLabHub ? 0 : before.activeMinutes);
+        assert.equal(after.wrongSubmits, withLabHub ? 0 : before.wrongSubmits);
+        assert.deepEqual(await env.store.listNotes('u_alice', id), ['A retained reflection']);
+      } finally {
+        await env.close();
+      }
+    }
+  });
+
   it('P0-3: Wrong exam flag submission increments wrongSubmits on lab progress', async () => {
     const env = await startEnv();
     try {

@@ -40,11 +40,17 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
   extras,
 }: DecoderJwtPanelProps) {
   const [copiedDecoder, setCopiedDecoder] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  const [resultInput, setResultInput] = useState<string | null>(null);
+  const [resultOutput, setResultOutput] = useState<string | null>(null);
 
   const runTransform = (fn: (v: string) => string) => {
     onChangeDecoderError(null);
     try {
-      onChangeDecoderOutput(fn(decoderInput));
+      const result = fn(decoderInput);
+      onChangeDecoderOutput(result);
+      setResultInput(decoderInput);
+      setResultOutput(result);
     } catch (e) {
       onChangeDecoderError(e instanceof Error ? e.message : 'Transform failed.');
     }
@@ -74,6 +80,7 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
                 onClick={() => {
                   onChangeDecoderInput(decoderOutput);
                   onChangeDecoderOutput('');
+                  onChangeDecoderError(null);
                 }}
                 disabled={!decoderOutput}
               >
@@ -110,11 +117,17 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
               type="button"
               className={styles.toolBtn}
               disabled={!decoderOutput}
-              onClick={() => {
-                void navigator.clipboard?.writeText(decoderOutput).then(() => {
+              onClick={async () => {
+                try {
+                  if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+                  await navigator.clipboard.writeText(decoderOutput);
+                  setCopyError(false);
                   setCopiedDecoder(true);
                   setTimeout(() => setCopiedDecoder(false), 1800);
-                });
+                } catch {
+                  setCopiedDecoder(false);
+                  setCopyError(true);
+                }
               }}
             >
               {copiedDecoder ? 'Copied ✓' : 'Copy'}
@@ -131,6 +144,19 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
           />
         </div>
       </div>
+
+      {copyError && (
+        <div className={styles.bannerErr} role="alert">
+          Could not copy the output. Select and copy it manually.
+        </div>
+      )}
+      {!decoderError &&
+        decoderOutput &&
+        decoderOutput === resultOutput &&
+        resultInput !== null &&
+        resultInput !== decoderInput && (
+          <p role="status">Input changed. The output shown is from an earlier operation.</p>
+        )}
 
       <div className={styles.decoderActions} data-tour="cipher-actions">
         <button type="button" className={styles.toolBtn} onClick={() => runTransform(encodeBase64)}>
@@ -183,7 +209,10 @@ const DecoderJwtPanel = memo(function DecoderJwtPanel({
 
       {decoderError && (
         <div className={styles.bannerErr} style={{ borderRadius: 8 }} role="alert">
-          <span>{decoderError}</span>
+          <span>
+            {decoderError}
+            {decoderOutput ? ' The output shown is from an earlier operation.' : ''}
+          </span>
         </div>
       )}
 

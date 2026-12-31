@@ -9,6 +9,23 @@ export interface ModalProps {
   children: ReactNode;
 }
 
+const openDialogs: HTMLDivElement[] = [];
+const FOCUSABLE =
+  'a[href], button, input, select, textarea, summary, [contenteditable], [tabindex]';
+
+function tabbableElements(dialog: HTMLElement) {
+  return Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE))
+    .filter(
+      (element) =>
+        element.tabIndex >= 0 &&
+        !element.matches(':disabled') &&
+        !element.closest('[inert]') &&
+        element.getClientRects().length > 0 &&
+        window.getComputedStyle(element).visibility === 'visible',
+    )
+    .sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
+}
+
 /** Accessible dialog modal with role="dialog", aria-modal, Escape close, and focus restoration. */
 export default function Modal({ open, title, onClose, children }: ModalProps) {
   const titleId = useId();
@@ -21,17 +38,42 @@ export default function Modal({ open, title, onClose, children }: ModalProps) {
   });
 
   useEffect(() => {
-    if (!open) return;
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
-    if (!dialogRef.current?.contains(document.activeElement)) dialogRef.current?.focus();
+    openDialogs.push(dialog);
+    if (!dialog.contains(document.activeElement)) dialog.focus();
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      if (openDialogs.at(-1) !== dialog || e.defaultPrevented) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current();
+      }
+      if (e.key !== 'Tab') return;
+      const elements = tabbableElements(dialog);
+      const active = document.activeElement;
+      const index = elements.findIndex((element) => element === active);
+      if (index < 0 || (e.shiftKey ? index === 0 : index === elements.length - 1)) {
+        e.preventDefault();
+        const next = e.shiftKey ? elements.at(-1) : elements[0];
+        (next ?? dialog).focus();
+      }
+    };
+    const onFocus = (e: FocusEvent) => {
+      if (openDialogs.at(-1) === dialog && e.target instanceof Node && !dialog.contains(e.target)) {
+        (tabbableElements(dialog)[0] ?? dialog).focus();
+      }
     };
     window.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocus);
     return () => {
+      const wasTop = openDialogs.at(-1) === dialog;
+      const index = openDialogs.lastIndexOf(dialog);
+      if (index !== -1) openDialogs.splice(index, 1);
       window.removeEventListener('keydown', onKey);
-      previousFocusRef.current?.focus?.();
+      document.removeEventListener('focusin', onFocus);
+      if (wasTop && previousFocusRef.current?.isConnected) previousFocusRef.current.focus();
     };
   }, [open]);
 

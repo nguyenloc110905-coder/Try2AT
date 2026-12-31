@@ -332,11 +332,82 @@ describe('plans, progress and certificates', () => {
   it('saves a copy before deleting an account', async () => {
     const op = await unlocked();
     await learner();
+    const existing = (await store.getUser('u_stu'))!;
+    await store.putUser({
+      ...existing,
+      mfaSecret: 'backup-secret',
+      mfaPendingSecret: 'pending-secret',
+      mfaBackupCodeHashes: ['backup-hash'],
+    });
     const res = await op.delete('/api/admin/users/u_stu');
     assert.ok(res.status < 300, res.text);
     assert.equal(await store.getUser('u_stu'), null);
     const file = readdirSync(backupDir).find((f) => f.startsWith('u_stu-'))!;
-    assert.equal(JSON.parse(readFileSync(join(backupDir, file), 'utf8')).user.id, 'u_stu');
+    const backup = JSON.parse(readFileSync(join(backupDir, file), 'utf8'));
+    assert.equal(backup.user.id, 'u_stu');
+    assert.equal(Object.hasOwn(backup.user, 'mfaSecret'), false);
+    assert.equal(Object.hasOwn(backup.user, 'mfaPendingSecret'), false);
+    assert.equal(Object.hasOwn(backup.user, 'mfaBackupCodeHashes'), false);
+  });
+
+  it('finishes an interrupted deletion and keeps its fence when a recovery attempt fails', async () => {
+    const op = await unlocked();
+    await learner();
+    assert.equal((await store.beginAccountDeletion('u_stu')).status, 'started');
+    const original = store.deleteUserData.bind(store);
+    let fail = true;
+    store.deleteUserData = async (uid, options) => {
+      if (fail) {
+        fail = false;
+        throw new Error('injected recovery failure');
+      }
+      return original(uid, options);
+    };
+    const path = '/api/admin/users/u_stu/complete-deletion';
+    assert.equal((await op.post(path, {})).status, 503);
+    await store.finishAccountDeletion('u_stu', false); // A late original worker must not release the fence.
+    assert.notEqual((await new Client(base(live)).post('/api/login', { code: 'stu' })).status, 200);
+    assert.equal((await op.post(path, {})).status, 200);
+    assert.equal(await store.getUser('u_stu'), null);
+    await store.finishAccountDeletion('u_stu', false);
+    assert.notEqual((await new Client(base(live)).post('/api/login', { code: 'stu' })).status, 200);
+    assert.equal((await op.post(path, {})).status, 404);
+  });
+
+  it('keeps the deletion fence when a delayed self-delete finishes after staff recovery', async () => {
+    const op = await unlocked();
+    const stu = await learner();
+    const original = store.deleteUserData.bind(store);
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let first = true;
+    store.deleteUserData = async (uid, options) => {
+      if (first) {
+        first = false;
+        entered();
+        await wait;
+      }
+      return original(uid, options);
+    };
+    const selfDeletion = stu.delete('/api/me');
+    try {
+      await started;
+      assert.equal((await op.post('/api/admin/users/u_stu/complete-deletion', {})).status, 200);
+    } finally {
+      release();
+    }
+    assert.equal((await selfDeletion).status, 200);
+    assert.equal(await store.getUser('u_stu'), null);
+    await assert.rejects(
+      store.putUser({ id: 'u_stu', name: 'Late login', role: 'student' }),
+      /already been deleted/,
+    );
   });
 });
 

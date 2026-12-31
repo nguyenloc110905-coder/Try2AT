@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InlineError from '@/components/InlineError';
 import Skeleton from '@/components/Skeleton';
@@ -25,7 +25,8 @@ import { useTrafficStream } from '@/components/workspace/useTrafficStream';
 import { useWorkspaceController } from '@/components/workspace/useWorkspaceController';
 import { useWorkspaceLayout } from '@/components/workspace/useWorkspaceLayout';
 import { formatActionableError } from '@/lib/error-messages';
-import { type TourStep, workspaceTour } from '@/lib/lab-tour';
+import { catalogFilterQuery, labNavigationQuery } from '@/lib/lab-catalog-navigation';
+import { type TourStep, workspaceIntroTour, workspaceTour } from '@/lib/lab-tour';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
 import type { BillingMeResponse, Hints, LabDetail, Me } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
@@ -41,23 +42,49 @@ const DIFFICULTY_XP: Record<Difficulty, number> = {
 
 export default function LabWorkspacePage() {
   const { id } = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const lab = useApi<LabDetail>(`/labs/${id}`);
-  const me = useApi<Me>('/me');
+  const me = useApi<Me>('/me', true);
   const billing = useApi<BillingMeResponse>('/billing/me');
   const [examSolvedOverride, setExamSolvedOverride] = useState(false);
   const [examClosed, setExamClosed] = useState(false);
   const effectiveSolved = Boolean(lab.data?.solved) || examSolvedOverride;
-  const ui = useWorkspaceLayout(id, Boolean(lab.data), effectiveSolved);
+  const ui = useWorkspaceLayout(id, me.data?.id, Boolean(lab.data), effectiveSolved);
 
   const isCapstone = lab.data?.mode === 'capstone';
   const hasExamSubmitContext = Boolean(
     ui.examContext.attemptId && ui.examContext.stageIndex !== null,
   );
   const isExamMode = Boolean(lab.data?.examMode) || hasExamSubmitContext || id.startsWith('stg_');
+  const isMystery =
+    !isExamMode &&
+    !effectiveSolved &&
+    (searchParams.get('mystery') === '1' || Boolean(lab.data?.mysteryMode));
+  const detailHref = `/labs/${id}${labNavigationQuery(
+    isMystery,
+    catalogFilterQuery(searchParams.get('catalog') ?? ''),
+  )}`;
   const isFreePlan = Boolean(
     me.data && me.data.role !== 'staff' && billing.data && billing.data.plan === 'free',
   );
-  const hints = useApi<Hints>(lab.data && !isCapstone && !isExamMode ? `/labs/${id}/hints` : null);
+  const hintsEnabled = Boolean(lab.data) && !isCapstone && !isExamMode && !isMystery;
+  const hints = useApi<Hints>(hintsEnabled ? `/labs/${id}/hints` : null);
+  const reloadHints = hints.reload;
+
+  useEffect(() => {
+    if (!hintsEnabled) return;
+    const refreshHints = () => {
+      if (document.visibilityState === 'visible') void reloadHints();
+    };
+    window.addEventListener('focus', refreshHints);
+    document.addEventListener('visibilitychange', refreshHints);
+    const timer = window.setInterval(refreshHints, 30_000);
+    return () => {
+      window.removeEventListener('focus', refreshHints);
+      document.removeEventListener('visibilitychange', refreshHints);
+      window.clearInterval(timer);
+    };
+  }, [hintsEnabled, reloadHints]);
 
   useSolvedWatch(id, Boolean(lab.data?.launchable) && !effectiveSolved && !isExamMode, () => {
     void lab.reload();
@@ -89,6 +116,7 @@ export default function LabWorkspacePage() {
 
   const ctrl = useWorkspaceController({
     labId: id,
+    sessionScope: ui.sessionScope,
     launchable: Boolean(lab.data?.launchable) && !examClosed,
     solved: effectiveSolved,
     defaultXp,
@@ -115,10 +143,15 @@ export default function LabWorkspacePage() {
     'workspace',
     Boolean(lab.data) &&
       !isExamMode &&
-      Boolean(ctrl.launchUrl || ctrl.launchError) &&
+      Boolean(
+        ctrl.launchUrl || (ctrl.launchError && ctrl.launchError.code !== 'rules_not_accepted'),
+      ) &&
       !ctrl.celebration,
   );
-  const tourSteps = useMemo(() => workspaceTour(ui.isMobile), [ui.isMobile]);
+  const tourSteps = useMemo(
+    () => (tour.manual ? workspaceTour(ui.isMobile) : workspaceIntroTour(ui.isMobile)),
+    [tour.manual, ui.isMobile],
+  );
   const viewBeforeTour = useRef<Pick<typeof ui, 'activeTab' | 'mobilePane' | 'layoutMode'> | null>(
     null,
   );
@@ -152,6 +185,47 @@ export default function LabWorkspacePage() {
     [ctrl],
   );
 
+  function openTargetRequestInForge() {
+    if (!ui.isMobile && ui.layoutMode === 'app') ui.applyLayoutPreset('split');
+    ctrl.handleSendCurrentTargetToRepeater();
+  }
+
+  if (!me.data?.id) {
+    if (me.error) {
+      const actionable = formatActionableError({
+        status: me.error.status,
+        code: me.error.code,
+        message: me.error.message,
+        traceId: me.error.traceId,
+      });
+      return (
+        <div className={styles.shell}>
+          <div style={{ padding: 24, maxWidth: 640 }}>
+            <InlineError
+              message={actionable.what}
+              actionable={actionable}
+              onRetry={me.reload}
+              retryLabel="Retry account"
+            />
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div
+        className={styles.shell}
+        role="status"
+        aria-label="Loading learner account"
+        aria-busy="true"
+      >
+        <div style={{ padding: 24, maxWidth: 720 }}>
+          <p>Loading your account before opening the workspace…</p>
+          <Skeleton lines={4} />
+        </div>
+      </div>
+    );
+  }
+
   if (lab.loading && !lab.data) {
     return (
       <div className={styles.shell} aria-busy="true" aria-label="Loading lab workspace">
@@ -179,7 +253,7 @@ export default function LabWorkspacePage() {
             retryLabel="Retry workspace"
           />
           <p style={{ marginTop: 14 }}>
-            <Link href={`/labs/${id}`} className="link-arrow">
+            <Link href={detailHref} className="link-arrow">
               ← Back to Lab
             </Link>
           </p>
@@ -192,9 +266,11 @@ export default function LabWorkspacePage() {
   const { difficulty, titleEn } = getTopicForLab(d);
   const displayTitle = isExamMode
     ? 'Active Exam Target'
-    : isCapstone
-      ? `Capstone: ${titleEn ?? d.title}`
-      : (titleEn ?? d.title);
+    : isMystery
+      ? 'Mystery lab challenge'
+      : isCapstone
+        ? `Capstone: ${titleEn ?? d.title}`
+        : (titleEn ?? d.title);
 
   const showLeft = ui.isMobile ? ui.mobilePane !== 'target' : ui.layoutMode !== 'app';
   const showRight = ui.isMobile ? ui.mobilePane === 'target' : ui.layoutMode !== 'tools';
@@ -230,9 +306,9 @@ export default function LabWorkspacePage() {
   return (
     <div className={`${styles.shell} ${shellDragClass}`}>
       <WorkspaceTopBar
-        labId={id}
+        detailHref={detailHref}
         displayTitle={displayTitle}
-        difficultyLabel={DIFFICULTY_LABEL[difficulty]}
+        difficultyLabel={isMystery ? undefined : DIFFICULTY_LABEL[difficulty]}
         solved={effectiveSolved}
         replayMode={ctrl.replayMode}
         isExamMode={isExamMode}
@@ -266,6 +342,7 @@ export default function LabWorkspacePage() {
             key={pane}
             type="button"
             data-tour={pane === 'brief' ? 'tab-brief' : undefined}
+            aria-pressed={ui.mobilePane === pane}
             className={`${styles.mobileNavBtn} ${ui.mobilePane === pane ? styles.mobileNavBtnActive : ''}`}
             onClick={() => {
               ui.setMobilePane(pane);
@@ -297,7 +374,7 @@ export default function LabWorkspacePage() {
               onSelectTab={ui.setActiveTab}
               historyCount={traffic.history.length}
               capturePaused={traffic.capturePaused}
-              sseConnected={traffic.sseConnected}
+              streamMode={traffic.streamMode}
               effectiveCookieNames={ctrl.effectiveCookieNames}
               isMobile={ui.isMobile}
               mobilePane={ui.mobilePane}
@@ -305,7 +382,7 @@ export default function LabWorkspacePage() {
             />
 
             <div className={styles.tabBody}>
-              {effectiveLeftTab === 'history' && (
+              <div hidden={effectiveLeftTab !== 'history'} style={{ height: '100%', minHeight: 0 }}>
                 <HttpHistoryPanel
                   history={traffic.history}
                   isExamMode={isExamMode}
@@ -315,6 +392,8 @@ export default function LabWorkspacePage() {
                   streamMode={traffic.streamMode}
                   onToggleCapturePaused={traffic.toggleCapturePaused}
                   onClearHistory={() => void traffic.clearHistory()}
+                  clearError={traffic.clearError}
+                  clearing={traffic.clearing}
                   inspectorLayout={ui.inspectorLayout}
                   onChangeInspectorLayout={ui.setInspectorLayout}
                   onSendToRepeater={ctrl.loadHistoryIntoRepeater}
@@ -330,7 +409,7 @@ export default function LabWorkspacePage() {
                     void ctrl.submitFlagToken(flag);
                   }}
                 />
-              )}
+              </div>
 
               <div
                 hidden={effectiveLeftTab !== 'gate'}
@@ -338,6 +417,7 @@ export default function LabWorkspacePage() {
                 data-tour="gate-panel"
               >
                 <GatePanel
+                  labId={id}
                   onHeld={showGate}
                   onCountChange={setGateCount}
                   onSendToForge={ctrl.openRawInForge}
@@ -374,6 +454,7 @@ export default function LabWorkspacePage() {
 
               {effectiveLeftTab === 'repeater' && (
                 <RepeaterWorkbench
+                  sessionScope={ui.sessionScope}
                   launchUrl={ctrl.launchUrl}
                   isExamMode={isExamMode}
                   repeaterMode={ctrl.repeaterMode}
@@ -387,6 +468,8 @@ export default function LabWorkspacePage() {
                   reqBody={ctrl.reqBody}
                   onChangeReqBody={ctrl.setReqBody}
                   rawRequestText={ctrl.rawRequestText}
+                  forgeStorageError={ctrl.forgeStorageError}
+                  forgeReadError={ctrl.forgeReadError}
                   onChangeRawRequestText={ctrl.setRawRequestText}
                   sending={ctrl.sending}
                   proxyError={ctrl.proxyError}
@@ -434,17 +517,32 @@ export default function LabWorkspacePage() {
 
               {effectiveLeftTab === 'brief' && (
                 <BriefHintsPanel
+                  userId={me.data?.id}
                   labId={d.id}
-                  brief={d.brief}
+                  brief={
+                    isMystery
+                      ? 'Explore the target, map its attack surface, and submit your personal flag.'
+                      : d.brief
+                  }
                   solved={effectiveSolved}
                   replayMode={ctrl.replayMode}
                   isCapstone={isCapstone}
                   isExamMode={isExamMode}
-                  hintsData={hints.data}
+                  isMystery={isMystery}
+                  hintsData={ctrl.resetBusy ? null : hints.data}
+                  hintsLoading={ctrl.resetBusy || hints.loading}
+                  hintsError={Boolean(hints.error)}
                   onReloadHints={() => void hints.reload()}
                   scratchpad={ui.scratchpad}
+                  scratchpadReady={ui.scratchpadReady}
+                  scratchpadStorageError={ui.scratchpadStorageError}
+                  scratchpadConflict={ui.scratchpadConflict}
+                  onResolveScratchpadConflict={ui.resolveScratchpadConflict}
+                  scratchpadResolving={ui.scratchpadResolving}
+                  scratchpadCoordinationError={ui.scratchpadCoordinationError}
                   onChangeScratchpad={ui.setScratchpad}
                   savedNotes={ui.savedNotes}
+                  notesState={ui.notesState}
                   onReloadNotes={ui.loadNotes}
                   isMobile={ui.isMobile}
                   flagInput={ctrl.flagInput}
@@ -475,17 +573,18 @@ export default function LabWorkspacePage() {
         <TargetFramePane
           style={showRight ? rightPaneStyle : { display: 'none' }}
           displayTitle={displayTitle}
+          reportHref={isExamMode ? undefined : `${detailHref}#report-lab`}
           launchUrl={ctrl.launchUrl}
           iframeSrc={ctrl.iframeSrc}
           iframeKey={ctrl.iframeKey}
           companionTarget={ctrl.companionTarget}
           iframePathLabel={ctrl.iframePathLabel}
-          launching={ctrl.launching}
+          launching={ctrl.launching || ctrl.resetBusy}
           launchError={ctrl.launchError}
           isDragging={ui.isDragging}
           onNavigateCompanion={ctrl.navigateIframe}
           onNavigatePath={ctrl.navigateToPath}
-          onSendCurrentToRepeater={ctrl.handleSendCurrentTargetToRepeater}
+          onSendCurrentToRepeater={openTargetRequestInForge}
           onReloadIframe={ctrl.reloadIframe}
           onRetryLaunch={() => void ctrl.initializeLabFrame({ force: true })}
         />
@@ -497,7 +596,8 @@ export default function LabWorkspacePage() {
         description="Restores a clean starting state and clears your Forge cookie jar for this lab."
         bullets={[
           'Resets your current session state and attempt counters for this lab only.',
-          'Keeps your account, solved labs, and browser scratchpad draft intact.',
+          'Keeps your account, solved labs, first-open date, Journal, and browser scratchpad draft intact.',
+          'Resets activity time and wrong attempts; some unsolved hint levels may lock again.',
         ]}
         confirmLabel="Reset lab"
         cancelLabel="Cancel"

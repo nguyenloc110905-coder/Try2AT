@@ -21,7 +21,7 @@ import {
   getEffectiveCookieNames,
   rewritePreviewHtmlUrls,
 } from './components/workspace/types.ts';
-import { LAB_TOUR, workspaceTour } from './lib/lab-tour.ts';
+import { LAB_INTRO_TOUR, LAB_TOUR, workspaceIntroTour, workspaceTour } from './lib/lab-tour.ts';
 import { LAB_TOPIC_MAP, LIVE_PRACTICE_LAB_COUNT, SECURITY_TOPICS } from './lib/topics.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -407,7 +407,7 @@ describe('PAG — Required portal routes & global states', () => {
     assert.match(labsPage, /EmptyState/);
 
     const detailPage = readWeb('app/(app)/labs/[id]/page.tsx');
-    assert.match(detailPage, /localStorage\.setItem\(draftKey/);
+    assert.match(detailPage, /useLabDraft\('note', userId, id\)/);
     assert.match(detailPage, /ConfirmDialog/);
     assert.match(detailPage, /HintConfirmModal/);
     assert.match(detailPage, /fetchCapstoneSteps/);
@@ -435,6 +435,21 @@ describe('PAG — Required portal routes & global states', () => {
     for (const mobile of [false, true]) {
       const ids = workspaceTour(mobile).map((s) => s.id);
       assert.equal(new Set(ids).size, ids.length);
+    }
+  });
+
+  it('keeps first-visit tours short while retaining the full guides', () => {
+    assert.deepEqual(
+      LAB_INTRO_TOUR.map((step) => step.id),
+      ['brief', 'jump-in', 'hints'],
+    );
+    assert.ok(LAB_TOUR.length > LAB_INTRO_TOUR.length);
+    for (const mobile of [false, true]) {
+      const intro = workspaceIntroTour(mobile);
+      assert.equal(intro.length, 5);
+      assert.ok(workspaceTour(mobile).length > intro.length);
+      assert.equal(intro[0]?.id, 'tab-brief');
+      assert.equal(intro.at(-1)?.id, 'ws-guide');
     }
   });
 
@@ -802,7 +817,7 @@ describe('UI-3 — Solve Celebration, Workspace Micro-Motion & <1100px Tabs, Edi
     assert.match(wsCss, /translateY\(-4px\)/);
 
     // Guided Task Checklist (4 persisted tasks, non-exam mode, auto-check on solved)
-    assert.match(briefSrc, /try2at\.tasks\.\$\{labId\}/);
+    assert.match(briefSrc, /useLabDraft\('tasks', userId, labId\)/);
     assert.match(briefSrc, /Lab Task Checklist/);
     assert.match(briefSrc, /role="progressbar"/);
     assert.match(briefSrc, /!isExamMode && \(/);
@@ -872,6 +887,7 @@ describe('maintenance lock on pages', () => {
     for (const page of ['/', '/login', '/home', '/labs/x', '/guides/xss'])
       assert.ok(!staysOpen(page, none), `${page} must show the notice`);
     assert.ok(staysOpen('/maintenance', none));
+    assert.ok(staysOpen('/session-handoff', none));
     assert.ok(staysOpen('/verify/T2A-1', none));
     assert.ok(staysOpen('/login', new URLSearchParams('staff=1')));
   });

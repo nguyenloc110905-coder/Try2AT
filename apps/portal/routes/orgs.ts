@@ -9,7 +9,7 @@ import type {
   OrganizationRecord,
   PortalStore,
 } from '@core/store.ts';
-import { assertPlan } from '../entitlements.ts';
+import { assertPlan, requirePlan } from '../entitlements.ts';
 import { type Authed, HttpError, parse, wrap } from '../http.ts';
 import type { LabsService } from '../labs-service.ts';
 import {
@@ -59,6 +59,32 @@ const CreateAssignmentBody = z.object({
   dueAt: z.union([z.number().finite().positive(), z.string().min(4)]),
   cohortId: z.string().trim().min(1).max(128).optional(),
 });
+const CreateAssignmentRequest = CreateAssignmentBody.extend({
+  requestId: z.string().uuid().optional(),
+});
+
+function assignmentFields(body: z.infer<typeof CreateAssignmentBody>, labs: LabsService) {
+  const dueAt = typeof body.dueAt === 'number' ? Math.trunc(body.dueAt) : Date.parse(body.dueAt);
+  if (!Number.isFinite(dueAt) || dueAt <= 0) {
+    throw new HttpError(400, 'Invalid assignment dueAt timestamp.', 'bad_request');
+  }
+  const labIds = [...new Set(body.labIds)];
+  const available = new Set(labs.assignmentCatalog().map((lab) => lab.id));
+  const unavailable = labIds.filter((id) => !available.has(id));
+  if (unavailable.length) {
+    throw new HttpError(
+      400,
+      `Unavailable labs: ${unavailable.join(', ')}.`,
+      'invalid_assignment_labs',
+    );
+  }
+  return {
+    title: body.title,
+    labIds,
+    dueAt,
+    ...(body.cohortId ? { cohortId: body.cohortId } : {}),
+  };
+}
 
 const UpdateSsoBody = z.object({
   protocol: z.enum(['saml2', 'oidc']),
@@ -411,9 +437,13 @@ export function orgRoutes(
   r.get(
     '/',
     wrap(async (req, res) => {
-      const uid = (req as Authed).user.id;
-      const orgs = await store.listOrganizationsForUser(uid);
+      const { id: uid, role } = (req as Authed).user;
+      const [orgs, entitlement] = await Promise.all([
+        store.listOrganizationsForUser(uid),
+        store.getEntitlement(uid),
+      ]);
       res.json({
+        canCreateOrganization: requirePlan(entitlement, 'enterprise', { userRole: role }).ok,
         organizations: orgs.map((org) => ({
           ...sanitizeOrganization(org),
           myRole: getMemberRole(org, uid) ?? 'member',
@@ -448,6 +478,7 @@ export function orgRoutes(
         seatUsage: analytics.seatUsage,
         cohorts: org.cohorts,
         assignments: analytics.assignments,
+        assignableLabs: myRole === 'owner' || myRole === 'manager' ? labs.assignmentCatalog() : [],
         leaderboard: analytics.leaderboard,
         owaspSkillMatrix: analytics.owaspSkillMatrix,
         totalLiveLabs: analytics.totalLiveLabs,
@@ -457,6 +488,41 @@ export function orgRoutes(
   );
 
   /** Private organization leaderboard (strictly accepted members only, never pending invitees). */
+  r.post(
+    '/:orgId/transfer-ownership',
+    wrap(async (req, res) => {
+      const actorUid = (req as Authed).user.id;
+      const { memberUid } = parse(
+        z.object({ memberUid: z.string().trim().min(1).max(128) }),
+        req.body,
+      );
+      const updated = await store.updateOrganization(req.params.orgId, (current) => {
+        const org = requireOrgAccess(current, actorUid, ['owner']);
+        if (org.ownerUid !== actorUid)
+          throw new HttpError(403, 'Only the current owner can transfer ownership.', 'forbidden');
+        const nextOwner = org.members.find((member) => member.uid === memberUid);
+        if (!nextOwner || nextOwner.uid === actorUid)
+          throw new HttpError(400, 'Choose another existing organization member.', 'bad_request');
+        org.members = org.members.map((member) => ({
+          ...member,
+          role:
+            member.uid === memberUid ? 'owner' : member.uid === actorUid ? 'manager' : member.role,
+        }));
+        org.ownerUid = memberUid;
+        org.updatedAt = Date.now();
+        return { organization: org, result: org };
+      });
+      await store.addAuditLog?.({
+        uid: actorUid,
+        action: 'org_ownership_transferred',
+        targetId: updated.id,
+        metadata: { newOwnerUid: memberUid },
+        createdAt: updated.updatedAt,
+      });
+      res.json({ ok: true, organization: sanitizeOrganization(updated) });
+    }),
+  );
+
   r.get(
     '/:orgId/leaderboard',
     wrap(async (req, res) => {
@@ -577,6 +643,7 @@ export function orgRoutes(
       res.status(202).json({
         ok: true,
         status: 'invited',
+        resent: Boolean(existingPending),
         invite,
       });
     }),
@@ -765,42 +832,71 @@ export function orgRoutes(
     '/:orgId/assignments',
     wrap(async (req, res) => {
       const actorUid = (req as Authed).user.id;
+      const now = Date.now();
+      const body = parse(CreateAssignmentRequest, req.body);
+      const id = `asgn_${body.requestId ?? randomBytes(6).toString('hex')}`;
+      const { org, assignment, created } = await store.updateOrganization(
+        req.params.orgId,
+        (current) => {
+          const org = requireOrgAccess(current, actorUid, ['owner', 'manager']);
+          const previous = org.assignments.find((entry) => entry.id === id);
+          if (previous) {
+            if (previous.createdBy !== actorUid)
+              throw new HttpError(409, 'Assignment request ID was already used.');
+            return { result: { org, assignment: previous, created: false } };
+          }
+          const assignment = {
+            id,
+            ...assignmentFields(body, labs),
+            createdBy: actorUid,
+            createdAt: now,
+          };
+          org.assignments.push(assignment);
+          org.updatedAt = now;
+          return { organization: org, result: { org, assignment, created: true } };
+        },
+      );
+      if (created) {
+        await store.addAuditLog?.({
+          uid: actorUid,
+          action: 'org_assignment_created',
+          targetId: assignment.id,
+          metadata: { orgId: org.id, labCount: assignment.labIds.length },
+          createdAt: now,
+        });
+      }
+
+      const analytics = await buildOrgAnalytics(org, store, labs);
+      const view = analytics.assignments.find((a) => a.id === assignment.id);
+      res.status(created ? 201 : 200).json({ assignment: view ?? assignment });
+    }),
+  );
+
+  r.patch(
+    '/:orgId/assignments/:assignmentId',
+    wrap(async (req, res) => {
+      const actorUid = (req as Authed).user.id;
       const org = requireOrgAccess(await store.getOrganization(req.params.orgId), actorUid, [
         'owner',
         'manager',
       ]);
-      const body = parse(CreateAssignmentBody, req.body);
-      const dueAtMs =
-        typeof body.dueAt === 'number' ? Math.trunc(body.dueAt) : Date.parse(body.dueAt);
-      if (!Number.isFinite(dueAtMs) || dueAtMs <= 0) {
-        throw new HttpError(400, 'Invalid assignment dueAt timestamp.', 'bad_request');
-      }
-
-      const uniqueLabIds = [...new Set(body.labIds)];
-      const now = Date.now();
-      const assignment = {
-        id: `asgn_${randomBytes(6).toString('hex')}`,
-        title: body.title,
-        labIds: uniqueLabIds,
-        dueAt: dueAtMs,
-        ...(body.cohortId ? { cohortId: body.cohortId } : {}),
-        createdBy: actorUid,
-        createdAt: now,
-      };
-      org.assignments.push(assignment);
-      org.updatedAt = now;
+      const index = org.assignments.findIndex(
+        (assignment) => assignment.id === req.params.assignmentId,
+      );
+      if (index < 0) throw new HttpError(404, 'Assignment not found.', 'not_found');
+      const fields = assignmentFields(parse(CreateAssignmentBody, req.body), labs);
+      const assignment = { ...org.assignments[index]!, ...fields };
+      org.assignments[index] = assignment;
+      org.updatedAt = Date.now();
       await store.saveOrganization(org);
       await store.addAuditLog?.({
         uid: actorUid,
-        action: 'org_assignment_created',
+        action: 'org_assignment_updated',
         targetId: assignment.id,
-        metadata: { orgId: org.id, labCount: uniqueLabIds.length },
-        createdAt: now,
+        metadata: { orgId: org.id, labCount: fields.labIds.length },
+        createdAt: org.updatedAt,
       });
-
-      const analytics = await buildOrgAnalytics(org, store, labs);
-      const view = analytics.assignments.find((a) => a.id === assignment.id);
-      res.status(201).json({ assignment: view ?? assignment });
+      res.json({ assignment });
     }),
   );
 

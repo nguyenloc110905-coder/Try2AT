@@ -182,6 +182,8 @@ export interface LayoutOpts {
   labTitle: string;
   topicLabel: string;
   examOnly?: boolean;
+  capstone?: boolean;
+  notesOwner?: string | null;
   theme: ThemeTokens;
   actor: { id: number; username: string; display: string; role: string; balance?: number } | null;
   activeNav: string;
@@ -1292,6 +1294,10 @@ export function renderPage(opts: LayoutOpts): string {
     ? `${portalUrl.replace(/\/+$/, '')}/exam`
     : `${portalUrl.replace(/\/+$/, '')}/labs/${encodeURIComponent(opts.labId)}`;
   const portalBackLabel = isExamOnly ? '← Back to Exam Room' : '← Back to lab description';
+  const hintsUrl =
+    opts.capstone || isExamOnly
+      ? portalBackUrl
+      : `${portalBackUrl}?section=hints#progressive-hints`;
   const solved = Boolean(opts.solved);
   const unreadEmails = opts.unreadEmails ?? 0;
   const webhookCount = opts.webhookCount ?? opts.oobCount ?? 0;
@@ -1346,6 +1352,7 @@ export function renderPage(opts: LayoutOpts): string {
 
   const safeBpJs = JSON.stringify(bp);
   const safeLabIdJs = JSON.stringify(isExamOnly ? 'exam-target' : opts.labId);
+  const safeNotesOwnerJs = JSON.stringify(opts.notesOwner ?? null).replace(/</g, '\\u003c');
   const hasSafeLogoSvg =
     typeof opts.theme.logoSvg === 'string' &&
     opts.theme.logoSvg.trim().startsWith('<svg') &&
@@ -1403,7 +1410,7 @@ export function renderPage(opts: LayoutOpts): string {
         <a class="academy-btn" href="${escHtml(bp)}/sandbox">Response Sandbox</a>
         <a class="academy-btn" href="${escHtml(bp)}/mail">Email Client ${mailBadge}</a>
         <a class="academy-btn" href="${escHtml(bp)}/webhooks">Webhook Inspector ${webhookBadge}</a>
-        <button type="button" class="academy-btn academy-btn-primary" id="try2at-drawer-toggle">Lab Guide &amp; Verify</button>
+        <button type="button" class="academy-btn academy-btn-primary" id="try2at-drawer-toggle" aria-controls="try2at-drawer" aria-expanded="false">Lab Guide &amp; Verify</button>
         <button type="button" class="academy-btn" id="try2at-reset-btn">Reset Lab</button>
       </div>
     </div>
@@ -1422,7 +1429,7 @@ export function renderPage(opts: LayoutOpts): string {
   </div>
 
   <div id="try2at-drawer-backdrop" class="drawer-backdrop"></div>
-  <aside id="try2at-drawer" class="academy-drawer" aria-label="Lab guide and tools" aria-hidden="true">
+  <aside id="try2at-drawer" class="academy-drawer" aria-label="Lab guide and tools" aria-hidden="true" inert>
     <div class="drawer-head">
       <h2>${escHtml(drawerTitle)}</h2>
       <button type="button" class="drawer-close" id="try2at-drawer-close" aria-label="Close drawer">✕</button>
@@ -1442,7 +1449,7 @@ export function renderPage(opts: LayoutOpts): string {
         <div class="drawer-brief">${renderBriefMarkdownHtml(briefSummary)}</div>
         <div style="margin-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap">
           <button type="button" class="academy-btn academy-btn-primary" data-jump-tab="flag">Submit Flag Now</button>
-          <a class="academy-btn" href="${escHtml(portalBackUrl)}" target="_blank" rel="noreferrer">${isExamOnly ? 'Back to Exam Room ↗' : 'Open Hints on Portal ↗'}</a>
+          <a class="academy-btn" href="${escHtml(hintsUrl)}" target="_blank" rel="noreferrer">${isExamOnly ? 'Back to Exam Room ↗' : opts.capstone ? 'Back to Lab Page ↗' : 'Open Hints on Portal ↗'}</a>
         </div>
       </section>
 
@@ -1471,7 +1478,7 @@ export function renderPage(opts: LayoutOpts): string {
         <p style="margin-top:0;font-size:0.82rem;color:#94a3b8">Personal notes automatically saved per lab in your browser.</p>
         <textarea id="try2at-notes-area" class="drawer-textarea" placeholder="Record endpoints, HTTP requests, observations, and personal notes..."></textarea>
         <div style="margin-top:0.65rem;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">
-          <span id="try2at-notes-status" style="font-size:0.76rem;color:#94a3b8">Saved locally</span>
+          <span id="try2at-notes-status" role="status" aria-live="polite" style="font-size:0.76rem;color:#94a3b8">Saved locally</span>
           <div style="display:flex;gap:0.45rem">
             <button type="button" class="academy-btn" id="try2at-notes-copy">Copy Notes</button>
             <button type="button" class="academy-btn" id="try2at-notes-clear">Clear</button>
@@ -1521,6 +1528,7 @@ export function renderPage(opts: LayoutOpts): string {
     (function(){
       var bp = ${safeBpJs};
       var labId = ${safeLabIdJs};
+      var notesOwner = ${safeNotesOwnerJs};
       var bar = document.querySelector('.academy-bar');
       var statusPill = document.getElementById('try2at-status-pill');
       var solvedBanner = document.getElementById('try2at-solved-banner');
@@ -1609,9 +1617,12 @@ export function renderPage(opts: LayoutOpts): string {
 
       function setDrawer(open) {
         if (!drawer || !backdrop) return;
+        if (!open && drawer.contains(document.activeElement) && toggleBtn) toggleBtn.focus();
         drawer.classList.toggle('open', open);
         backdrop.classList.toggle('open', open);
         drawer.setAttribute('aria-hidden', open ? 'false' : 'true');
+        drawer.inert = !open;
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
       }
       if (toggleBtn) toggleBtn.addEventListener('click', function(){ setDrawer(true); });
       if (closeBtn) closeBtn.addEventListener('click', function(){ setDrawer(false); });
@@ -1698,15 +1709,21 @@ export function renderPage(opts: LayoutOpts): string {
       }
 
       // Copy helper for any .badge-flag on the page
-      function copyText(text, btn) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
+      function copyText(text, btn, onFailure) {
+        try {
+          if (!navigator.clipboard || !navigator.clipboard.writeText) {
+            if (onFailure) onFailure();
+            return;
+          }
           navigator.clipboard.writeText(text).then(function(){
             if (btn) {
               var orig = btn.textContent;
               btn.textContent = 'Copied!';
               setTimeout(function(){ btn.textContent = orig; }, 1200);
             }
-          }).catch(function(){});
+          }).catch(function(){ if (onFailure) onFailure(); });
+        } catch (e) {
+          if (onFailure) onFailure();
         }
       }
 
@@ -1748,12 +1765,19 @@ export function renderPage(opts: LayoutOpts): string {
       }
 
       // Scratchpad Notes persisted in localStorage
-      var notesKey = 'try2at_notes_' + labId;
+      // Legacy keys lacked an owner and cannot safely be assigned to an account.
+      var notesKey = notesOwner ? 'try2at_notes_v2_' + encodeURIComponent(notesOwner) + '_' + encodeURIComponent(labId) : null;
       var notesArea = document.getElementById('try2at-notes-area');
       var notesStatus = document.getElementById('try2at-notes-status');
       var notesCopy = document.getElementById('try2at-notes-copy');
       var notesClear = document.getElementById('try2at-notes-clear');
-      if (notesArea) {
+      if (notesArea && !notesKey) {
+        notesArea.disabled = true;
+        if (notesCopy) notesCopy.disabled = true;
+        if (notesClear) notesClear.disabled = true;
+        if (notesStatus) notesStatus.textContent = 'Launch the lab to use personal notes.';
+      }
+      if (notesArea && notesKey) {
         try { notesArea.value = localStorage.getItem(notesKey) || ''; } catch(e) {}
         notesArea.addEventListener('input', function(){
           try {
@@ -1762,10 +1786,14 @@ export function renderPage(opts: LayoutOpts): string {
           } catch(e) {}
         });
       }
-      if (notesCopy && notesArea) {
-        notesCopy.addEventListener('click', function(){ copyText(notesArea.value, notesCopy); });
+      if (notesCopy && notesArea && notesKey) {
+        notesCopy.addEventListener('click', function(){
+          copyText(notesArea.value, notesCopy, function(){
+            if (notesStatus) notesStatus.textContent = 'Could not copy notes. Select them and copy manually.';
+          });
+        });
       }
-      if (notesClear && notesArea) {
+      if (notesClear && notesArea && notesKey) {
         notesClear.addEventListener('click', function(){
           notesArea.value = '';
           try { localStorage.removeItem(notesKey); } catch(e) {}
@@ -1816,8 +1844,8 @@ export function renderPage(opts: LayoutOpts): string {
           var promise = origFetch.apply(this, arguments);
           if (!isNoise && promise && typeof promise.then === 'function') {
             promise.then(
-              function(r){ notifyWorkspaceActivity(urlStr); return r; },
-              function(err){ notifyWorkspaceActivity(urlStr); throw err; }
+              function(){ notifyWorkspaceActivity(); },
+              function(){ notifyWorkspaceActivity(); }
             );
           }
           return promise;

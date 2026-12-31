@@ -97,6 +97,36 @@ describe('auth & bảo vệ', () => {
 });
 
 describe('lab', () => {
+  it('saves one Journal entry when the same request is retried concurrently', async () => {
+    const c = await login('c');
+    const anotherSession = await login('c');
+    const other = await login('d');
+    const requestId = '0123456789abcdef0123456789abcdef';
+    const text = 'An observation to preserve across a retry.';
+    const responses = await Promise.all(
+      Array.from({ length: 4 }, (_, index) =>
+        (index % 2 ? anotherSession : c).post(`/api/labs/${LAB}/notes`, { text, requestId }),
+      ),
+    );
+    assert.ok(responses.every((response) => response.status === 200));
+    assert.equal(new Set(responses.map((response) => response.json().id)).size, 1);
+    const notes = (await c.get(`/api/labs/${LAB}/notes`)).json();
+    const entries = Array.isArray(notes) ? notes : notes.notes;
+    assert.equal(entries.filter((entry: { text: string }) => entry.text === text).length, 1);
+    const conflict = await c.post(`/api/labs/${LAB}/notes`, {
+      text: 'A different note.',
+      requestId,
+    });
+    assert.equal(conflict.status, 409);
+    assert.equal(
+      (await other.post(`/api/labs/${LAB}/notes`, { text: 'Another learner.', requestId })).status,
+      200,
+    );
+    assert.equal(
+      (await c.post(`/api/labs/${LAB}/notes`, { text, requestId: '../bad' })).status,
+      400,
+    );
+  });
   it('danh sách và chi tiết', async () => {
     const c = await login('a');
     const list = (await c.get('/api/labs')).json();

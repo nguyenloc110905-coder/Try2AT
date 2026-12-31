@@ -8,13 +8,12 @@ import TopicQuiz from '../../../../components/TopicQuiz';
 import type { AcademyCallout, AcademyTopicContent } from '../../../../lib/academy-types';
 import {
   TOPIC_PROGRESS_EVENT,
+  changeTopicProgress,
   hydrateTopicProgressFromBackend,
   readTopicProgress,
-  setTopicRead,
-  toggleTopicChecklistItem,
   type TopicProgressEntry,
 } from '../../../../lib/topic-progress';
-import type { Difficulty, LabSummary } from '../../../../lib/types';
+import type { Difficulty, LabSummary, Me } from '../../../../lib/types';
 import { useApi } from '../../../../lib/use-api';
 import styles from './topic-detail.module.css';
 
@@ -80,21 +79,31 @@ export default function TopicDetailClient({
   topicLiveOverrides,
 }: TopicDetailClientProps) {
   const { data: rawLabs } = useApi<LabSummary[] | { labs?: LabSummary[] }>('/labs');
+  const uid = useApi<Me>('/me', true).data?.id;
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
+  const progressScope = uid ? JSON.stringify([uid, slug]) : null;
+  const progressReady = progressScope !== null && loadedScope === progressScope;
   const [entry, setEntry] = useState<TopicProgressEntry>({ read: false });
+  const [savingRead, setSavingRead] = useState(false);
+  const [readSaveError, setReadSaveError] = useState(false);
+  const [savingCheck, setSavingCheck] = useState(false);
+  const [checkSaveError, setCheckSaveError] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
   const [activeId, setActiveId] = useState('overview');
   const [diffMode, setDiffMode] = useState<'split' | 'vulnerable' | 'secure'>('split');
 
   useEffect(() => {
-    if (!slug) return;
+    if (!slug || !uid) return;
     let active = true;
     const sync = () => {
-      const all = readTopicProgress();
+      const all = readTopicProgress(uid);
       setEntry(all[slug] ?? { read: false });
     };
     sync();
-    void hydrateTopicProgressFromBackend().then((merged) => {
-      if (active) setEntry(merged[slug] ?? { read: false });
+    void hydrateTopicProgressFromBackend(uid).then((topics) => {
+      if (!active) return;
+      setEntry(topics[slug] ?? { read: false });
+      setLoadedScope(progressScope);
     });
     window.addEventListener(TOPIC_PROGRESS_EVENT, sync);
     window.addEventListener('storage', sync);
@@ -103,7 +112,7 @@ export default function TopicDetailClient({
       window.removeEventListener(TOPIC_PROGRESS_EVENT, sync);
       window.removeEventListener('storage', sync);
     };
-  }, [slug]);
+  }, [progressScope, slug, uid]);
 
   const tocItems = useMemo(() => {
     if (!topic) return [];
@@ -215,14 +224,32 @@ export default function TopicDetailClient({
 
   const checklistDone = new Set<number>(entry.checklistDone ?? []);
 
-  function handleToggleRead() {
-    const next = setTopicRead(topic!.slug, !entry.read);
-    setEntry(next[topic!.slug] ?? { read: false });
+  async function handleToggleRead() {
+    if (!uid || !progressReady || savingRead) return;
+    setSavingRead(true);
+    setReadSaveError(false);
+    try {
+      const saved = await changeTopicProgress(uid, slug, { kind: 'read', read: !entry.read });
+      setEntry((current) => ((current.revision ?? 0) > (saved.revision ?? 0) ? current : saved));
+    } catch {
+      setReadSaveError(true);
+    } finally {
+      setSavingRead(false);
+    }
   }
 
-  function handleToggleCheck(index: number) {
-    const next = toggleTopicChecklistItem(topic!.slug, index);
-    setEntry(next[topic!.slug] ?? { read: false });
+  async function handleToggleCheck(index: number, checked: boolean) {
+    if (!uid || !progressReady || savingCheck) return;
+    setSavingCheck(true);
+    setCheckSaveError(false);
+    try {
+      const saved = await changeTopicProgress(uid, slug, { kind: 'checklist', index, checked });
+      setEntry((current) => ((current.revision ?? 0) > (saved.revision ?? 0) ? current : saved));
+    } catch {
+      setCheckSaveError(true);
+    } finally {
+      setSavingCheck(false);
+    }
   }
 
   return (
@@ -309,10 +336,21 @@ export default function TopicDetailClient({
               onClick={handleToggleRead}
               className={`${styles.completeBtn} ${entry.read ? styles.completeBtnDone : ''}`}
               aria-pressed={entry.read}
+              aria-busy={savingRead}
+              disabled={!progressReady || savingRead}
             >
-              {entry.read ? '✓ Guide Completed' : 'Mark Guide Completed'}
+              {savingRead
+                ? 'Saving completion…'
+                : entry.read
+                  ? '✓ Guide Completed'
+                  : 'Mark Guide Completed'}
             </button>
           </div>
+          {readSaveError && (
+            <p className="form-err" role="alert">
+              Could not save your completion status. Select the button again to retry.
+            </p>
+          )}
 
           <div className={styles.takeawaysBox}>
             <h2 className={styles.takeawaysTitle}>Key Engineering Takeaways</h2>
@@ -413,11 +451,13 @@ export default function TopicDetailClient({
           <h2 className={styles.sectionHeading}>Knowledge Check Quiz</h2>
           <TopicQuiz
             slug={topic.slug}
+            uid={progressReady ? uid : undefined}
             questions={topic.quiz}
             previouslyMastered={Boolean(entry.quizMastered)}
-            onResultSaved={() => {
-              const all = readTopicProgress();
-              setEntry(all[topic.slug] ?? { read: false });
+            onResultSaved={(saved) => {
+              setEntry((current) =>
+                (current.revision ?? 0) > (saved.revision ?? 0) ? current : saved,
+              );
             }}
           />
         </section>
@@ -443,13 +483,19 @@ export default function TopicDetailClient({
                   <input
                     type="checkbox"
                     checked={checked}
-                    onChange={() => handleToggleCheck(idx)}
+                    disabled={!progressReady || savingCheck}
+                    onChange={(event) => void handleToggleCheck(idx, event.target.checked)}
                     className={styles.checklistCheckbox}
                   />
                   <span>{item}</span>
                 </label>
               );
             })}
+            {checkSaveError && (
+              <p className="form-err" role="alert">
+                Could not save the checklist. Select the item again to retry.
+              </p>
+            )}
           </div>
         </section>
 

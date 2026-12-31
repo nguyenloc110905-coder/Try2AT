@@ -19,10 +19,11 @@ export function registerWorkbench(
 ) {
   router.get('/workbench', ctx.needTenant, (req, res) => {
     const { db, s } = req as LabReq;
-    const data = JSON.stringify({ base: ctx.basePath, examples: opts.examples }).replace(
-      /</g,
-      '\\u003c',
-    );
+    const data = JSON.stringify({
+      base: ctx.basePath,
+      examples: opts.examples,
+      draftKey: `try2at:workbench:${JSON.stringify([s.tenant, ctx.spec.id])}`,
+    }).replace(/</g, '\\u003c');
     const buttons = opts.examples
       .map(
         (e, i) =>
@@ -50,9 +51,11 @@ export function registerWorkbench(
           <div class="form-row"><label for="wb-par">Copies to send in parallel ({{n}} is the copy number)</label><input id="wb-par" type="number" min="1" max="10" value="1" /></div>
           <div class="form-row"><label for="wb-to">Repeat with {{n}} counting from 0 up to (optional)</label><input id="wb-to" type="number" min="0" max="199" placeholder="for example 99; {{n}} may appear in path, headers or body" /></div>
           <div class="form-row"><label for="wb-pad">Zero-pad {{n}} to this many digits</label><input id="wb-pad" type="number" min="1" max="6" value="1" /></div>
-          <button type="submit" class="btn">Send request</button>
+          <button type="submit" class="btn" aria-controls="wb-out">Send request</button>
         </form>
-        <pre id="wb-out" style="white-space:pre-wrap;word-break:break-word;margin-top:0.8rem"></pre>
+        <h3 id="wb-response-heading">Response</h3>
+        <p id="wb-status" role="status" aria-live="polite"></p>
+        <pre id="wb-out" role="region" aria-labelledby="wb-response-heading" tabindex="0" style="white-space:pre-wrap;word-break:break-word;margin-top:0.8rem"></pre>
       </div>
       <details class="panel">
         <summary>Encoding and signing tools</summary>
@@ -75,6 +78,14 @@ export function registerWorkbench(
         (function () {
           var cfg = ${data};
           var $ = function (id) { return document.getElementById(id); };
+          var draftFields = ['wb-method', 'wb-path', 'wb-headers', 'wb-body', 'wb-par', 'wb-to', 'wb-pad'];
+          function saveDraft() {
+            try {
+              var draft = {};
+              draftFields.forEach(function(id){ draft[id] = $(id).value; });
+              sessionStorage.setItem(cfg.draftKey, JSON.stringify(draft));
+            } catch (e) {}
+          }
           function load(i) {
             var e = cfg.examples[i];
             if (!e) return;
@@ -84,10 +95,14 @@ export function registerWorkbench(
             if (e.body) h['Content-Type'] = e.contentType || 'application/json';
             $('wb-headers').value = Object.keys(h).map(function (k) { return k + ': ' + h[k]; }).join('\\n');
             $('wb-body').value = e.body || '';
+            $('wb-par').value = '1';
+            $('wb-to').value = '';
+            $('wb-pad').value = '1';
           }
           document.querySelectorAll('[data-ex]').forEach(function (b) {
-            b.addEventListener('click', function () { load(Number(b.getAttribute('data-ex'))); });
+            b.addEventListener('click', function () { load(Number(b.getAttribute('data-ex'))); saveDraft(); });
           });
+          draftFields.forEach(function(id){ $(id).addEventListener('input', saveDraft); });
           function fill(text, n) { return n === null ? text : text.split('{{n}}').join(n); }
           function show(res, text) {
             try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) {}
@@ -113,9 +128,12 @@ export function registerWorkbench(
             var text = await res.text();
             return { res: res, text: text };
           }
+          var latestSubmission = 0;
           $('wb').addEventListener('submit', async function (ev) {
             ev.preventDefault();
+            var submission = ++latestSubmission;
             var out = $('wb-out');
+            $('wb-status').textContent = 'Sending request…';
             try {
               var to = $('wb-to').value.trim();
               if (to !== '') {
@@ -123,19 +141,25 @@ export function registerWorkbench(
                 var last = Math.min(199, Math.max(0, Number(to) || 0));
                 var lines = [];
                 for (var i = 0; i <= last; i++) {
+                  if (submission !== latestSubmission) return;
                   var n = String(i).padStart(width, '0');
                   var one = await send(n);
+                  if (submission !== latestSubmission) return;
                   lines.push(n + '  HTTP ' + one.res.status + '  ' + one.text.length + ' bytes  ' + one.text.slice(0, 70));
                   out.textContent = lines.join('\\n');
                   if (one.res.status >= 200 && one.res.status < 300) {
+                    $('wb-status').textContent = 'Response received.';
                     out.textContent = 'First success at {{n}} = ' + n + '\\n' + show(one.res, one.text) + '\\n\\n' + lines.join('\\n');
                     break;
                   }
                 }
+                $('wb-status').textContent = 'Responses received.';
                 return;
               }
               var copies = Math.min(10, Math.max(1, Number($('wb-par').value) || 1));
               var all = await Promise.all(Array.from({ length: copies }, function (_, i) { return send(String(i)); }));
+              if (submission !== latestSubmission) return;
+              $('wb-status').textContent = 'Response received.';
               out.textContent = all.map(function (r) { return show(r.res, r.text); }).join('\\n\\n');
             } catch (err) {
               out.textContent = String(err);
@@ -170,10 +194,21 @@ export function registerWorkbench(
                   var key = await crypto.subtle.importKey('raw', enc.encode($('wt-key').value), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
                   out.textContent = b64(new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(input))));
                 }
-              } catch (err) { out.textContent = String(err); }
+            } catch (err) {
+              if (submission === latestSubmission) {
+                out.textContent = String(err);
+                $('wb-status').textContent = 'Request failed.';
+              }
+            }
             });
           });
           load(0);
+          try {
+            var savedDraft = JSON.parse(sessionStorage.getItem(cfg.draftKey) || 'null');
+            if (savedDraft && typeof savedDraft === 'object') {
+              draftFields.forEach(function(id){ if (typeof savedDraft[id] === 'string') $(id).value = savedDraft[id]; });
+            }
+          } catch (e) {}
         })();
       </script>`;
     res.type('html').send(

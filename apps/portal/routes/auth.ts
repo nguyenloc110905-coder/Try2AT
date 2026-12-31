@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
-import { parseCookies } from '@try2at/shared';
+import { inviteStatus, parseCookies } from '@try2at/shared';
 import { safeEqual, sign, verify } from '@core/crypto.ts';
 import {
   createDistributedCache,
@@ -10,6 +10,7 @@ import {
 } from '@core/distributed-cache.ts';
 import { deleteFirebaseAuthUser, revokeUserTokens, syncUserRoleClaim } from '@core/firebase.ts';
 import {
+  firebaseUidsFromIdentityKeys,
   mapPortalRoleToFirebaseClaim,
   siblingIdentityKeys,
   validatePasswordPolicy,
@@ -255,10 +256,7 @@ async function resolveInvite(
     };
   }
   const dyn = await store.getInvite(rawCode);
-  if (!dyn) return null;
-  if (dyn.revoked) return null;
-  if (dyn.expiresAt && dyn.expiresAt <= Date.now()) return null;
-  if (dyn.singleUse && dyn.usedAt) return null;
+  if (!dyn || inviteStatus(dyn) !== 'active') return null;
   return {
     code: dyn.code,
     id: dyn.uid,
@@ -701,6 +699,21 @@ export function authRoutes(
           const nextUser = ident.email && !u.email ? { ...u, email: ident.email.toLowerCase() } : u;
           return startSession(req, res, nextUser, ident.provider);
         }
+        if (await store.canResumeAccountDeletion(linked)) {
+          const recoveryUser: User = {
+            id: linked,
+            name: ident.name?.trim() || ident.email?.split('@')[0] || 'Learner',
+            role: 'student',
+            ...(ident.email ? { email: ident.email.toLowerCase() } : {}),
+          };
+          await store.putUser(recoveryUser);
+          return startSession(req, res, recoveryUser, ident.provider);
+        }
+        throw new HttpError(
+          409,
+          'This linked account is unavailable or its deletion is still in progress. Contact support if this persists.',
+          'account_deletion_in_progress',
+        );
       }
       // The local admin console never creates accounts: only known operators sign in there.
       if (cfg.adminSurface === 'local')
@@ -723,7 +736,7 @@ export function authRoutes(
             name: displayName,
             ...(ident.email && !existing?.email ? { email: ident.email.toLowerCase() } : {}),
             role: (existing?.role ?? 'student') as 'student' | 'staff',
-            showOnLeaderboard: existing?.showOnLeaderboard ?? true,
+            showOnLeaderboard: existing?.showOnLeaderboard ?? existing?.leaderboardOptIn ?? false,
           };
           await store.putUser(user);
           await linkSignIns(user.id, false);
@@ -787,8 +800,8 @@ export function authRoutes(
         parseCookies(req.headers.cookie)[sessionCookieName(cfg)],
       );
       if (s?.sid) {
-        await store.revokeSession(s.uid, s.sid).catch(() => {});
-        await sessionCache?.invalidate(s.sid).catch(() => {});
+        await store.revokeSession(s.uid, s.sid);
+        await sessionCache?.invalidate(s.sid);
       }
       res.setHeader('Set-Cookie', `${sessionCookieName(cfg)}=; Max-Age=0; ${cookieAttrs}`);
       res.json({ ok: true });
@@ -1369,27 +1382,85 @@ export function authRoutes(
     auth,
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
-      const anonymizedUid = `deleted_${hash(uid).slice(0, 8)}`;
-      const sessions = await store.listSessions(uid);
-      if (store.revokeAllSessions) {
-        await store.revokeAllSessions(uid);
+      const deletion = await store.beginAccountDeletion(uid);
+      if (deletion.status === 'owns_organizations') {
+        throw new HttpError(
+          409,
+          'Transfer ownership of your organizations before deleting your account. Pending invitations remain with each organization.',
+          'organization_ownership_transfer_required',
+          { organizations: deletion.organizations },
+        );
       }
-      await sessionCache?.invalidateMany(sessions.map((s) => s.id));
-      await revokeUserTokens(uid);
-      const firebaseAuthDeleted = await deleteFirebaseAuthUser(uid);
-      await store.deleteUserData(uid);
-      const anonymizedAuditLogsCount = store.anonymizeUserAuditLogs
-        ? await store.anonymizeUserAuditLogs(uid, anonymizedUid)
-        : 0;
-      await store.addAuditLog?.({
-        uid: anonymizedUid,
-        action: 'gdpr_account_deleted',
-        metadata: {
-          anonymizedAuditLogsCount,
-          firebaseAuthDeleted,
-        },
-        createdAt: Date.now(),
-      });
+      if (deletion.status === 'in_progress') {
+        throw new HttpError(
+          409,
+          'Account deletion is already in progress or was interrupted. If this persists, contact support.',
+          'account_deletion_in_progress',
+        );
+      }
+      let completed = false;
+      let firebaseAuthDeleted = false;
+      let anonymizedAuditLogsCount = 0;
+      let failure: HttpError | null = null;
+      const anonymizedUid = `deleted_${hash(uid).slice(0, 8)}`;
+      try {
+        const sessions = await store.listSessions(uid);
+        const identityKeys = store.listUserIdentities
+          ? await store.listUserIdentities(uid)
+          : (await store.exportUserData(uid)).identities;
+        const firebaseUids = firebaseUidsFromIdentityKeys(identityKeys);
+        await store.deleteUserData(uid, { preserveIdentities: true });
+        await sessionCache?.invalidateMany(sessions.map((s) => s.id));
+        for (const firebaseUid of firebaseUids) {
+          await revokeUserTokens(firebaseUid);
+          if (!(await deleteFirebaseAuthUser(firebaseUid))) {
+            throw new Error('Firebase account cleanup did not complete.');
+          }
+        }
+        firebaseAuthDeleted = firebaseUids.length > 0;
+        await store.deleteUserIdentities(uid);
+        anonymizedAuditLogsCount = store.anonymizeUserAuditLogs
+          ? await store.anonymizeUserAuditLogs(uid, anonymizedUid)
+          : 0;
+        await store.addAuditLog?.({
+          uid: anonymizedUid,
+          action: 'gdpr_account_deleted',
+          metadata: {
+            anonymizedAuditLogsCount,
+            firebaseAuthDeleted,
+          },
+          createdAt: Date.now(),
+        });
+        completed = true;
+      } catch {
+        const profile = await store.getUser(uid).catch(() => undefined);
+        const message =
+          profile === undefined
+            ? 'Account deletion was interrupted. We could not verify your account status. Sign in again and contact support before retrying.'
+            : profile
+              ? 'Account deletion was interrupted. Your profile still exists, but some data may already have been removed. Sign in again if needed, then retry deletion.'
+              : `Your profile no longer exists, but account cleanup may be incomplete. Sign in again to retry if possible, or contact support with account ID ${uid}.`;
+        const code =
+          profile === undefined
+            ? 'account_deletion_status_unknown'
+            : profile
+              ? 'account_deletion_incomplete'
+              : 'account_deletion_profile_deleted';
+        failure = new HttpError(503, message, code, {
+          profileStatus: profile === undefined ? 'unknown' : profile ? 'exists' : 'deleted',
+        });
+      }
+      try {
+        await store.finishAccountDeletion(uid, completed);
+      } catch {
+        failure = new HttpError(
+          503,
+          'Account deletion was interrupted and its status could not be saved. Contact support before retrying.',
+          'account_deletion_status_unknown',
+          { profileStatus: 'unknown' },
+        );
+      }
+      if (failure) throw failure;
       res.setHeader('Set-Cookie', `${sessionCookieName(cfg)}=; Max-Age=0; ${cookieAttrs}`);
       res.json({
         ok: true,

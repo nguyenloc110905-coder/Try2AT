@@ -582,7 +582,7 @@ export default function ProgressPage() {
               Structured Learning Paths
             </h2>
             <p className="muted small">
-              Complete 100% of live labs in a path to unlock a verifiable PDF certificate.
+              Complete all required labs in a path to unlock a verifiable PDF certificate.
             </p>
             <div className={styles.pathGrid}>
               {data.learningPaths.map((p) => (
@@ -608,7 +608,17 @@ export default function ProgressPage() {
                     </span>
                     <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                       {p.certificateId && (
-                        <strong style={{ color: 'var(--accent)' }}>Certified</strong>
+                        <strong
+                          style={{ color: p.certificateRevoked ? 'var(--warn)' : 'var(--accent)' }}
+                        >
+                          {p.certificateRevoked ? 'Credential revoked' : 'Certified'}
+                        </strong>
+                      )}
+                      {!p.certificateId && p.certificateUnavailable > 0 && (
+                        <span>
+                          {p.certificateUnavailable} required lab
+                          {p.certificateUnavailable === 1 ? '' : 's'} unavailable
+                        </span>
                       )}
                       <Link href={`/paths/${p.id}`} className="link-arrow">
                         View Roadmap →
@@ -717,7 +727,7 @@ export default function ProgressPage() {
             </h2>
             {data.certificates.length === 0 ? (
               <p className="muted small" style={{ margin: '0.5rem 0 0' }}>
-                No certificates earned yet. Complete all live labs in a Learning Path or pass a
+                No certificates earned yet. Complete the required labs in a Learning Path or pass a
                 Practical Certification Exam in{' '}
                 <Link href="/exam" className="link">
                   Exams
@@ -730,7 +740,11 @@ export default function ProgressPage() {
                   <div key={c.id} className={styles.certCard}>
                     <div>
                       <div className={styles.kpiLabel} style={{ color: 'var(--warn)' }}>
-                        Try2AT Verified Credential
+                        {c.revoked || c.revokedAt
+                          ? 'Credential Revoked'
+                          : c.isStaffPractice
+                            ? 'Staff Practice'
+                            : 'Try2AT Verified Credential'}
                       </div>
                       <div style={{ fontSize: '1.1rem', fontWeight: 700, marginTop: '0.2rem' }}>
                         {c.pathTitle}
@@ -745,13 +759,15 @@ export default function ProgressPage() {
                       </div>
                     </div>
                     <div className={styles.certButtons}>
-                      <a
-                        href={`/api/certificates/${encodeURIComponent(c.id)}/pdf`}
-                        className="btn btn-primary btn-sm"
-                        download
-                      >
-                        Download PDF
-                      </a>
+                      {!c.revoked && !c.revokedAt && !c.isStaffPractice && (
+                        <a
+                          href={`/api/certificates/${encodeURIComponent(c.id)}/pdf`}
+                          className="btn btn-primary btn-sm"
+                          download
+                        >
+                          Download PDF
+                        </a>
+                      )}
                       <Link
                         href={`/verify/${encodeURIComponent(c.id)}`}
                         className="btn btn-ghost btn-sm"

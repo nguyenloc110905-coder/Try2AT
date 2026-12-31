@@ -23,15 +23,10 @@ const extraFrameOrigins = [process.env.LAB_ORIGIN, process.env.LAB_ORCHESTRATOR_
     }
   })
   .filter(Boolean);
+const targetOrigins = [...new Set([...devLabOrigins, ...extraFrameOrigins])];
 
 const frameSrcDirective = `frame-src ${Array.from(
-  new Set([
-    "'self'",
-    ...devLabOrigins,
-    ...extraFrameOrigins,
-    'https://*.firebaseapp.com',
-    'https://accounts.google.com',
-  ]),
+  new Set(["'self'", ...targetOrigins, 'https://*.firebaseapp.com', 'https://accounts.google.com']),
 ).join(' ')}`;
 
 const styleSrcDirective = `style-src ${Array.from(
@@ -51,7 +46,7 @@ const webCsp = [
   styleSrcDirective,
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: https: blob:",
-  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseio.com https://*.googleapis.com",
+  `connect-src 'self' ${targetOrigins.join(' ')} https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseio.com https://*.googleapis.com`,
   frameSrcDirective,
   "frame-ancestors 'none'",
   "base-uri 'self'",

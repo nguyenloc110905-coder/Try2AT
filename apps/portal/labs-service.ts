@@ -72,8 +72,8 @@ const MYSTERY_BRIEF =
 const LEVEL_TITLES = [
   'Background theory',
   'Area to inspect',
-  'Guiding question',
-  'Technique & reference',
+  'Guided investigation',
+  'Technique',
   'Solution',
 ];
 
@@ -187,6 +187,7 @@ export interface LabTrafficResponse {
   labId: string;
   entries: LabTrafficEntry[];
   latestId: number;
+  runId?: string;
 }
 
 export interface LabProxyResponseResult {
@@ -458,14 +459,6 @@ export function validateAndBuildLabTargetUrl(
         'invalid_proxy_path',
       );
     }
-    const segs = decodedCheck.split('/');
-    if (segs.some((s) => s === '..')) {
-      throw new HttpError(
-        400,
-        'Directory traversal ("..") is not allowed in proxy paths.',
-        'invalid_proxy_path',
-      );
-    }
     try {
       const next = decodeURIComponent(decodedCheck);
       if (next === decodedCheck) break;
@@ -482,15 +475,34 @@ export function validateAndBuildLabTargetUrl(
       break;
     }
   }
+  // A literal ".." segment (or "%2e%2e") is resolved by every URL parser, so it is refused.
+  // "..%2f" stays one segment on the wire (some labs are about exactly that), so it is
+  // allowed only while the decoded path never climbs above the lab root.
+  const literalDotDot = rawPathname.split('/').some((s) => /^(\.|%2e){2}$/i.test(s));
+  const resolved: string[] = [];
+  let escapesRoot = false;
+  for (const seg of decodedCheck.split('/')) {
+    if (seg === '..') {
+      if (resolved.pop() === undefined) escapesRoot = true;
+    } else if (seg && seg !== '.') resolved.push(seg);
+  }
   if (
+    literalDotDot ||
+    escapesRoot ||
     decodedCheck.includes('\\') ||
-    decodedCheck.startsWith('//') ||
-    decodedCheck.split('/').some((s) => s === '..')
+    decodedCheck.startsWith('//')
   ) {
     throw new HttpError(
       400,
       'Directory traversal ("..") is not allowed in proxy paths.',
       'invalid_proxy_path',
+    );
+  }
+  if (`/${resolved.join('/')}/`.toLowerCase().startsWith('/api/internal/')) {
+    throw new HttpError(
+      403,
+      'Internal lab endpoints cannot be accessed via the Forge proxy.',
+      'proxy_forbidden_path',
     );
   }
 
@@ -1212,6 +1224,12 @@ export class LabsService {
     return Boolean(this.cfg.labUrlTemplate);
   }
 
+  assignmentCatalog() {
+    return this.visible()
+      .filter((lab) => this.isLaunchable(lab))
+      .map(({ id, title }) => ({ id, title }));
+  }
+
   /** With `uid`, the learner's personal address for this lab where labs have their own hosts. */
   private resolveLabBaseUrl(l: LabSpec, uid?: string): string {
     if (l.examOnly) {
@@ -1330,7 +1348,12 @@ export class LabsService {
     uid: string,
     idOrToken: string,
     afterId = 0,
-    opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
+    opts?: {
+      bypassUnlock?: boolean;
+      displayLabId?: string;
+      traceparent?: string;
+      trafficRunId?: string;
+    },
   ): Promise<{
     targetUrl: string;
     headers: Record<string, string>;
@@ -1347,7 +1370,7 @@ export class LabsService {
     const safeAfter = Number.isFinite(afterId) && afterId > 0 ? Math.floor(afterId) : 0;
     const labBaseUrl = this.resolveLabBaseUrl(l);
     return {
-      targetUrl: `${labBaseUrl}/api/traffic/stream?after=${safeAfter}`,
+      targetUrl: `${labBaseUrl}/api/traffic/stream?after=${safeAfter}${opts?.trafficRunId ? `&run=${encodeURIComponent(opts.trafficRunId)}` : ''}`,
       headers: {
         ...this.buildLabTrafficHeaders(uid, l, opts?.traceparent),
         accept: 'text/event-stream',
@@ -1364,7 +1387,12 @@ export class LabsService {
     uid: string,
     idOrToken: string,
     afterId = 0,
-    opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
+    opts?: {
+      bypassUnlock?: boolean;
+      displayLabId?: string;
+      traceparent?: string;
+      trafficRunId?: string;
+    },
   ): Promise<LabTrafficResponse> {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
@@ -1377,7 +1405,7 @@ export class LabsService {
 
     const safeAfter = Number.isFinite(afterId) && afterId > 0 ? Math.floor(afterId) : 0;
     const labBaseUrl = this.resolveLabBaseUrl(l);
-    const targetUrl = `${labBaseUrl}/api/traffic?after=${safeAfter}`;
+    const targetUrl = `${labBaseUrl}/api/traffic?after=${safeAfter}${opts?.trafficRunId ? `&run=${encodeURIComponent(opts.trafficRunId)}` : ''}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TRAFFIC_TIMEOUT_MS);
 
@@ -1397,6 +1425,7 @@ export class LabsService {
       const data = (await upstream.json()) as {
         entries?: LabTrafficEntry[];
         latestId?: number;
+        runId?: string;
       };
       const sanitizedEntries = Array.isArray(data.entries)
         ? data.entries.map((entry) => ({
@@ -1414,6 +1443,7 @@ export class LabsService {
         labId: opts?.displayLabId ?? opaqueToken ?? id,
         entries: sanitizedEntries,
         latestId: typeof data.latestId === 'number' ? data.latestId : safeAfter,
+        ...(typeof data.runId === 'string' ? { runId: data.runId } : {}),
       };
     } catch (err) {
       if (err instanceof HttpError) throw err;
@@ -1435,7 +1465,7 @@ export class LabsService {
     uid: string,
     idOrToken: string,
     opts?: { bypassUnlock?: boolean; displayLabId?: string; traceparent?: string },
-  ): Promise<{ ok: true; labId: string; cleared: true; latestId: number }> {
+  ): Promise<{ ok: true; labId: string; cleared: true; latestId: number; runId?: string }> {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken && !opts?.bypassUnlock) {
@@ -1463,12 +1493,16 @@ export class LabsService {
           'traffic_upstream_error',
         );
       }
-      const data = (await upstream.json().catch(() => ({}))) as { latestId?: number };
+      const data = (await upstream.json().catch(() => ({}))) as {
+        latestId?: number;
+        runId?: string;
+      };
       return {
         ok: true,
         labId: opts?.displayLabId ?? opaqueToken ?? id,
         cleared: true,
         latestId: typeof data.latestId === 'number' ? data.latestId : 0,
+        ...(typeof data.runId === 'string' ? { runId: data.runId } : {}),
       };
     } catch (err) {
       if (err instanceof HttpError) throw err;
@@ -2331,13 +2365,6 @@ export class LabsService {
       5 * 60_000,
       'Too many lab reset requests. Please wait a few minutes and try again.',
     );
-    await this.cache.del(repeaterCookieJarKey(uid, id));
-    if (this.capstoneSteps.delete(`${uid}_${id}`)) {
-      await this.store.setPlatformState(
-        LabsService.STATE_KEYS.capstoneSteps,
-        this.serializeCapstoneSteps(),
-      );
-    }
     let runtimeReset = false;
     if (this.isLaunchable(l)) {
       const labBaseUrl = this.resolveLabBaseUrl(l);
@@ -2356,9 +2383,21 @@ export class LabsService {
         .catch(() => {})
         .finally(() => clearTimeout(timer));
     }
-    // Preserve solvedAt (and earlyL2Unlocked if solved) so resetting never wipes earned XP/certificates.
     const prev = await this.store.getProgress(uid, id);
-    const resetProg = emptyProgress();
+    if (!runtimeReset)
+      return { ok: true, runtimeReset: false, solvedPreserved: Boolean(prev.solvedAt) };
+    await this.cache.del(repeaterCookieJarKey(uid, id));
+    if (this.capstoneSteps.delete(`${uid}_${id}`)) {
+      await this.store.setPlatformState(
+        LabsService.STATE_KEYS.capstoneSteps,
+        this.serializeCapstoneSteps(),
+      );
+    }
+    // The first opening is an earned writeup-unlock milestone, not runtime state.
+    const resetProg = {
+      ...emptyProgress(),
+      ...(prev.firstOpenAt !== undefined ? { firstOpenAt: prev.firstOpenAt } : {}),
+    };
     await this.store.putProgress(
       uid,
       id,
@@ -2791,7 +2830,7 @@ export class LabsService {
   }
 
   /** HNT-026..029 / CHT-011: Rate-limited, anti-spam validated learner reflection note with timestamp & revision history. */
-  async addNote(uid: string, idOrToken: string, text: string, res?: Response) {
+  async addNote(uid: string, idOrToken: string, text: string, res?: Response, requestId?: string) {
     const { labId: id, opaqueToken } = await this.resolveLabIdForUser(uid, idOrToken);
     const l = this.get(id);
     if (!opaqueToken) {
@@ -2810,16 +2849,34 @@ export class LabsService {
     }
     const validation = validateNote(text);
     const now = Date.now();
-    const entry = this.store.addNoteEntry
-      ? await this.store.addNoteEntry(uid, id, text, now)
-      : (await this.store.addNote(uid, id, text),
-        {
-          id: `note_${now}`,
-          text,
-          createdAt: now,
-          updatedAt: now,
-          revisions: [{ text, ts: now }],
-        });
+    let entry;
+    if (requestId) {
+      if (!this.store.addNoteOnce)
+        throw new HttpError(
+          503,
+          'Safe note retries are unavailable. Try again later.',
+          'note_retry_unavailable',
+        );
+      const result = await this.store.addNoteOnce(uid, id, text, requestId, now);
+      if (result.status === 'conflict')
+        throw new HttpError(
+          409,
+          'This note request ID was already used for different text.',
+          'note_request_conflict',
+        );
+      entry = result.entry;
+    } else {
+      entry = this.store.addNoteEntry
+        ? await this.store.addNoteEntry(uid, id, text, now)
+        : (await this.store.addNote(uid, id, text),
+          {
+            id: `note_${now}`,
+            text,
+            createdAt: now,
+            updatedAt: now,
+            revisions: [{ text, ts: now }],
+          });
+    }
     return {
       id: entry.id,
       valid: validation.valid,

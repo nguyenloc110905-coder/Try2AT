@@ -19,6 +19,7 @@ export interface Me {
   organization?: string;
   socialLinks?: UserSocialLinks;
   showOnLeaderboard?: boolean;
+  leaderboardOptIn?: boolean;
   preferredDifficulty?: Difficulty;
   preferences?: {
     theme?: 'light' | 'dark' | 'system';
@@ -162,7 +163,17 @@ export interface LabDetail extends LabSummary {
 export interface InstanceStatusResponse {
   labId: string;
   class?: 'A' | 'B';
-  status: 'idle' | 'queued' | 'starting' | 'running' | 'expired' | 'error';
+  status:
+    | 'idle'
+    | 'ready'
+    | 'unavailable'
+    | 'queued'
+    | 'starting'
+    | 'running'
+    | 'stopping'
+    | 'stopped'
+    | 'expired'
+    | 'error';
   launchable: boolean;
   instanceId?: string | null;
   url?: string | null;
@@ -261,6 +272,7 @@ export interface LabTrafficResponse {
   labId: string;
   entries: LabTrafficEntry[];
   latestId: number;
+  runId?: string;
 }
 
 export interface CommunityWriteupItem {
@@ -468,6 +480,8 @@ export interface CertificateRecord {
   pathTitle: string;
   issuedAt: number;
   solvedLabIds: string[];
+  revoked?: boolean;
+  isStaffPractice?: boolean;
   revokedAt?: number | null;
   revokedReason?: string | null;
 }
@@ -484,6 +498,9 @@ export interface LearningPathProgress {
   percent: number;
   completed: boolean;
   certificateId: string | null;
+  certificateRevoked: boolean;
+  certificateRemaining: number;
+  certificateUnavailable: number;
 }
 
 export interface BadgeProgress {
@@ -597,7 +614,10 @@ export interface LearningPathDetail {
   earnedXp: number;
   completed: boolean;
   certificateEligible: boolean;
+  certificateRemaining: number;
+  certificateUnavailable: number;
   certificateId: string | null;
+  certificateRevoked: boolean;
   issuedAt: number | null;
   nextLabId: string | null;
   steps: LearningPathStep[];
@@ -677,6 +697,10 @@ export type ExamStatus = 'in_progress' | 'passed' | 'failed' | 'expired';
 
 export interface ExamTierOverview {
   id: ExamTierId;
+  access: {
+    voucherCount: number | null;
+    blockedBy: 'voucher_required' | 'retake_cooldown' | null;
+  };
   code: 'TCWA' | 'TCWP' | 'TCAE';
   title: string;
   shortTitle: string;
@@ -912,12 +936,14 @@ export interface BillingPlansResponse {
   providers: ('stripe' | 'payos')[];
   /** False while purchases are paused, or when no payment provider is set up. */
   checkoutOpen: boolean;
+  quoteRequestsPaused: boolean;
   sandboxEnabled: boolean;
 }
 
 export interface BillingMeResponse {
   uid: string;
   plan: BillingPlanId;
+  subscribedPlan: BillingPlanId;
   planSpec: BillingPlanSpec;
   seatLimit?: number | null;
   status: 'active' | 'past_due' | 'canceled' | 'trialing';
@@ -1094,6 +1120,7 @@ export interface OrgAssignmentItem {
   id: string;
   title: string;
   labIds: string[];
+  labLinks: { id: string; title: string; status: 'open' | 'hidden' | 'unavailable' }[];
   dueAt: number;
   cohortId?: string;
   createdBy: string;
@@ -1110,6 +1137,7 @@ export interface OrgDetailResponse {
   seatUsage: OrgSeatUsage;
   cohorts: OrgCohortItem[];
   assignments: OrgAssignmentItem[];
+  assignableLabs: { id: string; title: string }[];
   leaderboard: OrgLeaderboardItem[];
   owaspSkillMatrix: OrgOwaspSkillItem[];
   totalLiveLabs: number;

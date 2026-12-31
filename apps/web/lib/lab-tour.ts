@@ -49,7 +49,7 @@ export const LAB_TOUR: readonly TourStep[] = [
   {
     id: 'jump-in',
     part: START,
-    title: 'Jump in!!',
+    title: 'Access the lab',
     text: 'Opens the lab here with all the tools beside it. If this is your first lab, start with this button.',
   },
   {
@@ -103,6 +103,13 @@ export const LAB_TOUR: readonly TourStep[] = [
   },
 ];
 
+/** First visits introduce the goal and the next action; the full guide remains available on demand. */
+export const LAB_INTRO_TOUR = LAB_TOUR.filter((step) =>
+  ['brief', 'jump-in', 'hints'].includes(step.id),
+).map((step) =>
+  step.id === 'hints' ? { ...step, text: `${step.text} Use Show guide for the full tour.` } : step,
+);
+
 const TOP = 'Top bar';
 const TARGET = 'The target app';
 
@@ -119,7 +126,7 @@ function tool(tab: LeftTab, part: string, steps: Omit<TourStep, 'part' | 'tab' |
 export function workspaceTour(isMobile: boolean): TourStep[] {
   const flag = {
     title: 'Submit the flag',
-    text: 'Paste the FLAG{...} you found and press Pwn it! to solve the lab.',
+    text: 'Paste the FLAG{...} you found and press Submit flag to solve the lab.',
   };
   return [
     {
@@ -356,4 +363,12 @@ export function workspaceTour(isMobile: boolean): TourStep[] {
       text: 'Plays this guide again whenever you want. Now try the lab. Good luck!',
     },
   ];
+}
+
+export function workspaceIntroTour(isMobile: boolean): TourStep[] {
+  const ids = isMobile
+    ? ['tab-brief', 'ws-views', 'tab-history', 'ws-panes', 'ws-guide']
+    : ['tab-brief', 'ws-views', 'tab-history', 'ws-flag', 'ws-guide'];
+  const full = workspaceTour(isMobile);
+  return ids.flatMap((id) => full.filter((step) => step.id === id));
 }

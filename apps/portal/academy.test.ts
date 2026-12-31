@@ -67,6 +67,38 @@ before(async () => {
 after(() => srv.close());
 
 describe('Commercial academy APIs (Ranking, Progress Analytics, Bookmarks, Profile, Open Social)', () => {
+  it('preserves concurrent changes across topics and uses commit order for updates to one field', async () => {
+    const first = await req('/api/login', { body: { code: 'alice-c' }, headers: CSRF });
+    const second = await req('/api/login', { body: { code: 'alice-c' }, headers: CSRF });
+    const change = (cookie: string, slug: string, body: unknown) =>
+      req(`/api/me/topic-progress/${slug}`, { method: 'PATCH', body, cookie, headers: CSRF });
+
+    const responses = await Promise.all([
+      change(first.cookie, 'access-control', { kind: 'read', read: true }),
+      change(second.cookie, 'authentication', { kind: 'read', read: true }),
+      change(second.cookie, 'access-control', { kind: 'checklist', index: 1, checked: true }),
+    ]);
+    assert.deepEqual(
+      responses.map((response) => response.status),
+      [200, 200, 200],
+    );
+    let saved = (await req('/api/me/topic-progress', { cookie: first.cookie })).json.topics;
+    assert.equal(saved['access-control'].read, true);
+    assert.equal(saved.authentication.read, true);
+    assert.deepEqual(saved['access-control'].checklistDone, [1]);
+
+    const unread = await change(first.cookie, 'access-control', { kind: 'read', read: false });
+    assert.equal(unread.status, 200);
+    await change(second.cookie, 'access-control', { kind: 'quiz', score: 2, total: 2 });
+    saved = (await req('/api/me/topic-progress', { cookie: second.cookie })).json.topics;
+    assert.equal(saved['access-control'].read, false);
+    assert.equal(saved['access-control'].readAt, undefined);
+    assert.equal(saved['access-control'].quizMastered, true);
+    assert.deepEqual(saved['access-control'].checklistDone, [1]);
+    assert.equal(saved['access-control'].revision, 4);
+    assert.equal(saved.authentication.read, true);
+  });
+
   it('updates profile handle, bio, leaderboard opt-in, and preferred difficulty', async () => {
     const alice = await req('/api/login', { body: { code: 'alice-c' }, headers: CSRF });
     assert.equal(alice.status, 200);
@@ -114,6 +146,21 @@ describe('Commercial academy APIs (Ranking, Progress Analytics, Bookmarks, Profi
   it('computes leaderboard ranking, respects opt-out, and returns learner analytics', async () => {
     const alice = await req('/api/login', { body: { code: 'alice-c' }, headers: CSRF });
     const bob = await req('/api/login', { body: { code: 'bob-c' }, headers: CSRF });
+
+    const beforeOptIn = await req('/api/leaderboard', { cookie: alice.cookie });
+    assert.equal(
+      beforeOptIn.json.entries.some((entry: any) => entry.uid === 'u_bob'),
+      false,
+    );
+    for (const cookie of [alice.cookie, bob.cookie]) {
+      const consent = await req('/api/me', {
+        method: 'PATCH',
+        cookie,
+        headers: CSRF,
+        body: { showOnLeaderboard: true },
+      });
+      assert.equal(consent.status, 200);
+    }
 
     // Alice solves ch01-orders-idor
     const flag = flagFor(labSecret(MASTER, 'ch01-orders-idor'), 'u_alice');
@@ -173,6 +220,7 @@ describe('Commercial academy APIs (Ranking, Progress Analytics, Bookmarks, Profi
     assert.equal(res.status, 200);
     assert.equal(res.json.name, 'Alex Security');
     assert.equal(res.json.role, 'student');
+    assert.equal(res.json.showOnLeaderboard, false);
     assert.ok(res.cookie.includes('psess='));
   });
 

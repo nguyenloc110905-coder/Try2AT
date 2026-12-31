@@ -18,7 +18,7 @@ import {
   verifyPayosWebhookSignature,
   verifyStripeWebhookSignature,
 } from '../billing.ts';
-import { effectivePlanFor, isPlanExpired, PLAN_RANK } from '../entitlements.ts';
+import { effectivePlanFor, PLAN_RANK } from '../entitlements.ts';
 import { type Authed, HttpError, parse, wrap } from '../http.ts';
 
 const CheckoutBody = z
@@ -47,6 +47,7 @@ const WebhookPayloadSchema = z.object({
   id: z.string().min(1).max(200).optional(),
   eventId: z.string().min(1).max(200).optional(),
   type: z.string().max(128).optional(),
+  created: z.number().finite().nonnegative().optional(),
   uid: z.string().min(1).max(128).optional(),
   planId: z.enum(['free', 'pro', 'enterprise']).optional(),
   voucherTier: z.enum(['tcwa', 'tcwp', 'tcae']).optional(),
@@ -130,6 +131,7 @@ function normalizeWebhookEvent(body: z.infer<typeof WebhookPayloadSchema>): {
   currency?: string;
   customerId?: string;
   subscriptionId?: string;
+  eventCreatedAt?: number;
 } {
   const obj = body.data?.object;
   const meta = obj?.metadata;
@@ -166,6 +168,7 @@ function normalizeWebhookEvent(body: z.infer<typeof WebhookPayloadSchema>): {
   return {
     eventId,
     eventType: body.type,
+    ...(body.created !== undefined ? { eventCreatedAt: Math.floor(body.created * 1000) } : {}),
     uid,
     planId,
     voucherTier,
@@ -213,6 +216,7 @@ export function billingRoutes(
 
   /** Public catalog of commercial subscription tiers & practical exam voucher SKUs (USD & VND). */
   const sendCatalog = wrap(async (_req, res) => {
+    const paused = (await opts.isPaused?.()) ?? false;
     // Only what can really take a payment here; test payments stand in for both providers.
     const providers = [
       ...(isSandboxAllowed() || getStripeSecretKey() ? ['stripe'] : []),
@@ -222,7 +226,8 @@ export function billingRoutes(
       plans: BILLING_PLANS,
       voucherSkus: EXAM_VOUCHER_SKUS,
       providers,
-      checkoutOpen: providers.length > 0 && !(await opts.isPaused?.()),
+      checkoutOpen: providers.length > 0 && !paused,
+      quoteRequestsPaused: paused,
       sandboxEnabled: isSandboxAllowed(),
     });
   });
@@ -236,11 +241,11 @@ export function billingRoutes(
     wrap(async (req, res) => {
       const uid = (req as Authed).user.id;
       const entitlement = await getEffectiveEntitlement(store, uid);
-      // Only an ended period changes what is shown: past_due and canceled keep their own status text.
-      const plan = isPlanExpired(entitlement) ? 'free' : entitlement.plan;
+      const plan = effectivePlanFor(entitlement);
       res.json({
         uid,
         plan,
+        subscribedPlan: entitlement.plan,
         planSpec: getPlanSpec(plan),
         seatLimit: entitlement.seatLimit ?? (plan === 'enterprise' ? 25 : null),
         status: entitlement.status,
@@ -695,6 +700,7 @@ export function billingRoutes(
           eventType: evt.eventType,
           customerId: evt.customerId,
           subscriptionId: evt.subscriptionId,
+          eventCreatedAt: evt.eventCreatedAt,
         });
         return void res.status(200).json({
           ok: true,

@@ -50,9 +50,10 @@ import {
 const REPO_ROOT = join(import.meta.dirname, '..');
 
 describe('DAT-002..015: Schema v5 constants, paths, composite IDs & timestamps', () => {
-  it('declares all 27 Schema v5 root collections and never declares a flags collection', () => {
+  it('declares all 28 Schema v5 root collections and never declares a flags collection', () => {
     assert.equal(SCHEMA_VERSION, 5);
-    assert.equal(ROOT_COLLECTIONS.length, 27);
+    assert.equal(ROOT_COLLECTIONS.length, 28);
+    assert.ok((ROOT_COLLECTIONS as readonly string[]).includes('account_deletions'));
     assert.equal((ROOT_COLLECTIONS as readonly string[]).includes('flags'), false);
     for (const col of ROOT_COLLECTIONS) {
       assert.ok(
@@ -390,9 +391,9 @@ describe('DAT-011 / DAT-014 / DAT-027 / DAT-028: Strict Zod codecs & oversized/t
         parseDoc(ProgressSchema, { activeMinutes: 1, wrongSubmits: 1.5 }, 'progress/float'),
         null,
       );
-      // Oversized note (>4000 chars)
+      // Oversized note (above the 16,384-character storage limit)
       assert.equal(
-        parseDoc(NoteRecordSchema, { text: 'x'.repeat(4001), ts: nowMs() }, 'notes/huge'),
+        parseDoc(NoteRecordSchema, { text: 'x'.repeat(16385), ts: nowMs() }, 'notes/huge'),
         null,
       );
       // Malformed invites dropped cleanly in parseDocList
@@ -421,7 +422,7 @@ describe('DAT-011 / DAT-014 / DAT-027 / DAT-028: Strict Zod codecs & oversized/t
 });
 
 describe('DAT-017..050: Static verification of firestore.rules & firestore.indexes.json', () => {
-  it('verifies firestore.rules explicitly denies client access on all 27 Schema v5 collections, notes, and deny-by-default catch-all', () => {
+  it('verifies firestore.rules explicitly denies client access on all 28 Schema v5 collections, notes, and deny-by-default catch-all', () => {
     const rules = readFileSync(join(REPO_ROOT, 'firestore.rules'), 'utf8');
     assert.match(rules, /rules_version\s*=\s*'2'/);
     for (const col of ROOT_COLLECTIONS) {

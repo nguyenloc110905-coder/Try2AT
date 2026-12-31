@@ -2,30 +2,38 @@
 
 import { useEffect, useState } from 'react';
 import type { AcademyQuizQuestion } from '../lib/academy-types';
-import { saveTopicQuizResult } from '../lib/topic-progress';
+import { changeTopicProgress, type TopicProgressEntry } from '../lib/topic-progress';
 
 interface TopicQuizProps {
   slug: string;
+  uid?: string;
   questions: AcademyQuizQuestion[];
   previouslyMastered?: boolean;
-  onResultSaved?: (score: number, total: number, mastered: boolean) => void;
+  onResultSaved?: (entry: TopicProgressEntry) => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
 export default function TopicQuiz({
   slug,
+  uid,
   questions,
   previouslyMastered = false,
   onResultSaved,
 }: TopicQuizProps) {
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [savedMastery, setSavedMastery] = useState(previouslyMastered);
+  const [saveError, setSaveError] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setSelected({});
+    setSaveError(false);
+  }, [slug, uid]);
+
+  useEffect(() => {
     setSavedMastery(previouslyMastered);
-  }, [slug, previouslyMastered]);
+  }, [previouslyMastered]);
 
   const answeredCount = Object.keys(selected).length;
   const total = questions.length;
@@ -46,15 +54,28 @@ export default function TopicQuiz({
         (sum, q) => (next[q.id] === q.correctIndex ? sum + 1 : sum),
         0,
       );
-      const mastered = score === total;
-      saveTopicQuizResult(slug, score, total);
-      if (mastered) setSavedMastery(true);
-      onResultSaved?.(score, total, mastered);
+      void saveResult(score);
+    }
+  }
+
+  async function saveResult(score: number) {
+    if (!uid || saving) return;
+    setSaving(true);
+    setSaveError(false);
+    try {
+      const entry = await changeTopicProgress(uid, slug, { kind: 'quiz', score, total });
+      setSavedMastery(Boolean(entry.quizMastered));
+      onResultSaved?.(entry);
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
     }
   }
 
   function resetQuiz() {
     setSelected({});
+    setSaveError(false);
   }
 
   return (
@@ -66,6 +87,18 @@ export default function TopicQuiz({
         overflow: 'hidden',
       }}
     >
+      {saveError && (
+        <p className="form-err" role="alert">
+          Could not save the quiz result.{' '}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void saveResult(correctCount)}
+          >
+            Retry save
+          </button>
+        </p>
+      )}
       <div
         style={{
           display: 'flex',
@@ -183,7 +216,7 @@ export default function TopicQuiz({
                     <button
                       key={optIdx}
                       type="button"
-                      disabled={isAnswered}
+                      disabled={!uid || isAnswered || saving}
                       onClick={() => chooseOption(q.id, optIdx)}
                       style={{
                         display: 'flex',
@@ -279,7 +312,7 @@ export default function TopicQuiz({
                   : `You scored ${correctCount}/${total}. Review the explanations above and retry to master this topic.`}
               </strong>
             </div>
-            <button type="button" className="btn btn-ghost" onClick={resetQuiz}>
+            <button type="button" className="btn btn-ghost" disabled={saving} onClick={resetQuiz}>
               Retake quiz
             </button>
           </div>

@@ -13,6 +13,7 @@ import type {
 } from '../../core/store.ts';
 import type { Config } from './config.ts';
 import { checkExamAccess, shouldEnforceEntitlements } from './entitlements.ts';
+import { getVoucherSku } from './billing.ts';
 import { HttpError, checkRateLimit } from './http.ts';
 import type { LabProxyRequestInput, LabsService } from './labs-service.ts';
 import { type Difficulty, difficultyForLab } from './ranking.ts';
@@ -162,6 +163,10 @@ export interface ExamAttemptView {
 }
 
 export interface ExamTierOverview extends ExamTierDef {
+  access: {
+    voucherCount: number | null;
+    blockedBy: 'voucher_required' | 'retake_cooldown' | null;
+  };
   earnedCertificateId: string | null;
   earnedAt: number | null;
   pdfUrl: string | null;
@@ -532,16 +537,36 @@ export class ExamService {
   }
 
   async overview(uid: string): Promise<ExamOverviewResponse> {
-    const rawAttempts = await this.store.listExamAttempts(uid);
+    const [rawAttempts, certs, user, entitlement] = await Promise.all([
+      this.store.listExamAttempts(uid),
+      this.store.listCertificates(uid),
+      this.store.getUser(uid),
+      this.store.getEntitlement(uid),
+    ]);
     const allAttempts = await Promise.all(rawAttempts.map((a) => this.syncExpiration(a)));
     const active = allAttempts.find((a) => a.status === 'in_progress') ?? null;
-    const certs = await this.store.listCertificates(uid);
     const certByPath = new Map(certs.map((c) => [c.pathId, c]));
+    const now = this.now();
 
     const tiers: ExamTierOverview[] = EXAM_TIERS.map((tier) => {
       const cert = certByPath.get(`exam-${tier.id}`) ?? null;
+      const access = checkExamAccess(entitlement, tier.id, now, { userRole: user?.role });
+      const cooldownMs = (getVoucherSku(tier.id)?.retakeCooldownHours ?? 0) * 3_600_000;
+      const waiting =
+        shouldEnforceEntitlements(user?.role) &&
+        allAttempts.some(
+          (attempt) =>
+            attempt.tierId === tier.id &&
+            (attempt.status === 'failed' || attempt.status === 'expired') &&
+            attempt.finishedAt !== null &&
+            attempt.finishedAt + cooldownMs > now,
+        );
       return {
         ...tier,
+        access: {
+          voucherCount: access.ok && access.bypassed ? null : (entitlement?.vouchers[tier.id] ?? 0),
+          blockedBy: waiting ? 'retake_cooldown' : access.ok ? null : access.code,
+        },
         earnedCertificateId: cert?.id ?? null,
         earnedAt: cert?.issuedAt ?? null,
         pdfUrl:
@@ -563,7 +588,7 @@ export class ExamService {
     };
   }
 
-  async start(uid: string, tierId: string): Promise<ExamAttemptView> {
+  async start(uid: string, tierId: string, requestId?: string): Promise<ExamAttemptView> {
     const tier = getExamTier(tierId);
     if (!tier) {
       throw new HttpError(400, 'Invalid certification exam tier.', 'invalid_exam_tier');
@@ -580,6 +605,11 @@ export class ExamService {
       }
     }
 
+    const attemptId = requestId
+      ? `exam_${tier.id}_${createHash('sha256').update(`${uid}:${requestId}`).digest('hex').slice(0, 32)}`
+      : `exam_${tier.id}_${randomBytes(8).toString('hex')}`;
+    const replay = requestId ? await this.store.getExamAttempt(attemptId) : null;
+    if (replay?.uid === uid) return this.toView(replay);
     const active = await this.findActiveAttempt(uid);
     if (active) {
       throw new HttpError(
@@ -611,28 +641,6 @@ export class ExamService {
 
     const pickedLabs = selectLabsForTier(tier, this.labs.listExamPool());
 
-    if (enforceEntitlements) {
-      const consumed = await this.store.consumeExamVoucher(uid, tier.id, now);
-      if (!consumed.ok) {
-        if (consumed.reason === 'retake_cooldown') {
-          const retryAfterSeconds = consumed.entitlement.retakeCooldownUntil
-            ? Math.max(1, Math.ceil((consumed.entitlement.retakeCooldownUntil - now) / 1000))
-            : 60;
-          throw new HttpError(
-            429,
-            `Exam retake cooldown is active. Please wait before starting another ${tier.code} exam attempt.`,
-            'retake_cooldown',
-            { retryAfterSeconds },
-          );
-        }
-        throw new HttpError(
-          402,
-          `A valid ${tier.code} exam voucher is required to start this certification exam. Purchase a voucher on /billing.`,
-          'voucher_required',
-        );
-      }
-    }
-    const attemptId = `exam_${tier.id}_${randomBytes(8).toString('hex')}`;
     const attemptSeed = randomBytes(16).toString('hex');
     const isStaffPractice = user?.role === 'staff';
     const record: ExamAttemptRecord = {
@@ -666,7 +674,21 @@ export class ExamService {
       })),
     };
 
-    await this.store.saveExamAttempt(record);
+    const cooldownMs = (getVoucherSku(tier.id)?.retakeCooldownHours ?? 0) * 3_600_000;
+    const saved = await this.store.startExamAttemptAtomic(record, enforceEntitlements, cooldownMs);
+    if (saved.status === 'replayed') return this.toView(saved.attempt);
+    if (saved.status === 'active')
+      throw new HttpError(409, 'An exam is already in progress.', 'exam_already_active', {
+        activeAttemptId: saved.attempt.id,
+      });
+    if (saved.status === 'voucher_required')
+      throw new HttpError(
+        402,
+        `A valid ${tier.code} exam voucher is required.`,
+        'voucher_required',
+      );
+    if (saved.status === 'retake_cooldown')
+      throw new HttpError(429, 'Exam retake cooldown is active.', 'retake_cooldown');
     await this.store.addAuditLog?.({
       uid,
       action: 'exam_started',

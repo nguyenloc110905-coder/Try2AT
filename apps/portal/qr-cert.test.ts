@@ -216,10 +216,10 @@ describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
       const staff = new Client(base);
       assert.equal((await student.post('/api/login', { code: 'stu_e2e' })).status, 200);
       assert.equal((await staff.post('/api/login', { code: 'staff_cert' })).status, 200);
+      assert.equal((await student.patch('/api/me', { handle: 'credential-fixture' })).status, 200);
 
-      // Complete all 3 labs in owasp-core so the portal issues an official certificate
       const now = Date.now();
-      for (const labId of ['ch01-orders-idor', 'ch01-info-errors', 'ch01-admin-access']) {
+      async function completeLab(labId: string) {
         await store.putProgress('u_stu_e2e', labId, {
           firstOpenAt: now - 600_000,
           lastActivityAt: now - 60_000,
@@ -228,6 +228,34 @@ describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
           solvedAt: now - 30_000,
         });
       }
+      await completeLab('ch01-orders-idor');
+      await completeLab('ch01-info-errors');
+      assert.equal(
+        (await staff.patch('/api/admin/labs/ch01-admin-access/publish', { published: false }))
+          .status,
+        200,
+      );
+      const hidden = (await student.get('/api/paths/owasp-core')).json();
+      assert.equal(hidden.certificateId, null);
+      assert.equal(hidden.certificateEligible, false);
+      assert.equal(hidden.certificateRemaining, 1);
+      assert.equal(hidden.certificateUnavailable, 1);
+      const hiddenList = (await student.get('/api/paths')).json().paths;
+      assert.equal(
+        hiddenList.find((path: { id: string }) => path.id === 'owasp-core').certificateId,
+        null,
+      );
+      const hiddenAnalytics = (await student.get('/api/me/analytics')).json().learningPaths;
+      assert.equal(
+        hiddenAnalytics.find((path: { id: string }) => path.id === 'owasp-core').certificateId,
+        null,
+      );
+      assert.equal(
+        (await staff.patch('/api/admin/labs/ch01-admin-access/publish', { published: true }))
+          .status,
+        200,
+      );
+      await completeLab('ch01-admin-access');
 
       const pathRes = await student.get('/api/paths/owasp-core');
       assert.equal(pathRes.status, 200);
@@ -248,6 +276,20 @@ describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
       const pdfBefore = await fetch(`${base}/api/certificates/${encodeURIComponent(certId)}/pdf`);
       assert.equal(pdfBefore.status, 200);
       assert.equal(pdfBefore.headers.get('content-type'), 'application/pdf');
+
+      const reset = await staff.post('/api/admin/users/u_stu_e2e/progress/reset-all', {
+        confirm: 'u_stu_e2e',
+      });
+      assert.equal(reset.status, 200);
+      const afterReset = (await student.get('/api/paths/owasp-core')).json();
+      assert.equal(afterReset.completed, false);
+      assert.equal(afterReset.solvedSteps, 0);
+      assert.equal(afterReset.certificateId, certId);
+      assert.equal(afterReset.certificateRevoked, false);
+      assert.equal(
+        (await fetch(`${base}/api/certificates/${encodeURIComponent(certId)}/pdf`)).status,
+        200,
+      );
 
       // Step 2: Unauthorized / student revocation attempts are denied
       const anonRevoke = await fetch(
@@ -311,6 +353,25 @@ describe('QR Code & Cryptographic PDF Certificates (Batch T6)', () => {
       assert.equal(pdfAfter.status, 410);
       const pdfAfterJson = (await pdfAfter.json()) as Record<string, unknown>;
       assert.equal(pdfAfterJson.code, 'certificate_revoked');
+      const revokedPath = await student.get('/api/paths/owasp-core');
+      assert.equal(revokedPath.status, 200);
+      assert.equal(revokedPath.json().certificateId, certId);
+      assert.equal(revokedPath.json().certificateRevoked, true);
+      const progress = (await student.get('/api/me/analytics')).json();
+      assert.equal(
+        progress.learningPaths.find((path: { id: string }) => path.id === 'owasp-core')
+          .certificateRevoked,
+        true,
+      );
+      assert.equal(
+        progress.certificates.find((cert: { id: string }) => cert.id === certId).revoked,
+        true,
+      );
+      const profile = await fetch(`${base}/api/public/users/credential-fixture`);
+      assert.equal(profile.status, 200);
+      assert.ok(
+        !(await profile.json()).certificates.some((cert: { id: string }) => cert.id === certId),
+      );
     });
 
     it('masks ch90-exam-* slugs into human-readable competency domains on public /verify & /public/certificates endpoints', async () => {

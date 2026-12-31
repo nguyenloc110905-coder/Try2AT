@@ -8,7 +8,7 @@ Open the Workbench and look at how the category parameter changes the result.
 
 ## L2
 
-Send a single quote as the category and read the error.
+What error do you see if you send a single quote as the category?
 
 ## L3
 

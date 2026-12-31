@@ -18,14 +18,14 @@ export default function registerRoutes(router: Router, ctx: LabContext) {
       sources: ['src/dashboard.ts', 'src/internal.ts'],
       sourcesContent: [
         'export const load = () => fetch("api/metrics");',
-        '// Support only. Call GET /api/internal/cache-dump with header X-Ops-Key: ' +
+        '// Support only. Call GET /api/support/cache-dump with header X-Ops-Key: ' +
           c.secret('ops', 24) +
-          '\nexport const DUMP = "api/internal/cache-dump";',
+          '\nexport const DUMP = "api/support/cache-dump";',
       ],
     }),
   );
   k.get('/api/metrics', (c) => c.res.json({ uptime: 99.9 }));
-  k.get('/api/internal/cache-dump', (c) => {
+  k.get('/api/support/cache-dump', (c) => {
     if (c.header('x-ops-key') !== c.secret('ops', 24))
       return c.res.status(404).json({ error: 'Not found.' });
     c.res.json({ entries: [{ key: 'deploy-seal', value: c.flag }] });

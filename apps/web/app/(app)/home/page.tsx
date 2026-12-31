@@ -77,11 +77,10 @@ export default function HomePage() {
           <div>
             <p className="eyebrow">Getting started</p>
             <h2 id="welcome-banner-title" className="h-panel">
-              How Try2AT works in one minute
+              New to Try2AT?
             </h2>
             <p className="muted small">
-              Isolated lab targets, per-user dynamic flags, progressive hints, and authorized
-              testing scope.
+              Find the essentials in the quick guide, or launch your recommended lab below.
             </p>
           </div>
           <div className="row">
