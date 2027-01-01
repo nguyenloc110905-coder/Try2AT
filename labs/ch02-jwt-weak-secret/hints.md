@@ -8,7 +8,7 @@ Get your token. The algorithm is HS256.
 
 ## L2
 
-With one valid token you can test guesses offline without contacting the server.
+With one valid token in hand, how could you check whether a guessed secret is correct without contacting the server?
 
 ## L3
 
