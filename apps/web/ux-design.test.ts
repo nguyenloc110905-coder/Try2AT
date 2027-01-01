@@ -21,7 +21,7 @@ import {
   getEffectiveCookieNames,
   rewritePreviewHtmlUrls,
 } from './components/workspace/types.ts';
-import { LAB_INTRO_TOUR, LAB_TOUR, workspaceIntroTour, workspaceTour } from './lib/lab-tour.ts';
+import { LAB_TOUR, workspaceTour } from './lib/lab-tour.ts';
 import { LAB_TOPIC_MAP, LIVE_PRACTICE_LAB_COUNT, SECURITY_TOPICS } from './lib/topics.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -438,19 +438,12 @@ describe('PAG — Required portal routes & global states', () => {
     }
   });
 
-  it('keeps first-visit tours short while retaining the full guides', () => {
-    assert.deepEqual(
-      LAB_INTRO_TOUR.map((step) => step.id),
-      ['brief', 'jump-in', 'hints'],
-    );
-    assert.ok(LAB_TOUR.length > LAB_INTRO_TOUR.length);
-    for (const mobile of [false, true]) {
-      const intro = workspaceIntroTour(mobile);
-      assert.equal(intro.length, 5);
-      assert.ok(workspaceTour(mobile).length > intro.length);
-      assert.equal(intro[0]?.id, 'tab-brief');
-      assert.equal(intro.at(-1)?.id, 'ws-guide');
-    }
+  it('walks a first visitor through every control, the lab link included', () => {
+    const lab = readWeb('app/(app)/labs/[id]/page.tsx');
+    assert.match(lab, /steps=\{LAB_TOUR\}/);
+    assert.match(lab, /steps=\{LAB_LINK_TOUR\}/);
+    const workspace = readWeb('app/(app)/labs/[id]/workspace/page.tsx');
+    assert.match(workspace, /useMemo\(\(\) => workspaceTour\(ui\.isMobile\)/);
   });
 
   it('sends lab feedback to the operators instead of keeping it in the browser', () => {

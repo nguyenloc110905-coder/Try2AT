@@ -26,7 +26,7 @@ import { useWorkspaceController } from '@/components/workspace/useWorkspaceContr
 import { useWorkspaceLayout } from '@/components/workspace/useWorkspaceLayout';
 import { formatActionableError } from '@/lib/error-messages';
 import { catalogFilterQuery, labNavigationQuery } from '@/lib/lab-catalog-navigation';
-import { type TourStep, workspaceIntroTour, workspaceTour } from '@/lib/lab-tour';
+import { type TourStep, workspaceTour } from '@/lib/lab-tour';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
 import type { BillingMeResponse, Hints, LabDetail, Me } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
@@ -148,10 +148,7 @@ export default function LabWorkspacePage() {
       ) &&
       !ctrl.celebration,
   );
-  const tourSteps = useMemo(
-    () => (tour.manual ? workspaceTour(ui.isMobile) : workspaceIntroTour(ui.isMobile)),
-    [tour.manual, ui.isMobile],
-  );
+  const tourSteps = useMemo(() => workspaceTour(ui.isMobile), [ui.isMobile]);
   const viewBeforeTour = useRef<Pick<typeof ui, 'activeTab' | 'mobilePane' | 'layoutMode'> | null>(
     null,
   );
