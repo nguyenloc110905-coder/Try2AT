@@ -8,7 +8,6 @@ export function useTour(name: string, ready: boolean) {
   const uid = useApi<Me>('/me').data?.id;
   const key = uid ? `try2at:tour:${name}:${uid}` : null;
   const [open, setOpen] = useState(false);
-  const [manual, setManual] = useState(false);
   const [seen, setSeen] = useState(false);
 
   useEffect(() => {
@@ -40,19 +39,15 @@ export function useTour(name: string, ready: boolean) {
       } catch {
         return setSeen(true);
       }
-      setManual(false);
       setOpen(true);
     }, 600);
     return () => clearInterval(t);
   }, [key, ready, seen, open]);
 
-  const start = useCallback(() => {
-    setManual(true);
-    setOpen(true);
-  }, []);
+  const start = useCallback(() => setOpen(true), []);
   const close = useCallback(() => {
     setOpen(false);
     markSeen();
   }, [markSeen]);
-  return { open, seen, manual, start, close, markSeen };
+  return { open, seen, start, close, markSeen };
 }

@@ -8,7 +8,7 @@ Decode the header of your token.
 
 ## L2
 
-Editing the payload alone is rejected. Look at the other part you can edit.
+Editing the payload alone is rejected, so which other part of the token can you edit, and what does it tell the server to do?
 
 ## L3
 

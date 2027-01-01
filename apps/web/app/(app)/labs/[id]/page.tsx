@@ -29,7 +29,7 @@ import {
   formatActionableError,
   formatWrongFlagMessage,
 } from '@/lib/error-messages';
-import { LAB_INTRO_TOUR, LAB_TOUR } from '@/lib/lab-tour';
+import { LAB_LINK_TOUR, LAB_TOUR } from '@/lib/lab-tour';
 import { catalogFilterQuery, labNavigationQuery } from '@/lib/lab-catalog-navigation';
 import { DIFFICULTY_LABEL, type Difficulty, getTopicForLab } from '@/lib/topics';
 import type {
@@ -422,6 +422,8 @@ function LaunchAndSubmit({
   const [rateLimitLeft, setRateLimitLeft] = useState(0);
 
   const tour = useTour('lab', enabled);
+  // The link and its buttons only exist after the first launch, so they get their own short guide.
+  const linkTour = useTour('lab-link', Boolean(url && expiresAt) && tour.seen && !tour.open);
 
   const pollInstance = useCallback(
     async (force = false) => {
@@ -639,7 +641,16 @@ function LaunchAndSubmit({
   return (
     <section className={styles.actionCard} aria-label="Access lab and submit flag">
       {tour.open && (
-        <SpotlightTour steps={tour.manual ? LAB_TOUR : LAB_INTRO_TOUR} onClose={tour.close} />
+        <SpotlightTour
+          steps={LAB_TOUR}
+          onClose={() => {
+            tour.close();
+            if (url && expiresAt) linkTour.markSeen();
+          }}
+        />
+      )}
+      {linkTour.open && !tour.open && (
+        <SpotlightTour steps={LAB_LINK_TOUR} onClose={linkTour.close} />
       )}
       <div className={styles.launchRow}>
         {enabled ? (

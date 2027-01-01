@@ -164,6 +164,7 @@ test('lab details reports when copying the lab link fails', async ({ page }) => 
   await page.evaluate(async () => {
     const me = await (await fetch('/api/me')).json();
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
     await fetch('/api/me/accept-rules', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
@@ -591,6 +592,7 @@ test('Echo does not carry the previous lab address into another lab', async ({ p
     const me = await (await fetch('/api/me')).json();
     localStorage.setItem(`try2at:tour:workspace:${me.id}`, '1');
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
     await fetch('/api/me/accept-rules', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
@@ -996,6 +998,7 @@ test('keyboard focus does not move into navigation hidden behind the fullscreen 
     });
     localStorage.setItem(`try2at:tour:workspace:${me.id}`, '1');
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
   });
   await page.goto('/labs/ch01-negative-quantity/workspace');
   await page.getByRole('link', { name: '← Lab' }).focus();
@@ -1146,6 +1149,7 @@ test('saving a reflection does not clear newer edits made in another workspace t
   });
   const lab = 'ch01-negative-quantity';
   await page.evaluate((uid) => localStorage.setItem(`try2at:tour:lab:${uid}`, '1'), userId);
+  await page.evaluate((uid) => localStorage.setItem(`try2at:tour:lab-link:${uid}`, '1'), userId);
   const key = `try2at:lab-draft:${JSON.stringify([userId, lab, 'note'])}`;
   await page.route(`**/api/labs/${lab}/hints`, async (route) => {
     const response = await route.fetch();
@@ -1200,6 +1204,7 @@ test('lab details lets the learner retry loading saved reflection notes', async 
       body: JSON.stringify({ version: '1' }),
     });
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
   });
   const lab = 'ch01-negative-quantity';
   await page.route(`**/api/labs/${lab}/notes`, (route) =>
@@ -1239,6 +1244,7 @@ test('capstone progress reports loading failure and can be retried', async ({ pa
       body: JSON.stringify({ version: '1' }),
     });
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
   });
   const lab = 'ch01-capstone';
   await page.route(`**/api/labs/${lab}/steps`, (route) =>
@@ -1295,6 +1301,7 @@ test('lab instance status reports polling failure and can be retried', async ({ 
       body: JSON.stringify({ version: '1' }),
     });
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
   });
   const lab = 'ch01-negative-quantity';
   let shouldFail = false;
@@ -1341,6 +1348,7 @@ test('expired lab status removes the stale target link', async ({ page }) => {
       body: JSON.stringify({ version: '1' }),
     });
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
   });
   const lab = 'ch01-negative-quantity';
   let expired = false;
@@ -1376,6 +1384,7 @@ test('a running lab is checked again when it is stopped', async ({ page }) => {
       body: JSON.stringify({ version: '1' }),
     });
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
   });
   const lab = 'ch01-negative-quantity';
   let stopped = false;
@@ -1602,6 +1611,7 @@ test('retrying a reflection from lab details after reload creates only one entry
       body: JSON.stringify({ version: '1' }),
     });
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
   });
   const lab = 'ch01-negative-quantity';
   const text = 'A first observation\nA second observation\nA next step to check';
@@ -1703,6 +1713,7 @@ test('pending Journal saves stay with the originating learner', async ({ page, c
     });
     localStorage.setItem(`try2at:tour:workspace:${me.id}`, '1');
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
     return me.id as string;
   });
   const lab = 'ch01-admin-access';
@@ -1741,6 +1752,7 @@ test('pending Journal saves stay with the originating learner', async ({ page, c
     });
     localStorage.setItem(`try2at:tour:workspace:${me.id}`, '1');
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
   });
   await page.goto(`/labs/${lab}/workspace`);
   await expect(page.getByLabel('Scratchpad notes')).toHaveValue('');
@@ -1775,6 +1787,7 @@ test('reflection save status distinguishes pending, failed, and saved drafts', a
       body: JSON.stringify({ version: '1' }),
     });
     localStorage.setItem(`try2at:tour:lab:${me.id}`, '1');
+    localStorage.setItem(`try2at:tour:lab-link:${me.id}`, '1');
     return me.id as string;
   });
   const lab = 'ch01-negative-quantity';
