@@ -18,6 +18,7 @@ import {
   leagueForPoints,
   isUserRanked,
   scoreSolve,
+  buildRollingQuarterlySeasons,
 } from './ranking.ts';
 
 const MOCK_LABS = [
@@ -436,8 +437,10 @@ describe('Ranking HTTP Endpoints — Integration Tests (RNK-02..RNK-04)', () => 
       leaderboardOptIn: false,
     });
 
-    const t1 = Date.now() - 2 * DAY;
-    const t2 = Date.now() - 1 * DAY;
+    // Keep both solves inside the current season, even in the first days of a quarter.
+    const seasonStart = buildRollingQuarterlySeasons()[0]!.startsAt;
+    const t1 = Math.max(Date.now() - 2 * DAY, seasonStart + 1);
+    const t2 = Math.max(Date.now() - 1 * DAY, seasonStart + 2);
     await store.putProgress('u_a', 'ch01-orders-idor', {
       activeMinutes: 6,
       wrongSubmits: 0,
@@ -474,7 +477,7 @@ describe('Ranking HTTP Endpoints — Integration Tests (RNK-02..RNK-04)', () => 
     assert.equal(res.json.window, 'season');
     assert.equal(res.json.total, 2); // u_c excluded due to leaderboardOptIn=false
     assert.equal(res.json.items.length, 2);
-    assert.equal(res.json.season.id, 'season-1-2026-q4');
+    assert.equal(res.json.season.id, buildRollingQuarterlySeasons()[0]!.id);
     assert.ok(typeof res.json.season.remainingDays === 'number');
     assert.equal(res.json.leagueSummary.length, LEAGUES.length);
     assert.ok(res.json.availableTopics.length > 0);
@@ -516,7 +519,7 @@ describe('Ranking HTTP Endpoints — Integration Tests (RNK-02..RNK-04)', () => 
     const s = await req('/api/leaderboard/seasons', { cookie: login.cookie });
     assert.equal(s.status, 200);
     assert.equal(s.json.active.status, 'active');
-    assert.equal(s.json.active.id, 'season-1-2026-q4');
+    assert.equal(s.json.active.id, buildRollingQuarterlySeasons()[0]!.id);
     assert.ok(s.json.seasons.length >= 2);
     assert.ok(s.json.seasons.some((x: any) => x.status === 'archived'));
     assert.equal(s.json.leagues.length, 6);

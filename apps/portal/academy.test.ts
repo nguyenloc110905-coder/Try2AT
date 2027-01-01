@@ -6,6 +6,7 @@ import type { IdentityVerifier } from '../../core/identity.ts';
 import { MemoryStore } from '../../core/store.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
+import { buildRollingQuarterlySeasons } from './ranking.ts';
 
 const ORIGIN = 'http://localhost:3001';
 const MASTER = 'b'.repeat(64);
@@ -184,7 +185,7 @@ describe('Commercial academy APIs (Ranking, Progress Analytics, Bookmarks, Profi
     assert.equal(lb.json.me.rank, 1);
     assert.equal(lb.json.myEntry.rank, 1);
     assert.ok(Array.isArray(lb.json.aroundMe) && lb.json.aroundMe.length >= 1);
-    assert.equal(lb.json.season.id, 'season-1-2026-q4');
+    assert.equal(lb.json.season.id, buildRollingQuarterlySeasons()[0]!.id);
 
     // Bob opts out of leaderboard
     await req('/api/me', {
