@@ -426,6 +426,54 @@ describe('Phase 1A Integrity Suite (Accuracy/Precision, Opaque Exams, Dynamic Se
     }
   });
 
+  it('opens the current quarter when every stored season has ended', async () => {
+    const store = new MemoryStore();
+    const now = Date.now();
+    const [current] = buildRollingQuarterlySeasons(now);
+    await store.saveSeason({
+      id: 'season-ended',
+      title: 'Season that ran out',
+      startsAt: now - 200 * 86_400_000,
+      endsAt: now - 86_400_000,
+      active: true,
+      number: 1,
+    });
+    const cfg: Config = {
+      master: MASTER,
+      port: 0,
+      labUrlTemplate: 'http://127.0.0.1:4100/lab/{lab}',
+      webOrigin: 'http://localhost:3001',
+      allowUnverified: true,
+      secureCookies: false,
+      trustProxy: false,
+      healthFile: 'data/nonexistent-health-phase1-rollover.json',
+      codeLogin: true,
+      socialLogin: false,
+      invites: new Map([
+        ['roll-u', { code: 'roll-u', id: 'u_roll', name: 'Roll User', role: 'student' }],
+      ]),
+    };
+    const app = createApp(cfg, store, undefined, {
+      catalogOverride: () => [loadLab('ch01-orders-idor')],
+    });
+    const srv = await startServer(app);
+    try {
+      const client = makePortalClient(srv.baseUrl);
+      assert.equal((await client.login('roll-u')).status, 200);
+
+      const seasonsRes = await client.get('/api/leaderboard/seasons');
+      assert.equal(seasonsRes.json.active.id, current!.id);
+      assert.equal(seasonsRes.json.active.status, 'active');
+
+      const lbRes = await client.get('/api/leaderboard?window=season');
+      assert.equal(lbRes.json.season.id, current!.id);
+      assert.ok((await store.listSeasons()).some((season) => season.id === current!.id));
+      assert.ok((await store.listSeasons()).some((season) => season.id === 'season-ended'));
+    } finally {
+      await srv.close();
+    }
+  });
+
   it('4. DockerEngineDriver enforces hardened container payloads (ReadonlyRootfs, CapDrop ALL, runsc, zero docker.sock) against loopback mock Docker API', async () => {
     const capturedRequests: Array<{ method: string; url: string; body: any }> = [];
     const mockDocker = createServer((req, res) => {
