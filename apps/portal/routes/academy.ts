@@ -428,19 +428,24 @@ const TopicProgressChangeSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/**
+ * The stored seasons, plus the current quarter when none of them is running: the first start
+ * on an empty store, and every time the last stored season ends. A season an operator stored
+ * under the same id is left as it is.
+ */
 async function loadOrSeedSeasons(
   store: PortalStore,
   nowMs = Date.now(),
 ): Promise<SeasonDefinition[]> {
   const stored = await store.listSeasons();
-  if (stored.length > 0) {
-    return resolveSeasons(stored, nowMs);
-  }
-  const rolling = buildRollingQuarterlySeasons(nowMs);
-  await Promise.all(
-    rolling.map((def) => store.saveSeason(seasonDefinitionToRecord(def)).catch(() => undefined)),
-  );
-  return rolling;
+  const seasons = stored.length > 0 ? resolveSeasons(stored, nowMs) : [];
+  if (seasons.some((season) => season.status === 'active')) return seasons;
+  const missing = buildRollingQuarterlySeasons(nowMs)
+    .filter((def) => !stored.some((record) => record.id === def.id))
+    .map(seasonDefinitionToRecord);
+  if (missing.length === 0) return seasons;
+  await Promise.all(missing.map((record) => store.saveSeason(record).catch(() => undefined)));
+  return resolveSeasons([...stored, ...missing], nowMs);
 }
 
 export function academyRoutes(
