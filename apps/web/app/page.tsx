@@ -159,6 +159,12 @@ export default function LandingPage() {
             <Link href="/guides" className={styles.footerLink}>
               Guides
             </Link>
+            <Link href="/about" className={styles.footerLink}>
+              About
+            </Link>
+            <Link href="/contact" className={styles.footerLink}>
+              Contact
+            </Link>
             <Link href="/privacy" className={styles.footerLink}>
               Privacy
             </Link>

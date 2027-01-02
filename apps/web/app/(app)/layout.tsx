@@ -655,6 +655,12 @@ function LearnerLayout({ children }: { children: ReactNode }) {
               <Link href="/welcome" aria-current={cur('/welcome')} className="link small">
                 Getting started
               </Link>
+              <Link href="/about" aria-current={cur('/about')} className="link small">
+                About
+              </Link>
+              <Link href="/contact" aria-current={cur('/contact')} className="link small">
+                Contact
+              </Link>
               <Link href="/rules" aria-current={cur('/rules')} className="link small">
                 Rules
               </Link>
