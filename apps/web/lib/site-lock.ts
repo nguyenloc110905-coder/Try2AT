@@ -16,7 +16,9 @@ export const needsSignIn = (pathname: string): boolean => SIGNED_IN.test(pathnam
 export function staysOpen(pathname: string, search: URLSearchParams): boolean {
   if (pathname === '/login') return search.get('staff') === '1';
   if (pathname === '/session-handoff') return true;
-  return /^\/(maintenance|verify|privacy|terms|rules|admin|staff)(\/|$)/.test(pathname);
+  return /^\/(maintenance|verify|about|contact|privacy|terms|rules|admin|staff)(\/|$)/.test(
+    pathname,
+  );
 }
 
 export class SiteLock {
